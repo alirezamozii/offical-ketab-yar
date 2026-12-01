@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
+import { toPersianDigits } from './typography'
 
 const COOKIE = 'ky_guest'
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365 // 1 year
@@ -130,13 +131,18 @@ export async function getOrCreateGuestId(): Promise<{ id: string; isNew: boolean
   const verified = verifyGuestId(raw)
   if (verified) return { id: verified, isNew: false }
   const id = mintGuestId()
-  store.set(COOKIE, signGuestCookie(id), {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: COOKIE_MAX_AGE,
-    path: '/',
-  })
+  try {
+    store.set(COOKIE, signGuestCookie(id), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: COOKIE_MAX_AGE,
+      path: '/',
+    })
+  } catch {
+    // Called from a Server Component where response cookies are read-only;
+    // return the freshly minted id without crashing the render.
+  }
   return { id, isNew: true }
 }
 
@@ -183,12 +189,6 @@ export function getGuestDisplayName(guestId: string | null | undefined): string 
     hash |= 0
   }
   const num = (Math.abs(hash) % 999) + 1
-  // Convert digits to Persian numbers
-  const persianDigits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
-  const persianNum = String(num)
-    .split('')
-    .map((d) => persianDigits[parseInt(d, 10)] || d)
-    .join('')
-  return `کاربر_${persianNum}`
+  return `کاربر_${toPersianDigits(num)}`
 }
 

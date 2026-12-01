@@ -69,6 +69,13 @@ export function resetDbOffline() {
   globalForPrisma.dbOfflineUntil = 0;
 }
 
+function isDbConnectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+  const msg = 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
+  return code === 'P1001' || msg.includes("Can't reach database server");
+}
+
 export async function safeQuery<T>(
   queryFn: () => Promise<T>,
   fallback: T,
@@ -87,29 +94,22 @@ export async function safeQuery<T>(
   });
 
   try {
-    const queryPromise = queryFn()
+    const queryPromise = Promise.resolve()
+      .then(queryFn)
       .then((res) => {
         resetDbOffline();
         return res;
       })
       .catch((err: unknown) => {
-        const msg = (err as { message?: string })?.message || '';
-        const code = (err as { code?: string })?.code || '';
-        if (code === 'P1001' || msg.includes("Can't reach database server")) {
+        if (isDbConnectionError(err)) {
           tripDbOffline(30000);
+        } else if (process.env.NODE_ENV !== 'test') {
+          console.warn('[db.safeQuery] Query failed, using fallback:', err instanceof Error ? err.message : err);
         }
         return fallback;
       });
 
-    const result = await Promise.race([queryPromise, timeout]);
-    return result;
-  } catch (err: unknown) {
-    const msg = (err as { message?: string })?.message || '';
-    const code = (err as { code?: string })?.code || '';
-    if (code === 'P1001' || msg.includes("Can't reach database server")) {
-      tripDbOffline(30000);
-    }
-    return fallback;
+    return await Promise.race([queryPromise, timeout]);
   } finally {
     if (timer) clearTimeout(timer);
   }

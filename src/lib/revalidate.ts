@@ -26,6 +26,14 @@ import { cache } from '@/lib/cache'
  * on a book. `authorSlug` accepts variadic args so callers can pass both
  * the previous and the new author slug when a book is re-assigned.
  */
+function safeRevalidatePath(path: string): void {
+  try {
+    revalidatePath(path)
+  } catch {
+    // No-op when invoked outside a Next.js request context (e.g. CLI scripts or tests)
+  }
+}
+
 export function revalidateBook(
   bookSlug?: string | null,
   ...authorSlugs: (string | undefined | null)[]
@@ -33,17 +41,20 @@ export function revalidateBook(
   try {
     cache.delete('genres:count')
     cache.delete('genres:views')
-  } catch {}
+  } catch {
+    // ignore cache errors
+  }
 
-  revalidatePath('/library')
-  revalidatePath('/library/genres')
-  revalidatePath('/books')
-  revalidatePath('/')
+  safeRevalidatePath('/library')
+  safeRevalidatePath('/library/genres')
+  safeRevalidatePath('/books')
+  safeRevalidatePath('/')
   if (bookSlug) {
-    revalidatePath(`/books/${bookSlug}`)
+    safeRevalidatePath(`/books/${bookSlug}`)
+    safeRevalidatePath(`/books/read/${bookSlug}`)
   }
   for (const slug of authorSlugs) {
-    if (slug) revalidatePath(`/authors/${slug}`)
+    if (slug) safeRevalidatePath(`/authors/${slug}`)
   }
 }
 
@@ -54,10 +65,10 @@ export function revalidateBook(
 export function revalidateAuthor(
   ...authorSlugs: (string | undefined | null)[]
 ): void {
-  revalidatePath('/authors')
-  revalidatePath('/')
+  safeRevalidatePath('/authors')
+  safeRevalidatePath('/')
   for (const slug of authorSlugs) {
-    if (slug) revalidatePath(`/authors/${slug}`)
+    if (slug) safeRevalidatePath(`/authors/${slug}`)
   }
 }
 
@@ -68,10 +79,10 @@ export function revalidateAuthor(
 export function revalidateBlog(
   ...postSlugs: (string | undefined | null)[]
 ): void {
-  revalidatePath('/blog')
-  revalidatePath('/')
+  safeRevalidatePath('/blog')
+  safeRevalidatePath('/')
   for (const slug of postSlugs) {
-    if (slug) revalidatePath(`/blog/${slug}`)
+    if (slug) safeRevalidatePath(`/blog/${slug}`)
   }
 }
 
@@ -80,6 +91,6 @@ export function revalidateBlog(
  * Call after a ban / role change / delete on a user.
  */
 export function revalidateUsers(): void {
-  revalidatePath('/leaderboard')
-  revalidatePath('/users')
+  safeRevalidatePath('/leaderboard')
+  safeRevalidatePath('/users')
 }

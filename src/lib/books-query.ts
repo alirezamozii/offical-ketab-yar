@@ -1,21 +1,24 @@
 import { Prisma } from '@prisma/client'
 import type { BookListItem } from '@/lib/data'
 
+function extractGenreItem(item: unknown): string {
+  if (typeof item === 'string') return item.trim()
+  if (item && typeof item === 'object') {
+    const record = item as Record<string, unknown>
+    const candidate = record.value ?? record.text ?? record.name
+    if (typeof candidate === 'string') return candidate.trim()
+  }
+  return typeof item === 'number' ? String(item) : ''
+}
+
+function extractGenreItems(items: unknown[]): string[] {
+  return Array.from(new Set(items.map(extractGenreItem).filter(Boolean)))
+}
+
 export function parseGenres(raw: unknown): string[] {
   if (!raw) return []
   if (Array.isArray(raw)) {
-    return Array.from(
-      new Set(
-        raw
-          .map((item) =>
-            typeof item === 'string'
-              ? item
-              : (item as any)?.value || (item as any)?.text || (item as any)?.name || String(item),
-          )
-          .map((s) => String(s).trim())
-          .filter(Boolean),
-      ),
-    )
+    return extractGenreItems(raw)
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
@@ -23,20 +26,11 @@ export function parseGenres(raw: unknown): string[] {
       try {
         const v = JSON.parse(trimmed)
         if (Array.isArray(v)) {
-          return Array.from(
-            new Set(
-              v
-                .map((item) =>
-                  typeof item === 'string'
-                    ? item
-                    : (item as any)?.value || (item as any)?.text || (item as any)?.name || String(item),
-                )
-                .map((s) => String(s).trim())
-                .filter(Boolean),
-            ),
-          )
+          return extractGenreItems(v)
         }
-      } catch {}
+      } catch {
+        // Fall through to comma-delimited parsing
+      }
     }
     return Array.from(
       new Set(
@@ -149,7 +143,8 @@ export function paginateBookResults(
   cursor: string | undefined,
   paginated: number | undefined
 ) {
-  const offset = cursor ? Number(cursor) : 0
+  const rawOffset = cursor ? Number(cursor) : 0
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0
   const filtered = genre
     ? books.filter((b) => parseGenres(b.genres).includes(genre))
     : books

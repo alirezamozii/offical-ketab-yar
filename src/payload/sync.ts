@@ -1,5 +1,7 @@
 import { db, isDbOffline } from '../lib/db'
 import { slugify } from '../lib/utils'
+import { parseGenres } from '../lib/books-query'
+import { revalidateAuthor, revalidateBlog, revalidateBook } from '../lib/revalidate'
 
 /**
  * Syncs an Author document from Payload CMS to Prisma's Author table.
@@ -62,6 +64,7 @@ export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update
       })
     }
     console.log(`[Sync] Author ${data.slug} synced to Prisma successfully (${operation}).`)
+    revalidateAuthor(existing?.slug, data.slug)
   } catch (err) {
     console.error(`[Sync Error] Failed to sync Author ${doc.slug || doc.id} to Prisma:`, err)
   }
@@ -71,6 +74,7 @@ export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update
  * Deletes an Author in Prisma when deleted in Payload.
  */
 export async function deleteAuthorFromPrisma(id: string | number) {
+  if (isDbOffline()) return
   try {
     const existing = await db.author.findFirst({
       where: { OR: [{ id: String(id) }, { slug: String(id) }] },
@@ -78,14 +82,12 @@ export async function deleteAuthorFromPrisma(id: string | number) {
     if (existing) {
       await db.author.delete({ where: { id: existing.id } })
       console.log(`[Sync] Author ${existing.slug} deleted from Prisma.`)
+      revalidateAuthor(existing.slug)
     }
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Author ID ${id} from Prisma:`, err)
   }
 }
-
-import { parseGenres } from '../lib/books-query'
-import { revalidateBook } from '../lib/revalidate'
 
 export function mapBookPayloadToPrisma(doc: any, authorId: string) {
   const coverImageDoc = doc.coverImage && typeof doc.coverImage === 'object' ? doc.coverImage : null
@@ -129,15 +131,16 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
     const authorPayloadSlug = typeof doc.author === 'object' && doc.author ? doc.author.slug : ''
     const authorPayloadName = typeof doc.author === 'object' && doc.author ? doc.author.name : ''
 
-    let prismaAuthor = await db.author.findFirst({
-      where: {
-        OR: [
-          ...(authorPayloadId ? [{ id: authorPayloadId }] : []),
-          ...(authorPayloadSlug ? [{ slug: authorPayloadSlug }] : []),
-          ...(authorPayloadName ? [{ name: authorPayloadName }] : []),
-        ],
-      },
-    })
+    const authorOrFilters = [
+      ...(authorPayloadId ? [{ id: authorPayloadId }] : []),
+      ...(authorPayloadSlug ? [{ slug: authorPayloadSlug }] : []),
+      ...(authorPayloadName ? [{ name: authorPayloadName }] : []),
+    ]
+
+    let prismaAuthor =
+      authorOrFilters.length > 0
+        ? await db.author.findFirst({ where: { OR: authorOrFilters } })
+        : null
 
     if (!prismaAuthor) {
       prismaAuthor = await db.author.findFirst()
@@ -158,56 +161,76 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
       where: {
         OR: [{ slug: data.slug }, { title: data.title }],
       },
+      select: { id: true, slug: true },
     })
 
-    let targetBookId: string
-    if (existingBook) {
-      const updated = await db.book.update({
-        where: { id: existingBook.id },
-        data,
-      })
-      targetBookId = updated.id
-    } else {
-      const created = await db.book.create({
-        data,
-      })
-      targetBookId = created.id
-    }
-
-    // Sync Chapters
-    await db.chapter.deleteMany({ where: { bookId: targetBookId } })
-    if (Array.isArray(doc.chapters) && doc.chapters.length > 0) {
-      await db.chapter.createMany({
-        data: doc.chapters.map((c: any) => ({
-          bookId: targetBookId,
-          title: c.title,
-          titleFa: c.titleFa || '',
-          slug: c.slug || slugify(c.title),
-          order: c.order || 0,
-          startPage: c.startPage || 1,
-        })),
-      })
-    }
-
-    // Sync Pages
-    await db.bookPage.deleteMany({ where: { bookId: targetBookId } })
-    if (Array.isArray(doc.pages) && doc.pages.length > 0) {
-      await db.bookPage.createMany({
-        data: doc.pages.map((p: any) => ({
-          bookId: targetBookId,
-          pageNumber: p.pageNumber,
-          english: p.english,
-          farsi: p.farsi || '',
+    // Deduplicate page numbers defensively so createMany never fails on a duplicate constraint
+    const seenPages = new Set<number>()
+    const normalizedPages = (Array.isArray(doc.pages) ? doc.pages : [])
+      .filter((p: any) => p && typeof p === 'object')
+      .map((p: any, idx: number) => {
+        const parsedNum = Number(p.pageNumber)
+        const pageNumber = Number.isFinite(parsedNum) && parsedNum > 0 ? Math.floor(parsedNum) : idx + 1
+        return {
+          pageNumber,
+          english: String(p.english ?? ''),
+          farsi: String(p.farsi ?? ''),
           type: p.type || 'text',
           meta: typeof p.meta === 'string' ? p.meta : JSON.stringify(p.meta || {}),
-        })),
+        }
       })
-    }
+      .filter((p) => {
+        if (seenPages.has(p.pageNumber)) return false
+        seenPages.add(p.pageNumber)
+        return true
+      })
+
+    const normalizedChapters = (Array.isArray(doc.chapters) ? doc.chapters : [])
+      .filter((c: any) => c && typeof c === 'object' && c.title)
+      .map((c: any, idx: number) => ({
+        title: String(c.title),
+        titleFa: String(c.titleFa ?? ''),
+        slug: c.slug || slugify(String(c.title)) || `chapter-${idx + 1}`,
+        order: Number.isFinite(Number(c.order)) ? Number(c.order) : idx,
+        startPage: Number.isFinite(Number(c.startPage)) && Number(c.startPage) > 0 ? Number(c.startPage) : 1,
+      }))
+
+    // Atomic transaction so a failure never leaves the book with 0 chapters/pages
+    await db.$transaction(async (tx) => {
+      let targetBookId: string
+      if (existingBook) {
+        const updated = await tx.book.update({
+          where: { id: existingBook.id },
+          data,
+        })
+        targetBookId = updated.id
+      } else {
+        const created = await tx.book.create({
+          data,
+        })
+        targetBookId = created.id
+      }
+
+      await tx.chapter.deleteMany({ where: { bookId: targetBookId } })
+      if (normalizedChapters.length > 0) {
+        await tx.chapter.createMany({
+          data: normalizedChapters.map((c) => ({ ...c, bookId: targetBookId })),
+        })
+      }
+
+      await tx.bookPage.deleteMany({ where: { bookId: targetBookId } })
+      if (normalizedPages.length > 0) {
+        await tx.bookPage.createMany({
+          data: normalizedPages.map((p) => ({ ...p, bookId: targetBookId })),
+        })
+      }
+    })
 
     console.log(`[Sync] Book ${data.slug} synced to Prisma successfully (${operation}).`)
-    try {
-      revalidateBook(data.slug)
-    } catch {}
+    revalidateBook(data.slug, prismaAuthor.slug)
+    if (existingBook && existingBook.slug !== data.slug) {
+      revalidateBook(existingBook.slug)
+    }
   } catch (err) {
     console.error(`[Sync Error] Failed to sync Book ${doc.slug || doc.id} to Prisma:`, err)
   }
@@ -217,18 +240,18 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
  * Deletes a Book in Prisma when deleted in Payload.
  */
 export async function deleteBookFromPrisma(id: string | number) {
+  if (isDbOffline()) return
   try {
     const existing = await db.book.findFirst({
       where: { OR: [{ id: String(id) }, { slug: String(id) }] },
+      include: { author: { select: { slug: true } } },
     })
     if (existing) {
       await db.book.delete({
         where: { id: existing.id },
       })
       console.log(`[Sync] Book ${existing.slug} deleted from Prisma.`)
-      try {
-        revalidateBook(existing.slug)
-      } catch {}
+      revalidateBook(existing.slug, existing.author?.slug)
     }
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Book ID ${id} from Prisma:`, err)
@@ -328,6 +351,7 @@ export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'upda
       },
     })
     console.log(`[Sync] BlogPost ${data.slug} synced to Prisma successfully (${operation}).`)
+    revalidateBlog(data.slug)
   } catch (err) {
     console.error(`[Sync Error] Failed to sync BlogPost ${doc.slug || doc.id} to Prisma:`, err)
   }
@@ -339,10 +363,12 @@ export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'upda
 export async function deleteBlogPostFromPrisma(id: string | number) {
   if (isDbOffline()) return
   try {
-    await db.blogPost.delete({
+    const deleted = await db.blogPost.delete({
       where: { id: String(id) },
+      select: { slug: true },
     })
     console.log(`[Sync] BlogPost ID ${id} deleted from Prisma.`)
+    revalidateBlog(deleted.slug)
   } catch (err) {
     console.error(`[Sync Error] Failed to delete BlogPost ID ${id} from Prisma:`, err)
   }
@@ -391,6 +417,7 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
  * Deletes a Quote in Prisma when deleted in Payload.
  */
 export async function deleteQuoteFromPrisma(id: string | number) {
+  if (isDbOffline()) return
   try {
     await db.quote.delete({
       where: { id: String(id) },

@@ -1,5 +1,7 @@
 import { cache } from 'react';
 import { db, safeQuery } from '@/lib/db';
+import { parseGenres } from '@/lib/books-query';
+import { slugify } from '@/lib/utils';
 import { SEED_BOOKS, SEED_REVIEWS, type SeedBook } from './seed-data';
 
 export function seedToListItem(s: SeedBook): BookListItem {
@@ -64,6 +66,25 @@ export type AuthorSummary = {
   averageRating: number;
   /** Earliest and latest `publishedYear` among this author's books. */
   yearsActive: { min: number; max: number };
+  /** Optional CMS-managed biography fields attached from Author records. */
+  bio?: string;
+  bioFa?: string;
+  nameFa?: string;
+  photoUrl?: string;
+  photoBlurhash?: string;
+  birthYear?: number | null;
+  deathYear?: number | null;
+  nationality?: string;
+  nationalityFa?: string;
+  flagEmoji?: string;
+  era?: string;
+  eraFa?: string;
+  notableWorks?: string | string[];
+  biography?: string;
+  biographyFa?: string;
+  tags?: string | string[];
+  website?: string;
+  wikipedia?: string;
 };
 
 export type BookListItem = {
@@ -115,30 +136,9 @@ export type ReviewItem = {
   createdAt: string;
 };
 
-/** Parse JSON genres field from Prisma (stored as JSON string "[\"Fiction\"]") */
-function parseGenres(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-/** Parse JSON notableWorks field from Prisma */
-function _parseNotableWorks(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-  return [];
+function parseSafeOffset(cursor?: string): number {
+  const raw = cursor ? Number(cursor) : 0;
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
 }
 
 /** Convert a Prisma Book record (with optional Author relation) to BookListItem */
@@ -465,7 +465,7 @@ export async function getReaderBook(
     title: seed.title,
     author: seed.author,
     authorNameFa: '',
-    authorSlug: seed.author.toLowerCase().replace(/\s+/g, '-'),
+    authorSlug: slugify(seed.author),
     level: seed.level,
     coverImageUrl: '',
     coverBlurhash: '',
@@ -546,10 +546,15 @@ export async function incrementViewCount(slug: string): Promise<void> {
 
 export async function getBookById(id: string): Promise<BookListItem | null> {
   try {
-    const book = await db.book.findUnique({
-      where: { id },
-      select: bookSelect,
-    });
+    const book = await safeQuery(
+      () =>
+        db.book.findUnique({
+          where: { id },
+          select: bookSelect,
+        }),
+      null,
+      250,
+    );
     if (!book) return null;
     return toListItem(book);
   } catch {
@@ -563,33 +568,47 @@ export async function getBooksByGenre(
   cursor?: string,
 ): Promise<PaginatedResult<BookListItem>> {
   if (!genre) return { items: [], nextCursor: null, hasMore: false };
+  const offset = parseSafeOffset(cursor);
   try {
-    const offset = cursor ? Number(cursor) : 0;
-
     // Fetch candidate pool (bounded to 200 to protect RAM)
-    const allBooks = await db.book.findMany({
-      where: { isPublished: true },
-      select: bookSelect,
-      orderBy: { rating: 'desc' },
-      take: 200,
-    });
+    const allBooks = await safeQuery(
+      () =>
+        db.book.findMany({
+          where: { isPublished: true },
+          select: bookSelect,
+          orderBy: { rating: 'desc' },
+          take: 200,
+        }),
+      [],
+      250,
+    );
 
-    const filtered = allBooks.filter((b) => parseGenres(b.genres).includes(genre));
+    if (allBooks.length > 0) {
+      const filtered = allBooks.filter((b) => parseGenres(b.genres).includes(genre));
+      const paginated = filtered.slice(offset, offset + limit + 1);
+      const hasMore = paginated.length > limit;
+      const items = hasMore ? paginated.slice(0, limit) : paginated;
+      const nextCursor = hasMore ? String(offset + limit) : null;
 
-    const paginated = filtered.slice(offset, offset + limit + 1);
-    const hasMore = paginated.length > limit;
-    const items = hasMore ? paginated.slice(0, limit) : paginated;
-    const nextCursor = hasMore ? String(offset + limit) : null;
-
-    return {
-      items: items.map(toListItem),
-      nextCursor,
-      hasMore,
-    };
+      return {
+        items: items.map(toListItem),
+        nextCursor,
+        hasMore,
+      };
+    }
   } catch (err) {
     console.error('[getBooksByGenre] DB error:', err);
-    return { items: [], nextCursor: null, hasMore: false };
   }
+
+  const seedFiltered = SEED_BOOKS.filter((b) => b.genres.includes(genre)).map(seedToListItem);
+  const paginated = seedFiltered.slice(offset, offset + limit + 1);
+  const hasMore = paginated.length > limit;
+  const items = hasMore ? paginated.slice(0, limit) : paginated;
+  return {
+    items,
+    nextCursor: hasMore ? String(offset + limit) : null,
+    hasMore,
+  };
 }
 
 export interface CatalogStats {
@@ -646,25 +665,31 @@ export async function searchBooks(
   const q = query.trim();
   if (!q) return { items: [], nextCursor: null, hasMore: false };
 
-  try {
-    const ql = q.toLowerCase();
+  const offset = parseSafeOffset(cursor);
+  const ql = q.toLowerCase();
 
-    const books = await db.book.findMany({
-      where: {
-        isPublished: true,
-        OR: [
-          { title: { contains: q, mode: 'insensitive' } },
-          { description: { contains: q, mode: 'insensitive' } },
-          { author: { name: { contains: q, mode: 'insensitive' } } },
-          { author: { nameFa: { contains: q, mode: 'insensitive' } } },
-        ],
-      },
-      select: bookSelect,
-      take: 100,
-    });
+  try {
+    const books = await safeQuery(
+      () =>
+        db.book.findMany({
+          where: {
+            isPublished: true,
+            OR: [
+              { title: { contains: q, mode: 'insensitive' } },
+              { description: { contains: q, mode: 'insensitive' } },
+              { author: { name: { contains: q, mode: 'insensitive' } } },
+              { author: { nameFa: { contains: q, mode: 'insensitive' } } },
+            ],
+          },
+          select: bookSelect,
+          take: 100,
+        }),
+      [],
+      250,
+    );
 
     if (books.length > 0) {
-      const rank = (b: any): number => {
+      const rank = (b: (typeof books)[number]): number => {
         let score = 0;
         if (b.title.toLowerCase().includes(ql)) score += 3;
         if (b.author?.name?.toLowerCase().includes(ql)) score += 2;
@@ -673,14 +698,13 @@ export async function searchBooks(
         return score;
       };
 
-      const sorted = books.sort((a, z) => {
+      const sorted = [...books].sort((a, z) => {
         const ra = rank(a);
         const rz = rank(z);
         if (rz !== ra) return rz - ra;
         return (z.rating ?? 0) - (a.rating ?? 0);
       });
 
-      const offset = cursor ? Number(cursor) : 0;
       const paginated = sorted.slice(offset, offset + limit + 1);
       const hasMore = paginated.length > limit;
       const items = hasMore ? paginated.slice(0, limit) : paginated;
@@ -696,7 +720,6 @@ export async function searchBooks(
     console.warn('[searchBooks] DB offline, searching seed catalog.');
   }
 
-  const ql = q.toLowerCase();
   const seedMatches = SEED_BOOKS.filter(
     (b) =>
       b.title.toLowerCase().includes(ql) ||
@@ -704,7 +727,6 @@ export async function searchBooks(
       b.description.toLowerCase().includes(ql),
   ).map(seedToListItem);
 
-  const offset = cursor ? Number(cursor) : 0;
   const paginated = seedMatches.slice(offset, offset + limit + 1);
   const hasMore = paginated.length > limit;
   const items = hasMore ? paginated.slice(0, limit) : paginated;
@@ -719,15 +741,20 @@ export async function searchBooks(
 
 export async function getRandomBook(): Promise<BookListItem | null> {
   try {
-    const count = await db.book.count({ where: { isPublished: true } });
+    const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 250);
     if (count > 0) {
       const skip = Math.floor(Math.random() * count);
-      const books = await db.book.findMany({
-        where: { isPublished: true },
-        select: bookSelect,
-        skip,
-        take: 1,
-      });
+      const books = await safeQuery(
+        () =>
+          db.book.findMany({
+            where: { isPublished: true },
+            select: bookSelect,
+            skip,
+            take: 1,
+          }),
+        [],
+        250,
+      );
       if (books.length > 0) return toListItem(books[0]);
     }
   } catch {
@@ -771,7 +798,7 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
             ? { min: Math.min(...years), max: Math.max(...years) }
             : { min: 0, max: 0 };
 
-        const summary: AuthorSummary = {
+        return {
           name: a.name,
           slug: a.slug,
           bookCount: items.length,
@@ -780,9 +807,6 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
           genres,
           averageRating: Math.round(averageRating * 10) / 10,
           yearsActive,
-        };
-
-        return Object.assign(summary, {
           bio: a.bio || '',
           bioFa: a.bioFa || '',
           nameFa: a.nameFa || '',
@@ -794,7 +818,14 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
           nationalityFa: a.nationalityFa || '',
           flagEmoji: a.flagEmoji || '',
           era: a.era || '',
-        });
+          eraFa: a.eraFa || '',
+          notableWorks: a.notableWorks || '[]',
+          biography: a.biography || '',
+          biographyFa: a.biographyFa || '',
+          tags: a.tags || '[]',
+          website: a.website || '',
+          wikipedia: a.wikipedia || '',
+        };
       });
     }
   } catch {
@@ -823,10 +854,7 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
 
     return {
       name,
-      slug: name
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, '-')
-        .replace(/^-+|-+$/g, ''),
+      slug: slugify(name),
       bookCount: items.length,
       books: items,
       totalPages,

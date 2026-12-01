@@ -39,15 +39,23 @@ import type { AuthorBio, AuthorEra } from '@/lib/authors'
 // Quotes
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Parse a Quote row's `themes` JSON string into a typed array. */
-function parseThemes(raw: string): QuoteTheme[] {
-  try {
-    const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed)) return parsed.map(String) as QuoteTheme[]
-  } catch {
-    /* ignore */
+/** Parse a JSON-encoded string array (or already-parsed array) safely. */
+function parseStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String)
+  if (typeof raw === 'string' && raw.length > 0) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed.map(String)
+    } catch {
+      /* ignore malformed JSON */
+    }
   }
   return []
+}
+
+/** Parse a Quote row's `themes` JSON string into a typed array. */
+function parseThemes(raw: string): QuoteTheme[] {
+  return parseStringArray(raw) as QuoteTheme[]
 }
 
 /** Convert a DB `Quote` row into the legacy `CuratedQuote` shape. */
@@ -314,34 +322,8 @@ export function buildAuthorBio(author: {
   // No bio data → signal the caller to render a fallback card.
   if (!author.bio && !author.bioFa && !author.nameFa) return null
 
-  // `notableWorks` may be a JSON string (DB raw) or already-parsed array
-  // (post-`getAuthors()` Object.assign).
-  let notableWorks: string[] = []
-  const raw = author.notableWorks
-  if (Array.isArray(raw)) {
-    notableWorks = raw.map(String)
-  } else if (typeof raw === 'string' && raw.length > 0) {
-    try {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) notableWorks = parsed.map(String)
-    } catch {
-      /* ignore */
-    }
-  }
-
-  // Parse tags the same way as notableWorks
-  let tags: string[] = []
-  const rawTags = author.tags
-  if (Array.isArray(rawTags)) {
-    tags = rawTags.map(String)
-  } else if (typeof rawTags === 'string' && rawTags.length > 0) {
-    try {
-      const parsed = JSON.parse(rawTags)
-      if (Array.isArray(parsed)) tags = parsed.map(String)
-    } catch {
-      /* ignore */
-    }
-  }
+  const notableWorks = parseStringArray(author.notableWorks)
+  const tags = parseStringArray(author.tags)
 
   return {
     name: author.name,
@@ -388,6 +370,8 @@ export type BlogPostListItem = {
 }
 
 export const getPublishedBlogPosts = cache(async (page = 1, limit = 10) => {
+  const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1
+  const safeLimit = Number.isFinite(limit) && limit >= 1 ? Math.min(100, Math.floor(limit)) : 10
   const now = new Date()
   const where = {
     published: true,
@@ -400,8 +384,8 @@ export const getPublishedBlogPosts = cache(async (page = 1, limit = 10) => {
         db.blogPost.findMany({
           where,
           orderBy: { publishedAt: 'desc' },
-          skip: (page - 1) * limit,
-          take: limit,
+          skip: (safePage - 1) * safeLimit,
+          take: safeLimit,
           select: {
             id: true,
             slug: true,
@@ -422,14 +406,8 @@ export const getPublishedBlogPosts = cache(async (page = 1, limit = 10) => {
     ),
   ])
 
-  const posts: BlogPostListItem[] = rows.map((r: any) => {
-    let tags: string[] = []
-    try {
-      if (r.tags) {
-        const parsed = JSON.parse(r.tags)
-        if (Array.isArray(parsed)) tags = parsed
-      }
-    } catch {}
+  const posts: BlogPostListItem[] = rows.map((r) => {
+    const tags = parseStringArray(r.tags)
     const words = (r.content || '').trim().split(/\s+/).filter(Boolean).length
     const readingMinutes = words === 0 ? 1 : Math.max(1, Math.round(words / 250))
     return {
@@ -450,6 +428,6 @@ export const getPublishedBlogPosts = cache(async (page = 1, limit = 10) => {
   return {
     posts,
     total,
-    totalPages: Math.max(1, Math.ceil(total / limit)),
+    totalPages: Math.max(1, Math.ceil(total / safeLimit)),
   }
 })

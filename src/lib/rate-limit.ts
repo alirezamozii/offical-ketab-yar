@@ -16,10 +16,13 @@
  *    `rateLimit()` signature so callers don't change.
  */
 
+import { timingSafeEqual } from 'crypto'
+
 type Bucket = { count: number; resetAt: number }
 
 const buckets = new Map<string, Bucket>()
 const PRUNE_INTERVAL_MS = 5 * 60 * 1000 // prune every 5 minutes
+const MAX_BUCKETS = 10_000
 let lastPrune = Date.now()
 
 type RateLimitOptions = {
@@ -47,12 +50,17 @@ export function rateLimit({
 }: RateLimitOptions): RateLimitResult {
   const now = Date.now()
 
-  // Periodic prune of expired buckets to keep memory bounded.
-  if (now - lastPrune > PRUNE_INTERVAL_MS) {
+  // Periodic prune of expired buckets to keep memory bounded, plus hard cap against flood DoS.
+  if (now - lastPrune > PRUNE_INTERVAL_MS || buckets.size >= MAX_BUCKETS) {
     for (const [k, b] of buckets) {
       if (b.resetAt <= now) buckets.delete(k)
     }
     lastPrune = now
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value
+      if (oldestKey === undefined) break
+      buckets.delete(oldestKey)
+    }
   }
 
   const existing = buckets.get(key)
@@ -60,6 +68,7 @@ export function rateLimit({
 
   if (!existing || existing.resetAt <= now) {
     bucket = { count: 0, resetAt: now + windowMs }
+    buckets.delete(key)
     buckets.set(key, bucket)
   } else {
     bucket = existing
@@ -88,7 +97,7 @@ export async function getClientIpHash(req: Request): Promise<string> {
   const headers = req.headers
   const raw =
     headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    headers.get('x-real-ip') ||
+    headers.get('x-real-ip')?.trim() ||
     'unknown'
 
   // sha256 via Web Crypto (available in Next.js runtime).
@@ -120,7 +129,10 @@ export function isRateLimitBypassed(req: Request): boolean {
   const secret = process.env.RATE_LIMIT_BYPASS_SECRET
   if (!secret) return false
   const headerValue = req.headers.get('x-rate-limit-bypass')
-  return headerValue === secret
+  if (!headerValue) return false
+  const a = Buffer.from(headerValue, 'utf8')
+  const b = Buffer.from(secret, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /**

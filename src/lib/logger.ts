@@ -32,15 +32,42 @@
 
 type LogLevel = 'error' | 'warn' | 'info' | 'debug'
 
+function safeSerialize(entry: Record<string, unknown>): string {
+  const seen = new WeakSet<object>()
+  try {
+    return JSON.stringify(entry, (_key, value) => {
+      if (value instanceof Error) {
+        return {
+          name: value.name,
+          message: value.message,
+          ...(process.env.NODE_ENV !== 'production' ? { stack: value.stack } : {}),
+        }
+      }
+      if (typeof value === 'object' && value !== null) {
+        if (seen.has(value)) return '[Circular]'
+        seen.add(value)
+      }
+      return value
+    })
+  } catch {
+    return JSON.stringify({
+      level: entry.level,
+      message: String(entry.message ?? ''),
+      timestamp: entry.timestamp,
+      serializationError: true,
+    })
+  }
+}
+
 function log(level: LogLevel, message: string, meta?: Record<string, unknown>) {
   if (process.env.NODE_ENV === 'production' && (level === 'debug' || level === 'info')) {
     return
   }
-  const entry = { level, message, timestamp: new Date().toISOString(), ...meta }
-  if (level === 'error') console.error(JSON.stringify(entry))
-  else if (level === 'warn') console.warn(JSON.stringify(entry))
+  const serialized = safeSerialize({ level, message, timestamp: new Date().toISOString(), ...meta })
+  if (level === 'error') console.error(serialized)
+  else if (level === 'warn') console.warn(serialized)
   // eslint-disable-next-line no-console -- this IS the logger; console.log is the sink.
-  else console.log(JSON.stringify(entry))
+  else console.log(serialized)
 }
 
 export const logger = {

@@ -73,14 +73,14 @@ export function canBeAdmin(email: string | null | undefined): boolean {
   if (!email) return false;
   const list = getAdminWhitelist();
   if (list === '*') return true;
-  return list.has(email.toLowerCase());
+  return list.has(email.trim().toLowerCase());
 }
 
 /** True if `email` is the owner. */
 export function isOwnerEmail(email: string | null | undefined): boolean {
   const owner = rawOwnerEmail();
   if (!email || !owner) return false;
-  return email.toLowerCase() === owner;
+  return email.trim().toLowerCase() === owner;
 }
 
 /** True if `email` is allowed to sign up at all (signup mode check). */
@@ -94,7 +94,7 @@ function canSignUp(email: string | null | undefined): boolean {
     if (!email) return false;
     const list = getAdminWhitelist();
     if (list === '*') return true;
-    return list.has(email.toLowerCase());
+    return list.has(email.trim().toLowerCase());
   }
   return true; // 'open'
 }
@@ -164,39 +164,45 @@ export const authOptions: NextAuthOptions = {
         !!token.id &&
         (Date.now() - (token._lastDbCheck ?? 0) > DB_CACHE_TTL_MS || trigger === 'update');
       if (shouldReadDb) {
-        const dbUser = await db.user.findUnique({
-          where: { id: token.id },
-          select: {
-            role: true,
-            banned: true,
-            username: true,
-            name: true,
-            image: true,
-            onboardingCompleted: true,
-            englishLevel: true,
-          },
-        });
-        if (dbUser) {
-          token.role = dbUser.role;
-          token.username = dbUser.username;
-          token.name = dbUser.name;
-          token.picture = dbUser.image;
-          token.onboardingCompleted = dbUser.onboardingCompleted;
-          token.englishLevel = dbUser.englishLevel;
-          token.banned = dbUser.banned;
-        } else {
-          // A signed cookie is not proof that its account still exists.
-          token.id = undefined;
-          token.role = 'USER';
-          token.banned = true;
-          token.username = undefined;
-          token.name = null;
-          token.picture = null;
-          token.email = undefined;
-          token.onboardingCompleted = false;
-          token.englishLevel = null;
+        try {
+          const dbUser = await db.user.findUnique({
+            where: { id: token.id },
+            select: {
+              role: true,
+              banned: true,
+              username: true,
+              name: true,
+              image: true,
+              onboardingCompleted: true,
+              englishLevel: true,
+            },
+          });
+          if (dbUser) {
+            token.role = dbUser.role;
+            token.username = dbUser.username;
+            token.name = dbUser.name;
+            token.picture = dbUser.image;
+            token.onboardingCompleted = dbUser.onboardingCompleted;
+            token.englishLevel = dbUser.englishLevel;
+            token.banned = dbUser.banned;
+          } else {
+            // A signed cookie is not proof that its account still exists.
+            token.id = undefined;
+            token.role = 'USER';
+            token.banned = true;
+            token.username = undefined;
+            token.name = null;
+            token.picture = null;
+            token.email = undefined;
+            token.onboardingCompleted = false;
+            token.englishLevel = null;
+          }
+          token._lastDbCheck = Date.now();
+        } catch (err) {
+          // Transient DB error: preserve existing token claims and retry on next request
+          // instead of crashing SSR for every authenticated visitor.
+          console.error('[auth.jwt] DB lookup failed (preserving token):', err);
         }
-        token._lastDbCheck = Date.now();
       }
       return token;
     },
@@ -269,6 +275,15 @@ export const authOptions: NextAuthOptions = {
         update: {},
         create: { userId: user.id },
       });
+      // Merge guest data on first-time signup (signIn runs before createUser so dbUser didn't exist yet)
+      try {
+        const guestId = await getGuestId();
+        if (guestId) {
+          await mergeGuestDataToUser(guestId, user.id);
+        }
+      } catch (mergeErr) {
+        console.error('[auth.createUser] mergeGuestDataToUser failed (non-blocking):', mergeErr);
+      }
     },
   },
 };

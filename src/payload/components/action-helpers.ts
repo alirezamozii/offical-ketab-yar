@@ -1,4 +1,3 @@
-import { slugify } from '../../lib/utils'
 import { generateBookPalette } from '../../lib/book-palette'
 import {
   normalizePages,
@@ -31,7 +30,7 @@ export function parseAuthorNameAndInput(rawData: any): { authorName: string; aut
     authorName = rawData.author.trim()
   } else if (rawData.author && typeof rawData.author === 'object') {
     authorInput = rawData.author
-    authorName = rawData.author.name
+    authorName = typeof rawData.author.name === 'string' ? rawData.author.name.trim() : ''
   }
   if (!authorName) {
     throw new Error('نام نویسنده (author) نامعتبر یا خالی است.')
