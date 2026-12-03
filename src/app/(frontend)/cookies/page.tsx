@@ -11,7 +11,7 @@ import {
 } from '@/components/legal/legal-page-shell'
 
 export const metadata: Metadata = {
-  title: 'سیاست کوکی — بوکزی',
+  title: 'سیاست کوکی',
   description:
     'بوکزی از چه کوکی‌هایی استفاده می‌کند: کوکی‌های ضروری (نشست ورود)، ترجیحات کاربری، و سرویس‌های شخص ثالث. نحوه مدیریت و پاک‌کردن کوکی‌ها.',
   keywords: [

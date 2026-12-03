@@ -33,7 +33,7 @@ export const revalidate = 0 // always fresh — new CMS content must appear on t
 const SITE_URL = SITE.url
 
 export const metadata: Metadata = {
-  title: 'بوکزی | زیست‌بومِ کتاب‌های دوزبانه',
+  title: { absolute: 'بوکزی | زیست‌بومِ کتاب‌های دوزبانه' },
   description:
     'بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. کتاب‌های انگلیسی را با ترجمه موازی فارسی، دیکشنری در لحظه، واژگان‌ساز و هوش مصنوعی بخوانید.',
   keywords: [
@@ -205,13 +205,17 @@ export default async function HomePage() {
         bookEdition: 'Bilingual',
         bookFormat: 'https://schema.org/EBook',
         genre: b.genres,
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: b.rating,
-          bestRating: 5,
-          worstRating: 1,
-          ratingCount: b.reviewCount,
-        },
+        ...(b.reviewCount > 0 && b.rating >= 1
+          ? {
+              aggregateRating: {
+                '@type': 'AggregateRating',
+                ratingValue: b.rating,
+                bestRating: 5,
+                worstRating: 1,
+                ratingCount: b.reviewCount,
+              },
+            }
+          : {}),
         offers: {
           '@type': 'Offer',
           price: '0',

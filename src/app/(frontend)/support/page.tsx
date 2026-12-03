@@ -4,7 +4,7 @@ import { Mail, MessageCircle, Clock, Shield } from 'lucide-react'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'پشتیبانی — بوکزی',
+  title: 'پشتیبانی',
   description:
     'سوال، پیشنهاد یا گزارش مشکل خود را برای ما بفرستید. تیم پشتیبانی بوکزی معمولاً ظرف ۲۴ ساعت پاسخ می‌دهد.',
   keywords: [

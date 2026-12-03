@@ -11,7 +11,7 @@ import {
 } from '@/components/legal/legal-page-shell'
 
 export const metadata: Metadata = {
-  title: 'قوانین و شرایط استفاده — بوکزی',
+  title: 'قوانین و شرایط استفاده',
   description:
     'شرایط استفاده از پلتفرم بوکزی، شامل حساب کاربری، ویژگی‌های هوش مصنوعی، محتوای تولیدشده توسط کاربران، کتاب‌های مالکیت عمومی و محدودیت مسئولیت.',
   keywords: [

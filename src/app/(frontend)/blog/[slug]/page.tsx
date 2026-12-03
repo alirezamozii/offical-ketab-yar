@@ -24,6 +24,7 @@
  *   • Tags as gold chips.
  */
 
+import { cache } from 'react'
 import ReactMarkdown from 'react-markdown'
 import type { Metadata } from 'next'
 import Image from 'next/image'
@@ -42,8 +43,8 @@ import {
 
 import { db } from '@/lib/db'
 import { SITE } from '@/lib/site'
-import Script from 'next/script'
 import { safeJsonLd } from '@/lib/json-ld'
+import { lexicalToMarkdown } from '@/lib/lexical-to-markdown'
 import { formatPersianDate, toPersianDigits, formatPersianNumber } from '@/lib/typography'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -85,6 +86,33 @@ function authorInitials(name?: string | null, username?: string | null): string 
   return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
+const getBlogPostBySlug = cache(async (slug: string) => {
+  try {
+    return await db.blogPost.findUnique({
+      where: { slug },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        excerpt: true,
+        content: true,
+        coverUrl: true,
+        coverBlurhash: true,
+        tags: true,
+        published: true,
+        publishedAt: true,
+        updatedAt: true,
+        viewCount: true,
+        author: {
+          select: { id: true, name: true, username: true, image: true },
+        },
+      },
+    })
+  } catch {
+    return null
+  }
+})
+
 /**
  * Build the SEO metadata for a blog post. Returns a no-index placeholder
  * when the post is missing / unpublished / future-dated so we never leak
@@ -94,17 +122,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const post = await db.blogPost.findUnique({
-    where: { slug },
-    select: {
-      title: true,
-      excerpt: true,
-      coverUrl: true,
-      published: true,
-      publishedAt: true,
-      author: { select: { name: true, username: true } },
-    },
-  })
+  const post = await getBlogPostBySlug(slug)
 
   if (
     !post ||
@@ -127,7 +145,7 @@ export async function generateMetadata({
   const authorName = post.author.name || post.author.username || 'بوکزی'
 
   return {
-    title: `${post.title} | بلاگ بوکزی`,
+    title: `${post.title} — بلاگ`,
     description,
     keywords: [
       post.title,
@@ -196,33 +214,11 @@ export async function generateStaticParams() {
   }
 }
 
-/** Re-render published posts at most once per hour (ISR). */
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
-
 export const dynamic = 'force-dynamic'
 
 export default async function BlogPostPage({ params }: PageProps) {
   const { slug } = await params
-  const post = await db.blogPost.findUnique({
-    where: { slug },
-    select: {
-      id: true,
-      slug: true,
-      title: true,
-      excerpt: true,
-      content: true,
-      coverUrl: true,
-      coverBlurhash: true,
-      tags: true,
-      published: true,
-      publishedAt: true,
-      updatedAt: true,
-      viewCount: true,
-      author: {
-        select: { id: true, name: true, username: true, image: true },
-      },
-    },
-  })
+  const post = await getBlogPostBySlug(slug)
 
   if (
     !post ||
@@ -234,7 +230,8 @@ export default async function BlogPostPage({ params }: PageProps) {
   }
 
   const tags = parseTags(post.tags)
-  const minutes = readingMinutes(post.content)
+  const markdownContent = lexicalToMarkdown(post.content)
+  const minutes = readingMinutes(markdownContent)
   const canonical = `${SITE_URL}/blog/${post.slug}`
   const authorName = post.author.name || post.author.username || 'بوکزی'
 
@@ -242,46 +239,50 @@ export default async function BlogPostPage({ params }: PageProps) {
   // Falls back to most-recent posts if no tag match.
   const relatedPosts = await (async () => {
     if (tags.length === 0) return []
-    const tagMatch = await db.blogPost.findMany({
-      where: {
-        published: true,
-        publishedAt: { lte: new Date() },
-        slug: { not: post.slug },
-        OR: tags.map((t) => ({
-          tags: { contains: t },
-        })),
-      },
-      select: {
-        slug: true,
-        title: true,
-        excerpt: true,
-        tags: true,
-        publishedAt: true,
-        coverUrl: true,
-      },
-      orderBy: { publishedAt: 'desc' },
-      take: 3,
-    })
-    if (tagMatch.length >= 3) return tagMatch
-    // Top up with recent posts if we don't have enough tag matches
-    const extras = await db.blogPost.findMany({
-      where: {
-        published: true,
-        publishedAt: { lte: new Date() },
-        slug: { not: post.slug, notIn: tagMatch.map((p) => p.slug) },
-      },
-      select: {
-        slug: true,
-        title: true,
-        excerpt: true,
-        tags: true,
-        publishedAt: true,
-        coverUrl: true,
-      },
-      orderBy: { publishedAt: 'desc' },
-      take: 3 - tagMatch.length,
-    })
-    return [...tagMatch, ...extras]
+    try {
+      const tagMatch = await db.blogPost.findMany({
+        where: {
+          published: true,
+          publishedAt: { lte: new Date() },
+          slug: { not: post.slug },
+          OR: tags.map((t) => ({
+            tags: { contains: t },
+          })),
+        },
+        select: {
+          slug: true,
+          title: true,
+          excerpt: true,
+          tags: true,
+          publishedAt: true,
+          coverUrl: true,
+        },
+        orderBy: { publishedAt: 'desc' },
+        take: 3,
+      })
+      if (tagMatch.length >= 3) return tagMatch
+      // Top up with recent posts if we don't have enough tag matches
+      const extras = await db.blogPost.findMany({
+        where: {
+          published: true,
+          publishedAt: { lte: new Date() },
+          slug: { not: post.slug, notIn: tagMatch.map((p) => p.slug) },
+        },
+        select: {
+          slug: true,
+          title: true,
+          excerpt: true,
+          tags: true,
+          publishedAt: true,
+          coverUrl: true,
+        },
+        orderBy: { publishedAt: 'desc' },
+        take: 3 - tagMatch.length,
+      })
+      return [...tagMatch, ...extras]
+    } catch {
+      return []
+    }
   })()
 
   // JSON-LD Article schema — XSS-safe via safeJsonLd.
@@ -310,7 +311,7 @@ export default async function BlogPostPage({ params }: PageProps) {
       url: SITE_URL,
       logo: {
         '@type': 'ImageObject',
-        url: `${SITE_URL}/logo.svg`,
+        url: `${SITE_URL}/icons/icon-512.png`,
       },
     },
     ...(tags.length > 0 ? { keywords: tags.join(', ') } : {}),
@@ -318,8 +319,8 @@ export default async function BlogPostPage({ params }: PageProps) {
 
   return (
     <article className="mx-auto max-w-3xl px-4 pb-16 pt-6 sm:px-6">
-      {/* JSON-LD Article schema */}
-      <Script
+      {/* JSON-LD Article schema — rendered server-side in initial HTML */}
+      <script
         id="blog-article-ld"
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(articleLd) }}
@@ -451,7 +452,7 @@ export default async function BlogPostPage({ params }: PageProps) {
           prose-img:rounded-xl prose-img:ring-1 prose-img:ring-border/60
           prose-hr:border-gold-500/20"
       >
-        <ReactMarkdown>{post.content || ''}</ReactMarkdown>
+        <ReactMarkdown>{markdownContent}</ReactMarkdown>
       </div>
 
       {/* Related posts — up to 3, matched by tag */}

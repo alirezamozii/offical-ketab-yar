@@ -11,7 +11,7 @@ const AchievementsGalleryClient = dynamic(
 )
 
 export const metadata: Metadata = {
-  title: 'دستاوردها | بوکزی',
+  title: 'دستاوردها',
   description:
     'گالری دستاوردهای بوکزی — نشان‌های باز شده، پیشرفت، سطح کمیابی و جشن دستاوردها را اینجا ببینید.',
   alternates: { canonical: `${SITE.url}/achievements` },

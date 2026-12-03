@@ -49,13 +49,10 @@ interface XPGainResponse extends XPStatsResponse {
 //     the old 'user' collapse).
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Determine whether the user already read today (server-side check). */
-async function isReadToday(owner: { userId: string | null; guestId: string | null }): Promise<boolean> {
-  const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! }
-  const row = await db.userStats.findUnique({ where })
-  if (!row?.lastReadAt) return false
-  const now = new Date()
-  const last = new Date(row.lastReadAt)
+/** Determine whether the lastReadAt timestamp falls on today's local date. */
+function isSameLocalDay(lastReadAt: Date | null, now = new Date()): boolean {
+  if (!lastReadAt) return false
+  const last = new Date(lastReadAt)
   return (
     now.getFullYear() === last.getFullYear() &&
     now.getMonth() === last.getMonth() &&
@@ -152,7 +149,7 @@ export async function GET(req: NextRequest) {
     booksCompleted: row.booksCompleted,
     streakDays: row.streakDays,
   }
-  return NextResponse.json(payload)
+  return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
 export async function POST(req: NextRequest) {
@@ -239,24 +236,31 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // For vocab game XP, we don't touch reading streak/pages — just add XP.
+  // For vocab game XP, we don't touch reading streak/pages — just add XP atomically.
   if (vocabGameXP > 0 && pagesRead <= 0 && !completedBook) {
     const newTotalXP = existing.totalXP + vocabGameXP
     const newLevel = calculateLevel(newTotalXP)
-    const leveledUp = newLevel > existing.level
     let updated = {
       ...existing,
       totalXP: newTotalXP,
       level: newLevel,
     }
     try {
-      updated = await db.userStats.update({
-        where: statsWhere(owner),
-        data: { totalXP: newTotalXP, level: newLevel },
+      updated = await db.$transaction(async (tx) => {
+        const current = await tx.userStats.update({
+          where: statsWhere(owner),
+          data: { totalXP: { increment: vocabGameXP } },
+        })
+        const computedLevel = calculateLevel(current.totalXP)
+        if (computedLevel !== current.level) {
+          return tx.userStats.update({
+            where: statsWhere(owner),
+            data: { level: computedLevel },
+          })
+        }
+        return current
       })
     } catch (err) {
-      // DB write failed (likely read-only). Use the in-memory computed row so
-      // the response still reflects the user's vocab-game XP gain (status 200).
       console.error('[/api/xp POST] userStats.update(vocabXP) failed:', err)
     }
     const progress = xpProgressToNextLevel(updated.totalXP)
@@ -278,18 +282,19 @@ export async function POST(req: NextRequest) {
         totalXP: vocabGameXP,
         bonusMultiplier: 0,
       },
-      newLevel,
-      leveledUp,
+      newLevel: progress.currentLevel,
+      leveledUp: progress.currentLevel > existing.level,
     }
-    return NextResponse.json(payload)
+    return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } })
   }
 
-  const alreadyToday = await isReadToday(owner)
+  const now = new Date()
+  const alreadyToday = isSameLocalDay(existing.lastReadAt, now)
   const isFirstReadToday = !alreadyToday
   const nextStreak = nextStreakDays(
     existing.streakDays,
     existing.lastReadAt,
-    new Date(),
+    now,
   )
 
   const gained = calculateReadingXP({
@@ -301,34 +306,40 @@ export async function POST(req: NextRequest) {
     isFirstReadToday,
   })
 
-  const newTotalXP = existing.totalXP + gained.totalXP
-  const newLevel = calculateLevel(newTotalXP)
-  const leveledUp = newLevel > existing.level
+  const fallbackTotalXP = existing.totalXP + gained.totalXP
+  const fallbackLevel = calculateLevel(fallbackTotalXP)
 
   let updated = {
     ...existing,
-    totalXP: newTotalXP,
-    level: newLevel,
+    totalXP: fallbackTotalXP,
+    level: fallbackLevel,
     pagesRead: existing.pagesRead + pagesRead,
     booksCompleted: existing.booksCompleted + (completedBook ? 1 : 0),
     streakDays: nextStreak,
-    lastReadAt: new Date() as Date | null,
+    lastReadAt: now as Date | null,
   }
   try {
-    updated = await db.userStats.update({
-      where: statsWhere(owner),
-      data: {
-        totalXP: newTotalXP,
-        level: newLevel,
-        pagesRead: existing.pagesRead + pagesRead,
-        booksCompleted: existing.booksCompleted + (completedBook ? 1 : 0),
-        streakDays: nextStreak,
-        lastReadAt: new Date(),
-      },
+    updated = await db.$transaction(async (tx) => {
+      const current = await tx.userStats.update({
+        where: statsWhere(owner),
+        data: {
+          totalXP: { increment: gained.totalXP },
+          pagesRead: { increment: pagesRead },
+          ...(completedBook ? { booksCompleted: { increment: 1 } } : {}),
+          streakDays: nextStreak,
+          lastReadAt: now,
+        },
+      })
+      const computedLevel = calculateLevel(current.totalXP)
+      if (computedLevel !== current.level) {
+        return tx.userStats.update({
+          where: statsWhere(owner),
+          data: { level: computedLevel },
+        })
+      }
+      return current
     })
   } catch (err) {
-    // DB write failed (likely read-only). Use the in-memory computed row so
-    // the response still reflects the user's XP gain (status 200).
     console.error('[/api/xp POST] userStats.update(readingXP) failed:', err)
   }
 
@@ -343,9 +354,9 @@ export async function POST(req: NextRequest) {
     booksCompleted: updated.booksCompleted,
     streakDays: updated.streakDays,
     gained,
-    newLevel,
-    leveledUp,
+    newLevel: progress.currentLevel,
+    leveledUp: progress.currentLevel > existing.level,
   }
 
-  return NextResponse.json(payload)
+  return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } })
 }

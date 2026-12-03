@@ -1,8 +1,9 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Gamepad2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toPersianDigits } from '@/lib/typography'
 import { useVocabGame } from '@/hooks/reader/use-vocab-game'
 import { GameEmpty, GameLoading } from '@/components/vocabulary/game-states'
 import { GameHud } from '@/components/vocabulary/game-hud'
@@ -46,6 +47,7 @@ function buildQuestions(words: VocabWord[]): Question[] {
 }
 
 export function VocabGameClient() {
+  const reduceMotion = useReducedMotion()
   const game = useVocabGame<Question>({
     questionsPerGame: QUESTIONS_PER_GAME,
     secondsPerQuestion: SECONDS_PER_QUESTION,
@@ -85,21 +87,24 @@ export function VocabGameClient() {
     return (
       <GameResult
         title="بازی تمام شد!"
-        subtitle={`${game.questions.length} سوال پاسخ داده شد`}
+        subtitle={`${toPersianDigits(game.questions.length)} سوال پاسخ داده شد`}
         stats={[
-          { label: 'امتیاز', value: `${game.score}/${game.questions.length}` },
-          { label: 'دقت', value: `${accuracy}٪` },
+          {
+            label: 'امتیاز',
+            value: `${toPersianDigits(game.score)}/${toPersianDigits(game.questions.length)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(accuracy)}٪` },
           {
             label: 'XP',
-            value: `+${game.totalXP}`,
+            value: `+${toPersianDigits(game.totalXP)}`,
             highlight: 'gold',
           },
-          { label: 'best streak', value: String(game.bestStreak) },
+          { label: 'بهترین زنجیره', value: toPersianDigits(game.bestStreak) },
         ]}
         bestMultiplier={game.bestMultiplier}
         learnedContent={
           game.learnedCount > 0 ? (
-            <>{game.learnedCount} واژه به سطح «یاد گرفته شد» رسید!</>
+            <>{toPersianDigits(game.learnedCount)} واژه به سطح «یاد گرفته شد» رسید!</>
           ) : undefined
         }
         onPlayAgain={game.startGame}
@@ -115,10 +120,10 @@ export function VocabGameClient() {
         title="بازی واژگان"
         description="معنی هر کلمه را سریع انتخاب کن — هر پاسخ درست XP می‌آورد و با ترکیب پشت سر هم، ضریب امتیاز بالا می‌رود!"
         stats={[
-          { value: String(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
+          { value: toPersianDigits(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
           { value: '۳', label: 'جان', color: 'red' },
           {
-            value: `+${XP_PER_CORRECT}`,
+            value: `+${toPersianDigits(XP_PER_CORRECT)}`,
             label: 'XP هر درست',
             color: 'emerald',
           },
@@ -156,10 +161,10 @@ export function VocabGameClient() {
       <AnimatePresence mode="wait">
         <motion.div
           key={game.qIndex}
-          initial={{ opacity: 0, y: 16 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -16 }}
-          transition={{ duration: 0.25 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}
+          transition={{ duration: reduceMotion ? 0 : 0.25 }}
         >
           {/* Word */}
           <div className="mb-6 rounded-2xl border-2 border-border/60 bg-card p-8 text-center shadow-sm">
@@ -179,8 +184,9 @@ export function VocabGameClient() {
               return (
                 <motion.button
                   key={i}
-                  whileHover={!showState ? { scale: 1.02 } : {}}
-                  whileTap={!showState ? { scale: 0.98 } : {}}
+                  type="button"
+                  whileHover={!showState && !reduceMotion ? { scale: 1.02 } : undefined}
+                  whileTap={!showState && !reduceMotion ? { scale: 0.98 } : undefined}
                   onClick={() => game.answer(opt)}
                   disabled={showState}
                   className={cn(
@@ -211,9 +217,9 @@ export function VocabGameClient() {
       <AnimatePresence>
         {game.feedback !== 'none' && (
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0 }}
             className={cn(
               'mt-5 rounded-xl p-3 text-center font-bold',
               game.feedback === 'correct'
@@ -222,10 +228,12 @@ export function VocabGameClient() {
             )}
           >
             {game.feedback === 'correct'
-              ? `✓ درست! +${Math.round(
-                  (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) *
-                    game.multiplier,
-                )} XP${game.multiplier > 1 ? ` (×${game.multiplier})` : ''}`
+              ? `✓ درست! +${toPersianDigits(
+                  Math.round(
+                    (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) *
+                      game.multiplier,
+                  ),
+                )} XP${game.multiplier > 1 ? ` (×${toPersianDigits(game.multiplier)})` : ''}`
               : '✗ نادرست'}
           </motion.div>
         )}

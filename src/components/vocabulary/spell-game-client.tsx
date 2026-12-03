@@ -2,10 +2,11 @@
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Eye, EyeOff, Sparkles, Volume2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { toPersianDigits } from '@/lib/typography';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { useVocabGame } from '@/hooks/reader/use-vocab-game';
 import { GameEmpty, GameLoading } from '@/components/vocabulary/game-states';
@@ -36,7 +37,28 @@ function buildQuestions(words: VocabWord[]): Question[] {
 export function SpellGameClient() {
   const [showHint, setShowHint] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
+  const reduceMotion = useReducedMotion();
   const tts = useTTSOrStandalone();
+
+  function scheduleFocus() {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null;
+      inputRef.current?.focus();
+    }, 300);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   function speak(text: string) {
     if (!text) return;
@@ -59,11 +81,11 @@ export function SpellGameClient() {
     gameMode: 'spell',
     onStart: () => {
       setShowHint(false);
-      setTimeout(() => inputRef.current?.focus(), 300);
+      scheduleFocus();
     },
     onAdvance: () => {
       setShowHint(false);
-      setTimeout(() => inputRef.current?.focus(), 300);
+      scheduleFocus();
     },
     onWrong: (q) => {
       // Play the correct word on reveal.
@@ -92,21 +114,24 @@ export function SpellGameClient() {
     return (
       <GameResult
         title="بازی تمام شد!"
-        subtitle={`${game.questions.length} سوال پاسخ داده شد`}
+        subtitle={`${toPersianDigits(game.questions.length)} سوال پاسخ داده شد`}
         stats={[
-          { label: 'امتیاز', value: `${game.score}/${game.questions.length}` },
-          { label: 'دقت', value: `${accuracy}٪` },
-          { label: 'XP', value: `+${game.totalXP}`, highlight: 'gold' },
+          {
+            label: 'امتیاز',
+            value: `${toPersianDigits(game.score)}/${toPersianDigits(game.questions.length)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(accuracy)}٪` },
+          { label: 'XP', value: `+${toPersianDigits(game.totalXP)}`, highlight: 'gold' },
           {
             label: 'یاد گرفته',
-            value: String(game.learnedCount),
+            value: toPersianDigits(game.learnedCount),
             highlight: 'emerald',
           },
         ]}
         bestMultiplier={game.bestMultiplier}
         learnedContent={
           game.learnedCount > 0 ? (
-            <>{game.learnedCount} واژه به سطح «یاد گرفته شد» رسید!</>
+            <>{toPersianDigits(game.learnedCount)} واژه به سطح «یاد گرفته شد» رسید!</>
           ) : undefined
         }
         onPlayAgain={game.startGame}
@@ -122,10 +147,10 @@ export function SpellGameClient() {
         title="بازی هجی‌کردن"
         description="معنی فارسی را ببین، املای درست انگلیسی را تایپ کن!"
         stats={[
-          { value: String(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
+          { value: toPersianDigits(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
           { value: '۳', label: 'جان', color: 'red' },
           {
-            value: `+${XP_PER_CORRECT}`,
+            value: `+${toPersianDigits(XP_PER_CORRECT)}`,
             label: 'XP هر درست',
             color: 'emerald',
           },
@@ -162,10 +187,10 @@ export function SpellGameClient() {
       <AnimatePresence mode="wait">
         <motion.div
           key={game.qIndex}
-          initial={{ opacity: 0, y: 16 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -16 }}
-          transition={{ duration: 0.25 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}
+          transition={{ duration: reduceMotion ? 0 : 0.25 }}
         >
           {/* Translation prompt */}
           <div className="mb-6 rounded-2xl border-2 border-border/60 bg-card p-8 text-center shadow-sm">
@@ -176,6 +201,7 @@ export function SpellGameClient() {
               {q.word.translation}
             </h2>
             <button
+              type="button"
               onClick={() => setShowHint((v) => !v)}
               className="mt-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
             >
@@ -226,7 +252,7 @@ export function SpellGameClient() {
           {/* Feedback / reveal */}
           {showAnswer && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className={cn(
                 'mt-4 rounded-xl p-4 text-center',
@@ -237,9 +263,11 @@ export function SpellGameClient() {
             >
               <p className="flex items-center justify-center gap-2 font-bold">
                 {game.feedback === 'correct' ? (
-                  `✓ آفرین! +${Math.round(
-                    (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier,
-                  )} XP${game.multiplier > 1 ? ` (×${game.multiplier})` : ''}`
+                  `✓ آفرین! +${toPersianDigits(
+                    Math.round(
+                      (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier,
+                    ),
+                  )} XP${game.multiplier > 1 ? ` (×${toPersianDigits(game.multiplier)})` : ''}`
                 ) : (
                   <>
                     <Volume2 className="h-4 w-4" />

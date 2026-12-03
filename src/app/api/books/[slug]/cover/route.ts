@@ -59,39 +59,26 @@ export async function GET(
         },
       })
     } catch {
-      const { getBookBySlug } = await import('@/lib/data')
-      const fallback = await getBookBySlug(slug)
-      if (fallback) {
-        book = {
-          slug: fallback.slug,
-          coverFrom: fallback.coverFrom,
-          coverTo: fallback.coverTo,
-          coverAccent: fallback.coverAccent,
-          coverImage: fallback.coverImage,
-          coverImageUrl: fallback.coverImageUrl,
-          coverBlurhash: fallback.coverBlurhash,
-        }
-      }
+      book = null
     }
 
     if (!book) {
       const { getBookBySlug } = await import('@/lib/data')
       const fallback = await getBookBySlug(slug)
-      if (fallback) {
-        book = {
-          slug: fallback.slug,
-          coverFrom: fallback.coverFrom,
-          coverTo: fallback.coverTo,
-          coverAccent: fallback.coverAccent,
-          coverImage: fallback.coverImage,
-          coverImageUrl: fallback.coverImageUrl,
-          coverBlurhash: fallback.coverBlurhash,
-        }
-      } else {
+      if (!fallback) {
         return NextResponse.json(
           { error: 'کتاب مورد نظر یافت نشد.' },
           { status: 404 },
         )
+      }
+      book = {
+        slug: fallback.slug,
+        coverFrom: fallback.coverFrom,
+        coverTo: fallback.coverTo,
+        coverAccent: fallback.coverAccent,
+        coverImage: fallback.coverImage,
+        coverImageUrl: fallback.coverImageUrl,
+        coverBlurhash: fallback.coverBlurhash,
       }
     }
 
@@ -123,6 +110,12 @@ export async function POST(
 
   try {
     const { slug } = await params
+    if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
+      return NextResponse.json(
+        { error: 'شناسه کتاب نامعتبر است.' },
+        { status: 400 },
+      )
+    }
 
     // 1. Verify the book exists.
     const book = await db.book.findUnique({ where: { slug }, select: { id: true } })
@@ -168,9 +161,13 @@ export async function POST(
       COVERS_DIR,
     )
 
-    // 6. Ensure the covers directory exists, then write the WebP file.
+    // 6. Ensure the covers directory exists, then write the WebP file safely inside COVERS_DIR.
     await mkdir(COVERS_DIR, { recursive: true })
-    const outputPath = path.join(COVERS_DIR, `${slug}.webp`)
+    const safeFilename = `${path.basename(slug)}.webp`
+    const outputPath = path.resolve(COVERS_DIR, safeFilename)
+    if (!outputPath.startsWith(path.resolve(COVERS_DIR) + path.sep)) {
+      return NextResponse.json({ error: 'شناسه کتاب نامعتبر است.' }, { status: 400 })
+    }
     await writeFile(outputPath, imageBuffer)
 
     // 7. Update the book in the database with the extracted colors +

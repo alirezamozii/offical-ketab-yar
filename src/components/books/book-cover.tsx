@@ -108,6 +108,7 @@ export function BookCover({
             alt=""
             aria-hidden
             fill
+            referrerPolicy="no-referrer"
             sizes="(min-width: 1024px) 240px, (min-width: 640px) 180px, 140px"
             className={cn(
               'pointer-events-none absolute inset-0 h-full w-full animate-fade-in object-cover',

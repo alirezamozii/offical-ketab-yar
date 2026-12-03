@@ -120,7 +120,10 @@ export function recordReadingDay(opts: {
   const idx = history.findIndex((d) => d.date === opts.date)
   const existing: ReadingHistoryDay =
     idx >= 0
-      ? history[idx]
+      ? {
+          ...history[idx],
+          byHour: Array.from({ length: 24 }, (_, h) => Number(history[idx].byHour?.[h]) || 0),
+        }
       : { date: opts.date, pages: 0, seconds: 0, byHour: emptyByHour() }
   existing.pages += Math.max(0, opts.pagesDelta ?? 0)
   existing.seconds += Math.max(0, opts.secondsDelta ?? 0)
@@ -263,12 +266,9 @@ export { toISODate, DAY_MS }
 
 /** Build a short Persian weekday label for the chart axis. */
 export function weekdayShortLabel(d: Date): string {
-  // Persian weekday initials — Sat, Sun, Mon, Tue, Wed, Thu, Fri.
-  // JS getDay: 0=Sun..6=Sat. Reorder so Saturday is index 0.
+  // JS getDay: 0=Sun ('ی') .. 6=Sat ('ش').
   const map = ['ی', 'د', 'س', 'چ', 'پ', 'ج', 'ش']
-  // Shift so Sat=0, Sun=1, ... Fri=6.
-  const idx = (d.getDay() + 1) % 7
-  return map[idx]
+  return map[d.getDay()]
 }
 
 /**

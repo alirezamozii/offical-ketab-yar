@@ -1082,6 +1082,13 @@
   .animate-float { animation: none !important; }
   .animate-pulse-slow { animation: none !important; }
   .animate-bounce-soft { animation: none !important; }
+  .animate-page-fade { animation: none !important; }
+  .animate-heart-pop { animation: none !important; }
+  .animate-crown-float { animation: none !important; }
+  .testimonial-enter { animation: none !important; }
+  .animate-badge-pop { animation: none !important; }
+  .animate-pulse-subtle { animation: none !important; }
+  .reader-search-hit-flash { animation: none !important; }
   .text-glow-gold { text-shadow: none !important; }
   .drop-glow-gold { filter: none !important; }
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { postXP } from '@/lib/xp-events'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { syncReadingHistory } from '@/lib/goals'
+import { toPersianDigits } from '@/lib/typography'
 
 /**
  * A single reading session summary, appended to the session-history list
@@ -28,17 +29,18 @@ const XP_FLUSH_INTERVAL_SECONDS = 60
 /** XP awarded per flush (≈ XP for ~6 pages, conservative). */
 const XP_PER_FLUSH = 6
 
-function toFa(n: number | string): string {
-  return String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
-}
-
 export function formatSessionTime(s: number): string {
-  if (s < 60) return `۰:${String(s).padStart(2, '0')}`
-  const m = Math.floor(s / 60)
-  const sec = s % 60
-  if (m < 60) return `${toFa(m)}:${String(toFa(sec)).padStart(2, '۰')}`
+  const safeSeconds = Number.isFinite(s) && s > 0 ? Math.floor(s) : 0
+  if (safeSeconds < 60) {
+    return `${toPersianDigits(0)}:${toPersianDigits(safeSeconds).padStart(2, '۰')}`
+  }
+  const m = Math.floor(safeSeconds / 60)
+  const sec = safeSeconds % 60
+  if (m < 60) {
+    return `${toPersianDigits(m)}:${toPersianDigits(sec).padStart(2, '۰')}`
+  }
   const h = Math.floor(m / 60)
-  return `${toFa(h)}:${String(toFa(m % 60)).padStart(2, '۰')}:${String(toFa(sec)).padStart(2, '۰')}`
+  return `${toPersianDigits(h)}:${toPersianDigits(m % 60).padStart(2, '۰')}:${toPersianDigits(sec).padStart(2, '۰')}`
 }
 
 /**
@@ -177,7 +179,7 @@ export function useReadingSessionTimer(
         if (!xpFlushInFlightRef.current) {
           xpFlushInFlightRef.current = true
           // Time-based XP — pass pagesRead:0 so we don't double-count page XP.
-          postXP({ pagesRead: 0 })
+          postXP({ pagesRead: 0, vocabGameXP: XP_PER_FLUSH })
             .catch(() => {})
             .finally(() => {
               xpFlushInFlightRef.current = false

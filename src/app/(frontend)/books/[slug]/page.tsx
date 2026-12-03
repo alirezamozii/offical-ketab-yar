@@ -222,6 +222,10 @@ export default async function BookDetailPage({ params }: PageProps) {
     },
   }))
 
+  const bookImage =
+    book.coverImageUrl ||
+    `${SITE_URL}/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`
+
   const bookLd = {
     '@context': 'https://schema.org',
     '@type': 'Book',
@@ -234,20 +238,24 @@ export default async function BookDetailPage({ params }: PageProps) {
     url: canonical,
     author: {
       '@type': 'Person',
-      '@id': `${SITE_URL}/authors/${encodeURIComponent(book.author)}#author`,
+      '@id': `${SITE_URL}/authors/${book.authorSlug || encodeURIComponent(book.author)}#author`,
       name: book.author,
     },
     genre: book.genres,
     datePublished: `${book.publishedYear}-01-01`,
     numberOfPages: book.pageCount,
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: Number(avg.toFixed(2)),
-      bestRating: 5,
-      worstRating: 1,
-      ratingCount: Math.max(book.reviewCount, book.reviews.length),
-      reviewCount: book.reviews.length,
-    },
+    ...(totalReviews > 0 && avg >= 1
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: Number(avg.toFixed(2)),
+            bestRating: 5,
+            worstRating: 1,
+            ratingCount: totalReviews,
+            reviewCount: book.reviews.length,
+          },
+        }
+      : {}),
     ...(reviewsLd.length > 0 ? { review: reviewsLd } : {}),
     offers: {
       '@type': 'Offer',
@@ -257,7 +265,7 @@ export default async function BookDetailPage({ params }: PageProps) {
       url: canonical,
     },
     publisher: { '@id': `${SITE_URL}/#organization` },
-    thumbnailUrl: `${SITE_URL}/logo.svg`,
+    thumbnailUrl: bookImage,
     isAccessibleForFree: true,
     teaches: 'English language',
     educationalLevel: book.level,
@@ -284,7 +292,7 @@ export default async function BookDetailPage({ params }: PageProps) {
     },
     about: { '@id': `${canonical}#book` },
     articleSection: book.genres,
-    image: `${SITE_URL}/logo.svg`,
+    image: bookImage,
   }
 
   // --- Structured data: BreadcrumbList --------------------------------------
@@ -471,7 +479,16 @@ export default async function BookDetailPage({ params }: PageProps) {
                 >
                   {book.title}
                 </h1>
-                <p className="text-lg text-muted-foreground">{book.author}</p>
+                {book.authorSlug ? (
+                  <Link
+                    href={`/authors/${book.authorSlug}`}
+                    className="inline-block text-lg text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
+                  >
+                    {book.author}
+                  </Link>
+                ) : (
+                  <p className="text-lg text-muted-foreground">{book.author}</p>
+                )}
               </div>
 
               {/* Stats */}

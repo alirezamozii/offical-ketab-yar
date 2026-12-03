@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useRef, useMemo } from 'react'
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import {
   Bold,
   Italic,
@@ -18,14 +18,14 @@ import {
   Maximize2,
   Minimize2,
   X,
-  Languages,
   BookOpen,
   ExternalLink,
+  AlertTriangle,
 } from 'lucide-react'
 import { slugify } from '@/lib/utils'
 import { alignBilingualSentences } from '@/lib/reader/sentence-aligner'
 
-export interface BookChapterItem {
+interface BookChapterItem {
   title: string
   titleFa?: string
   slug?: string
@@ -33,7 +33,7 @@ export interface BookChapterItem {
   startPage?: number
 }
 
-export interface BookPageItem {
+interface BookPageItem {
   pageNumber: number
   english: string
   farsi: string
@@ -81,9 +81,42 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
   const [bulkFa, setBulkFa] = useState('')
   const [splitWords, setSplitWords] = useState(250)
 
-  // Textarea refs
+  // Inline notice, confirm & vocab tag dialogs (replaces window.alert/confirm/prompt)
+  const [editorNotice, setEditorNotice] = useState<string | null>(null)
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string
+    message: string
+    confirmLabel: string
+    onConfirm: () => void
+  } | null>(null)
+  const [vocabModal, setVocabModal] = useState<{
+    word: string
+    meaning: string
+    start: number
+    end: number
+  } | null>(null)
+
+  // Textarea refs & timers
   const enRef = useRef<HTMLTextAreaElement>(null)
   const faRef = useRef<HTMLTextAreaElement>(null)
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showNotice = useCallback((message: string) => {
+    setEditorNotice(message)
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = setTimeout(() => {
+      setEditorNotice(null)
+      noticeTimerRef.current = null
+    }, 3500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current)
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    }
+  }, [])
 
   const safeIdx = Math.min(Math.max(0, activePageIdx), Math.max(0, pages.length - 1))
   const currentPage = pages[safeIdx] || { pageNumber: 1, english: '', farsi: '', type: 'text' }
@@ -129,9 +162,13 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
     const nextVal = currentVal.substring(0, start) + prefix + selected + suffix + currentVal.substring(end)
     handleUpdatePage(fieldName, nextVal)
 
-    setTimeout(() => {
-      ref.focus()
-      ref.setSelectionRange(start + prefix.length, start + prefix.length + (selected.length || 0))
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current)
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null
+      const activeRef = target === 'en' ? enRef.current : faRef.current
+      if (!activeRef) return
+      activeRef.focus()
+      activeRef.setSelectionRange(start + prefix.length, start + prefix.length + (selected.length || 0))
     }, 40)
   }
 
@@ -141,14 +178,29 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
     if (!ref) return
     const start = ref.selectionStart
     const end = ref.selectionEnd
-    const selected = currentPage.english.substring(start, end).trim()
-    const word = selected || prompt('کلمه انگلیسی مورد نظر:')
-    if (!word) return
-    const meaning = prompt(`معنی فارسی "${word}":`) || ''
-    const tag = `[${word}]{meaning: "${meaning}"}`
-    const val = currentPage.english
-    const nextVal = val.substring(0, start) + tag + val.substring(end)
+    const selected = (currentPage.english || '').substring(start, end).trim()
+    setVocabModal({
+      word: selected,
+      meaning: '',
+      start,
+      end,
+    })
+  }
+
+  const handleConfirmVocab = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!vocabModal) return
+    const cleanWord = vocabModal.word.trim()
+    if (!cleanWord) {
+      showNotice('لطفاً کلمه انگلیسی مورد نظر را وارد کنید.')
+      return
+    }
+    const cleanMeaning = vocabModal.meaning.trim().replace(/"/g, '\\"')
+    const tag = `[${cleanWord}]{meaning: "${cleanMeaning}"}`
+    const val = currentPage.english || ''
+    const nextVal = val.substring(0, vocabModal.start) + tag + val.substring(vocabModal.end)
     handleUpdatePage('english', nextVal)
+    setVocabModal(null)
   }
 
   // Page Break at cursor
@@ -156,28 +208,35 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
     const ref = enRef.current
     if (!ref) return
     const cursor = ref.selectionStart
-    const beforeText = currentPage.english.substring(0, cursor).trim()
-    const afterText = currentPage.english.substring(cursor).trim()
+    const fullText = currentPage.english || ''
+    const beforeText = fullText.substring(0, cursor).trim()
+    const afterText = fullText.substring(cursor).trim()
 
     if (!afterText) {
       handleAddPage()
       return
     }
 
-    if (confirm('آیا مایلید ادامه متن به یک صفحه جدید منتقل شود؟')) {
-      const updatedPages = [...pages]
-      updatedPages[safeIdx] = { ...currentPage, english: beforeText }
-      const newPage: BookPageItem = {
-        pageNumber: safeIdx + 2,
-        english: afterText,
-        farsi: '',
-        type: 'text',
-      }
-      updatedPages.splice(safeIdx + 1, 0, newPage)
-      const reindexed = updatedPages.map((p, idx) => ({ ...p, pageNumber: idx + 1 }))
-      onPagesChange(reindexed)
-      setActivePageIdx(safeIdx + 1)
-    }
+    setConfirmDialog({
+      title: 'برش صفحه در نقطه مکان‌نما',
+      message: 'آیا مایلید ادامه متن پس از مکان‌نما به یک صفحه جدید منتقل شود؟',
+      confirmLabel: 'بله، انتقال به صفحه جدید',
+      onConfirm: () => {
+        const updatedPages = [...pages]
+        updatedPages[safeIdx] = { ...currentPage, english: beforeText }
+        const newPage: BookPageItem = {
+          pageNumber: safeIdx + 2,
+          english: afterText,
+          farsi: '',
+          type: 'text',
+        }
+        updatedPages.splice(safeIdx + 1, 0, newPage)
+        const reindexed = updatedPages.map((p, idx) => ({ ...p, pageNumber: idx + 1 }))
+        onPagesChange(reindexed)
+        setActivePageIdx(safeIdx + 1)
+        setConfirmDialog(null)
+      },
+    })
   }
 
   // Add Page
@@ -195,15 +254,21 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
   // Delete Page
   const handleDeletePage = () => {
     if (pages.length <= 1) {
-      alert('کتاب باید حداقل دارای ۱ صفحه باشد.')
+      showNotice('کتاب باید حداقل دارای ۱ صفحه باشد.')
       return
     }
-    if (confirm(`حذف صفحه ${safeIdx + 1}؟`)) {
-      const filtered = pages.filter((_, idx) => idx !== safeIdx)
-      const reindexed = filtered.map((p, idx) => ({ ...p, pageNumber: idx + 1 }))
-      onPagesChange(reindexed)
-      setActivePageIdx(Math.max(0, safeIdx - 1))
-    }
+    setConfirmDialog({
+      title: `حذف صفحه ${safeIdx + 1}`,
+      message: `آیا از حذف صفحه ${safeIdx + 1} اطمینان دارید؟ متن انگلیسی و فارسی این صفحه حذف خواهد شد.`,
+      confirmLabel: 'بله، حذف صفحه',
+      onConfirm: () => {
+        const filtered = pages.filter((_, idx) => idx !== safeIdx)
+        const reindexed = filtered.map((p, idx) => ({ ...p, pageNumber: idx + 1 }))
+        onPagesChange(reindexed)
+        setActivePageIdx(Math.max(0, safeIdx - 1))
+        setConfirmDialog(null)
+      },
+    })
   }
 
   // Update Chapter Inline
@@ -219,12 +284,14 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
       onChaptersChange([newCh])
       return
     }
-    const updated = chapters.map((ch) => {
-      if (ch.slug === currentChapter.slug || ch.order === currentChapter.order) {
+    const targetIdx = chapters.indexOf(currentChapter)
+    if (targetIdx === -1) return
+    const updated = chapters.map((ch, idx) => {
+      if (idx === targetIdx) {
         return {
           ...ch,
           [field]: val,
-          slug: field === 'title' ? slugify(val) : ch.slug,
+          slug: field === 'title' ? slugify(val) || ch.slug : ch.slug,
         }
       }
       return ch
@@ -248,7 +315,7 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
   // Execute Bulk Split
   const handleExecuteSplit = () => {
     if (!bulkEn.trim()) {
-      alert('لطفاً متن انگلیسی را وارد کنید.')
+      showNotice('لطفاً متن انگلیسی را وارد کنید.')
       return
     }
     const enParas = bulkEn.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
@@ -280,11 +347,17 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
       }
     })
 
-    if (confirm(`تعداد ${generated.length} صفحه تولید خواهد شد. آیا مایلید جایگزین صفحات فعلی شوند؟`)) {
-      onPagesChange(generated)
-      setActivePageIdx(0)
-      setShowSplitterModal(false)
-    }
+    setConfirmDialog({
+      title: 'تایید جایگزینی صفحات',
+      message: `تعداد ${generated.length} صفحه تولید خواهد شد. آیا مایلید جایگزین صفحات فعلی شوند؟`,
+      confirmLabel: 'تایید و جایگزینی',
+      onConfirm: () => {
+        onPagesChange(generated)
+        setActivePageIdx(0)
+        setShowSplitterModal(false)
+        setConfirmDialog(null)
+      },
+    })
   }
 
   return (
@@ -350,6 +423,20 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
             <span>تقطیع خودکار</span>
           </button>
 
+          {/* Live Reader Link */}
+          {showReaderPreviewLink && bookSlug && (
+            <a
+              href={`/books/read/${bookSlug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="clean-secondary-btn"
+              title="باز کردن کتاب در کتاب‌خوان اصلی"
+            >
+              <ExternalLink size={15} />
+              <span>کتاب‌خوان</span>
+            </a>
+          )}
+
           {/* Save Button */}
           {onSave && (
             <button
@@ -375,6 +462,18 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
           </button>
         </div>
       </div>
+
+      {editorNotice && (
+        <div className="studio-alert-card error-card" role="status">
+          <div className="alert-text-row">
+            <AlertTriangle size={16} className="alert-icon-error shrink-0" />
+            <span>{editorNotice}</span>
+          </div>
+          <button type="button" onClick={() => setEditorNotice(null)} className="alert-close-btn" title="بستن">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 2. SLIM NAVIGATION & TOOLBAR (CHAPTERS, PAGES, TOOLS) */}
@@ -821,6 +920,89 @@ export const WordBookEditor: React.FC<WordBookEditorProps> = ({
                 >
                   <Sparkles size={15} />
                   <span>تقطیع و ساخت صفحات دوزبانه</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 6. VOCABULARY TAG MODAL */}
+      {/* ========================================================= */}
+      {vocabModal && (
+        <div className="clean-preview-modal-backdrop" onClick={() => setVocabModal(null)}>
+          <div className="clean-splitter-modal-box" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="preview-modal-header">
+              <div className="modal-title-row">
+                <Sparkles size={18} className="text-amber-400" />
+                <h4>افزودن تگ لغت آموزشی</h4>
+              </div>
+              <button type="button" className="close-modal-btn" onClick={() => setVocabModal(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmVocab} className="splitter-modal-body">
+              <div className="splitter-grid-col">
+                <label>کلمه انگلیسی:</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={vocabModal.word}
+                  onChange={(e) => setVocabModal((prev) => (prev ? { ...prev, word: e.target.value } : null))}
+                  placeholder="مثال: serendipity"
+                  className="clean-title-input"
+                  autoFocus
+                />
+              </div>
+              <div className="splitter-grid-col">
+                <label>معنی فارسی:</label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={vocabModal.meaning}
+                  onChange={(e) => setVocabModal((prev) => (prev ? { ...prev, meaning: e.target.value } : null))}
+                  placeholder="معنی فارسی کوتاه..."
+                  className="clean-title-input"
+                />
+              </div>
+              <div className="splitter-modal-footer">
+                <button type="button" className="clean-secondary-btn" onClick={() => setVocabModal(null)}>
+                  انصراف
+                </button>
+                <button type="submit" className="clean-save-btn">
+                  <Sparkles size={15} />
+                  <span>درج تگ لغت</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 7. CONFIRMATION DIALOG MODAL */}
+      {/* ========================================================= */}
+      {confirmDialog && (
+        <div className="clean-preview-modal-backdrop" onClick={() => setConfirmDialog(null)}>
+          <div className="clean-splitter-modal-box" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="preview-modal-header">
+              <div className="modal-title-row">
+                <AlertTriangle size={18} className="text-amber-400" />
+                <h4>{confirmDialog.title}</h4>
+              </div>
+              <button type="button" className="close-modal-btn" onClick={() => setConfirmDialog(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="splitter-modal-body">
+              <p className="text-sm text-zinc-300 leading-relaxed">{confirmDialog.message}</p>
+              <div className="splitter-modal-footer">
+                <button type="button" className="clean-secondary-btn" onClick={() => setConfirmDialog(null)}>
+                  انصراف
+                </button>
+                <button type="button" className="clean-save-btn" onClick={confirmDialog.onConfirm}>
+                  <span>{confirmDialog.confirmLabel}</span>
                 </button>
               </div>
             </div>

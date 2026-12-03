@@ -176,6 +176,18 @@ export function useVocabMeta(
     }
   }, [])
 
+  // Map any saved system book categories (with human-readable titles from
+  // ensureBookCategory) so auto-derived book categories prefer the saved label.
+  const savedBookCatsById = useMemo(() => {
+    const map = new Map<string, VocabCategory>()
+    for (const c of store.categories) {
+      if (c.system && c.id.startsWith(SYSTEM_BOOK_PREFIX)) {
+        map.set(c.id, c)
+      }
+    }
+    return map
+  }, [store.categories])
+
   // Auto-derive "from book X" system categories from loaded words.
   const bookCategories: VocabCategory[] = useMemo(() => {
     if (!words || words.length === 0) return []
@@ -185,10 +197,11 @@ export function useVocabMeta(
       const slug = w.bookSlug
       if (!slug || seenSlugs.has(slug)) continue
       seenSlugs.add(slug)
-      cats.push(systemBookCategory(slug, slug))
+      const id = `${SYSTEM_BOOK_PREFIX}${slug}`
+      cats.push(savedBookCatsById.get(id) ?? systemBookCategory(slug, slug))
     }
     return cats
-  }, [words])
+  }, [words, savedBookCatsById])
 
   const userCategories = useMemo(
     () => store.categories.filter((c) => !c.system),
@@ -198,30 +211,12 @@ export function useVocabMeta(
     () => [SYSTEM_FAVORITE, SYSTEM_HARD, ...bookCategories],
     [bookCategories],
   )
-  const existingBookCatIds = useMemo(
-    () =>
-      new Set(
-        store.categories
-          .filter((c) => c.system && c.id.startsWith(SYSTEM_BOOK_PREFIX))
-          .map((c) => c.id),
-      ),
-    [store.categories],
-  )
-  // Merge: prefer user-saved book category titles, but always show a row
-  // for every book slug present in `words`.
-  const filteredCategories = useMemo(
-    () =>
-      store.categories.filter(
-        (c) =>
-          !c.system ||
-          (!existingBookCatIds.has(c.id) &&
-            !bookCategories.some((bc) => bc.id === c.id)),
-      ),
-    [store.categories, bookCategories, existingBookCatIds],
-  )
+  // Merge: systemCategories already include any saved book titles for active
+  // words, so append only user-defined categories (and any non-book custom
+  // system categories not already represented).
   const allCategories: VocabCategory[] = useMemo(
-    () => [...systemCategories, ...filteredCategories],
-    [systemCategories, filteredCategories],
+    () => [...systemCategories, ...userCategories],
+    [systemCategories, userCategories],
   )
 
   const getMeta = useCallback(
@@ -302,15 +297,25 @@ export function useVocabMeta(
 
   const toggleCategory = useCallback(
     (wordId: string, categoryId: string) => {
-      const cur = store.meta[wordId] ?? {}
-      const ids = cur.categoryIds ?? []
-      if (ids.includes(categoryId)) {
-        removeFromCategory(wordId, categoryId)
-      } else {
-        addToCategory(wordId, categoryId)
-      }
+      setStore((prev) => {
+        const cur = prev.meta[wordId] ?? {}
+        const ids = cur.categoryIds ?? []
+        const exists = ids.includes(categoryId)
+        const nextIds = exists
+          ? ids.filter((id) => id !== categoryId)
+          : [...ids, categoryId]
+        const nextMeta: VocabWordMeta = { ...cur }
+        if (nextIds.length > 0) nextMeta.categoryIds = nextIds
+        else delete nextMeta.categoryIds
+        const out: VocabCategoriesStore = {
+          ...prev,
+          meta: { ...prev.meta, [wordId]: nextMeta },
+        }
+        write(out)
+        return out
+      })
     },
-    [store.meta, addToCategory, removeFromCategory],
+    [],
   )
 
   const createCategory = useCallback(

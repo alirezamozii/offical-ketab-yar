@@ -63,10 +63,24 @@ function generateConfetti(count: number): ConfettiPiece[] {
 export function BookCompletionCelebration() {
   const [details, setDetails] = useState<CompletionDetails | null>(null)
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([])
-  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [reduceMotion, setReduceMotion] = useState(false)
   const shownFor = useRef<Set<string>>(new Set())
+  const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setReduceMotion(mq.matches)
+    const onChange = (e: MediaQueryListEvent) => setReduceMotion(e.matches)
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
 
   const dismiss = useCallback(() => {
+    if (autoDismissTimerRef.current) {
+      clearTimeout(autoDismissTimerRef.current)
+      autoDismissTimerRef.current = null
+    }
     setDetails(null)
     setConfetti([])
   }, [])
@@ -81,18 +95,28 @@ export function BookCompletionCelebration() {
       shownFor.current.add(d.bookSlug)
 
       setDetails(d)
-      if (!reduceMotion) {
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      if (!prefersReduced) {
         setConfetti(generateConfetti(60))
       }
 
-      // Auto-dismiss after 8 seconds.
-      const t = setTimeout(dismiss, 8000)
-      return () => clearTimeout(t)
+      if (autoDismissTimerRef.current) {
+        clearTimeout(autoDismissTimerRef.current)
+      }
+      autoDismissTimerRef.current = setTimeout(dismiss, 8000)
     }
 
     window.addEventListener('ky:book-completed', onCompleted)
-    return () => window.removeEventListener('ky:book-completed', onCompleted)
-  }, [reduceMotion, dismiss])
+    return () => {
+      window.removeEventListener('ky:book-completed', onCompleted)
+      if (autoDismissTimerRef.current) {
+        clearTimeout(autoDismissTimerRef.current)
+        autoDismissTimerRef.current = null
+      }
+    }
+  }, [dismiss])
 
   // Escape to dismiss.
   useEffect(() => {

@@ -1,8 +1,8 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Sparkles, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { toPersianNumber } from '@/lib/gamification'
 import { onXPUpdate } from '@/lib/xp-events'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
@@ -26,6 +26,7 @@ interface ConfettiPiece {
   rotation: number
   color: string
   delay: number
+  duration: number
   size: number
 }
 
@@ -50,6 +51,7 @@ function generateConfetti(count: number): ConfettiPiece[] {
     rotation: Math.random() * 360,
     color: COLORS[i % COLORS.length],
     delay: Math.random() * 0.4,
+    duration: 3.5 + Math.random() * 1.5,
     size: 6 + Math.random() * 8,
   }))
 }
@@ -88,16 +90,17 @@ function saveLastLevel(level: number) {
  *     trigger it manually.
  */
 export function LevelUpCelebration() {
+  const reduceMotion = useReducedMotion()
   const [show, setShow] = useState(false)
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([])
   const [detail, setDetail] = useState<LevelUpDetail | null>(null)
 
-  function trigger(d: LevelUpDetail) {
+  const trigger = useCallback((d: LevelUpDetail) => {
     setDetail(d)
-    setConfetti(generateConfetti(80))
+    setConfetti(reduceMotion ? [] : generateConfetti(80))
     setShow(true)
     saveLastLevel(d.level)
-  }
+  }, [reduceMotion])
 
   // 1. On mount, check for cross-page level changes via GET.
   useEffect(() => {
@@ -121,7 +124,7 @@ export function LevelUpCelebration() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [trigger])
 
   // 2 + 3. Subscribe to XP-update events + listen for custom event.
   useEffect(() => {
@@ -147,7 +150,7 @@ export function LevelUpCelebration() {
       window.removeEventListener('ky:level-up', onCustom as EventListener)
       unsubscribe()
     }
-  }, [])
+  }, [trigger])
 
   // Auto-dismiss after 7s
   useEffect(() => {
@@ -172,35 +175,37 @@ export function LevelUpCelebration() {
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
 
           {/* Confetti */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {confetti.map((c) => (
-              <motion.div
-                key={c.id}
-                initial={{
-                  x: `${c.x}vw`,
-                  y: `${c.y}vh`,
-                  rotate: c.rotation,
-                  opacity: 1,
-                }}
-                animate={{
-                  y: '110vh',
-                  rotate: c.rotation + 720,
-                  opacity: [1, 1, 0.85, 0],
-                }}
-                transition={{
-                  duration: 3.5 + Math.random() * 1.5,
-                  delay: c.delay,
-                  ease: 'easeOut',
-                }}
-                className="absolute rounded-sm"
-                style={{
-                  background: c.color,
-                  width: `${c.size}px`,
-                  height: `${c.size}px`,
-                }}
-              />
-            ))}
-          </div>
+          {!reduceMotion && confetti.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              {confetti.map((c) => (
+                <motion.div
+                  key={c.id}
+                  initial={{
+                    x: `${c.x}vw`,
+                    y: `${c.y}vh`,
+                    rotate: c.rotation,
+                    opacity: 1,
+                  }}
+                  animate={{
+                    y: '110vh',
+                    rotate: c.rotation + 720,
+                    opacity: [1, 1, 0.85, 0],
+                  }}
+                  transition={{
+                    duration: c.duration,
+                    delay: c.delay,
+                    ease: 'easeOut',
+                  }}
+                  className="absolute rounded-sm"
+                  style={{
+                    background: c.color,
+                    width: `${c.size}px`,
+                    height: `${c.size}px`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Radial gold glow */}
           <div className="pointer-events-none absolute inset-0">
@@ -209,13 +214,14 @@ export function LevelUpCelebration() {
 
           {/* Card */}
           <motion.div
-            initial={{ scale: 0.5, y: 40, opacity: 0 }}
+            initial={reduceMotion ? false : { scale: 0.5, y: 40, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.5, y: 40, opacity: 0 }}
+            exit={reduceMotion ? { opacity: 0 } : { scale: 0.5, y: 40, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 250, damping: 20 }}
             className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl border-2 border-gold-400 bg-gradient-to-br from-gold-500/10 via-card to-card p-8 text-center shadow-2xl"
           >
             <button
+              type="button"
               onClick={() => setShow(false)}
               className="absolute end-4 top-4 text-muted-foreground transition-colors hover:text-foreground"
               aria-label="بستن"
@@ -224,7 +230,7 @@ export function LevelUpCelebration() {
             </button>
 
             <motion.div
-              initial={{ opacity: 0, y: -8 }}
+              initial={reduceMotion ? false : { opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
               className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-gold-500/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-gold-700 dark:text-gold-400"
@@ -235,7 +241,7 @@ export function LevelUpCelebration() {
 
             {/* Level badge */}
             <motion.div
-              initial={{ scale: 0, rotate: -30 }}
+              initial={reduceMotion ? false : { scale: 0, rotate: -30 }}
               animate={{ scale: 1, rotate: 0 }}
               transition={{ type: 'spring', stiffness: 200, delay: 0.15 }}
               className="relative mx-auto mb-4 flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 via-gold-500 to-gold-700 text-white shadow-2xl shadow-gold-500/40"
@@ -252,7 +258,11 @@ export function LevelUpCelebration() {
               {/* Sparkle pulse */}
               <motion.span
                 className="absolute -end-1 -top-1 text-2xl"
-                animate={{ scale: [1, 1.2, 1], rotate: [0, 15, 0] }}
+                animate={
+                  reduceMotion
+                    ? undefined
+                    : { scale: [1, 1.2, 1], rotate: [0, 15, 0] }
+                }
                 transition={{ duration: 2, repeat: Infinity }}
               >
                 ✨

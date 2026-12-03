@@ -345,9 +345,18 @@ function SignInTrustStats({ reduceMotion, B, itemVariants }: { reduceMotion: boo
   )
 }
 
+function sanitizeCallbackUrl(raw: string | null): string {
+  if (!raw) return '/'
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return '/'
+  }
+  return trimmed
+}
+
 function SignInForm() {
   const params = useSearchParams()
-  const callbackUrl = params.get('callbackUrl') || '/'
+  const callbackUrl = sanitizeCallbackUrl(params.get('callbackUrl'))
   const error = params.get('error')
   const reduceMotion = useReducedMotion()
 

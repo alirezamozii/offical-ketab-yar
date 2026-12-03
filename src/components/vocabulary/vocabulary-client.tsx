@@ -101,8 +101,8 @@ export function VocabularyClient() {
   const srs = useSrs()
   const { toPersianDigits } = usePersianLocale()
   const tts = useTTS()
-  const meta = useVocabMeta()
   const [words, setWords] = useState<VocabWord[]>([])
+  const meta = useVocabMeta(words)
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [newWord, setNewWord] = useState('')
@@ -160,7 +160,16 @@ export function VocabularyClient() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ word: w, definition, translation }),
       })
-      if (!res.ok) throw new Error('save failed')
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        const msg =
+          typeof errBody?.error === 'string' && errBody.error.trim()
+            ? errBody.error
+            : res.status === 429
+              ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
+              : 'خطا در افزودن واژه'
+        throw new Error(msg)
+      }
       setNewWord('')
       notify('success',
         translation
@@ -168,16 +177,29 @@ export function VocabularyClient() {
           : `«${w}» اضافه شد`,
       )
       await reloadVocabulary()
-    } catch {
-      notify('error', 'خطا در افزودن واژه')
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+          ? err.message
+          : 'خطا در افزودن واژه',
+      )
     } finally {
       setAdding(false)
     }
   }
 
   function removeConfirmed(id: string) {
-    fetch(`/api/vocabulary?id=${id}`, { method: 'DELETE' })
-      .then(() => {
+    fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      .then(async (res) => {
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}))
+          throw new Error(
+            typeof errBody?.error === 'string' && errBody.error.trim()
+              ? errBody.error
+              : 'خطا در حذف واژه',
+          )
+        }
         setWords((prev) => prev.filter((w) => w.id !== id))
         srs.resetWord(id)
         setSelected((prev) => {
@@ -187,21 +209,42 @@ export function VocabularyClient() {
         })
         notify('success', 'حذف شد')
       })
-      .catch(() => notify('error', 'خطا'))
+      .catch((err) =>
+        notify(
+          'error',
+          err instanceof Error && err.message ? err.message : 'خطا در حذف واژه',
+        ),
+      )
   }
 
   function removeManyConfirmed(ids: string[]) {
     if (ids.length === 0) return
     Promise.all(
       ids.map((id) =>
-        fetch(`/api/vocabulary?id=${id}`, { method: 'DELETE' }),
+        fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).then(
+          (res) => ({ id, ok: res.ok }),
+        ),
       ),
     )
-      .then(() => {
-        setWords((prev) => prev.filter((w) => !ids.includes(w.id)))
-        ids.forEach((id) => srs.resetWord(id))
-        setSelected(new Set())
-        notify('success', `${toPersianDigits(ids.length)} واژه حذف شد`)
+      .then((results) => {
+        const deletedIds = results.filter((r) => r.ok).map((r) => r.id)
+        if (deletedIds.length === 0) {
+          notify('error', 'خطا در حذف')
+          return
+        }
+        const deletedSet = new Set(deletedIds)
+        setWords((prev) => prev.filter((w) => !deletedSet.has(w.id)))
+        deletedIds.forEach((id) => srs.resetWord(id))
+        setSelected((prev) => {
+          const next = new Set(prev)
+          deletedIds.forEach((id) => next.delete(id))
+          return next
+        })
+        if (deletedIds.length < ids.length) {
+          notify('error', 'برخی واژگان حذف نشدند')
+        } else {
+          notify('success', `${toPersianDigits(deletedIds.length)} واژه حذف شد`)
+        }
       })
       .catch(() => notify('error', 'خطا در حذف'))
   }
@@ -296,7 +339,7 @@ export function VocabularyClient() {
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     notify('success', `${toPersianDigits(list.length)} واژه خروجی گرفته شد`)
   }
 
@@ -307,7 +350,7 @@ export function VocabularyClient() {
       if (
         search &&
         !w.word.toLowerCase().includes(search) &&
-        !w.translation.includes(search)
+        !(w.translation || '').toLowerCase().includes(search)
       ) {
         return false
       }
@@ -437,6 +480,7 @@ export function VocabularyClient() {
             {TABS.map((t) => (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setTab(t.id)}
                 aria-pressed={tab === t.id}
                 className={cn(
@@ -693,6 +737,7 @@ export function VocabularyClient() {
           {/* Bulk-select toggle */}
           <div className="flex items-center justify-between text-sm">
             <button
+              type="button"
               onClick={() => toggleSelectAll(filtered)}
               className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
             >
@@ -741,6 +786,7 @@ export function VocabularyClient() {
                   <div className="mb-2 flex items-start justify-between gap-2 pe-8">
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation()
                           void speak(w.word)
@@ -861,6 +907,7 @@ export function VocabularyClient() {
                   )}
 
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation()
                       setPendingDelete(w)

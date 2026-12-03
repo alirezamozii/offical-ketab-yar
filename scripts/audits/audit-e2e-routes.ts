@@ -1,11 +1,11 @@
-const BASE_URL = 'http://localhost:3000'
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
 
 interface ApiTest {
   name: string
   url: string
   method: string
   expectedStatus: number
-  validateBody?: (json: any) => boolean
+  validateBody?: (json: Record<string, unknown>) => boolean
 }
 
 const API_TESTS: ApiTest[] = [
@@ -71,8 +71,9 @@ async function runApiContractAudit() {
         console.log(`❌ [FAIL] ${test.name.padEnd(45)} Status: ${res.status} (Expected: ${test.expectedStatus})`)
         failed++
       }
-    } catch (err: any) {
-      console.log(`❌ [ERROR] ${test.name.padEnd(45)} Error: ${err.message}`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      console.log(`❌ [ERROR] ${test.name.padEnd(45)} Error: ${message}`)
       failed++
     }
   }

@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireUserApi } from '@/lib/auth-session'
+import { parseGenres } from '@/lib/books-query'
 
 export async function GET(
   _req: NextRequest,
@@ -58,14 +59,18 @@ export async function GET(
     )
   }
 
-  // Log the download
-  await db.bookDownload.create({
-    data: {
-      bookId: book.id,
-      userId: user.id,
-      format: 'json',
-    },
-  })
+  // Log the download (best-effort so analytics hiccups don't block download)
+  await db.bookDownload
+    .create({
+      data: {
+        bookId: book.id,
+        userId: user.id,
+        format: 'json',
+      },
+    })
+    .catch((err) => {
+      console.warn('[/api/books/[slug]/download] log insert failed:', err)
+    })
 
   const payload = {
     title: book.title,
@@ -105,21 +110,13 @@ export async function GET(
     downloadedBy: user.username || user.email || user.id,
   }
 
+  const safeFilename = book.slug.replace(/[^a-zA-Z0-9_-]/g, '_') || 'book'
   return new NextResponse(JSON.stringify(payload, null, 2), {
     status: 200,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${book.slug}.json"`,
+      'Content-Disposition': `attachment; filename="${safeFilename}.json"`,
       'Cache-Control': 'private, no-cache',
     },
   })
-}
-
-function parseGenres(raw: string): string[] {
-  try {
-    const value: unknown = JSON.parse(raw || '[]')
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
 }

@@ -83,10 +83,15 @@ async function main() {
   console.log('\n═════ 2) لاگین ادمین ═════')
   let token = ''
   await step('POST /api/users/login', async () => {
+    const email = process.env.OWNER_EMAIL
+    const password = process.env.ADMIN_BOOTSTRAP_PASSWORD
+    if (!email || !password) {
+      throw new Error('Set OWNER_EMAIL and ADMIN_BOOTSTRAP_PASSWORD in your environment before running this script.')
+    }
     const r = await fetch(`${base}/users/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alirezakaregar05@gmail.com', password: 'Kar147852369' }),
+      body: JSON.stringify({ email, password }),
     })
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`)
     token = (await r.json()).token

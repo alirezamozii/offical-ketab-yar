@@ -9,7 +9,7 @@
  * popover with Twitter / Telegram / copy-link actions on desktop.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Popover,
@@ -27,19 +27,33 @@ interface BlogShareButtonProps {
 export function BlogShareButton({ slug, title }: BlogShareButtonProps) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   const url =
     typeof window !== 'undefined'
       ? `${window.location.origin}/blog/${slug}`
       : `/blog/${slug}`
   const text = `«${title}» — مقاله بوکزی درباره یادگیری زبان با کتاب`
+  const twitterHref = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`
+  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
 
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
       toast.success('لینک کپی شد')
-      setTimeout(() => setCopied(false), 2000)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
     } catch {
       toast.error('کپی ناموفق بود')
     }
@@ -52,28 +66,13 @@ export function BlogShareButton({ slug, title }: BlogShareButtonProps) {
     ) {
       try {
         await navigator.share({ title, text, url })
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
         setOpen(true)
       }
     } else {
       setOpen(true)
     }
-  }
-
-  function shareToTwitter() {
-    window.open(
-      `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
-  }
-
-  function shareToTelegram() {
-    window.open(
-      `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
   }
 
   return (
@@ -97,21 +96,28 @@ export function BlogShareButton({ slug, title }: BlogShareButtonProps) {
           اشتراک‌گذاری مقاله
         </p>
         <div className="space-y-1">
-          <button
-            onClick={shareToTwitter}
+          <a
+            href={twitterHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >
             <Twitter className="h-4 w-4 text-gold-500" />
             توییتر
-          </button>
-          <button
-            onClick={shareToTelegram}
+          </a>
+          <a
+            href={telegramHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >
             <Send className="h-4 w-4 text-gold-500" />
             تلگرام
-          </button>
+          </a>
           <button
+            type="button"
             onClick={copyLink}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >

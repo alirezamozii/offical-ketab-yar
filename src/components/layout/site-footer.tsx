@@ -10,6 +10,7 @@ import {
 import { NewsletterSignup } from '@/components/layout/newsletter-signup'
 import { EasterEggHeart } from '@/components/layout/easter-egg-heart'
 import { SITE } from '@/lib/site'
+import { toPersianDigits } from '@/lib/typography'
 
 type LinkItem = { label: string; href: string }
 type LinkColumn = { title: string; items: LinkItem[] }
@@ -178,7 +179,7 @@ export function SiteFooter() {
 
         {/* ─── Bottom bar ─── */}
         <div className="mt-5 flex flex-col items-center gap-2 border-t border-border/70 pt-4 text-center text-xs text-muted-foreground sm:mt-6">
-          <p>© {new Date().getFullYear()} بوکزی (Bookzi) — تمام حقوق محفوظ است.</p>
+          <p>© {toPersianDigits(new Date().getFullYear())} بوکزی (Bookzi) — تمام حقوق محفوظ است.</p>
           <p className="flex items-center justify-center gap-1.5">
             ساخته شده با
             <EasterEggHeart />

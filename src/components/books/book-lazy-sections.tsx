@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { BookListItem } from '@/lib/data'
+import type { ReviewWithVote } from '@/components/books/reviews-list'
 import { Skeleton } from '@/components/ui/skeleton'
 
 const ReviewsSectionLazy = dynamic(
@@ -67,7 +68,7 @@ const BookCarouselLazy = dynamic(
   }
 )
 
-export function LazyReviewsSection({ reviews }: { reviews: any[] }) {
+export function LazyReviewsSection({ reviews }: { reviews: ReviewWithVote[] }) {
   return (
     <NearViewport
       fallback={

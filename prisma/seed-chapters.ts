@@ -32,12 +32,23 @@ function parseHeading(text: string): { num: number | null; title: string } {
   return { num: null, title: text.trim() }
 }
 
-function slugify(s: string): string {
-  return s
+function slugify(s: string, fallbackIndex: number): string {
+  const base = s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || `chapter-${Date.now()}`
+    .slice(0, 72)
+  return base || `chapter-${fallbackIndex}`
+}
+
+function uniqueChapterSlug(baseSlug: string, used: Set<string>): string {
+  let candidate = baseSlug
+  let suffix = 2
+  while (used.has(candidate)) {
+    candidate = `${baseSlug.slice(0, 72)}-${suffix++}`
+  }
+  used.add(candidate)
+  return candidate
 }
 
 async function main() {
@@ -63,12 +74,13 @@ async function main() {
   for (const book of books) {
     if (book.pages.length === 0) continue
     booksWithChapters++
+    const usedSlugs = new Set<string>()
 
     for (let i = 0; i < book.pages.length; i++) {
       const page = book.pages[i]
       const { num, title } = parseHeading(page.english)
       const order = num ?? i + 1
-      const slug = slugify(title)
+      const slug = uniqueChapterSlug(slugify(title, order), usedSlugs)
 
       const existing = await db.chapter.findUnique({
         where: { bookId_slug: { bookId: book.id, slug } },

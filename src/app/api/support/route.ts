@@ -23,10 +23,10 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createHash } from 'node:crypto'
 import { db } from '@/lib/db'
 import { getCurrentUser } from '@/lib/auth-session'
 import { parseBody } from '@/lib/api-validate'
+import { rateLimit, getClientIpHash, rateLimitKey } from '@/lib/rate-limit'
 
 // ── Validation ────────────────────────────────────────────────────────────────
 const Schema = z.object({
@@ -53,72 +53,25 @@ const Schema = z.object({
     .max(4000, 'پیام بیش از حد طولانی است'),
 })
 
-// ── Rate limiting (in-memory, per hashed IP) ─────────────────────────────────
-//
-// Simple sliding-window counter: keep the timestamps of the last N requests
-// per IP, prune anything older than the window, reject if the remaining count
-// exceeds the cap.
-//
-// • Single-instance only — multi-instance deploys would need Redis or a
-//   shared cache. Acceptable for the current deployment shape (see audit 08).
-// • We hash the IP before using it as a key so the in-memory map never stores
-//   raw IPs (a small privacy hygiene win).
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000 // 1 hour
 const RATE_LIMIT_MAX = 5 // 5 tickets / hour / IP
-
-type RateBucket = { timestamps: number[] }
-const rateBuckets = new Map<string, RateBucket>()
-
-function rateLimit(key: string): { ok: true } | { ok: false; retryAfter: number } {
-  const now = Date.now()
-  const bucket = rateBuckets.get(key) ?? { timestamps: [] }
-  // Prune old entries.
-  const recent = bucket.timestamps.filter(
-    (t) => now - t < RATE_LIMIT_WINDOW_MS,
-  )
-  if (recent.length >= RATE_LIMIT_MAX) {
-    // Oldest entry tells us when the window will free up a slot.
-    const oldest = recent[0]
-    const retryAfter = Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000)
-    return { ok: false, retryAfter: Math.max(1, retryAfter) }
-  }
-  recent.push(now)
-  rateBuckets.set(key, { timestamps: recent })
-  return { ok: true }
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-/** Best-effort client IP extraction. Falls back to 'unknown' if no header. */
-function getClientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for')
-  if (fwd) {
-    // First hop is the client.
-    return fwd.split(',')[0]?.trim() || 'unknown'
-  }
-  return req.headers.get('x-real-ip') || 'unknown'
-}
-
-/** SHA-256 hash of the IP for storage + rate-limit key. Never store raw IP. */
-function hashIp(ip: string): string {
-  return createHash('sha256').update(ip).digest('hex')
-}
 
 // ── Route handler ─────────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
   // ── Parse + validate body (zod via shared parseBody helper) ────────────────
-  // parseBody returns a 400 response with a Persian error message + zod-flattened
-  // details on failure; on success it returns the typed data.
   const parsed = await parseBody(req, Schema, 'ورودی نامعتبر است')
   if (!parsed.ok) return parsed.response
 
   const { name, email, subject, message } = parsed.data
 
   // ── Rate limit (per hashed IP) ──────────────────────────────────────────────
-  const ip = getClientIp(req)
-  const ipHash = hashIp(ip)
-  const rl = rateLimit(ipHash)
+  const ipHash = await getClientIpHash(req)
+  const rl = rateLimit({
+    key: rateLimitKey('support-ticket', ipHash),
+    limit: RATE_LIMIT_MAX,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  })
   if (!rl.ok) {
     return NextResponse.json(
       {

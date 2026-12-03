@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getPayloadClient } from '@/lib/payload'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { slugify } from '@/lib/utils'
 import { requireAdminApi } from '@/lib/auth-session'
 
@@ -8,6 +8,9 @@ export async function POST() {
   try {
     const caller = await requireAdminApi()
     if (caller instanceof NextResponse) return caller
+    if (isDbOffline()) {
+      return NextResponse.json({ success: false, error: 'Database is offline' }, { status: 503 })
+    }
     const payload = await getPayloadClient()
     const logs: string[] = []
 

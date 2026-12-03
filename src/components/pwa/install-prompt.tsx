@@ -89,6 +89,43 @@ export function canShowInstallPrompt(now: number = Date.now()): boolean {
   return true
 }
 
+interface StoredFavorite {
+  slug?: string
+  title?: string
+}
+
+function prefetchTopFavorites() {
+  try {
+    const rawFavs = localStorage.getItem('ky_favorites')
+    if (!rawFavs) return
+    const parsed: unknown = JSON.parse(rawFavs)
+    const entries: Array<{ slug: string; title: string }> = Array.isArray(parsed)
+      ? parsed
+          .filter((item): item is string => typeof item === 'string' && item.length > 0)
+          .map((slug) => ({ slug, title: slug }))
+      : parsed && typeof parsed === 'object'
+        ? Object.values(parsed as Record<string, StoredFavorite | null | undefined>)
+            .filter((b): b is StoredFavorite & { slug: string } => Boolean(b && typeof b.slug === 'string'))
+            .map((b) => ({ slug: b.slug, title: b.title || b.slug }))
+        : []
+
+    entries.slice(0, 3).forEach((book) => {
+      fetch(`/api/books/${encodeURIComponent(book.slug)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then(async (data: { pageCount?: number } | null) => {
+          if (data && typeof data.pageCount === 'number' && data.pageCount > 0) {
+            await prefetchBook(book.slug, book.title, data.pageCount)
+          }
+        })
+        .catch(() => {
+          /* best-effort background prefetch */
+        })
+    })
+  } catch (err) {
+    console.error('Failed to prefetch favorites on install:', err)
+  }
+}
+
 export function InstallPrompt() {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null)
   const [visible, setVisible] = useState(false)
@@ -121,27 +158,7 @@ export function InstallPrompt() {
       })
 
       // Prefetch favorites in background for immediate offline availability
-      try {
-        const rawFavs = localStorage.getItem('ky_favorites')
-        if (rawFavs) {
-          const parsed = JSON.parse(rawFavs)
-          const books = Object.values(parsed || {}) as any[]
-          books.slice(0, 3).forEach((book) => {
-            if (book.slug) {
-              fetch(`/api/books/${book.slug}`)
-                .then((res) => res.json())
-                .then(async (data) => {
-                  if (data && data.pageCount) {
-                    await prefetchBook(book.slug, book.title, data.pageCount)
-                  }
-                })
-                .catch(() => {})
-            }
-          })
-        }
-      } catch (err) {
-        console.error('Failed to prefetch favorites on install:', err)
-      }
+      prefetchTopFavorites()
     }
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall)
@@ -162,22 +179,7 @@ export function InstallPrompt() {
         toast.success('بوکزی نصب شد!', {
           description: 'می‌توانید آن را از صفحه اصلی باز کنید.',
         })
-
-        // Prefetch favorites in background for immediate offline availability
-        try {
-          const rawFavs = localStorage.getItem('ky_favorites')
-          if (rawFavs) {
-            const ids: string[] = JSON.parse(rawFavs)
-            if (Array.isArray(ids) && ids.length > 0) {
-              fetch('/api/books/prefetch-offline', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ bookIds: ids.slice(0, 5) }),
-              }).catch(() => { /* best-effort background prefetch */ })
-            }
-          }
-        } catch { /* ignore localStorage parse error */ }
-        
+        prefetchTopFavorites()
         writeDismissedAt(Number.MAX_SAFE_INTEGER)
       } else {
         writeDismissedAt(Date.now())

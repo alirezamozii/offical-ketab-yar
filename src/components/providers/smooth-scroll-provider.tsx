@@ -37,7 +37,7 @@ export function SmoothScrollProvider({ children }: { children?: ReactNode } = {}
     if (isTouchOrMobile) return
 
     let lenis: import('lenis').default | null = null
-    let rafId: number
+    let rafId = 0
     let cancelled = false
 
     // Dynamic import so the lib isn't in the SSR bundle

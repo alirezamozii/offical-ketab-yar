@@ -28,7 +28,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -68,6 +68,26 @@ export function ReaderToolbar() {
   } = useReader();
 
   const [moreOpen, setMoreOpen] = useState(false);
+  const deferredActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (deferredActionTimerRef.current) {
+        clearTimeout(deferredActionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const runAfterSheetClose = useCallback((fn: () => void) => {
+    setMoreOpen(false);
+    if (deferredActionTimerRef.current) {
+      clearTimeout(deferredActionTimerRef.current);
+    }
+    deferredActionTimerRef.current = setTimeout(() => {
+      deferredActionTimerRef.current = null;
+      fn();
+    }, 120);
+  }, []);
 
   const themeLabel =
     prefs.theme === 'light'
@@ -505,80 +525,70 @@ export function ReaderToolbar() {
                 <MoreToolButton
                   icon={<ListIcon className="h-5 w-5" />}
                   label="فصل‌ها"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => {
+                  onClick={() =>
+                    runAfterSheetClose(() => {
                       setShowChapters(true);
                       setShowSettings(false);
                       setShowHighlights(false);
                       setShowDictionary(false);
                       setShowSearch(false);
-                    }, 120);
-                  }}
+                    })
+                  }
                   accent={themeStyle.accent}
                 />
                 <MoreToolButton
                   icon={<Highlighter className="h-5 w-5" />}
                   label="نشان‌ها"
                   badge={pageHlCount > 0 ? toPersianDigits(pageHlCount) : undefined}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => {
+                  onClick={() =>
+                    runAfterSheetClose(() => {
                       setShowHighlights(true);
                       setShowSettings(false);
                       setShowChapters(false);
                       setShowDictionary(false);
                       setShowSearch(false);
-                    }, 120);
-                  }}
+                    })
+                  }
                   accent={themeStyle.accent}
                 />
                 <MoreToolButton
                   icon={<BookOpen className="h-5 w-5" />}
                   label="دیکشنری"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => {
+                  onClick={() =>
+                    runAfterSheetClose(() => {
                       setShowDictionary(true);
                       setShowSettings(false);
                       setShowHighlights(false);
                       setShowChapters(false);
                       setShowSearch(false);
-                    }, 120);
-                  }}
+                    })
+                  }
                   accent={themeStyle.accent}
                 />
                 <MoreToolButton
                   icon={<Search className="h-5 w-5" />}
                   label="جستجو"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => {
+                  onClick={() =>
+                    runAfterSheetClose(() => {
                       setShowSearch(true);
                       setShowChapters(false);
                       setShowSettings(false);
                       setShowHighlights(false);
                       setShowDictionary(false);
-                    }, 120);
-                  }}
+                    })
+                  }
                   accent={themeStyle.accent}
                 />
                 <MoreToolButton
                   icon={<MessageSquare className="h-5 w-5" />}
                   label="هوش مصنوعی"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => setShowChat(true), 120);
-                  }}
+                  onClick={() => runAfterSheetClose(() => setShowChat(true))}
                   accent={themeStyle.accent}
                 />
                 <MoreToolButton
                   icon={<Focus className="h-5 w-5" />}
                   label="حالت تمرکز"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setTimeout(() => toggleFocusMode(), 120);
-                  }}
+                  onClick={() => runAfterSheetClose(() => toggleFocusMode())}
                   accent={themeStyle.accent}
                 />
               </div>
@@ -588,16 +598,15 @@ export function ReaderToolbar() {
             <div className="grid grid-cols-2 gap-2 pt-0.5">
               <button
                 type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setTimeout(() => {
+                onClick={() =>
+                  runAfterSheetClose(() => {
                     setShowSettings(true);
                     setShowHighlights(false);
                     setShowChapters(false);
                     setShowDictionary(false);
                     setShowSearch(false);
-                  }, 120);
-                }}
+                  })
+                }
                 className="flex items-center justify-center gap-2 rounded-xl border py-2.5 px-3 transition-colors hover:bg-black/5 dark:hover:bg-white/5 active:scale-98"
                 style={{ borderColor: themeStyle.border }}
               >
@@ -607,10 +616,7 @@ export function ReaderToolbar() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setTimeout(() => handleShare(), 120);
-                }}
+                onClick={() => runAfterSheetClose(() => handleShare())}
                 className="flex items-center justify-center gap-2 rounded-xl border py-2.5 px-3 transition-colors hover:bg-black/5 dark:hover:bg-white/5 active:scale-98"
                 style={{ borderColor: themeStyle.border }}
               >

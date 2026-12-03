@@ -18,21 +18,31 @@ export function DeferredProviders({ children }: { children?: ReactNode } = {}) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const activate = () => setMounted(true)
+    let active = true
     const events: (keyof WindowEventMap)[] = [
       'pointerdown',
       'touchstart',
       'keydown',
       'scroll',
     ]
+    const cleanup = () => {
+      events.forEach((event) => window.removeEventListener(event, activate))
+      clearTimeout(timer)
+    }
+    const activate = () => {
+      if (!active) return
+      active = false
+      cleanup()
+      setMounted(true)
+    }
     events.forEach((event) =>
       window.addEventListener(event, activate, { passive: true, once: true }),
     )
     const timer = setTimeout(activate, 8000)
 
     return () => {
-      events.forEach((event) => window.removeEventListener(event, activate))
-      clearTimeout(timer)
+      active = false
+      cleanup()
     }
   }, [])
 

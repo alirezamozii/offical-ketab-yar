@@ -6,7 +6,7 @@ import { SITE } from '@/lib/site'
 export const revalidate = 0 // always fresh — new CMS content must appear on the next click
 
 export const metadata: Metadata = {
-  title: 'بلاگ — مقالات و راهنماهای مطالعه دوزبانه | بوکزی',
+  title: 'بلاگ — مقالات و راهنماهای مطالعه دوزبانه',
   description:
     'بلاگ بوکزی — مقالاتی درباره یادگیری زبان انگلیسی با کتاب، معرفی برترین کتاب‌ها و نکات مطالعه دوزبانه.',
   keywords: [

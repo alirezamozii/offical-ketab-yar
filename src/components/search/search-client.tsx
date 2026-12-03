@@ -203,6 +203,7 @@ export function SearchClient({
   const hitRefs = useRef<(HTMLAnchorElement | null)[]>([])
   const containerRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const blurTimerRef = useRef<number | null>(null)
   const lastRequestRef = useRef<{ q: string; filters: SearchFilters } | null>(null)
 
   // ─── load recent searches + genre list on mount ─────────────────────
@@ -380,9 +381,12 @@ export function SearchClient({
     return () => window.clearTimeout(timer)
   }, [q, filters, runSearch])
 
-  // Cleanup any in-flight request on unmount.
+  // Cleanup any in-flight request or pending blur timeout on unmount.
   useEffect(() => {
-    return () => abortRef.current?.abort()
+    return () => {
+      abortRef.current?.abort()
+      if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current)
+    }
   }, [])
 
   // ─── keyboard navigation on results ─────────────────────────────────
@@ -547,7 +551,8 @@ export function SearchClient({
             onFocus={() => setDropdownOpen(true)}
             onBlur={() => {
               // Delay so click events on dropdown items fire first.
-              window.setTimeout(() => setDropdownOpen(false), 150)
+              if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current)
+              blurTimerRef.current = window.setTimeout(() => setDropdownOpen(false), 150)
             }}
             placeholder="جستجو در متن کتاب‌ها... (حداقل ۲ حرف)"
             className="h-12 ps-11 pe-16 text-base"
@@ -767,10 +772,7 @@ export function SearchClient({
                   </p>
                 </div>
               )}
-              <motion.div
-                className="stagger-in space-y-6"
-                initial={reduceMotion ? false : false}
-              >
+              <div className="stagger-in space-y-6">
                 <ResultsList
                   grouped={grouped}
                   tab={tab}
@@ -780,7 +782,7 @@ export function SearchClient({
                   toPersianDigits={toPersianDigits}
                   query={q.trim()}
                 />
-              </motion.div>
+              </div>
 
               {/* ---------- load more ---------- */}
               {hasMore && (

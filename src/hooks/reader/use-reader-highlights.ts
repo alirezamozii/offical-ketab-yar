@@ -39,6 +39,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type MutableRefObject,
   type RefObject,
@@ -59,6 +60,7 @@ interface UseReaderHighlightsOptions {
   restoreHighlightsRef: MutableRefObject<() => void>
   selectedText: string
   selectedRange: Range | null
+  selectedLocation?: { pageIndex?: number; pairId?: string } | null
   emit: ReaderEmit
 }
 
@@ -72,6 +74,7 @@ export function useReaderHighlights({
   restoreHighlightsRef,
   selectedText,
   selectedRange,
+  selectedLocation,
   emit,
 }: UseReaderHighlightsOptions) {
   const [highlights, setHighlights] = useState<Highlight[]>([])
@@ -79,34 +82,44 @@ export function useReaderHighlights({
   const [editingHighlightId, setEditingHighlightId] = useState<string | null>(
     null,
   )
+  const hydratedBookRef = useRef<string | null>(null)
+  const idSeqRef = useRef(0)
 
   // ---- Load saved highlights + bookmarks ----
   useEffect(() => {
     if (!book.slug) return
+    hydratedBookRef.current = null
+    let nextHighlights: Highlight[] = []
+    let nextBookmarks: ReaderBookmark[] = []
     try {
       const hRaw = localStorage.getItem(getStorageKey('highlights', book.slug))
       if (hRaw) {
         const parsed: Highlight[] = JSON.parse(hRaw)
         // Drop highlights whose paragraph index no longer exists (book content changed).
-        const valid = parsed.filter(
-          (h) => typeof h.page === 'number' && h.page >= 0 && h.page < totalPages,
-        )
-        setHighlights(valid)
+        nextHighlights = Array.isArray(parsed)
+          ? parsed.filter(
+              (h) => typeof h.page === 'number' && h.page >= 0 && h.page < totalPages,
+            )
+          : []
       }
       const bmRaw = localStorage.getItem(getStorageKey('bookmarks', book.slug))
       if (bmRaw) {
         const parsed: ReaderBookmark[] = JSON.parse(bmRaw)
-        const validBm = parsed.filter(
-          (b) => typeof b.page === 'number' && b.page >= 0 && b.page < totalPages,
-        )
-        setBookmarks(validBm)
+        nextBookmarks = Array.isArray(parsed)
+          ? parsed.filter(
+              (b) => typeof b.page === 'number' && b.page >= 0 && b.page < totalPages,
+            )
+          : []
       }
     } catch {}
+    hydratedBookRef.current = book.slug
+    setHighlights(nextHighlights)
+    setBookmarks(nextBookmarks)
   }, [book.slug, totalPages])
 
   // ---- Persist highlights ----
   useEffect(() => {
-    if (!book.slug) return
+    if (!book.slug || hydratedBookRef.current !== book.slug) return
     try {
       localStorage.setItem(
         getStorageKey('highlights', book.slug),
@@ -117,7 +130,7 @@ export function useReaderHighlights({
 
   // ---- Persist bookmarks ----
   useEffect(() => {
-    if (!book.slug) return
+    if (!book.slug || hydratedBookRef.current !== book.slug) return
     try {
       localStorage.setItem(
         getStorageKey('bookmarks', book.slug),
@@ -214,6 +227,11 @@ export function useReaderHighlights({
     return () => clearTimeout(t)
   }, [restoreHighlights, currentLanguage, prefsShowSubtitles])
 
+  const targetHighlightPage = Math.max(
+    0,
+    Math.min(Math.max(0, totalPages - 1), selectedLocation?.pageIndex ?? currentParagraph),
+  )
+
   // ---- Add a highlight wrapping the current selection ----
   // Captures the sentence-pair ids the selection intersects so the
   // counterpart sentences in the other language get mirrored too.
@@ -222,7 +240,7 @@ export function useReaderHighlights({
     const range = selectedRange
     if (!root || !range) return []
     const paraEl = root.querySelector(
-      `[data-paragraph-index="${currentParagraph}"]`,
+      `[data-paragraph-index="${targetHighlightPage}"]`,
     )
     if (!paraEl) return []
     const pairIds = new Set<string>()
@@ -235,7 +253,7 @@ export function useReaderHighlights({
       })
     pairIds.delete('')
     return Array.from(pairIds)
-  }, [scrollRef, selectedRange, currentParagraph])
+  }, [scrollRef, selectedRange, targetHighlightPage])
 
   /**
    * Collects the counterpart (other-language) text of the given sentence
@@ -247,7 +265,7 @@ export function useReaderHighlights({
       const root = scrollRef.current
       if (!root) return undefined
       const paraEl = root.querySelector(
-        `[data-paragraph-index="${currentParagraph}"]`,
+        `[data-paragraph-index="${targetHighlightPage}"]`,
       )
       if (!paraEl) return undefined
       // The selection's script decides which side is the mirror.
@@ -265,24 +283,24 @@ export function useReaderHighlights({
       }
       return parts.length > 0 ? parts.join(' ') : undefined
     },
-    [scrollRef, currentParagraph, selectedText],
+    [scrollRef, targetHighlightPage, selectedText],
   )
 
   const addHighlight = useCallback(
     (color: Highlight['color']) => {
-      if (!selectedText) return
+      if (!selectedText || totalPages <= 0) return
       const trimmedText = selectedText.trim()
       if (!trimmedText) return
 
       const pairIds = capturePairIds()
       const mirrorText = captureMirrorText(pairIds)
-      const id = `hl_${Date.now()}`
+      const id = `hl_${Date.now()}_${++idSeqRef.current}`
       setHighlights((prev) => {
         // Prevent stacking duplicate/overlapping highlights on the same page:
         // If the same or overlapping text is already highlighted, update its color!
         const existingIdx = prev.findIndex(
           (h) =>
-            h.page === currentParagraph &&
+            h.page === targetHighlightPage &&
             (h.text === trimmedText ||
               h.text.includes(trimmedText) ||
               trimmedText.includes(h.text)),
@@ -306,7 +324,7 @@ export function useReaderHighlights({
           {
             id,
             text: trimmedText,
-            page: currentParagraph,
+            page: targetHighlightPage,
             color,
             pairIds: pairIds.length > 0 ? pairIds : undefined,
             mirrorText,
@@ -320,20 +338,25 @@ export function useReaderHighlights({
 
       emit({ type: 'highlight-added' })
     },
-    [selectedText, currentParagraph, emit, capturePairIds, captureMirrorText],
+    [selectedText, totalPages, targetHighlightPage, emit, capturePairIds, captureMirrorText],
   )
 
   const removeHighlight = useCallback((id: string) => {
     setHighlights((prev) => prev.filter((h) => h.id !== id))
-    const el = document.querySelector(`[data-hl-id="${id}"]`)
-    if (el) {
+    const root = scrollRef.current ?? document
+    root.querySelectorAll(`[data-hl-id="${id}"]`).forEach((el) => {
       const parent = el.parentNode
       if (parent) {
         while (el.firstChild) parent.insertBefore(el.firstChild, el)
         parent.removeChild(el)
       }
-    }
-  }, [])
+    })
+    root.querySelectorAll(`[data-hl-pair-for="${id}"]`).forEach((el) => {
+      const span = el as HTMLSpanElement
+      span.removeAttribute('data-hl-pair-for')
+      span.removeAttribute('style')
+    })
+  }, [scrollRef])
 
   /** Attach (or replace) a free-form note on an existing highlight. */
   const setHighlightNote = useCallback((id: string, note: string) => {
@@ -354,6 +377,11 @@ export function useReaderHighlights({
         while (el.firstChild) parent.insertBefore(el.firstChild, el)
         parent.removeChild(el)
       }
+    })
+    root.querySelectorAll('[data-hl-pair-for]').forEach((el) => {
+      const span = el as HTMLSpanElement
+      span.removeAttribute('data-hl-pair-for')
+      span.removeAttribute('style')
     })
   }, [scrollRef])
 
@@ -377,7 +405,7 @@ export function useReaderHighlights({
         firstText?.[currentLanguage]?.split(/\s+/).slice(0, 8).join(' ') ??
         `چپتر ${page + 1}`
       const bm: ReaderBookmark = {
-        id: `bm_${Date.now()}`,
+        id: `bm_${Date.now()}_${++idSeqRef.current}`,
         page,
         label,
         timestamp: Date.now(),

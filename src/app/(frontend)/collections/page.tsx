@@ -13,7 +13,7 @@ const CollectionsPageClient = nextDynamic(
 )
 
 export const metadata: Metadata = {
-  title: 'پلی‌لیست‌های من | بوکزی',
+  title: 'پلی‌لیست‌های من',
   description:
     'پلی‌لیست‌های شخصی بوکزی — کتاب‌های خود را در قفسه‌های دلخواه دسته‌بندی کنید: علاقه‌مندی‌ها، بعداً می‌خوانم، در حال مطالعه، تکمیل شده و پلی‌لیست‌های سفارشی شما.',
   alternates: { canonical: `${SITE.url}/collections` },

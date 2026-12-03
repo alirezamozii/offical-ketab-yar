@@ -8,7 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
-import { db, safeQuery } from '@/lib/db'
+import { db, isDbOffline, safeQuery } from '@/lib/db'
 import { parseGenres } from '@/lib/books-query'
 import { SITE } from '@/lib/site'
 
@@ -94,7 +94,7 @@ export default async function GenresPage({
   )
 
   // Direct Payload CMS fallback if Prisma has no rows
-  if (!books || books.length === 0) {
+  if (!isDbOffline() && (!books || books.length === 0)) {
     try {
       const { getPayloadClient } = await import('@/lib/payload')
       const payload = await getPayloadClient()

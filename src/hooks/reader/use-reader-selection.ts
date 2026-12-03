@@ -62,6 +62,7 @@ export function useReaderSelection({
   const [menuPosition, setMenuPosition] = useState({ x: 0, y: 0 });
   const [selectedRange, setSelectedRange] = useState<Range | null>(null);
   const isSnappingRef = useRef(false);
+  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clear selection state in real-time when the user deselects / collapses the selection
   useEffect(() => {
@@ -90,12 +91,15 @@ export function useReaderSelection({
     };
   }, []);
 
-  // AbortController for the in-flight /api/vocabulary POST. Aborted on
-  // unmount and when a new request supersedes it.
+  // AbortController for the in-flight /api/vocabulary POST + snap timer cleanup.
   const vocabAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     return () => {
       vocabAbortRef.current?.abort();
+      if (snapTimerRef.current) {
+        clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -172,7 +176,9 @@ export function useReaderSelection({
       sel.addRange(range);
     } catch {
     } finally {
-      setTimeout(() => {
+      if (snapTimerRef.current) clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = setTimeout(() => {
+        snapTimerRef.current = null;
         isSnappingRef.current = false;
       }, 50);
     }
@@ -266,10 +272,22 @@ export function useReaderSelection({
     setShowTextMenu(false);
   }, [selectedText, book.slug, emit]);
 
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(selectedText);
-    emit({ type: 'copied' });
-    setShowTextMenu(false);
+  const handleCopy = useCallback(async () => {
+    if (!selectedText) {
+      setShowTextMenu(false);
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(selectedText);
+      emit({ type: 'copied' });
+    } catch {
+      emit({ type: 'share-error' });
+    } finally {
+      setShowTextMenu(false);
+    }
   }, [selectedText, emit]);
 
   const currentParagraphPlainText = useCallback(() => {

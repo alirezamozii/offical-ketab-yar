@@ -24,6 +24,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Loader2, Mail, CheckCircle2, AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
+import { toPersianDigits } from '@/lib/typography'
 import { cn } from '@/lib/utils'
 
 const MAX_NAME = 80
@@ -74,7 +75,7 @@ export function SupportForm() {
       return
     }
     if (message.trim().length < MIN_MESSAGE) {
-      toast.error(`پیام باید حداقل ${MIN_MESSAGE} کاراکتر باشد`)
+      toast.error(`پیام باید حداقل ${toPersianDigits(MIN_MESSAGE)} کاراکتر باشد`)
       return
     }
 
@@ -99,7 +100,7 @@ export function SupportForm() {
         if (res.status === 429) {
           const secs = data.retryAfter
           const hint = secs
-            ? `حداکثر ${Math.max(1, Math.round(secs / 60))} دقیقه دیگر تلاش کنید.`
+            ? `حداکثر ${toPersianDigits(Math.max(1, Math.round(secs / 60)))} دقیقه دیگر تلاش کنید.`
             : 'بعداً دوباره تلاش کنید.'
           toast.error(
             data.error ??
@@ -218,10 +219,10 @@ export function SupportForm() {
           aria-live="polite"
         >
           <span className="text-muted-foreground">
-            حداقل {MIN_MESSAGE} کاراکتر
+            حداقل {toPersianDigits(MIN_MESSAGE)} کاراکتر
           </span>
           <span className={cn('font-medium tabular-nums', counterTone)}>
-            {len} / {MAX_MESSAGE}
+            {toPersianDigits(len)} / {toPersianDigits(MAX_MESSAGE)}
           </span>
         </div>
       </div>

@@ -1,11 +1,13 @@
 'use client';
 
+import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { BookOpen, Bookmark, BookmarkCheck, Check, List, X } from 'lucide-react';
 import type { ReaderBook, ReaderBookmark, ReaderTheme } from '@/lib/reader/types';
 import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
 import { chapterSegments } from '@/components/reader/chapter-utils';
+import { calculateReadingPercent } from '@/lib/reader/progress';
 import { cn } from '@/lib/utils';
 
 interface ChaptersPanelProps {
@@ -45,7 +47,12 @@ export function ChaptersPanel({
   onToggleBookmark,
 }: ChaptersPanelProps) {
   const s = THEME_STYLES[theme];
-  const bookmarkedPages = new Set(bookmarks.map((b) => b.page));
+  const bookmarkedPages = useMemo(() => new Set(bookmarks.map((b) => b.page)), [bookmarks]);
+  const chapters = useMemo(() => chapterSegments(book), [book]);
+  const readingPercent = calculateReadingPercent({
+    currentPage,
+    totalPages: book.pages.length,
+  });
 
   /** One row per printed page — used both in the flat list and inside chapters. */
   const renderPageRow = (i: number) => {
@@ -173,7 +180,6 @@ export function ChaptersPanel({
           style={{ maxHeight: 'calc(100dvh - 8rem)' }}
         >
           {(() => {
-            const chapters = chapterSegments(book);
             if (!chapters.length) return book.pages.map((_, i) => renderPageRow(i));
             // Group page indexes into chapter segments: [start, nextStart)
             return chapters.map((ch, ci) => {
@@ -250,7 +256,7 @@ export function ChaptersPanel({
           style={{ borderColor: s.border }}
         >
           {toPersianDigits(book.pages.length)} صفحه —{' '}
-          {toPersianDigits(Math.round(((currentPage + 1) / book.pages.length) * 100))}٪ مطالعه شده
+          {toPersianDigits(readingPercent)}٪ مطالعه شده
         </div>
       </SheetContent>
     </Sheet>

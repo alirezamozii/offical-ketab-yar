@@ -1,6 +1,6 @@
 import { performance } from 'perf_hooks'
 
-const BASE_URL = 'http://localhost:3000'
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
 
 interface DeviceProfile {
   name: string
@@ -78,10 +78,15 @@ async function runDeviceBenchmark() {
     console.log(`======================================================`)
 
     for (const route of KEY_ROUTES) {
-      const res = await measureDeviceSimulation(route, profile)
-      console.log(
-        `  - ${res.route.padEnd(30)} TTFB: ${res.rawTtfbMs}ms | Est Load: ${res.totalSimulatedTimeMs}ms | Payload: ${(res.contentSizeBytes / 1024).toFixed(1)}KB`
-      )
+      try {
+        const res = await measureDeviceSimulation(route, profile)
+        console.log(
+          `  - ${res.route.padEnd(30)} HTTP ${res.status} | TTFB: ${res.rawTtfbMs}ms | Est Load: ${res.totalSimulatedTimeMs}ms | Payload: ${(res.contentSizeBytes / 1024).toFixed(1)}KB`
+        )
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.error(`  - ${route.padEnd(30)} ERROR: ${msg}`)
+      }
     }
     console.log('\n')
   }
@@ -89,4 +94,7 @@ async function runDeviceBenchmark() {
   process.exit(0)
 }
 
-runDeviceBenchmark()
+runDeviceBenchmark().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

@@ -2,8 +2,8 @@
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import { useReader } from '@/components/reader/reader-context';
-import { useTTSContext } from '@/hooks/tts-provider';
-import { lazy, Suspense, useEffect } from 'react';
+import { useTTSActions } from '@/hooks/tts-provider';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 
 const TextSelectionMenu = lazy(() =>
   import('@/components/reader/text-selection-menu').then((m) => ({ default: m.TextSelectionMenu })),
@@ -54,7 +54,16 @@ const BookSearchDialog = lazy(() =>
  * Escape-to-close, click-outside-to-close, and scroll lock for free.
  */
 export function ReaderOverlays() {
-  const tts = useTTSContext();
+  const tts = useTTSActions();
+  const hlJumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hlJumpTimerRef.current) clearTimeout(hlJumpTimerRef.current);
+      if (searchFlashTimerRef.current) clearTimeout(searchFlashTimerRef.current);
+    };
+  }, []);
   const {
     book,
     prefs,
@@ -228,8 +237,10 @@ export function ReaderOverlays() {
               onDelete={removeHighlight}
               onClearAll={clearAllHighlights}
               onCopy={(t) => {
-                navigator.clipboard.writeText(t);
-                void import('sonner').then(({ toast }) => toast.success('کپی شد'));
+                navigator.clipboard
+                  ?.writeText(t)
+                  .then(() => import('sonner').then(({ toast }) => toast.success('کپی شد')))
+                  .catch(() => import('sonner').then(({ toast }) => toast.error('کپی انجام نشد')));
               }}
               onJumpToPage={(p, hlId) => {
                 scrollToParagraph(p);
@@ -237,7 +248,8 @@ export function ReaderOverlays() {
                 // Exact jump: after the paragraph scrolls into view, center the
                 // highlight's own DOM span (the paragraph can be very tall).
                 if (hlId) {
-                  setTimeout(() => {
+                  if (hlJumpTimerRef.current) clearTimeout(hlJumpTimerRef.current);
+                  hlJumpTimerRef.current = setTimeout(() => {
                     document
                       .querySelector(`[data-hl-id="${hlId}"], [data-hl-pair-for="${hlId}"]`)
                       ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -287,7 +299,8 @@ export function ReaderOverlays() {
               onJumpToPage={(p) => {
                 scrollToParagraph(p);
                 setShowSearch(false);
-                setTimeout(() => {
+                if (searchFlashTimerRef.current) clearTimeout(searchFlashTimerRef.current);
+                searchFlashTimerRef.current = setTimeout(() => {
                   const el = paragraphRefs.current[p];
                   if (el) {
                     el.classList.remove('reader-search-hit-flash');

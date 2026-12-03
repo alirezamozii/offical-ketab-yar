@@ -22,6 +22,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlignLeft, Check, Delete, Volume2, X } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { toast } from 'sonner';
@@ -36,6 +37,7 @@ import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
 import { Button } from '@/components/ui/button';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
 
 interface SentenceQuestion {
@@ -83,16 +85,16 @@ function savePrefs(p: { difficulty: Difficulty; soundEnabled: boolean }) {
 }
 
 /** Split an English sentence into clean word tokens (punctuation stripped). */
-function tokenize(s: string): string[] {
+export function tokenize(s: string): string[] {
   return (s || '')
-    .replace(/['".,!?;:()[]{}—–-]/g, ' ')
+    .replace(/['".,!?;:()[\]{}—–-]/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
 }
 
 /** Reconstruct the normalised sentence from tokens for comparison. */
-function joinTokens(tokens: string[]): string {
+export function joinTokens(tokens: string[]): string {
   return tokens.map((t) => t.toLowerCase()).join(' ');
 }
 
@@ -160,6 +162,9 @@ export function SentenceGameClient() {
   const multiplierRef = useRef(multiplier);
   const streakRef = useRef(streak);
   const cfgRef = useRef(DIFFICULTY_CONFIG[difficulty]);
+  const totalXPRef = useRef(0);
+  const finishedRef = useRef(false);
+  const advanceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -196,15 +201,38 @@ export function SentenceGameClient() {
     streakRef.current = streak;
   }, [streak]);
 
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearAdvanceTimer();
+    };
+  }, [clearAdvanceTimer]);
+
   // Load prefs + words on mount.
   useEffect(() => {
+    let cancelled = false;
     const p = loadPrefs();
     setDifficultyState(p.difficulty);
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
-      .then((d: VocabWord[]) => setWords(d))
-      .catch(() => setWords([]))
-      .finally(() => setLoading(false));
+      .then((d: VocabWord[]) => {
+        if (!cancelled) setWords(d);
+      })
+      .catch(() => {
+        if (!cancelled) setWords([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const cfg = DIFFICULTY_CONFIG[difficulty];
@@ -225,18 +253,20 @@ export function SentenceGameClient() {
   }, []);
 
   const finishGame = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    clearAdvanceTimer();
     setState('finished');
-    if (totalXP > 0) {
+    const xp = totalXPRef.current;
+    if (xp > 0) {
       postXP({
         pagesRead: 0,
         completedBook: false,
-        bookLevel: 'beginner',
-        isFirstReadToday: false,
-        vocabGameXP: totalXP,
+        vocabGameXP: Math.min(200, Math.round(xp)),
       }).catch(() => {});
     }
     soundRef.current.play('gameover');
-  }, [totalXP]);
+  }, [clearAdvanceTimer]);
 
   const current = questions[qIndex];
 
@@ -255,6 +285,9 @@ export function SentenceGameClient() {
       toast.error('جمله‌های کافی نیست — هنگام مطالعه کلمات را ذخیره کنید');
       return;
     }
+    clearAdvanceTimer();
+    finishedRef.current = false;
+    totalXPRef.current = 0;
     setQuestions(qs);
     setQIndex(0);
     setHearts(MAX_HEARTS);
@@ -268,7 +301,7 @@ export function SentenceGameClient() {
     setFeedback('none');
     setState('playing');
     loadQuestion(qs[0]);
-  }, [words, difficulty, loadQuestion]);
+  }, [words, difficulty, loadQuestion, clearAdvanceTimer]);
 
   // Countdown timer.
   useEffect(() => {
@@ -343,13 +376,18 @@ export function SentenceGameClient() {
       soundRef.current.play('wrong');
       recordVocabReview(1);
       srsReviewRef.current(current.word.id, false);
-      setTimeout(() => advanceOrFinish(), 2200);
+      clearAdvanceTimer();
+      advanceTimerRef.current = window.setTimeout(() => {
+        advanceTimerRef.current = null;
+        advanceOrFinish();
+      }, 2200);
       return;
     }
     // Correct!
     const newStreak = streakRef.current + 1;
     const newMultiplier = Math.min(3, 1 + Math.floor(newStreak / 3) * 0.5);
     const gained = Math.round(cfgRef.current.xpPerCorrect * newMultiplier);
+    totalXPRef.current += gained;
     setStreak(newStreak);
     setBestStreak((b) => Math.max(b, newStreak));
     if (newMultiplier > multiplierRef.current) {
@@ -358,7 +396,7 @@ export function SentenceGameClient() {
       soundRef.current.play('streak');
     }
     setScore((s) => s + 1);
-    setTotalXP((x) => x + gained);
+    setTotalXP(totalXPRef.current);
     setFeedback('correct');
     soundRef.current.play('correct');
     recordVocabReview(1);
@@ -366,7 +404,11 @@ export function SentenceGameClient() {
     if (result.leveledTo5 || result.leveledToMastered) {
       setLearnedCount((c) => c + 1);
     }
-    setTimeout(() => advanceOrFinish(), 1500);
+    clearAdvanceTimer();
+    advanceTimerRef.current = window.setTimeout(() => {
+      advanceTimerRef.current = null;
+      advanceOrFinish();
+    }, 1500);
   }
 
   if (loading) {
@@ -389,20 +431,25 @@ export function SentenceGameClient() {
     return (
       <GameResult
         title="بازی تمام شد!"
-        subtitle={`${score} از ${questions.length} جمله ساخته شد`}
+        subtitle={`${toPersianDigits(score)} از ${toPersianDigits(questions.length)} جمله ساخته شد`}
         stats={[
-          { label: 'امتیاز', value: `${score}/${questions.length}` },
-          { label: 'دقت', value: `${acc}٪` },
-          { label: 'XP', value: `+${totalXP}`, highlight: 'gold' },
+          {
+            label: 'امتیاز',
+            value: `${toPersianDigits(score)}/${toPersianDigits(questions.length)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(acc)}٪` },
+          { label: 'XP', value: `+${toPersianDigits(totalXP)}`, highlight: 'gold' },
           {
             label: 'یاد گرفته',
-            value: String(learnedCount),
+            value: toPersianDigits(learnedCount),
             highlight: 'emerald',
           },
         ]}
         bestMultiplier={bestMultiplier}
         learnedContent={
-          learnedCount > 0 ? <>{learnedCount} واژه به سطح «یاد گرفته شد» رسید!</> : undefined
+          learnedCount > 0 ? (
+            <>{toPersianDigits(learnedCount)} واژه به سطح «یاد گرفته شد» رسید!</>
+          ) : undefined
         }
         onPlayAgain={startGame}
         playAgainLabel="دوباره بازی"
@@ -417,10 +464,10 @@ export function SentenceGameClient() {
         title="جمله‌سازی"
         description="ترجمه فارسی را ببین، کلمات انگلیسی را به ترتیب درست بچین تا جمله بسازی. هر جمله درست XP می‌آورد و با زنجیره درست، ضریب امتیاز بالا می‌رود!"
         stats={[
-          { value: String(QUESTIONS_PER_GAME), label: 'جمله', color: 'gold' },
-          { value: String(MAX_HEARTS), label: 'جان', color: 'red' },
+          { value: toPersianDigits(QUESTIONS_PER_GAME), label: 'جمله', color: 'gold' },
+          { value: toPersianDigits(MAX_HEARTS), label: 'جان', color: 'red' },
           {
-            value: `+${cfg.xpPerCorrect}`,
+            value: `+${toPersianDigits(cfg.xpPerCorrect)}`,
             label: 'XP هر درست',
             color: 'emerald',
           },
@@ -458,7 +505,9 @@ export function SentenceGameClient() {
           ))}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-bold text-gold-600 dark:text-gold-400">{totalXP} XP</span>
+          <span className="font-bold text-gold-600 dark:text-gold-400">
+            {toPersianDigits(totalXP)} XP
+          </span>
           {streak >= 2 && (
             <motion.span
               key={`s-${streak}`}
@@ -466,7 +515,7 @@ export function SentenceGameClient() {
               animate={{ scale: 1, opacity: 1 }}
               className="flex items-center gap-1 rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-600 dark:text-orange-400"
             >
-              🔥 {streak}
+              🔥 {toPersianDigits(streak)}
             </motion.span>
           )}
           {multiplier > 1 && (
@@ -476,7 +525,7 @@ export function SentenceGameClient() {
               animate={{ scale: 1, opacity: 1 }}
               className="flex items-center gap-1 rounded-full bg-gold-500/20 px-2 py-0.5 text-xs font-extrabold text-gold-700 dark:text-gold-300"
             >
-              ×{multiplier}
+              ×{toPersianDigits(multiplier)}
             </motion.span>
           )}
         </div>
@@ -498,20 +547,20 @@ export function SentenceGameClient() {
       </div>
       <div className="mb-4 flex items-center justify-center gap-2 text-sm">
         <span className={cn('font-bold tabular-nums', timeLeft <= 5 ? 'text-red-500' : '')}>
-          {timeLeft}ث
+          {toPersianDigits(timeLeft)}ث
         </span>
         <span className="text-muted-foreground">
-          · جمله {qIndex + 1} از {questions.length}
+          · جمله {toPersianDigits(qIndex + 1)} از {toPersianDigits(questions.length)}
         </span>
       </div>
 
       <AnimatePresence mode="wait">
         <motion.div
           key={qIndex}
-          initial={{ opacity: 0, y: 16 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -16 }}
-          transition={{ duration: 0.25 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}
+          transition={{ duration: reduceMotion ? 0 : 0.25 }}
         >
           {/* Translation prompt */}
           <div
@@ -570,8 +619,9 @@ export function SentenceGameClient() {
                 return (
                   <motion.button
                     key={`pool-${i}`}
-                    whileHover={!used ? { scale: 1.05 } : {}}
-                    whileTap={!used ? { scale: 0.95 } : {}}
+                    type="button"
+                    whileHover={!used && !reduceMotion ? { scale: 1.05 } : undefined}
+                    whileTap={!used && !reduceMotion ? { scale: 0.95 } : undefined}
                     onClick={() => clickTile(i)}
                     disabled={used}
                     className={cn(
@@ -617,7 +667,7 @@ export function SentenceGameClient() {
           {/* Feedback */}
           {showState && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className={cn(
                 'mt-4 rounded-xl p-4 text-center',
@@ -630,9 +680,9 @@ export function SentenceGameClient() {
                 {feedback === 'correct' ? (
                   <>
                     <Check className="h-4 w-4" />
-                    {`آفرین! +${Math.round(
-                      cfg.xpPerCorrect * multiplier,
-                    )} XP${multiplier > 1 ? ` (×${multiplier})` : ''}`}
+                    {`آفرین! +${toPersianDigits(
+                      Math.round(cfg.xpPerCorrect * multiplier),
+                    )} XP${multiplier > 1 ? ` (×${toPersianDigits(multiplier)})` : ''}`}
                   </>
                 ) : (
                   <>
@@ -673,7 +723,7 @@ export function SentenceGameClient() {
       {/* Footer */}
       <div className="mt-8 flex items-center justify-between">
         <Button asChild variant="ghost" size="sm">
-          <a href="/vocabulary">بازگشت به واژگان</a>
+          <Link href="/vocabulary">بازگشت به واژگان</Link>
         </Button>
       </div>
     </div>

@@ -13,9 +13,10 @@
  *     routes instead of dying with a router error.
  *   • /api/books/<slug>/pages     StaleWhileRevalidate → bookzi-book-content (90d)
  *     The offline-reading workhorse — filled by the prefetcher/download flow.
- *   • Other read-only /api GETs   StaleWhileRevalidate → bookzi-api (7d)
- *     Dashboard/library/widgets render from last-known data offline.
- *     /api/auth/* is never cached (login state must stay truthful).
+ *   • Public catalog /api GETs    StaleWhileRevalidate → bookzi-public-api (7d)
+ *     Only explicitly allowlisted public content routes (/api/books, /api/authors,
+ *     /api/genres, /api/quotes, /api/blog, /api/reviews, /api/recommendations).
+ *     Private user, sync, auth, health, and admin APIs are NEVER cached.
  *   • Static assets               CacheFirst → bookzi-static (dev: NetworkFirst)
  *   • Dictionary (POST)           StaleWhileRevalidate → bookzi-dictionary
  *   • OG images                   StaleWhileRevalidate → bookzi-og
@@ -37,10 +38,7 @@ import {
 
 const isDev =
   typeof self !== 'undefined' &&
-  (self.location.hostname === 'localhost' ||
-    self.location.hostname === '127.0.0.1' ||
-    self.location.hostname.endsWith('.space-z.ai') ||
-    self.location.hostname.endsWith('.preview.z.ai'));
+  (self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1');
 
 // The precache manifest is injected by @serwist/next at build time (the
 // placeholder below is replaced with the actual asset list). It's not a
@@ -112,14 +110,29 @@ const RSC_MATCHER = ({ url, request }: { url: URL; request: Request }) =>
   request.headers.get('RSC') === '1';
 
 /**
- * Catch-all for read-only public/user GET APIs. Never matches /api/auth/*
- * (login/session state must not be served stale) and only ever matches GET,
- * so mutations are structurally excluded from caching.
+ * Explicit allowlist of public, non-personalized catalog/content GET APIs.
+ * Private user routes (/api/sync/*, /api/vocabulary, /api/stats, /api/reading/*,
+ * /api/collections/*, /api/goals/*, /api/notifications, /api/admin/*, /api/auth/*)
+ * must never be cached in Cache Storage to prevent stale mutations and cross-account
+ * leaks on shared devices.
  */
-const READ_API_MATCHER = ({ url }: { url: URL }) =>
-  url.origin === self.location.origin &&
-  url.pathname.startsWith('/api/') &&
-  !url.pathname.startsWith('/api/auth/');
+const PUBLIC_API_PREFIXES = [
+  '/api/books',
+  '/api/authors',
+  '/api/genres',
+  '/api/quotes',
+  '/api/blog',
+  '/api/reviews',
+  '/api/recommendations',
+];
+
+const PUBLIC_API_MATCHER = ({ url }: { url: URL }) => {
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.endsWith('/download')) return false;
+  return PUBLIC_API_PREFIXES.some(
+    (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+  );
+};
 
 /**
  * Dictionary POST cache-key plugin.
@@ -157,7 +170,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const queue = new BackgroundSyncQueueStore('bookzi-sync-queue');
       for (const entry of await queue.getAll()) await queue.deleteEntry(entry.id);
-      const legacyExact = ['bookzi-pages', 'bookzi-fresh-api', 'ketab-pages'];
+      const legacyExact = ['bookzi-pages', 'bookzi-fresh-api', 'bookzi-api', 'ketab-pages'];
       const names = await caches.keys();
       await Promise.all(
         names
@@ -291,15 +304,15 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // ─── StaleWhileRevalidate: read-only GET APIs (offline widgets) ─────
+    // ─── StaleWhileRevalidate: public catalog/content GET APIs only ─────
     {
-      matcher: READ_API_MATCHER,
+      matcher: PUBLIC_API_MATCHER,
       method: 'GET',
       handler: new StaleWhileRevalidate({
-        cacheName: 'bookzi-api',
+        cacheName: 'bookzi-public-api',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 300,
+            maxEntries: 200,
             maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
           }),
         ],

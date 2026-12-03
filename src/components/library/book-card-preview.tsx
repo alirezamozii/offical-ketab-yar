@@ -42,11 +42,16 @@ export function BookCardWithPreview({
   const [snippet, setSnippet] = useState<string>('')
   const [snippetLoaded, setSnippetLoaded] = useState(false)
   const fetchStartedRef = useRef(false)
+  const aliveRef = useRef(true)
   const [isDesktop, setIsDesktop] = useState(false)
 
   useEffect(() => {
+    aliveRef.current = true
     if (typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
       setIsDesktop(true)
+    }
+    return () => {
+      aliveRef.current = false
     }
   }, [])
 
@@ -62,6 +67,7 @@ export function BookCardWithPreview({
     if (fetchStartedRef.current || snippetLoaded) return
     fetchStartedRef.current = true
     fetchSnippet(book.slug).then((s) => {
+      if (!aliveRef.current) return
       setSnippet(s)
       setSnippetLoaded(true)
     })

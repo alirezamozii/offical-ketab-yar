@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countSpokenWords, getActiveWordInParagraph, isSpokenWord } from '../reader-page-view';
+import { decodeWordBoundariesHeader, splitIntoChunks } from '@/hooks/use-tts';
 import { getVisibleReadingText } from '@/lib/reader/scroll-text';
 import type { ReaderBook } from '@/lib/reader/types';
 
@@ -129,5 +130,36 @@ describe('getVisibleReadingText', () => {
   it('returns fallback text for invalid page indices', () => {
     const text = getVisibleReadingText(null, dummyBook, 99, 'english');
     expect(text).toBe('');
+  });
+});
+
+describe('splitIntoChunks', () => {
+  it('keeps trailing unpunctuated text instead of dropping it', () => {
+    const text = 'First sentence ends here. Second sentence has no period at all';
+    const chunks = splitIntoChunks(text, 35);
+    expect(chunks.join(' ')).toBe('First sentence ends here. Second sentence has no period at all');
+    expect(chunks.every((c) => c.length <= 35)).toBe(true);
+  });
+
+  it('hard-splits a single oversized token without exceeding maxChars', () => {
+    const longToken = 'a'.repeat(55);
+    const chunks = splitIntoChunks(longToken, 20);
+    expect(chunks).toEqual(['aaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaa']);
+  });
+});
+
+describe('decodeWordBoundariesHeader', () => {
+  it('decodes UTF-8 Persian word boundaries cleanly without mojibake', () => {
+    const boundaries = [
+      { part: 'سلام', start: 0, end: 400 },
+      { part: 'دنیا', start: 420, end: 900 },
+    ];
+    const encoded = Buffer.from(JSON.stringify(boundaries), 'utf-8').toString('base64');
+    expect(decodeWordBoundariesHeader(encoded)).toEqual(boundaries);
+  });
+
+  it('returns empty array for invalid or null header', () => {
+    expect(decodeWordBoundariesHeader(null)).toEqual([]);
+    expect(decodeWordBoundariesHeader('not-valid-base64!!!')).toEqual([]);
   });
 });

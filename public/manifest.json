@@ -9,7 +9,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#f3efe8",
   "theme_color": "#b8956a",
   "categories": ["education", "books", "productivity"],
@@ -43,22 +43,6 @@
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "form_factor": "wide",
-      "label": "صفحه اصلی بوکزی — زیست‌بوم کتاب‌های دوزبانه"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "کتابخانه بوکزی — مرور رمان‌های انگلیسی دوزبانه"
     }
   ],
   "shortcuts": [

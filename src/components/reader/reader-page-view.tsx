@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
-import { useTTSContext } from '@/hooks/tts-provider';
+import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
 import { Fragment, memo, useMemo } from 'react';
 
@@ -134,7 +134,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   const primaryDir = primaryLang === 'english' ? 'ltr' : 'rtl';
   const secondaryDir = secondaryLang === 'english' ? 'ltr' : 'rtl';
 
-  const tts = useTTSContext();
+  const tts = useTTSWordSync();
 
   const isAudioFa = useMemo(() => {
     return /[\u0600-\u06FF]/.test(tts.currentText || '');

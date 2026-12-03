@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { usePersianLocale } from '@/hooks/use-persian-locale'
 
 const DISMISS_KEY = 'ky_getting_started_dismissed'
 
@@ -93,6 +94,7 @@ interface GettingStartedGuideProps {
 
 export function GettingStartedGuide({ ready: _ready }: GettingStartedGuideProps = {}) {
   const reduceMotion = useReducedMotion()
+  const { toPersianDigits } = usePersianLocale()
   const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
@@ -199,7 +201,7 @@ export function GettingStartedGuide({ ready: _ready }: GettingStartedGuideProps 
                       {step.title}
                     </h3>
                     <span className="hidden shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
-                      {step.minutes} دقیقه
+                      {toPersianDigits(step.minutes)} دقیقه
                     </span>
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
@@ -216,7 +218,7 @@ export function GettingStartedGuide({ ready: _ready }: GettingStartedGuideProps 
                   aria-hidden
                   className="mt-1 text-2xl font-black text-gold-500/15 sm:text-3xl"
                 >
-                  {(i + 1).toLocaleString('fa-IR')}
+                  {toPersianDigits(i + 1)}
                 </span>
               </Link>
             </motion.li>

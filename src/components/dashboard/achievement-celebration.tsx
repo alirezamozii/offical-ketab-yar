@@ -1,6 +1,6 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Sparkles, X, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAchievements } from '@/hooks/reader/use-achievements'
@@ -16,6 +16,7 @@ interface ConfettiPiece {
   size: number
   shape: 'square' | 'circle' | 'star' | 'gold-bar'
   duration: number
+  distance?: number
 }
 
 const COLORS = [
@@ -79,6 +80,7 @@ const ACHIEVEMENT_XP: Record<string, number> = {
 }
 
 export function AchievementCelebration() {
+  const reduceMotion = useReducedMotion()
   const { achievements, newlyUnlocked } = useAchievements()
   const [show, setShow] = useState(false)
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([])
@@ -88,7 +90,9 @@ export function AchievementCelebration() {
   // newly unlocked achievement is celebrated exactly once, sequentially.
   const [queue, setQueue] = useState<string[]>([])
   const achievementsRef = useRef(achievements)
-  achievementsRef.current = achievements
+  useEffect(() => {
+    achievementsRef.current = achievements
+  }, [achievements])
 
   const close = () => {
     setShow(false)
@@ -116,25 +120,31 @@ export function AchievementCelebration() {
         return
       }
       setCurrent(id)
-      // Bigger confetti count + dedicated gold burst for a "spectacular" feel.
-      setConfetti(generateConfetti(90))
-      setGoldBurst(
-        Array.from({ length: 36 }, (_, i) => ({
-          id: 10_000 + i,
-          x: 50 + (Math.random() - 0.5) * 12,
-          y: 35 + (Math.random() - 0.5) * 10,
-          rotation: Math.random() * 360,
-          color: GOLD_TONES[i % GOLD_TONES.length],
-          delay: Math.random() * 0.2,
-          size: 8 + Math.random() * 14,
-          shape: Math.random() < 0.5 ? ('star' as const) : ('gold-bar' as const),
-          duration: 1.8 + Math.random() * 1.2,
-        })),
-      )
+      if (reduceMotion) {
+        setConfetti([])
+        setGoldBurst([])
+      } else {
+        // Bigger confetti count + dedicated gold burst for a "spectacular" feel.
+        setConfetti(generateConfetti(90))
+        setGoldBurst(
+          Array.from({ length: 36 }, (_, i) => ({
+            id: 10_000 + i,
+            x: 50 + (Math.random() - 0.5) * 12,
+            y: 35 + (Math.random() - 0.5) * 10,
+            rotation: Math.random() * 360,
+            color: GOLD_TONES[i % GOLD_TONES.length],
+            delay: Math.random() * 0.2,
+            size: 8 + Math.random() * 14,
+            shape: Math.random() < 0.5 ? ('star' as const) : ('gold-bar' as const),
+            duration: 1.8 + Math.random() * 1.2,
+            distance: 30 + Math.random() * 20,
+          })),
+        )
+      }
       setShow(true)
     }, 400)
     return () => clearTimeout(t)
-  }, [show, queue])
+  }, [show, queue, reduceMotion])
 
   // Auto-advance to the next queued achievement.
   useEffect(() => {
@@ -216,7 +226,7 @@ export function AchievementCelebration() {
             {goldBurst.map((c) => {
               const angle = (c.id % 36) * 10 // 0..350 in 10-deg steps
               const rad = (angle * Math.PI) / 180
-              const distance = 30 + Math.random() * 20 // vw distance
+              const distance = c.distance ?? 40 // vw distance
               const targetX = 50 + Math.cos(rad) * distance
               const targetY = 35 + Math.sin(rad) * distance
               return (

@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { clearPrivateClientCaches } from '@/lib/client-logout'
 import { LogOut, ShieldCheck, User } from 'lucide-react'
 import Link from 'next/link'
 
@@ -17,6 +18,7 @@ export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
   const isAdmin = user.role === 'ADMIN' || user.role === 'OWNER'
 
   async function logout() {
+    await clearPrivateClientCaches()
     const { signOut } = await import('next-auth/react')
     await signOut({ callbackUrl: '/' })
   }
@@ -25,11 +27,12 @@ export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
+          type="button"
           className="flex items-center gap-2 rounded-full p-0.5 ring-offset-background transition-all hover:ring-2 hover:ring-ring/40"
           aria-label="حساب کاربری"
         >
           <Avatar className="h-7 w-7 shadow-sm sm:h-8 sm:w-8">
-            <AvatarImage src={user.image || ''} alt={user.name || 'user'} />
+            <AvatarImage src={user.image || ''} alt={user.name || 'user'} referrerPolicy="no-referrer" />
             <AvatarFallback className="text-xs font-bold">
               {(user.name || user.email || '?')[0]?.toUpperCase()}
             </AvatarFallback>

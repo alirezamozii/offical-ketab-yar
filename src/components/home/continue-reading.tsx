@@ -22,6 +22,7 @@ export function ContinueReading() {
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
+    let alive = true
     const map = getLocalProgress()
     const slugs = Object.keys(map).filter((s) => map[s].percent > 0)
     setProgressMap(map)
@@ -32,6 +33,7 @@ export function ContinueReading() {
     fetch(`/api/books?slugs=${encodeURIComponent(slugs.join(','))}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data: BookListItem[]) => {
+        if (!alive) return
         const order = Object.entries(map)
           .sort((a, b) => b[1].ts - a[1].ts)
           .map(([s]) => s)
@@ -41,7 +43,12 @@ export function ContinueReading() {
         setBooks(sorted)
       })
       .catch(() => {})
-      .finally(() => setLoaded(true))
+      .finally(() => {
+        if (alive) setLoaded(true)
+      })
+    return () => {
+      alive = false
+    }
   }, [])
 
   if (!loaded || books.length === 0) return null
@@ -122,7 +129,7 @@ export function ContinueReading() {
                       className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
                     >
                       <span
-                        className="absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                        className="absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent motion-reduce:hidden"
                         style={{
                           animation: 'shimmer-streak 2.2s ease-in-out 0.4s infinite',
                         }}

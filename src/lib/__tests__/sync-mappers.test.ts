@@ -91,9 +91,20 @@ describe('sync mappers', () => {
   })
 
   describe('extractBlogContent & mapBlogPostPayloadToPrisma', () => {
-    it('extracts lexical root content object as JSON string', () => {
-      const doc = { content: { root: { children: [] } } }
-      expect(extractBlogContent(doc)).toBe(JSON.stringify(doc.content))
+    it('converts lexical root content object into Markdown', () => {
+      const doc = {
+        content: {
+          root: {
+            children: [
+              {
+                type: 'paragraph',
+                children: [{ type: 'text', text: 'سلام دنیا', format: 1 }],
+              },
+            ],
+          },
+        },
+      }
+      expect(extractBlogContent(doc)).toBe('**سلام دنیا**')
     })
 
     it('extracts string content directly', () => {

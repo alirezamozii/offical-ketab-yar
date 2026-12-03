@@ -1,20 +1,14 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
 echo "=== 1. Pulling latest code ==="
-git pull origin main
+git pull --ff-only origin main
 
-echo "=== 2. Building and starting application (with layer caching) ==="
-# Docker compose --build will use cached layers for dependencies & prisma if unchanged
-docker compose up -d --build app
+echo "=== 2. Building, migrating, and starting services ==="
+# Runs the one-shot `migrate` service (prisma migrate deploy) before starting `app`
+docker compose up -d --build
 
-echo "=== 3. Database Sync & Seeding (if needed) ==="
-# Run migrations using the existing app image without downloading bun/deps from scratch
-docker compose exec -T app sh -c "npx prisma db push --skip-generate || true"
-
-echo "=== 4. Cleaning dangling unused images only (keeps build layer cache!) ==="
+echo "=== 3. Cleaning dangling unused images only (keeps build layer cache) ==="
 docker image prune -f
 
 echo "🎉 All Done! Application updated."
-
-

@@ -94,3 +94,12 @@ export function revalidateUsers(): void {
   safeRevalidatePath('/leaderboard')
   safeRevalidatePath('/users')
 }
+
+/**
+ * Revalidate public pages affected by a quote mutation.
+ */
+export function revalidateQuotes(): void {
+  safeRevalidatePath('/quotes')
+  safeRevalidatePath('/')
+}
+

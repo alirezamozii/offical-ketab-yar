@@ -1,7 +1,8 @@
 import { db, isDbOffline } from '../lib/db'
 import { slugify } from '../lib/utils'
 import { parseGenres } from '../lib/books-query'
-import { revalidateAuthor, revalidateBlog, revalidateBook } from '../lib/revalidate'
+import { lexicalToMarkdown } from '../lib/lexical-to-markdown'
+import { revalidateAuthor, revalidateBlog, revalidateBook, revalidateQuotes } from '../lib/revalidate'
 
 /**
  * Syncs an Author document from Payload CMS to Prisma's Author table.
@@ -166,16 +167,22 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
 
     // Deduplicate page numbers defensively so createMany never fails on a duplicate constraint
     const seenPages = new Set<number>()
-    const normalizedPages = (Array.isArray(doc.pages) ? doc.pages : [])
-      .filter((p: any) => p && typeof p === 'object')
-      .map((p: any, idx: number) => {
+    const normalizedPages: Array<{
+      pageNumber: number
+      english: string
+      farsi: string
+      type: string
+      meta: string
+    }> = (Array.isArray(doc.pages) ? (doc.pages as Record<string, unknown>[]) : [])
+      .filter((p) => Boolean(p && typeof p === 'object'))
+      .map((p, idx: number) => {
         const parsedNum = Number(p.pageNumber)
         const pageNumber = Number.isFinite(parsedNum) && parsedNum > 0 ? Math.floor(parsedNum) : idx + 1
         return {
           pageNumber,
           english: String(p.english ?? ''),
           farsi: String(p.farsi ?? ''),
-          type: p.type || 'text',
+          type: String(p.type || 'text'),
           meta: typeof p.meta === 'string' ? p.meta : JSON.stringify(p.meta || {}),
         }
       })
@@ -185,12 +192,18 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
         return true
       })
 
-    const normalizedChapters = (Array.isArray(doc.chapters) ? doc.chapters : [])
-      .filter((c: any) => c && typeof c === 'object' && c.title)
-      .map((c: any, idx: number) => ({
+    const normalizedChapters: Array<{
+      title: string
+      titleFa: string
+      slug: string
+      order: number
+      startPage: number
+    }> = (Array.isArray(doc.chapters) ? (doc.chapters as Record<string, unknown>[]) : [])
+      .filter((c) => Boolean(c && typeof c === 'object' && c.title))
+      .map((c, idx: number) => ({
         title: String(c.title),
         titleFa: String(c.titleFa ?? ''),
-        slug: c.slug || slugify(String(c.title)) || `chapter-${idx + 1}`,
+        slug: String(c.slug || slugify(String(c.title)) || `chapter-${idx + 1}`),
         order: Number.isFinite(Number(c.order)) ? Number(c.order) : idx,
         startPage: Number.isFinite(Number(c.startPage)) && Number(c.startPage) > 0 ? Number(c.startPage) : 1,
       }))
@@ -258,7 +271,7 @@ export async function deleteBookFromPrisma(id: string | number) {
   }
 }
 
-export async function resolveBlogAuthorId(doc: any): Promise<string> {
+async function resolveBlogAuthorId(doc: any): Promise<string> {
   const authorDoc = doc.author && typeof doc.author === 'object' ? doc.author : null
 
   if (authorDoc?.email) {
@@ -297,9 +310,9 @@ export async function resolveBlogAuthorId(doc: any): Promise<string> {
 
 export function extractBlogContent(doc: any): string {
   if (doc.content && typeof doc.content === 'object' && doc.content.root) {
-    return JSON.stringify(doc.content)
+    return lexicalToMarkdown(doc.content)
   }
-  return String(doc.content || '')
+  return lexicalToMarkdown(String(doc.content || ''))
 }
 
 export function mapBlogPostPayloadToPrisma(doc: any, authorId: string, textContent: string) {
@@ -408,6 +421,7 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
       },
     })
     console.log(`[Sync] Quote ${data.slug} synced to Prisma successfully (${operation}).`)
+    revalidateQuotes()
   } catch (err) {
     console.error(`[Sync Error] Failed to sync Quote ${doc.slug || doc.id} to Prisma:`, err)
   }
@@ -423,6 +437,7 @@ export async function deleteQuoteFromPrisma(id: string | number) {
       where: { id: String(id) },
     })
     console.log(`[Sync] Quote ID ${id} deleted from Prisma.`)
+    revalidateQuotes()
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Quote ID ${id} from Prisma:`, err)
   }

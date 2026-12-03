@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import type { LucideIcon } from 'lucide-react'
 import { ChevronLeft } from 'lucide-react'
+import { toPersianDigits } from '@/lib/typography'
 
 export interface LegalSectionData {
   /** Anchor id, used by the TOC + the section heading. */
@@ -82,7 +83,7 @@ export function LegalPageShell({
                     className="flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-gold-500/10 hover:text-foreground lg:whitespace-normal"
                   >
                     <span className="tabular-nums text-gold-600 dark:text-gold-400">
-                      {String(i + 1).padStart(2, '0')}
+                      {toPersianDigits(String(i + 1).padStart(2, '0'))}
                     </span>
                     <span className="line-clamp-2">{s.title}</span>
                   </a>
@@ -103,7 +104,7 @@ export function LegalPageShell({
               <CardHeader>
                 <CardTitle className="flex items-baseline gap-3 text-lg">
                   <span className="font-mono text-sm font-bold text-gold-600 dark:text-gold-400">
-                    {String(i + 1).padStart(2, '0')}
+                    {toPersianDigits(String(i + 1).padStart(2, '0'))}
                   </span>
                   <span>{s.title}</span>
                 </CardTitle>

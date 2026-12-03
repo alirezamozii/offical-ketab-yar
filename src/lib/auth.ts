@@ -49,13 +49,13 @@ function safeEnv<T>(key: keyof typeof env, fallback: T): T {
 }
 
 function rawOwnerEmail(): string {
-  const fallback = process.env.OWNER_EMAIL || 'alirezakaregar05@gmail.com';
+  const fallback = process.env.OWNER_EMAIL || '';
   return (safeEnv('OWNER_EMAIL', fallback) || fallback).trim().toLowerCase();
 }
 
 /** Parse ADMIN_EMAIL_WHITELIST into a Set of lowercase emails. */
 function getAdminWhitelist(): Set<string> | '*' {
-  const fallback = process.env.ADMIN_EMAIL_WHITELIST || 'alirezakaregar05@gmail.com';
+  const fallback = process.env.ADMIN_EMAIL_WHITELIST || '';
   const raw = (safeEnv('ADMIN_EMAIL_WHITELIST', fallback) || fallback) as string;
   const trimmed = raw.trim();
   if (trimmed === '*') return '*';

@@ -67,7 +67,7 @@ export function GameIntro({
 }: GameIntroProps) {
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-gold-500/10 via-card to-gold-700/5 p-8 shadow-sm">
+      <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-gold-500/10 via-card to-gold-700/5 p-8 shadow-sm">
         <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-gold-500/15 blur-3xl" />
         <div className="relative space-y-6 text-center">
           <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 text-white shadow-lg shadow-gold-500/40">
@@ -89,6 +89,7 @@ export function GameIntro({
                 {(['easy', 'medium', 'hard'] as Difficulty[]).map((d) => (
                   <button
                     key={d}
+                    type="button"
                     onClick={() => onDifficultyChange(d)}
                     aria-pressed={difficulty === d}
                     className={cn(

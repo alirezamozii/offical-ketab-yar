@@ -23,7 +23,7 @@
  */
 
 import { ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -40,6 +40,16 @@ export function NewsletterSignup() {
   const [status, setStatus] = useState<Status>('idle')
   const [errorMsg, setErrorMsg] = useState('')
   const [lastSubmit, setLastSubmit] = useState(0)
+  const aliveRef = useRef(true)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -72,11 +82,17 @@ export function NewsletterSignup() {
     try {
       // Simulate API call (production would POST to /api/newsletter/subscribe)
       // For now, store in localStorage as a dev fallback.
-      await new Promise((resolve) => setTimeout(resolve, 800))
+      await new Promise<void>((resolve) => {
+        timerRef.current = setTimeout(resolve, 800)
+      })
+      if (!aliveRef.current) return
 
       try {
-        const existing = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
-        if (!Array.isArray(existing) || !existing.includes(trimmed)) {
+        const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+        const existing: string[] = Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === 'string')
+          : []
+        if (!existing.includes(trimmed)) {
           existing.push(trimmed)
           localStorage.setItem(STORAGE_KEY, JSON.stringify(existing))
         }
@@ -87,6 +103,7 @@ export function NewsletterSignup() {
       setStatus('success')
       setEmail('')
     } catch {
+      if (!aliveRef.current) return
       setStatus('error')
       setErrorMsg('مشکلی پیش آمد. بعداً تلاش کنید.')
     }

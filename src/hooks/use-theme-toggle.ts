@@ -14,15 +14,17 @@ export function useThemeToggle() {
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light')
 
   useEffect(() => {
-    const stored = localStorage.getItem('theme')
-    const selected = stored === 'light' || stored === 'dark' ? stored : 'system'
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const sync = () => {
-      const resolved = selected === 'system' ? (media.matches ? 'dark' : 'light') : selected
+      const currentStored = localStorage.getItem('theme')
+      const currentSelected =
+        currentStored === 'light' || currentStored === 'dark' ? currentStored : 'system'
+      const resolved =
+        currentSelected === 'system' ? (media.matches ? 'dark' : 'light') : currentSelected
       document.documentElement.classList.toggle('dark', resolved === 'dark')
+      setThemeState(currentSelected)
       setResolvedTheme(resolved)
     }
-    setThemeState(selected)
     sync()
     media.addEventListener('change', sync)
     return () => media.removeEventListener('change', sync)

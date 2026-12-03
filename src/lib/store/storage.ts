@@ -7,15 +7,60 @@ import { StateStorage } from 'zustand/middleware'
  * essential for storing large data like downloaded books and images
  * offline, enabling a true local-first architecture.
  */
+function fallbackGet(name: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(name) : null
+  } catch {
+    return null
+  }
+}
+
+function fallbackSet(name: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(name, value)
+  } catch {
+    /* ignore storage quota / private mode errors */
+  }
+}
+
+function fallbackRemove(name: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(name)
+  } catch {
+    /* ignore */
+  }
+}
+
 export const idbStorage: StateStorage = {
   getItem: async (name: string): Promise<string | null> => {
-    const value = await get(name)
-    return value ?? null
+    if (typeof indexedDB === 'undefined') return fallbackGet(name)
+    try {
+      const value = await get<string>(name)
+      return value ?? fallbackGet(name)
+    } catch {
+      return fallbackGet(name)
+    }
   },
   setItem: async (name: string, value: string): Promise<void> => {
-    await set(name, value)
+    if (typeof indexedDB === 'undefined') {
+      fallbackSet(name, value)
+      return
+    }
+    try {
+      await set(name, value)
+    } catch {
+      fallbackSet(name, value)
+    }
   },
   removeItem: async (name: string): Promise<void> => {
-    await del(name)
+    if (typeof indexedDB === 'undefined') {
+      fallbackRemove(name)
+      return
+    }
+    try {
+      await del(name)
+    } catch {
+      fallbackRemove(name)
+    }
   },
 }

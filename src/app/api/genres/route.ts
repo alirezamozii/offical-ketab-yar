@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, safeQuery } from '@/lib/db'
+import { db, isDbOffline, safeQuery } from '@/lib/db'
 import { parseGenres } from '@/lib/books-query'
 import { cache, TTL } from '@/lib/cache'
 
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
         2500,
       )
 
-      if (!books || books.length === 0) {
+      if (!isDbOffline() && (!books || books.length === 0)) {
         try {
           const { getPayloadClient } = await import('@/lib/payload')
           const payload = await getPayloadClient()

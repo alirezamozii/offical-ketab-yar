@@ -78,9 +78,14 @@ export function ReviewForm({ bookSlug, onSubmitted }: ReviewFormProps) {
           comment: comment.trim(),
         }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast.error(data.error || 'خطا در ثبت نظر')
+        toast.error(
+          data.error ||
+            (res.status === 429
+              ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
+              : 'خطا در ثبت نظر'),
+        )
         return
       }
       toast.success('نظر شما ثبت شد. ممنون!')

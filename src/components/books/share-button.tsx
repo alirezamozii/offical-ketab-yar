@@ -7,7 +7,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Check, Link2, Share2, Send, Twitter } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 interface ShareButtonProps {
@@ -18,19 +18,33 @@ interface ShareButtonProps {
 export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   const url =
     typeof window !== 'undefined'
       ? `${window.location.origin}/books/${bookSlug}`
       : `/books/${bookSlug}`
   const text = `در حال خواندن «${bookTitle}» در بوکزی — مطالعه دوزبانه با هوش مصنوعی`
+  const twitterHref = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`
+  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
 
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
       toast.success('لینک کپی شد')
-      setTimeout(() => setCopied(false), 2000)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
     } catch {
       toast.error('کپی ناموفق بود')
     }
@@ -40,12 +54,6 @@ export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
    * Native share sheet on mobile / Safari / Chrome Android. Falls back to
    * opening the popover on desktop browsers that don't implement the Web
    * Share API.
-   *
-   * NOTE: we use `typeof navigator.share === 'function'` rather than the
-   * truthy `if (navigator.share)` check — the TypeScript DOM lib types
-   * `Navigator.share` as an always-defined method, so the truthy check is
-   * flagged by `strictNullChecks`-aware linters as "always true". The
-   * `typeof` guard is the spec-recommended way to feature-detect.
    */
   async function nativeShare() {
     if (
@@ -54,30 +62,13 @@ export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
     ) {
       try {
         await navigator.share({ title: bookTitle, text, url })
-      } catch {
-        // User dismissed the share sheet, or share failed. Fall back to
-        // the in-page popover so they can still copy a link / share manually.
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
         setOpen(true)
       }
     } else {
       setOpen(true)
     }
-  }
-
-  function shareToTwitter() {
-    window.open(
-      `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
-  }
-
-  function shareToTelegram() {
-    window.open(
-      `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
-      '_blank',
-      'noopener,noreferrer',
-    )
   }
 
   return (
@@ -90,8 +81,6 @@ export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
           aria-label="اشتراک‌گذاری کتاب"
           onClick={(e) => {
             e.preventDefault()
-            // Always go through `nativeShare()` — it feature-detects the Web
-            // Share API itself and falls back to opening the popover.
             nativeShare()
           }}
         >
@@ -104,21 +93,28 @@ export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
           اشتراک‌گذاری کتاب
         </p>
         <div className="space-y-1">
-          <button
-            onClick={shareToTwitter}
+          <a
+            href={twitterHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >
             <Twitter className="h-4 w-4 text-gold-500" />
             توییتر
-          </button>
-          <button
-            onClick={shareToTelegram}
+          </a>
+          <a
+            href={telegramHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >
             <Send className="h-4 w-4 text-gold-500" />
             تلگرام
-          </button>
+          </a>
           <button
+            type="button"
             onClick={copyLink}
             className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
           >

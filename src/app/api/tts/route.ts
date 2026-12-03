@@ -44,6 +44,48 @@ interface CachedAudioEntry {
 }
 const serverAudioCache = new Map<string, CachedAudioEntry>();
 const MAX_SERVER_CACHE = 2000;
+const MAX_SERVER_CACHE_BYTES = 80 * 1024 * 1024;
+let serverAudioCacheBytes = 0;
+
+function getCachedAudio(key: string): CachedAudioEntry | undefined {
+  const hit = serverAudioCache.get(key);
+  if (!hit) return undefined;
+  serverAudioCache.delete(key);
+  serverAudioCache.set(key, hit);
+  return hit;
+}
+
+function setCachedAudio(key: string, entry: CachedAudioEntry): void {
+  const existing = serverAudioCache.get(key);
+  if (existing) {
+    serverAudioCacheBytes -= existing.buffer.length;
+    serverAudioCache.delete(key);
+  }
+  if (entry.buffer.length > MAX_SERVER_CACHE_BYTES) return;
+  serverAudioCache.set(key, entry);
+  serverAudioCacheBytes += entry.buffer.length;
+
+  while (
+    serverAudioCache.size > MAX_SERVER_CACHE ||
+    serverAudioCacheBytes > MAX_SERVER_CACHE_BYTES
+  ) {
+    const oldestKey = serverAudioCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = serverAudioCache.get(oldestKey);
+    serverAudioCache.delete(oldestKey);
+    if (oldest) serverAudioCacheBytes -= oldest.buffer.length;
+  }
+}
+
+const inFlightSynthesis = new Map<
+  string,
+  Promise<{
+    buffer: Buffer;
+    contentType: string;
+    wordBoundaries?: WordBoundaryItem[];
+    engine: string;
+  } | null>
+>();
 
 // ── Security tokens & Edge TTS constants ──────────────────────────────────
 const TRUSTED_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
@@ -56,6 +98,7 @@ const WINDOW_TICKS = BigInt('3000000000');
 // Clock skew cache against Microsoft servers
 let cachedSkewMs = 0;
 let lastSkewSync = 0;
+let skewSyncPromise: Promise<number> | null = null;
 
 function fetchServerDate(): Promise<number | null> {
   return new Promise((resolve) => {
@@ -68,7 +111,7 @@ function fetchServerDate(): Promise<number | null> {
         req.destroy();
         if (dateStr) {
           const serverDate = new Date(dateStr).getTime();
-          resolve(isNaN(serverDate) ? null : serverDate);
+          resolve(Number.isNaN(serverDate) ? null : serverDate);
         } else {
           resolve(null);
         }
@@ -87,17 +130,25 @@ function fetchServerDate(): Promise<number | null> {
 
 async function getClockSkew(force = false): Promise<number> {
   const now = Date.now();
-  if (!force || (lastSkewSync > 0 && now - lastSkewSync < 10 * 60 * 1000)) {
+  if (!force && lastSkewSync > 0 && now - lastSkewSync < 10 * 60 * 1000) {
     return cachedSkewMs;
   }
-  try {
-    const serverDate = await fetchServerDate();
-    if (serverDate) {
-      cachedSkewMs = serverDate - Date.now();
-      lastSkewSync = Date.now();
+  if (skewSyncPromise) return skewSyncPromise;
+  skewSyncPromise = (async () => {
+    try {
+      const serverDate = await fetchServerDate();
+      if (serverDate) {
+        cachedSkewMs = serverDate - Date.now();
+        lastSkewSync = Date.now();
+      }
+    } catch {
+      // keep prior cachedSkewMs
+    } finally {
+      skewSyncPromise = null;
     }
-  } catch {}
-  return cachedSkewMs;
+    return cachedSkewMs;
+  })();
+  return skewSyncPromise;
 }
 
 async function getWindowsTicksToken(
@@ -131,7 +182,7 @@ const BodySchema = z.object({
   voice: z.string().optional(),
 });
 
-// ── Voice mapping ──────────────────────────────────────────────────────────
+// ── Voice mapping (strict allowlist) ───────────────────────────────────────
 const VOICE_MAP: Record<string, string> = {
   en: 'en-US-AvaMultilingualNeural',
   'en-female': 'en-US-AvaMultilingualNeural',
@@ -234,8 +285,16 @@ except Exception:
           return;
         }
         const metaLen = full.readUInt32BE(0);
+        if (metaLen > full.length - 4) {
+          resolve(null);
+          return;
+        }
         const metaBuf = full.subarray(4, 4 + metaLen);
         const audioBuf = full.subarray(4 + metaLen);
+        if (audioBuf.length === 0) {
+          resolve(null);
+          return;
+        }
         let bounds: WordBoundaryItem[] | undefined;
         try {
           const parsed = JSON.parse(metaBuf.toString('utf-8'));
@@ -255,9 +314,10 @@ async function generateWithEdgeTTS(
   voice: string,
   speed: number,
   retriesLeft = 0,
+  forceSkewRefresh = false,
 ): Promise<{ buffer: Buffer; wordBoundaries?: WordBoundaryItem[] } | null> {
   try {
-    const { token, adjustedNow } = await getWindowsTicksToken(retriesLeft < 0);
+    const { token, adjustedNow } = await getWindowsTicksToken(forceSkewRefresh);
     const reqId = crypto.randomUUID().replace(/-/g, '');
     const url = `wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1?Ocp-Apim-Subscription-Key=${TRUSTED_TOKEN}&Sec-MS-GEC=${token}&Sec-MS-GEC-Version=1-${CHROMIUM_FULL_VERSION}`;
 
@@ -276,12 +336,35 @@ async function generateWithEdgeTTS(
 
       const audioChunks: Buffer[] = [];
       const wordBoundaries: WordBoundaryItem[] = [];
+      let settled = false;
 
       const timeoutMs = text.length < 100 ? 3000 : 7000;
       const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         ws.terminate();
         reject(new Error(`Edge TTS WebSocket timeout after ${timeoutMs}ms`));
       }, timeoutMs);
+
+      const finishResolve = (val: { buffer: Buffer; wordBoundaries?: WordBoundaryItem[] }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        try {
+          ws.close();
+        } catch {}
+        resolve(val);
+      };
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        try {
+          ws.terminate();
+        } catch {}
+        reject(err);
+      };
 
       ws.on('open', () => {
         const configMsg =
@@ -327,8 +410,11 @@ async function generateWithEdgeTTS(
       });
 
       ws.on('message', (data: Buffer, isBinary: boolean) => {
+        if (settled) return;
         if (isBinary) {
+          if (data.length < 2) return;
           const headerLen = data.readUInt16BE(0);
+          if (2 + headerLen > data.length) return;
           const header = data.subarray(2, 2 + headerLen).toString('utf-8');
           if (header.includes('Path:audio')) {
             audioChunks.push(data.subarray(2 + headerLen));
@@ -353,14 +439,12 @@ async function generateWithEdgeTTS(
             } catch {}
           }
           if (textMsg.includes('Path:turn.end')) {
-            clearTimeout(timeout);
-            ws.close();
             const finalBuffer = Buffer.concat(audioChunks);
             if (finalBuffer.length === 0) {
-              reject(new Error('Edge TTS returned 0 audio bytes'));
+              finishReject(new Error('Edge TTS returned 0 audio bytes'));
               return;
             }
-            resolve({
+            finishResolve({
               buffer: finalBuffer,
               wordBoundaries: wordBoundaries.length > 0 ? wordBoundaries : undefined,
             });
@@ -369,22 +453,35 @@ async function generateWithEdgeTTS(
       });
 
       ws.on('unexpected-response', (_req, res) => {
-        clearTimeout(timeout);
+        res.resume();
         lastSkewSync = 0;
-        reject(new Error(`WebSocket handshake failed with status ${res.statusCode}`));
+        finishReject(new Error(`WebSocket handshake failed with status ${res.statusCode}`));
+      });
+
+      ws.on('close', (code) => {
+        if (!settled) {
+          const finalBuffer = Buffer.concat(audioChunks);
+          if (finalBuffer.length > 0 && code === 1000) {
+            finishResolve({
+              buffer: finalBuffer,
+              wordBoundaries: wordBoundaries.length > 0 ? wordBoundaries : undefined,
+            });
+          } else {
+            finishReject(new Error(`Edge TTS WebSocket closed unexpectedly (${code})`));
+          }
+        }
       });
 
       ws.on('error', (err) => {
-        clearTimeout(timeout);
-        reject(err);
+        finishReject(err instanceof Error ? err : new Error(String(err)));
       });
     });
   } catch (err: unknown) {
     const errMessage = err instanceof Error ? err.message : String(err);
-    // Fail over immediately if rate-limited or auth-rejected
-    if (retriesLeft > 0 && !errMessage.includes('429') && !errMessage.includes('403')) {
+    if (retriesLeft > 0 && !errMessage.includes('429')) {
+      const shouldForceSkew = errMessage.includes('403') || errMessage.includes('handshake');
       await new Promise((r) => setTimeout(r, 200));
-      return generateWithEdgeTTS(text, voice, speed, retriesLeft - 1);
+      return generateWithEdgeTTS(text, voice, speed, retriesLeft - 1, shouldForceSkew);
     }
     return null;
   }
@@ -404,53 +501,63 @@ async function synthesizeAudio(
   engine: string;
 } | null> {
   const cacheKey = `${text}::${voice}::${speed}`;
-  const cached = serverAudioCache.get(cacheKey);
+  const cached = getCachedAudio(cacheKey);
   if (cached) return cached;
 
-  // Strict Edge TTS retry loop: NEVER fallback to robotic voices (no Google TTS, no Z-AI).
-  // Keeps retrying with the chosen Edge neural voice across both Python and WebSocket engines.
-  const maxAttempts = 3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // 1. Python edge-tts 7.3.1 (high-fidelity neural engine with word boundaries)
-    const pyTimeout = isShort ? 6500 : 9000;
-    const pyResult = await generateWithPythonEdgeTTS(text, voice, speed, pyTimeout);
-    if (pyResult && pyResult.buffer.length > 0) {
-      const entry: CachedAudioEntry = {
-        buffer: pyResult.buffer,
-        contentType: 'audio/mpeg',
-        wordBoundaries: pyResult.wordBoundaries,
-        engine: 'edge-python',
-        createdAt: Date.now(),
-      };
-      if (serverAudioCache.size >= MAX_SERVER_CACHE) {
-        const oldestKey = serverAudioCache.keys().next().value;
-        if (oldestKey) serverAudioCache.delete(oldestKey);
+  const existingJob = inFlightSynthesis.get(cacheKey);
+  if (existingJob) return existingJob;
+
+  const job = (async () => {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      // 1. Python edge-tts 7.3.1 (high-fidelity neural engine with word boundaries)
+      const pyTimeout = isShort ? 6500 : 9000;
+      const pyResult = await generateWithPythonEdgeTTS(text, voice, speed, pyTimeout);
+      if (pyResult && pyResult.buffer.length > 0) {
+        const entry: CachedAudioEntry = {
+          buffer: pyResult.buffer,
+          contentType: 'audio/mpeg',
+          wordBoundaries: pyResult.wordBoundaries,
+          engine: 'edge-python',
+          createdAt: Date.now(),
+        };
+        setCachedAudio(cacheKey, entry);
+        return entry;
       }
-      serverAudioCache.set(cacheKey, entry);
-      return entry;
-    }
 
-    // 2. Direct Edge TTS WebSocket client (same selected voice, with clock-skew sync)
-    const edgeResult = await generateWithEdgeTTS(text, voice, speed, attempt > 1 ? 1 : 0);
-    if (edgeResult && edgeResult.buffer.length > 0) {
-      const entry: CachedAudioEntry = {
-        buffer: edgeResult.buffer,
-        contentType: 'audio/mpeg',
-        wordBoundaries: edgeResult.wordBoundaries,
-        engine: 'edge-ws',
-        createdAt: Date.now(),
-      };
-      serverAudioCache.set(cacheKey, entry);
-      return entry;
-    }
+      // 2. Direct Edge TTS WebSocket client (same selected voice, with clock-skew sync)
+      const edgeResult = await generateWithEdgeTTS(
+        text,
+        voice,
+        speed,
+        attempt > 1 ? 1 : 0,
+        attempt > 1,
+      );
+      if (edgeResult && edgeResult.buffer.length > 0) {
+        const entry: CachedAudioEntry = {
+          buffer: edgeResult.buffer,
+          contentType: 'audio/mpeg',
+          wordBoundaries: edgeResult.wordBoundaries,
+          engine: 'edge-ws',
+          createdAt: Date.now(),
+        };
+        setCachedAudio(cacheKey, entry);
+        return entry;
+      }
 
-    // Wait briefly before retrying
-    if (attempt < maxAttempts) {
-      await new Promise((r) => setTimeout(r, 250 * attempt));
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 250 * attempt));
+      }
     }
+    return null;
+  })();
+
+  inFlightSynthesis.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    inFlightSynthesis.delete(cacheKey);
   }
-
-  return null;
 }
 
 // ── POST handler ───────────────────────────────────────────────────────────
@@ -463,7 +570,7 @@ export async function POST(req: NextRequest) {
   const { text, lang, speed, voice: voiceOverride } = parsed.data;
 
   const voiceKey = voiceOverride || lang;
-  const edgeVoice = VOICE_MAP[voiceKey] || voiceOverride || VOICE_MAP[lang];
+  const edgeVoice = VOICE_MAP[voiceKey] || VOICE_MAP[lang];
   const result = await synthesizeAudio(text, lang, edgeVoice, speed, false);
   if (result) {
     const headers: Record<string, string> = {

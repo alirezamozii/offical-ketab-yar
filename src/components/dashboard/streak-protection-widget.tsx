@@ -38,6 +38,7 @@ import {
 import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { cn } from '@/lib/utils'
@@ -189,14 +190,19 @@ export function StreakProtectionWidget() {
   const reduceMotion = useReducedMotion()
   const { toPersianDigits } = usePersianLocale()
 
-  // Tick once per second so the countdown stays live. We don't need
-  // sub-second precision; an interval is the cheapest option.
-  const [now, setNow] = React.useState<Date>(() => new Date())
+  // Tick once per second after mount so server UTC and client local time never
+  // cause a React hydration mismatch on initial render.
+  const [now, setNow] = React.useState<Date | null>(null)
   React.useEffect(() => {
+    setNow(new Date())
     if (reduceMotion) return // no countdown animation when reduced motion
     const id = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(id)
   }, [reduceMotion])
+
+  if (!now) {
+    return <Skeleton className="h-44 w-full rounded-2xl" />
+  }
 
   const status = computeStatus(data.activeDays, data.currentStreak, now)
   // useReducedMotion() returns `boolean | null` (null on first render

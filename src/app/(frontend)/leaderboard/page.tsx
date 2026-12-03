@@ -78,7 +78,7 @@ interface LeaderboardResponse {
   totalUsers: number
 }
 
-export const revalidate = 60
+export const dynamic = 'force-dynamic'
 
 const FALLBACK_LEADERBOARD: LeaderboardResponse = {
   period: 'weekly',

@@ -12,7 +12,9 @@ import {
   Trophy,
   Volume2,
 } from 'lucide-react'
+import { useReducedMotion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
+import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { cn } from '@/lib/utils'
 
 const FEATURE_SCENARIOS = [
@@ -56,15 +58,17 @@ const FEATURE_SCENARIOS = [
 const INTERVAL_MS = 5500
 
 export function TestimonialsCarousel() {
+  const reduceMotion = useReducedMotion()
+  const { toPersianDigits } = usePersianLocale()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const isVisibleRef = useRef(false)
 
   // Only run the auto-advance interval when the carousel is in viewport
-  // AND the tab is active AND the user hasn't hovered (paused)
+  // AND the tab is active AND the user hasn't hovered (paused) or requested reduced motion
   useEffect(() => {
-    if (paused) return
+    if (paused || reduceMotion) return
 
     const el = containerRef.current
     if (!el) return
@@ -93,6 +97,11 @@ export function TestimonialsCarousel() {
       }
     }
 
+    if (typeof IntersectionObserver === 'undefined') {
+      startInterval()
+      return () => stopInterval()
+    }
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         isVisibleRef.current = entry.isIntersecting
@@ -113,7 +122,7 @@ export function TestimonialsCarousel() {
       observer.disconnect()
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [paused])
+  }, [paused, reduceMotion])
 
   function go(dir: 1 | -1) {
     setIndex(
@@ -194,6 +203,7 @@ export function TestimonialsCarousel() {
       {/* Controls */}
       <div className="mt-8 flex items-center justify-center gap-6">
         <button
+          type="button"
           onClick={() => go(-1)}
           aria-label="سناریوی قبلی"
           className="flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"
@@ -205,9 +215,10 @@ export function TestimonialsCarousel() {
           {FEATURE_SCENARIOS.map((s, i) => (
             <button
               key={s.title}
+              type="button"
               onClick={() => setIndex(i)}
-              aria-label={`سناریوی ${i + 1}`}
-              className="flex h-7 min-w-7 items-center justify-center p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+              aria-label={`سناریوی ${toPersianDigits(i + 1)}`}
+              className="flex h-7 min-w-7 items-center justify-center rounded-full p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span
                 className={cn(
@@ -222,6 +233,7 @@ export function TestimonialsCarousel() {
         </div>
 
         <button
+          type="button"
           onClick={() => go(1)}
           aria-label="سناریوی بعدی"
           className="flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"

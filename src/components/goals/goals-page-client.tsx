@@ -158,6 +158,7 @@ function GoalRing({
   ringStops: { offset: string; color: string }[]
   reduceMotion: boolean | null
 }) {
+  const { toPersianDigits } = usePersianLocale()
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
   const pct = Math.max(0, Math.min(100, progress.pct))
@@ -169,7 +170,7 @@ function GoalRing({
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       role="img"
-      aria-label={`پیشرفت: ${Math.round(pct)} درصد`}
+      aria-label={`پیشرفت: ${toPersianDigits(Math.round(pct))} درصد`}
       className="shrink-0"
     >
       <defs>
@@ -790,7 +791,7 @@ function StreakCalendarCard({
                         role="img"
                         aria-label={`${formatDate(day.date, 'long')} — ${
                           day.pages > 0
-                            ? `${day.pages} صفحه`
+                            ? `${toPersianDigits(day.pages)} صفحه`
                             : 'بدون فعالیت'
                         }`}
                         onMouseEnter={(e) => {
@@ -1404,6 +1405,14 @@ export function GoalsPageClient() {
     Record<string, string>
   >({})
   const initialLoadRef = useRef(true)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   /** Fetch the server-side payload (milestones + stats + initial goals). */
   const fetchGoals = useCallback(async () => {
@@ -1411,6 +1420,7 @@ export function GoalsPageClient() {
       const res = await fetch('/api/goals', { cache: 'no-store' })
       if (!res.ok) throw new Error('fetch failed')
       const data = (await res.json()) as ApiResponse
+      if (!aliveRef.current) return
       if (data.error) {
         setError(data.error)
       }
@@ -1431,12 +1441,20 @@ export function GoalsPageClient() {
         stats: data.stats,
       })
     } catch (err) {
+      if (!aliveRef.current) return
       console.error('[goals] fetch failed:', err)
       setError('بارگذاری اهداف ناموفق بود. لطفاً دوباره تلاش کنید.')
     } finally {
-      setLoading(false)
+      if (aliveRef.current) setLoading(false)
     }
   }, [])
+
+  // Keep a ref to the milestone map so refreshFromLocal always reads the
+  // latest snapshot without re-subscribing.
+  const milestoneUnlockedAtRef = useRef(milestoneUnlockedAt)
+  useEffect(() => {
+    milestoneUnlockedAtRef.current = milestoneUnlockedAt
+  }, [milestoneUnlockedAt])
 
   /**
    * After the server payload arrives, load the localStorage-backed reading
@@ -1519,13 +1537,6 @@ export function GoalsPageClient() {
       }
     })
   }, [goals, streakHook.data])
-
-  // Keep a ref to the milestone map so refreshFromLocal always reads the
-  // latest snapshot without re-subscribing.
-  const milestoneUnlockedAtRef = useRef(milestoneUnlockedAt)
-  useEffect(() => {
-    milestoneUnlockedAtRef.current = milestoneUnlockedAt
-  }, [milestoneUnlockedAt])
 
   // Initial fetch.
   useEffect(() => {
@@ -1666,7 +1677,7 @@ export function GoalsPageClient() {
     return locked.reduce((best, m) =>
       m.pct > best.pct ? m : best,
     )
-  }, [payload?.milestones])
+  }, [payload])
 
   // ── Loading state ───────────────────────────────────────────────────
   if (loading || !payload) {
@@ -1785,8 +1796,8 @@ export function GoalsPageClient() {
 
       {/* SR-only live region announcing unlocked milestone count */}
       <p className="sr-only" aria-live="polite">
-        {payload.milestones.filter((m) => m.unlocked).length} نقطه عطف از{' '}
-        {payload.milestones.length} باز شده است.
+        {toPersianDigits(payload.milestones.filter((m) => m.unlocked).length)} نقطه عطف از{' '}
+        {toPersianDigits(payload.milestones.length)} باز شده است.
       </p>
     </div>
   )

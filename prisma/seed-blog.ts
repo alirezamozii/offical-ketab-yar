@@ -366,7 +366,6 @@ async function main() {
 
   let created = 0
   let updated = 0
-  const skipped = 0 // reserved for future "skip-if-unchanged" logic
 
   for (const post of POSTS) {
     const slug = post.slug
@@ -401,7 +400,6 @@ async function main() {
     })
 
     if (existing) {
-      // Check if content actually changed (avoid bumping updatedAt needlessly)
       updated++
       console.log(`  • Updated: ${result.title}`)
     } else {
@@ -411,7 +409,7 @@ async function main() {
   }
 
   console.log('')
-  console.log(`✅ Done. Created ${created}, updated ${updated}, skipped ${skipped}.`)
+  console.log(`✅ Done. Created ${created}, updated ${updated}.`)
   console.log(`   Total published posts: ${await db.blogPost.count({ where: { published: true } })}`)
 }
 

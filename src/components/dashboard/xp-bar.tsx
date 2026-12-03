@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { dateKey, toPersianNumber } from '@/lib/gamification'
 import { onXPUpdate } from '@/lib/xp-events'
 import { cn } from '@/lib/utils'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys'
@@ -62,6 +62,7 @@ function initXpToday(currentTotalXP: number): XPTodayRecord {
 }
 
 export function XPBar() {
+  const reduceMotion = useReducedMotion()
   const [stats, setStats] = useState<XPStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [xpToday, setXpToday] = useState<number>(0)
@@ -151,22 +152,22 @@ export function XPBar() {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -8 }}
+      initial={reduceMotion ? false : { opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35 }}
+      transition={{ duration: reduceMotion ? 0 : 0.35 }}
       className="rounded-2xl border border-gold-500/40 bg-gradient-to-br from-gold-500/10 via-card to-card p-3 shadow-sm sm:p-5"
     >
       <div className="flex items-center gap-3 sm:gap-4">
         {/* Level badge */}
         <motion.div
           key={`lvl-${stats.level}-${pulseKey}`}
-          initial={hasGainedToday ? { scale: 1 } : false}
+          initial={hasGainedToday && !reduceMotion ? { scale: 1 } : false}
           animate={
-            hasGainedToday
+            hasGainedToday && !reduceMotion
               ? { scale: [1, 1.12, 1], boxShadow: ['0 0 0 0 rgba(184,149,106,0.0)', '0 0 0 8px rgba(184,149,106,0.35)', '0 0 0 0 rgba(184,149,106,0.0)'] }
               : {}
           }
-          transition={{ duration: 0.7 }}
+          transition={{ duration: reduceMotion ? 0 : 0.7 }}
           className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-500 to-gold-700 text-white shadow-lg shadow-gold-500/30 sm:h-14 sm:w-14"
         >
           <span className="text-base font-extrabold tabular-nums sm:text-lg">
@@ -189,14 +190,14 @@ export function XPBar() {
               {hasGainedToday && (
                 <motion.span
                   key={`today-${xpToday}-${pulseKey}`}
-                  initial={{ scale: 0.6, opacity: 0 }}
-                  animate={{ scale: [0.6, 1.1, 1], opacity: 1 }}
-                  transition={{ duration: 0.5 }}
+                  initial={reduceMotion ? false : { scale: 0.6, opacity: 0 }}
+                  animate={reduceMotion ? { opacity: 1 } : { scale: [0.6, 1.1, 1], opacity: 1 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.5 }}
                   className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400"
-                  aria-label={`امروز ${xpToday} ایکس‌پی گرفتی`}
+                  aria-label={`امروز ${toPersianNumber(xpToday)} ایکس‌پی گرفتی`}
                 >
                   <motion.span
-                    animate={{ scale: [1, 1.25, 1] }}
+                    animate={reduceMotion ? undefined : { scale: [1, 1.25, 1] }}
                     transition={{ duration: 1.2, repeat: Infinity }}
                   >
                     +
@@ -223,12 +224,12 @@ export function XPBar() {
               key={`bar-${pulseKey}`}
               className="h-full rounded-full bg-gradient-to-l from-gold-400 via-gold-500 to-gold-700"
               style={{ transformOrigin: 'right', width: '100%' }}
-              initial={{ scaleX: 0 }}
+              initial={reduceMotion ? false : { scaleX: 0 }}
               animate={{ scaleX: Math.min(1, Math.max(0, stats.progressPercentage / 100)) }}
-              transition={{ duration: 0.7, ease: 'easeOut' }}
+              transition={{ duration: reduceMotion ? 0 : 0.7, ease: 'easeOut' }}
             >
               {/* Sheen pulse on gain */}
-              {hasGainedToday && (
+              {hasGainedToday && !reduceMotion && (
                 <motion.div
                   className="absolute inset-0 bg-white/40"
                   initial={{ x: '-100%' }}

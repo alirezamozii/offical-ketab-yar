@@ -18,6 +18,7 @@ import {
   type ReaderBook,
   type ReaderTheme,
 } from '@/lib/reader/types';
+import { chapterSegments } from '@/components/reader/chapter-utils';
 
 export interface BookSearchDialogProps {
   book: ReaderBook;
@@ -63,6 +64,23 @@ export function normalizeForSearch(text: string): string {
     .replace(/[آا]/g, 'ا');
 }
 
+function buildNormalizedWithMap(text: string): { norm: string; indexMap: number[] } {
+  let norm = '';
+  const indexMap: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (/[\u064B-\u065F\u0670]/.test(ch)) {
+      continue;
+    }
+    const mapped = normalizeForSearch(ch);
+    for (let j = 0; j < mapped.length; j++) {
+      norm += mapped[j];
+      indexMap.push(i);
+    }
+  }
+  return { norm, indexMap };
+}
+
 /**
  * Extracts a snippet around a matched substring with highlighted segments.
  */
@@ -78,11 +96,9 @@ export function extractSnippetAndSegments(
     };
   }
 
-  const normText = normalizeForSearch(originalText);
+  const { norm: normText, indexMap } = buildNormalizedWithMap(originalText);
   const normQuery = normalizeForSearch(rawQuery);
-  const matchIndex = normText.indexOf(normQuery);
-
-  if (matchIndex === -1) {
+  if (!normQuery) {
     const truncated =
       originalText.length > maxLength ? `${originalText.slice(0, maxLength)}…` : originalText;
     return {
@@ -91,22 +107,40 @@ export function extractSnippetAndSegments(
     };
   }
 
-  // Calculate snippet window
-  const queryLen = rawQuery.length;
-  const halfWindow = Math.floor((maxLength - queryLen) / 2);
-  let start = Math.max(0, matchIndex - halfWindow);
-  let end = Math.min(originalText.length, matchIndex + queryLen + halfWindow);
+  const normMatchIdx = normText.indexOf(normQuery);
+
+  if (normMatchIdx === -1) {
+    const truncated =
+      originalText.length > maxLength ? `${originalText.slice(0, maxLength)}…` : originalText;
+    return {
+      snippet: truncated,
+      segments: [{ text: truncated, match: false }],
+    };
+  }
+
+  const origMatchStart = indexMap[normMatchIdx] ?? 0;
+  const lastNormIdx = normMatchIdx + normQuery.length - 1;
+  let origMatchEnd = (indexMap[lastNormIdx] ?? origMatchStart) + 1;
+  // Include any trailing diacritics attached to the last matched character
+  while (origMatchEnd < originalText.length && /[\u064B-\u065F\u0670]/.test(originalText[origMatchEnd])) {
+    origMatchEnd++;
+  }
+
+  const matchLen = origMatchEnd - origMatchStart;
+  const halfWindow = Math.floor(Math.max(0, maxLength - matchLen) / 2);
+  let start = Math.max(0, origMatchStart - halfWindow);
+  let end = Math.min(originalText.length, origMatchEnd + halfWindow);
 
   // Adjust to nearest whitespace boundary if possible
   if (start > 0) {
     const spaceBefore = originalText.indexOf(' ', start);
-    if (spaceBefore !== -1 && spaceBefore < matchIndex) {
+    if (spaceBefore !== -1 && spaceBefore < origMatchStart) {
       start = spaceBefore + 1;
     }
   }
   if (end < originalText.length) {
     const spaceAfter = originalText.lastIndexOf(' ', end);
-    if (spaceAfter !== -1 && spaceAfter > matchIndex + queryLen) {
+    if (spaceAfter !== -1 && spaceAfter > origMatchEnd) {
       end = spaceAfter;
     }
   }
@@ -114,9 +148,9 @@ export function extractSnippetAndSegments(
   const prefix = start > 0 ? '…' : '';
   const suffix = end < originalText.length ? '…' : '';
 
-  const beforeText = prefix + originalText.slice(start, matchIndex);
-  const matchedText = originalText.slice(matchIndex, matchIndex + queryLen);
-  const afterText = originalText.slice(matchIndex + queryLen, end) + suffix;
+  const beforeText = prefix + originalText.slice(start, origMatchStart);
+  const matchedText = originalText.slice(origMatchStart, origMatchEnd);
+  const afterText = originalText.slice(origMatchEnd, end) + suffix;
 
   const segments: SearchSegment[] = [];
   if (beforeText) segments.push({ text: beforeText, match: false });
@@ -150,22 +184,22 @@ export function BookSearchDialog({
   // Persistent search history key per book
   const storageKey = `ky_book_search_${book.slug}`;
 
-  // Load recent searches on mount / open
+  // Load recent searches on mount / open + sync initialQuery
   useEffect(() => {
-    if (open) {
-      try {
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) setRecentSearches(parsed.slice(0, 6));
-        }
-      } catch {
-        /* ignore */
+    if (!open) return;
+    if (initialQuery) setQuery(initialQuery);
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setRecentSearches(parsed.slice(0, 6));
       }
-      // Focus input with slight delay to accommodate transition
-      setTimeout(() => inputRef.current?.focus(), 80);
+    } catch {
+      /* ignore */
     }
-  }, [open, storageKey]);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 80);
+    return () => window.clearTimeout(timer);
+  }, [open, storageKey, initialQuery]);
 
   // Save to recent searches
   const saveRecentSearch = useCallback(
@@ -300,6 +334,8 @@ export function BookSearchDialog({
       onClose();
     }
   };
+
+  const chapters = useMemo(() => chapterSegments(book), [book]);
 
   // Suggested keywords based on chapters / book metadata
   const suggestedChips = useMemo(() => {
@@ -508,19 +544,19 @@ export function BookSearchDialog({
             )}
 
             {/* Chapters Fast Jump */}
-            {book.chapters && book.chapters.length > 0 && (
+            {chapters.length > 0 && (
               <div className="space-y-2 pt-2">
                 <div className="text-xs font-bold text-muted-foreground px-1 flex items-center gap-1.5">
                   <List className="h-3.5 w-3.5" style={{ color: s.accent }} />
                   پرش سریع به فصل‌ها
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {book.chapters.map((ch, idx) => (
+                  {chapters.map((ch, idx) => (
                     <button
                       key={ch.id || idx}
                       type="button"
                       onClick={() => {
-                        onJumpToPage(Math.max(0, (ch.startPage ?? 1) - 1));
+                        onJumpToPage(ch.pageIndex);
                         onClose();
                       }}
                       className="flex items-center justify-between rounded-xl border p-2.5 text-xs text-start transition-all hover:border-gold-500 hover:shadow-sm"
@@ -540,7 +576,7 @@ export function BookSearchDialog({
                         )}
                       </div>
                       <Badge variant="secondary" className="text-[10px] shrink-0 font-mono">
-                        ص {toPersianDigits(ch.startPage ?? idx + 1)}
+                        ص {toPersianDigits(ch.startPage)}
                       </Badge>
                     </button>
                   ))}

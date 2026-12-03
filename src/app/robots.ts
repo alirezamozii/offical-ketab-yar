@@ -2,24 +2,12 @@ import type { MetadataRoute } from 'next'
 import { SITE } from '@/lib/site'
 
 /**
- * robots.txt for ketab-yar (max-level SEO).
+ * robots.txt for Bookzi.
  *
  * Policy:
- *  - Allow everything by default.
- *  - Disallow:
- *      /admin/          — admin area (private, never indexable).
- *      /api/            — backend endpoints, not for indexing.
- *      /books/read/     — app-like reader; duplicate of canonical /books/{slug}.
- *      /dashboard       — private user dashboard (per-user, no indexable value).
- *      /profile         — private user profile.
- *      /vocabulary      — private per-user vocabulary + sub-routes.
- *      /vocabulary/     — catch-all for /vocabulary/practice, /vocabulary/game, ...
- *      /search          — dynamic search results page, no static value.
- *  - Add `Host:` directive to declare the canonical host.
- *  - Reference the dynamic sitemap at /sitemap.xml so search engines
- *    auto-discover it.
- *
- * Served automatically at /robots.txt by Next.js App Router.
+ *  - Allow public catalog, authors, quotes, blog, and reader routes by default.
+ *  - Disallow private, per-user, auth, search, admin, and API routes.
+ *  - Declare canonical host and dynamic /sitemap.xml.
  */
 
 const SITE_URL = SITE.url
@@ -33,8 +21,11 @@ export default function robots(): MetadataRoute.Robots {
         '/admin',
         '/admin/',
         '/api/',
+        '/auth/',
         '/dashboard',
         '/profile',
+        '/vocabulary',
+        '/vocabulary/',
         '/search',
         '/onboarding',
         '/settings',
@@ -43,7 +34,6 @@ export default function robots(): MetadataRoute.Robots {
         '/achievements',
         '/collections',
       ],
-
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,

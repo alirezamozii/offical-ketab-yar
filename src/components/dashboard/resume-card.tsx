@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { motion, useReducedMotion } from 'framer-motion'
 import { BookOpen, ChevronLeft, Clock, FileText, Play } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { BookListItem } from '@/lib/data'
 import { getLocalProgress, type ProgressEntry } from '@/hooks/reader/use-local-progress'
 import {
@@ -16,6 +16,7 @@ import {
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 
 export function ResumeCard() {
+  const ringGradientId = useId()
   const [book, setBook] = useState<BookListItem | null>(null)
   const [progress, setProgress] = useState<ProgressEntry | null>(null)
   const [loading, setLoading] = useState(true)
@@ -23,6 +24,7 @@ export function ResumeCard() {
   const { toPersianDigits } = usePersianLocale()
 
   useEffect(() => {
+    let alive = true
     const map = getLocalProgress()
     // find the most-recently-read book that isn't finished
     const entries = Object.entries(map)
@@ -37,10 +39,15 @@ export function ResumeCard() {
     fetch(`/api/books?slugs=${encodeURIComponent(slug)}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data: BookListItem[]) => {
-        if (data.length > 0) setBook(data[0])
+        if (alive && data.length > 0) setBook(data[0])
       })
       .catch(() => {})
-      .finally(() => setLoading(false))
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [])
 
   if (loading) {
@@ -169,7 +176,7 @@ export function ResumeCard() {
           <div className="relative h-16 w-16">
             <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64" aria-hidden>
               <defs>
-                <linearGradient id="resumeRing" x1="0" y1="0" x2="1" y2="1">
+                <linearGradient id={ringGradientId} x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stopColor="hsl(38 75% 60%)" />
                   <stop offset="100%" stopColor="hsl(28 70% 45%)" />
                 </linearGradient>
@@ -189,11 +196,11 @@ export function ResumeCard() {
                 fill="none"
                 strokeWidth="5"
                 strokeLinecap="round"
-                stroke="url(#resumeRing)"
+                stroke={`url(#${ringGradientId})`}
                 strokeDasharray={circ}
-                initial={{ strokeDashoffset: circ }}
+                initial={reduceMotion ? false : { strokeDashoffset: circ }}
                 animate={{ strokeDashoffset: dashOffset }}
-                transition={{ duration: 0.8, ease: 'easeOut' }}
+                transition={{ duration: reduceMotion ? 0 : 0.8, ease: 'easeOut' }}
                 style={{
                   filter: 'drop-shadow(0 0 4px hsl(38 70% 55% / 0.4))',
                 }}

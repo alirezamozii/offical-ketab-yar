@@ -3,15 +3,7 @@ import { db } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { getEffectiveOwner } from '@/lib/session'
 import { cache, TTL } from '@/lib/cache'
-
-function parseGenres(raw: string): string[] {
-  try {
-    const v = JSON.parse(raw)
-    return Array.isArray(v) ? v.map(String) : []
-  } catch {
-    return []
-  }
-}
+import { parseGenres } from '@/lib/books-query'
 
 /**
  * Prisma `select` projection for the recommendation candidate query —
@@ -87,8 +79,9 @@ export async function GET(req: NextRequest) {
   const owner = await getEffectiveOwner()
   const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! }
   const url = new URL(req.url)
-  const requestedLimit = Number(url.searchParams.get('limit'))
-  const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 12) : 6
+  const rawLimit = url.searchParams.get('limit')
+  const parsedLimit = rawLimit ? Number(rawLimit) : NaN
+  const limit = Number.isInteger(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 12) : 6
   const ownerKey = owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`
   const cacheKey = `rec:${ownerKey}:${limit}`
 

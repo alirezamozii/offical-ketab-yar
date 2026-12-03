@@ -21,13 +21,6 @@ vi.mock('@/lib/auth-session', () => ({
   getSession: vi.fn().mockResolvedValue(null),
 }))
 
-// ── Mock @/lib/rate-limit — bypass rate limiting (crypto.subtle unavailable in jsdom)
-vi.mock('@/lib/rate-limit', () => ({
-  rateLimit: () => ({ ok: true, retryAfter: 0, remaining: 999 }),
-  getClientIpHash: () => Promise.resolve('test-ip-hash'),
-  rateLimitKey: (...parts: string[]) => parts.join(':'),
-}))
-
 // ── Mock @/lib/db — the API route's `db` import is replaced with a mock
 vi.mock('@/lib/db', () => ({
   db: {

@@ -1,6 +1,5 @@
 'use server'
 
-import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { slugify } from '@/lib/utils'
 import { revalidateBook, revalidateBlog } from '@/lib/revalidate'
@@ -9,8 +8,6 @@ import { headers } from 'next/headers'
 import {
   normalizePages,
   normalizeChapters,
-  parseAuthorNameAndInput,
-  buildBookData,
   parseAnyJsonPayload,
   normalizeTextList,
 } from './action-helpers'
@@ -161,25 +158,7 @@ export async function importBookInfoAction(jsonString: string): Promise<{ succes
 
     const rawLevel = data.level || data.book?.level || 'B1'
     const validLevel = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(rawLevel) ? rawLevel : 'B1'
-    const rawGenres = data.genres || data.book?.genres || ['Classic']
-    const genres = Array.isArray(rawGenres) ? rawGenres : [String(rawGenres)]
-
-    const bookData = {
-      title: bookTitle,
-      slug: bookSlug,
-      author: authorId,
-      description: (data.description || data.book?.description || '').trim(),
-      level: validLevel,
-      genres,
-      pageCount: Number(data.pageCount || data.book?.pageCount) || (Array.isArray(data.pages) ? data.pages.length : 0),
-      publishedYear: Number(data.publishedYear || data.book?.publishedYear) || 1950,
-      coverFrom: data.coverFrom || data.book?.coverFrom || '#3b2d1f',
-      coverTo: data.coverTo || data.book?.coverTo || '#1a140e',
-      coverAccent: data.coverAccent || data.book?.coverAccent || '#f4d35e',
-      isPublished: data.isPublished !== undefined ? Boolean(data.isPublished) : true,
-      isPremium: Boolean(data.isPremium),
-      allowDownload: data.allowDownload !== undefined ? Boolean(data.allowDownload) : true,
-    }
+    const genres = normalizeTextList(data.genres || data.book?.genres) || ['Classic']
 
     const existing = await payload.find({
       collection: 'books',
@@ -188,6 +167,35 @@ export async function importBookInfoAction(jsonString: string): Promise<{ succes
       },
       limit: 1,
     })
+
+    const explicitPageCount = Number(data.pageCount ?? data.book?.pageCount)
+    const pageCount =
+      Number.isFinite(explicitPageCount) && explicitPageCount > 0
+        ? explicitPageCount
+        : Array.isArray(data.pages)
+          ? data.pages.length
+          : existing.docs[0]?.pageCount ?? 0
+
+    const rawIsPublished = data.isPublished ?? data.book?.isPublished
+    const rawIsPremium = data.isPremium ?? data.book?.isPremium
+    const rawAllowDownload = data.allowDownload ?? data.book?.allowDownload
+
+    const bookData = {
+      title: bookTitle,
+      slug: bookSlug,
+      author: authorId,
+      description: (data.description || data.book?.description || '').trim(),
+      level: validLevel,
+      genres,
+      pageCount,
+      publishedYear: Number(data.publishedYear || data.book?.publishedYear) || 1950,
+      coverFrom: data.coverFrom || data.book?.coverFrom || '#3b2d1f',
+      coverTo: data.coverTo || data.book?.coverTo || '#1a140e',
+      coverAccent: data.coverAccent || data.book?.coverAccent || '#f4d35e',
+      isPublished: rawIsPublished !== undefined ? Boolean(rawIsPublished) : true,
+      isPremium: Boolean(rawIsPremium),
+      allowDownload: rawAllowDownload !== undefined ? Boolean(rawAllowDownload) : true,
+    }
 
     if (existing.docs.length > 0) {
       append(`کتاب در دیتابیس یافت شد؛ در حال بروزرسانی مشخصات...`)
@@ -242,20 +250,29 @@ export async function importBookContentAction(jsonString: string): Promise<{ suc
     }
 
     const bookDoc = books.docs[0]
-    const chapters = normalizeChapters(data.chapters || data.book?.chapters || [])
+    const rawChapters = data.chapters ?? data.book?.chapters
+    const chapters = normalizeChapters(rawChapters || [])
     const pages = normalizePages(data.pages || data.book?.pages || [])
+
+    if (pages.length === 0) {
+      throw new Error('حداقل یک صفحه معتبر در فیلد pages الزامی است.')
+    }
 
     append(`تعداد ${chapters.length} فصل و ${pages.length} صفحه شناسایی شد.`)
     append(`در حال بروزرسانی محتوای کتاب در دیتابیس...`)
 
+    const updateData: Record<string, any> = {
+      pages,
+      pageCount: pages.length,
+    }
+    if (chapters.length > 0 || rawChapters !== undefined) {
+      updateData.chapters = chapters
+    }
+
     await payload.update({
       collection: 'books',
       id: bookDoc.id,
-      data: {
-        chapters,
-        pages,
-        pageCount: pages.length > 0 ? pages.length : bookDoc.pageCount,
-      },
+      data: updateData,
     })
 
     append(`محتوای دو زبانه و صفحات کتاب با موفقیت ذخیره شد.`)
@@ -291,6 +308,9 @@ export async function importFullBookBundleAction(jsonString: string): Promise<{ 
     const authorPayload = data.author || data.book?.author || { name: 'Unknown Author' }
     const authorRes = await importAuthorAction(JSON.stringify(typeof authorPayload === 'string' ? { name: authorPayload } : authorPayload))
     log += authorRes.log
+    if (!authorRes.success || !authorRes.authorId) {
+      throw new Error('ثبت نویسنده کتاب ناموفق بود؛ عملیات ایجاد کتاب متوقف شد.')
+    }
     const authorId = authorRes.authorId
 
     // Step 2: Book Info + Chapters + Pages
@@ -300,8 +320,7 @@ export async function importFullBookBundleAction(jsonString: string): Promise<{ 
 
     const rawLevel = data.level || data.book?.level || 'B1'
     const validLevel = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(rawLevel) ? rawLevel : 'B1'
-    const rawGenres = data.genres || data.book?.genres || ['Classic']
-    const genres = Array.isArray(rawGenres) ? rawGenres : [String(rawGenres)]
+    const genres = normalizeTextList(data.genres || data.book?.genres) || ['Classic']
 
     const bookData = {
       title: bookTitle,
@@ -393,11 +412,12 @@ export async function importBlogPostAction(jsonString: string): Promise<{ succes
       if (b.docs.length > 0) relatedBookId = b.docs[0].id
     }
 
+    const blogTags = normalizeTextList(data.tags) || ['آموزش زبان']
     const blogData: any = {
       title: data.title.trim(),
       slug,
       excerpt: data.excerpt?.trim() || '',
-      tags: Array.isArray(data.tags) ? data.tags : ['آموزش زبان'],
+      tags: blogTags,
       publishedAt: new Date().toISOString(),
       _status: 'published',
     }
@@ -422,12 +442,28 @@ export async function importBlogPostAction(jsonString: string): Promise<{ succes
       append(`مقاله جدید با موفقیت منتشر گردید.`)
     }
 
-    // Direct upsert to Prisma for immediate availability
-    let prismaAuthorId = authorId ? String(authorId) : undefined
+    // Resolve the matching Prisma User CUID by email (never coerce Payload numeric user.id into a Prisma User FK)
+    let prismaAuthorId: string | undefined
+    const payloadAuthorEmail = users.docs[0]?.email
+    if (payloadAuthorEmail) {
+      const matchedUser = await db.user.findUnique({
+        where: { email: payloadAuthorEmail },
+        select: { id: true },
+      })
+      prismaAuthorId = matchedUser?.id
+    }
+    if (!prismaAuthorId) {
+      const privilegedUser = await db.user.findFirst({
+        where: { role: { in: ['OWNER', 'ADMIN'] } },
+        select: { id: true },
+      })
+      prismaAuthorId = privilegedUser?.id
+    }
     if (!prismaAuthorId) {
       const firstUser = await db.user.findFirst({ select: { id: true } })
-      if (firstUser) prismaAuthorId = firstUser.id
+      prismaAuthorId = firstUser?.id
     }
+
     if (prismaAuthorId) {
       await db.blogPost.upsert({
         where: { slug },
@@ -435,7 +471,7 @@ export async function importBlogPostAction(jsonString: string): Promise<{ succes
           title: data.title.trim(),
           excerpt: data.excerpt?.trim() || '',
           content: data.content || '',
-          tags: JSON.stringify(blogData.tags),
+          tags: JSON.stringify(blogTags),
           published: true,
           publishedAt: new Date(),
           authorId: prismaAuthorId,
@@ -445,7 +481,7 @@ export async function importBlogPostAction(jsonString: string): Promise<{ succes
           title: data.title.trim(),
           excerpt: data.excerpt?.trim() || '',
           content: data.content || '',
-          tags: JSON.stringify(blogData.tags),
+          tags: JSON.stringify(blogTags),
           published: true,
           publishedAt: new Date(),
           authorId: prismaAuthorId,
@@ -604,6 +640,7 @@ export async function getBookContentForEditingAction(bookSlug: string) {
         english: p.english || '',
         farsi: p.farsi || '',
         type: p.type || 'text',
+        meta: p.meta || '',
       })),
     }
   } catch (err) {
@@ -619,6 +656,7 @@ export async function saveBookPagesAction(
   bookSlug: string,
   chapters: any[],
   pages: any[],
+  meta?: { title?: string; level?: string },
 ): Promise<{ success: boolean; message: string }> {
   await assertAdminPermission()
   try {
@@ -638,14 +676,22 @@ export async function saveBookPagesAction(
     const normChapters = normalizeChapters(chapters)
     const normPages = normalizePages(pages)
 
+    const updatePayload: Record<string, any> = {
+      chapters: normChapters,
+      pages: normPages,
+      pageCount: normPages.length,
+    }
+    if (meta?.title && typeof meta.title === 'string' && meta.title.trim()) {
+      updatePayload.title = meta.title.trim()
+    }
+    if (meta?.level && ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(meta.level)) {
+      updatePayload.level = meta.level
+    }
+
     await payload.update({
       collection: 'books',
       id: books.docs[0].id,
-      data: {
-        chapters: normChapters,
-        pages: normPages,
-        pageCount: normPages.length,
-      },
+      data: updatePayload,
     })
 
     revalidateBook(bookSlug)
@@ -892,11 +938,12 @@ export async function syncPrismaToPayloadAction(): Promise<{ success: boolean; m
  * 10. Get Mockup Books Mode Status (Default: false / off)
  */
 export async function getMockupModeAction(): Promise<{ enabled: boolean; mockBooksCount: number }> {
+  await assertAdminPermission()
   try {
     const publishedCount = await db.book.count({ where: { isPublished: true } })
     const totalCount = await db.book.count()
     return { enabled: publishedCount > 0, mockBooksCount: totalCount }
-  } catch (err) {
+  } catch {
     return { enabled: false, mockBooksCount: 0 }
   }
 }

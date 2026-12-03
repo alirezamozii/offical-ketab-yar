@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { BookOpen, Calendar, Star } from 'lucide-react'
 import Link from 'next/link'
 import type { BookListItem } from '@/lib/data'
+import { toPersianDigits } from '@/lib/typography'
 
 /**
  * List-view row variant of a book. Shows the cover at a small size alongside
@@ -73,7 +74,7 @@ export function BookListItemRow({
               {book.rating > 0 && (
                 <span className="hidden items-center gap-1 rounded-full bg-gold-500/15 px-2 py-0.5 text-[11px] font-semibold text-gold-800 dark:text-gold-300 sm:inline-flex">
                   <Star className="h-3 w-3 fill-gold-400 text-gold-400" />
-                  {book.rating.toFixed(1)}
+                  {toPersianDigits(book.rating.toFixed(1))}
                 </span>
               )}
             </div>

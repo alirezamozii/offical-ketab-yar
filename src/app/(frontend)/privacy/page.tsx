@@ -11,7 +11,7 @@ import {
 } from '@/components/legal/legal-page-shell'
 
 export const metadata: Metadata = {
-  title: 'سیاست حریم خصوصی — بوکزی',
+  title: 'سیاست حریم خصوصی',
   description:
     'بوکزی چه اطلاعاتی از شما جمع‌آوری می‌کند: ورود با گوگل، پیشرفت مطالعه، ذخیره محلی، تعامل با هوش مصنوعی و کوکی‌ها. حق شما برای دسترسی و حذف داده.',
   keywords: [

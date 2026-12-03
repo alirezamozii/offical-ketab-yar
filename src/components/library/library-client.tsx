@@ -16,6 +16,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BookListItem } from '@/lib/data'
@@ -25,6 +26,7 @@ import {
 } from '@/hooks/reader/use-local-progress'
 import { cn } from '@/lib/utils'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
+import { toPersianDigits } from '@/lib/typography'
 
 const MobileFiltersDrawer = dynamic(
   () => import('@/components/library/mobile-filters-drawer').then((mod) => mod.MobileFiltersDrawer),
@@ -39,7 +41,7 @@ const LibraryEmptyState = dynamic(
   { ssr: false }
 )
 
-const LEVELS = ['A2', 'B1', 'B2', 'C1']
+const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 const SORTS = [
   { value: 'recent', label: 'جدیدترین' },
   { value: 'rating', label: 'بالاترین امتیاز' },
@@ -89,7 +91,7 @@ function statusOf(slug: string, progress: ProgressMap): StatusValue {
 export function useLibraryFilters(initial: BookListItem[]) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [q, setQ] = useState(searchParams.get('q') || '')
+  const [q, setQ] = useState(searchParams.get('q') || searchParams.get('author') || '')
   const [debouncedQ, setDebouncedQ] = useState(q)
 
   useEffect(() => {
@@ -104,17 +106,24 @@ export function useLibraryFilters(initial: BookListItem[]) {
   const [sort, setSort] = useState<string>(searchParams.get('sort') || 'recent')
   const [minRating, setMinRating] = useState<number>(0)
 
-  const [view, setView] = useState<ViewMode>('grid')
-  const [status, setStatus] = useState<StatusValue>('all')
+  const [view, setViewState] = useState<ViewMode>('grid')
+  const [status, setStatusState] = useState<StatusValue>('all')
+  const setView = useCallback((next: ViewMode) => {
+    setViewState(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {}
+  }, [])
+  const setStatus = useCallback((next: StatusValue) => {
+    setStatusState(next)
+    try {
+      localStorage.setItem(STATUS_KEY, next)
+    } catch {}
+  }, [])
   const [progressMap, setProgressMap] = useState<ProgressMap>({})
-  const [visible, setVisible] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640
-      ? PAGE_SIZE_MOBILE
-      : PAGE_SIZE_DESKTOP,
-  )
-    const [filtersOpenMobile, setFiltersOpenMobile] = useState(false)
+  const [visible, setVisible] = useState(PAGE_SIZE_DESKTOP)
+  const [filtersOpenMobile, setFiltersOpenMobile] = useState(false)
 
-  
   const [popularGenres, setPopularGenres] = useState<string[]>([])
   const [books, setBooks] = useState<BookListItem[]>(initial)
   const [loading, setLoading] = useState(false)
@@ -125,8 +134,12 @@ export function useLibraryFilters(initial: BookListItem[]) {
     let active = true
     fetch('/api/genres?sort=count')
       .then((res) => (res.ok ? res.json() : []))
-      .then((gs: any[]) => {
-        if (active && Array.isArray(gs)) setPopularGenres(gs.map((g) => g.name))
+      .then((gs: Array<{ name?: string }>) => {
+        if (active && Array.isArray(gs)) {
+          setPopularGenres(
+            gs.map((g) => g.name).filter((name): name is string => typeof name === 'string'),
+          )
+        }
       })
       .catch(() => {})
     return () => {
@@ -138,6 +151,7 @@ export function useLibraryFilters(initial: BookListItem[]) {
     const hasFilter = Boolean(debouncedQ || genre || level || (sort && sort !== 'recent'))
     if (!hasFilter) {
       setBooks(initial)
+      setLoading(false)
       return
     }
     let active = true
@@ -166,13 +180,13 @@ export function useLibraryFilters(initial: BookListItem[]) {
   }, [debouncedQ, genre, level, sort, initial])
 
   useEffect(() => {
-        try {
+    try {
       const v = localStorage.getItem(VIEW_KEY) as ViewMode | null
-      if (v && (v === 'grid' || v === 'list')) setView(v)
+      if (v && (v === 'grid' || v === 'list')) setViewState(v)
     } catch {}
     try {
       const s = localStorage.getItem(STATUS_KEY) as StatusValue | null
-      if (s && STATUS_OPTIONS.some((o) => o.value === s)) setStatus(s)
+      if (s && STATUS_OPTIONS.some((o) => o.value === s)) setStatusState(s)
     } catch {}
     const p = getLocalProgress()
     if (Object.keys(p).length > 0) {
@@ -187,14 +201,14 @@ export function useLibraryFilters(initial: BookListItem[]) {
       return
     }
     const params = new URLSearchParams()
-    if (q) params.set('q', q)
+    if (debouncedQ) params.set('q', debouncedQ)
     if (genre) params.set('genre', genre)
     if (level) params.set('level', level)
     if (sort && sort !== 'recent') params.set('sort', sort)
     const qs = params.toString()
     const next = qs ? `/library?${qs}` : '/library'
     router.replace(next, { scroll: false })
-  }, [q, genre, level, sort, router])
+  }, [debouncedQ, genre, level, sort, router])
 
   useEffect(() => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 640
@@ -232,7 +246,7 @@ export function useLibraryFilters(initial: BookListItem[]) {
     setStatus('all')
     setSort('recent')
     setMinRating(0)
-  }, [])
+  }, [setStatus])
 
   const activeFilters: ActiveFilter[] = useMemo(() => {
     const arr: ActiveFilter[] = []
@@ -267,7 +281,7 @@ export function useLibraryFilters(initial: BookListItem[]) {
     if (minRating > 0) {
       arr.push({
         key: 'rating',
-        label: `امتیاز: ${minRating}+`,
+        label: `امتیاز: ${toPersianDigits(minRating)}+`,
         onRemove: () => setMinRating(0),
       })
     }
@@ -282,7 +296,7 @@ export function useLibraryFilters(initial: BookListItem[]) {
       }
     }
     return arr
-  }, [q, genre, level, status, sort, minRating])
+  }, [q, genre, level, status, sort, minRating, setStatus])
 
   const showSkeleton = loading && filteredBooks.length === 0
   const showEmpty = !loading && filteredBooks.length === 0
@@ -339,14 +353,24 @@ export function LibraryClient({ initial }: { initial: BookListItem[] }) {
     <div className="space-y-5">
       {/* ─── Clean search bar ─── */}
       <div className="relative">
-        <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="جستجوی کتاب یا نویسنده..."
-          className="ps-9 h-11 rounded-xl border-border/60 bg-card/60"
+          className="h-11 rounded-xl border-border/60 bg-card/60 pe-9 ps-9"
           aria-label="جستجو"
         />
+        {q && (
+          <button
+            type="button"
+            onClick={() => setQ('')}
+            aria-label="پاک کردن جستجو"
+            className="absolute end-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       {/* ─── Compact filter row ─── */}
@@ -390,7 +414,7 @@ export function LibraryClient({ initial }: { initial: BookListItem[] }) {
           onOpenChange={setFiltersOpenMobile}
           activeFiltersCount={activeFilters.length}
           status={status}
-          setStatus={setStatus}
+          setStatus={(next) => setStatus(next as StatusValue)}
           minRating={minRating}
           setMinRating={setMinRating}
           genre={genre}
@@ -564,10 +588,10 @@ export function LibraryClient({ initial }: { initial: BookListItem[] }) {
       {!showSkeleton && !showEmpty && filteredBooks.length > 0 && (
         <div className="flex justify-center pt-4">
           <Button asChild variant="ghost" size="sm">
-            <a href="/library/genres">
+            <Link href="/library/genres">
               <BookOpen className="h-4 w-4" />
               مرور بر اساس ژانر
-            </a>
+            </Link>
           </Button>
         </div>
       )}

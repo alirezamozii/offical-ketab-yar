@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/command'
 import { getLocalProgress } from '@/hooks/reader/use-local-progress'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
+import { toPersianDigits } from '@/lib/typography'
 
 /** Public event the header trigger dispatches to open the palette. */
 export const CMDK_OPEN_EVENT = 'ky:cmdk-open'
@@ -204,17 +205,19 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
   const [loadingSearch, setLoadingSearch] = useState(false)
   const [recentPages, setRecentPages] = useState<RecentPageEntry[]>([])
   const [mounted, setMounted] = useState(false)
+  const [isMac, setIsMac] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
 
   // ---- open listeners ----
   useEffect(() => {
     setMounted(true)
-    const isMac =
+    const mac =
       typeof navigator !== 'undefined' &&
       /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+    setIsMac(mac)
 
     const onKey = (e: KeyboardEvent) => {
-      const mod = isMac ? e.metaKey : e.ctrlKey
+      const mod = mac ? e.metaKey : e.ctrlKey
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setOpen((v) => !v)
@@ -307,12 +310,6 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
 
   const hasSearchResults = useMemo(() => searchHits.length > 0, [searchHits])
   const hasQuery = query.trim().length >= 2
-  const isMac = useMemo(
-    () =>
-      typeof navigator !== 'undefined' &&
-      /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent),
-    [],
-  )
 
   return (
     <CommandDialog
@@ -354,7 +351,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
                 </span>
                 {rp.page > 0 && (
                   <span className="ms-auto rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                    صفحه {toFaDigits(rp.page + 1)}
+                    صفحه {toPersianDigits(rp.page + 1)}
                   </span>
                 )}
               </CommandItem>
@@ -446,7 +443,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
                 value={`${h.bookTitle} ${h.bookAuthor} ${h.type} search hit`}
                 onSelect={() => go(`/books/read/${h.bookSlug}`)}
                 aria-label={`کتاب ${h.bookTitle} از ${h.bookAuthor}${
-                  h.pageNumber > 0 ? `، صفحه ${toFaDigits(h.pageNumber + 1)}` : ''
+                  h.pageNumber > 0 ? `، صفحه ${toPersianDigits(h.pageNumber + 1)}` : ''
                 }`}
                 className="gap-2"
               >
@@ -462,7 +459,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
                 </span>
                 {h.pageNumber > 0 && (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                    ص {toFaDigits(h.pageNumber + 1)}
+                    ص {toPersianDigits(h.pageNumber + 1)}
                   </span>
                 )}
                 {/* Match-type chip — the visible label EN / FA conveys the
@@ -578,10 +575,4 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
       </CommandList>
     </CommandDialog>
   )
-}
-
-/** Convert Latin digits to Persian digits — local helper to avoid the
- *  `'use client'` usePersianLocale hook (which would pull in typography.ts). */
-function toFaDigits(n: number | string): string {
-  return String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
 }

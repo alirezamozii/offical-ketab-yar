@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { useLastReadBook } from '@/hooks/reader/use-last-read-book';
 import { calculateRingDashOffset, formatReadingPercent } from '@/lib/reader/progress';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 /**
  * Center dock of the bottom-nav — a notched CIRCLE, raised above the
@@ -47,6 +47,7 @@ function pickBookOfTheDay(books: SimpleBook[]): SimpleBook | null {
 export function BottomNavContinue() {
   const { book, loading } = useLastReadBook();
   const [botd, setBotd] = useState<SimpleBook | null>(null);
+  const gradientId = useId();
 
   const inProgress = !!book && book.percent < 100;
 
@@ -109,6 +110,7 @@ export function BottomNavContinue() {
             <img
               src={cover}
               alt=""
+              referrerPolicy="no-referrer"
               className="absolute inset-0 h-full w-full object-cover"
               loading="lazy"
             />
@@ -132,8 +134,9 @@ export function BottomNavContinue() {
 
   return (
     <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 flex-col items-center justify-start">
-      <a
+      <Link
         href={`/books/read/${book.slug}`}
+        prefetch={false}
         aria-label={`ادامه مطالعه ${book.title} — ${formatReadingPercent(book.percent)} پیش رفته است`}
         title={`ادامه ${book.title}`}
         className={circleBase}
@@ -146,6 +149,7 @@ export function BottomNavContinue() {
           <img
             src={book.coverImage}
             alt=""
+            referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover"
             loading="lazy"
           />
@@ -176,7 +180,7 @@ export function BottomNavContinue() {
             cy="28"
             r={R}
             fill="none"
-            stroke="url(#nav-progress-gold)"
+            stroke={`url(#${gradientId})`}
             strokeWidth="3.5"
             strokeLinecap="round"
             strokeDasharray={C}
@@ -184,13 +188,13 @@ export function BottomNavContinue() {
             style={{ transition: 'stroke-dashoffset 600ms ease-out' }}
           />
           <defs>
-            <linearGradient id="nav-progress-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#f4d35e" />
               <stop offset="100%" stopColor="#d99a1f" />
             </linearGradient>
           </defs>
         </svg>
-      </a>
+      </Link>
       <DockLabel>ادامه کتاب</DockLabel>
     </span>
   );

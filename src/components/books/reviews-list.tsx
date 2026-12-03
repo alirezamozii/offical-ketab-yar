@@ -12,9 +12,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { cn } from '@/lib/utils'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
+import { compareReviews } from '@/lib/review-sort'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
-interface ReviewWithVote {
+export interface ReviewWithVote {
   id: string
   userName: string
   userAvatar: string
@@ -52,29 +54,6 @@ const NEW_REVIEW_KEY = STORAGE_KEYS.newReview
  *   3. Inside the circle, show the first letter of the user's name (Persian
  *      or Latin, whichever the name starts with).
  */
-function computeReviewHelpfulness(reviewId: string, votes: Record<string, { up: number; down: number }>) {
-  const v = votes[reviewId]
-  return v ? v.up - v.down : 0
-}
-
-function compareReviews(a: ReviewWithVote, b: ReviewWithVote, sort: 'newest' | 'highest' | 'lowest' | 'helpful', votes: Record<string, any>) {
-  if (sort === 'newest') {
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  }
-  if (sort === 'highest' || sort === 'lowest') {
-    const dir = sort === 'highest' ? -1 : 1
-    if (b.rating !== a.rating) return dir * (b.rating - a.rating)
-    const ha = computeReviewHelpfulness(a.id, votes)
-    const hb = computeReviewHelpfulness(b.id, votes)
-    if (hb !== ha) return hb - ha
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  }
-  const ha = computeReviewHelpfulness(a.id, votes)
-  const hb = computeReviewHelpfulness(b.id, votes)
-  if (hb !== ha) return hb - ha
-  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-}
-
 export function ReviewsList({
   reviews,
   sort = 'helpful',
@@ -86,21 +65,23 @@ export function ReviewsList({
 }) {
   const queryClient = useQueryClient()
   const [guestId, setGuestId] = useState('guest')
+  const [hydrated, setHydrated] = useState(false)
   const { formatRelativeTime } = usePersianLocale()
 
   useEffect(() => {
     const match = document.cookie.match(/ky_guest=([^;]+)/)
     if (match) setGuestId(match[1])
+    setHydrated(true)
   }, [])
 
   const { data: votes = {} } = useQuery<Record<string, VoteData>>({
     queryKey: ['votes', guestId],
     queryFn: async () => {
-      const res = await fetch(`/api/reviews/vote?guestId=${guestId}`)
+      const res = await fetch('/api/reviews/vote')
       if (!res.ok) return {}
       return res.json()
     },
-    enabled: guestId !== 'guest',
+    enabled: hydrated,
     staleTime: 60 * 1000,
   })
 
@@ -109,10 +90,19 @@ export function ReviewsList({
       const res = await fetch('/api/reviews/vote', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reviewId, direction, guestId }),
+        body: JSON.stringify({ reviewId, direction }),
       })
-      if (!res.ok) throw new Error('Vote failed')
-      return res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : res.status === 429
+              ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
+              : 'ثبت رأی ناموفق بود.'
+        throw new Error(msg)
+      }
+      return data
     },
     onMutate: async ({ reviewId, direction }) => {
       await queryClient.cancelQueries({ queryKey: ['votes', guestId] })
@@ -141,14 +131,15 @@ export function ReviewsList({
       queryClient.setQueryData(['votes', guestId], nextVotes)
       return { previousVotes }
     },
-    onError: (_err, _variables, context) => {
+    onError: (err, _variables, context) => {
       if (context) {
         queryClient.setQueryData(['votes', guestId], context.previousVotes)
       }
+      toast.error(err instanceof Error && err.message ? err.message : 'ثبت رأی ناموفق بود.')
     },
     onSuccess: (data) => {
       if (data.reviewId) {
-        queryClient.setQueryData(['votes', guestId], (prev: any) => ({
+        queryClient.setQueryData<Record<string, VoteData>>(['votes', guestId], (prev) => ({
           ...prev,
           [data.reviewId]: { up: data.up, down: data.down, myVote: data.myVote },
         }))
@@ -294,6 +285,7 @@ function ReviewAvatar({
       <img
         src={avatarUrl}
         alt=""
+        referrerPolicy="no-referrer"
         className="h-9 w-9 shrink-0 rounded-full border border-white/20 object-cover shadow-md"
         loading="lazy"
         decoding="async"

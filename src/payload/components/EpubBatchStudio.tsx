@@ -1,9 +1,8 @@
 'use client'
 
-import React, { useState, useMemo, useRef } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   UploadCloud,
-  FileText,
   Sparkles,
   Copy,
   Check,
@@ -11,7 +10,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   BookOpen,
-  Layers,
   ChevronRight,
   ChevronLeft,
   RefreshCw,
@@ -20,14 +18,10 @@ import {
   Send,
   Save,
   CheckCheck,
-  FileCode,
-  ArrowRight,
   GitCompare,
   X,
   FileUp,
   RotateCcw,
-  CheckCircle,
-  HelpCircle,
   Tag,
   Plus,
 } from 'lucide-react'
@@ -63,8 +57,6 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
 
   // State 3: Translation Ingestion & Synchronization
   const [persianJsonInput, setPersianJsonInput] = useState<string>('')
-  const [syncingPersian, setSyncingPersian] = useState<boolean>(false)
-  const [syncLog, setSyncLog] = useState<string>('')
   const [selectedPreviewPage, setSelectedPreviewPage] = useState<number>(1)
 
   // State 4: Conflicts & Diff Modal
@@ -87,6 +79,13 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const jsonBatchFilesRef = useRef<HTMLInputElement | null>(null)
   const restoreDraftRef = useRef<HTMLInputElement | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   // Handle EPUB Upload & Parse
   const handleFileUpload = async (uploadedFile: File) => {
@@ -210,11 +209,18 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   const handleCopyPrompt = async () => {
     if (!generatedAiPrompt) return
     try {
-      await navigator.clipboard.writeText(generatedAiPrompt)
+      await navigator.clipboard?.writeText(generatedAiPrompt)
       setCopiedPrompt(true)
-      setTimeout(() => setCopiedPrompt(false), 2500)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedPrompt(false)
+        copyTimerRef.current = null
+      }, 2500)
     } catch {
-      // Fallback
+      setStatusMessage({
+        type: 'error',
+        text: 'کپی در کلیپ‌بورد مسدود است؛ لطفاً از دکمه دانلود فایل متنی استفاده کنید.',
+      })
     }
   }
 
@@ -226,12 +232,14 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     const a = document.createElement('a')
     a.href = url
     a.download = `${parsedBook?.slug || 'book'}_prompt_p${startPage}_to_p${endPage}.txt`
+    document.body.appendChild(a)
     a.click()
+    document.body.removeChild(a)
     URL.revokeObjectURL(url)
   }
 
   // Process Ingested Persian Pages with Conflict Detection & Diffing
-  const processPersianPagesIngestion = (inputPagesList: any[]) => {
+  const processPersianPagesIngestion = (inputPagesList: any[], failedFiles: string[] = []) => {
     if (!parsedBook) return
 
     const faMap = new Map<number, string>()
@@ -252,11 +260,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     }
 
     const detectedConflicts: PageConflict[] = []
-    let directNewCount = 0
+    let matchedPagesCount = 0
 
     // Check for conflicts against existing pages
     parsedBook.pages.forEach((p: any) => {
       if (faMap.has(p.pageNumber)) {
+        matchedPagesCount++
         const newText = faMap.get(p.pageNumber)!.trim()
         const oldText = (p.farsi || '').trim()
 
@@ -267,11 +276,20 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             newFarsi: newText,
             action: 'pending',
           })
-        } else {
-          directNewCount++
         }
       }
     })
+
+    if (matchedPagesCount === 0) {
+      setStatusMessage({
+        type: 'error',
+        text: 'شماره صفحات فایل ارسالی با صفحات کتاب فعلی مطابقت ندارد.',
+      })
+      return
+    }
+
+    const warningSuffix =
+      failedFiles.length > 0 ? ` (هشدار: ${failedFiles.length} فایل خوانده نشد: ${failedFiles.join('، ')})` : ''
 
     // If conflicts exist, open Diff Modal
     if (detectedConflicts.length > 0) {
@@ -281,14 +299,14 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       setShowConflictModal(true)
       setStatusMessage({
         type: 'error',
-        text: `توجه: تعداد ${detectedConflicts.length} صفحه قبلاً ترجمه شده بودند و دارای تفاوت متنی هستند. پنجره بررسی تفاوت‌ها (Diff) باز شد.`,
+        text: `توجه: تعداد ${detectedConflicts.length} صفحه قبلاً ترجمه شده بودند و دارای تفاوت متنی هستند. پنجره بررسی تفاوت‌ها (Diff) باز شد.${warningSuffix}`,
       })
     } else {
       // Direct merge without conflicts
       applyMerge(inputPagesList, 'overwrite')
       setStatusMessage({
-        type: 'success',
-        text: `تعداد ${faMap.size} صفحه ترجمه فارسی با موفقیت ادغام و سینک شدند!`,
+        type: failedFiles.length > 0 ? 'error' : 'success',
+        text: `تعداد ${matchedPagesCount} صفحه ترجمه فارسی با موفقیت ادغام و سینک شدند!${warningSuffix}`,
       })
       setPersianJsonInput('')
     }
@@ -413,7 +431,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     setStatusMessage(null)
 
     const allPagesAggregated: any[] = []
-    let parsedFilesCount = 0
+    const failedFiles: string[] = []
 
     for (let i = 0; i < files.length; i++) {
       const f = files[i]
@@ -426,21 +444,23 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             ? payload
             : []
         allPagesAggregated.push(...pages)
-        parsedFilesCount++
       } catch (err) {
         console.warn(`Error reading JSON file ${f.name}:`, err)
+        failedFiles.push(f.name)
       }
     }
 
     if (allPagesAggregated.length === 0) {
       setStatusMessage({
         type: 'error',
-        text: 'در فایل‌های آپلود شده هیچ صفحه ترجمه‌ای یافت نشد.',
+        text: failedFiles.length > 0
+          ? `خطا در خواندن فایل(های): ${failedFiles.join('، ')}`
+          : 'در فایل‌های آپلود شده هیچ صفحه ترجمه‌ای یافت نشد.',
       })
       return
     }
 
-    processPersianPagesIngestion(allPagesAggregated)
+    processPersianPagesIngestion(allPagesAggregated, failedFiles)
   }
 
   // Translation Progress Statistics
@@ -494,7 +514,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
         pages: parsedBook.pages.map((p: any) => ({
           pageNumber: p.pageNumber,
           english: p.english,
-          farsi: p.farsi || p.english,
+          farsi: p.farsi || '',
           type: 'text',
         })),
       }
@@ -537,7 +557,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   }
 
   const handleRestoreDraftFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const draftFile = e.target.files?.[0]
+    const input = e.target
+    const draftFile = input.files?.[0]
+    input.value = ''
     if (!draftFile) return
     try {
       const text = await draftFile.text()
@@ -607,7 +629,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               accept=".epub"
               style={{ display: 'none' }}
               onChange={(e) => {
-                if (e.target.files?.[0]) handleFileUpload(e.target.files[0])
+                const selectedFile = e.target.files?.[0]
+                e.target.value = ''
+                if (selectedFile) handleFileUpload(selectedFile)
               }}
             />
             <UploadCloud className="w-12 h-12 text-zinc-400 mb-3" />
@@ -694,14 +718,15 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 <RefreshCw className={`w-3.5 h-3.5 ${parsing ? 'animate-spin' : ''}`} />
                 <span>کالیبره</span>
               </button>
-              <button
-                type="button"
-                onClick={() => window.open(`https://www.google.com/search?q=${encodeURIComponent(parsedBook.title + ' book page count')}`, '_blank')}
+              <a
+                href={`https://www.google.com/search?q=${encodeURIComponent(parsedBook.title + ' book page count')}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="calibration-google-btn"
                 title="جستجوی تعداد صفحات اصلی در گوگل"
               >
                 <span>G</span>
-              </button>
+              </a>
             </div>
 
             {/* Header Actions */}
@@ -827,7 +852,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   accept=".json"
                   multiple
                   style={{ display: 'none' }}
-                  onChange={(e) => handleBatchJsonFilesUpload(e.target.files)}
+                  onChange={(e) => {
+                    const selected = e.target.files
+                    void handleBatchJsonFilesUpload(selected).finally(() => {
+                      e.target.value = ''
+                    })
+                  }}
                 />
               </div>
 
@@ -840,21 +870,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
 
               <button
                 type="button"
-                disabled={syncingPersian || !persianJsonInput.trim()}
+                disabled={!persianJsonInput.trim()}
                 onClick={handleSyncPersianTextarea}
                 className="sync-persian-btn"
               >
-                {syncingPersian ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>در حال ادغام و تراز پاراگراف‌ها...</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCheck className="w-4 h-4" />
-                    <span>ادغام و سینک ترجمه روی صفحات</span>
-                  </>
-                )}
+                <CheckCheck className="w-4 h-4" />
+                <span>ادغام و سینک ترجمه روی صفحات</span>
               </button>
             </div>
 
@@ -1142,9 +1163,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     <button
                       type="button"
                       onClick={() => {
-                        const updated = [...conflicts]
-                        updated[activeConflictIdx].action = 'keep'
-                        setConflicts(updated)
+                        setConflicts((prev) =>
+                          prev.map((c, idx) => (idx === activeConflictIdx ? { ...c, action: 'keep' } : c)),
+                        )
                       }}
                       className={`select-version-btn ${conflicts[activeConflictIdx].action === 'keep' ? 'active' : ''}`}
                     >
@@ -1162,9 +1183,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     <button
                       type="button"
                       onClick={() => {
-                        const updated = [...conflicts]
-                        updated[activeConflictIdx].action = 'overwrite'
-                        setConflicts(updated)
+                        setConflicts((prev) =>
+                          prev.map((c, idx) => (idx === activeConflictIdx ? { ...c, action: 'overwrite' } : c)),
+                        )
                       }}
                       className={`select-version-btn new ${conflicts[activeConflictIdx].action === 'overwrite' ? 'active' : ''}`}
                     >

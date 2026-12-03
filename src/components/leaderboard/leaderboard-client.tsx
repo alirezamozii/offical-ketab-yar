@@ -10,6 +10,7 @@ import {
 } from '@/lib/utils'
 import { getRankColor, getRankEmoji, toPersianNumber } from '@/lib/gamification'
 import { ArrowDown, ArrowUp, BookOpen, Crown, Minus, TrendingUp, Trophy, Zap } from 'lucide-react'
+import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { queryKeys, fetchLeaderboard } from '@/lib/api/queries'
@@ -99,7 +100,7 @@ export function LeaderboardClient({
                       'text-3xl font-extrabold tabular-nums sm:text-4xl',
                       getRankColor(currentUser.rank),
                     )}
-                    aria-label={`رتبه ${currentUser.rank}`}
+                    aria-label={`رتبه ${toPersianNumber(currentUser.rank)}`}
                   >
                     {getRankEmoji(currentUser.rank)}
                   </div>
@@ -183,13 +184,13 @@ export function LeaderboardClient({
                     <p className="mt-1 text-xs text-muted-foreground">
                       اولین نفر باش و صدر جدول را از آن خود کن!
                     </p>
-                    <a
+                    <Link
                       href="/library"
                       className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-gold-500 to-gold-700 px-4 py-2 text-xs font-bold text-white shadow-md shadow-gold-600/30 transition-[transform,opacity,colors,border-color,background-color] hover:shadow-lg hover:shadow-gold-600/40 active:scale-95"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       شروع مطالعه
-                    </a>
+                    </Link>
                   </div>
                 ) : (
                   <PodiumLeaderboardLayout entries={data.entries} />

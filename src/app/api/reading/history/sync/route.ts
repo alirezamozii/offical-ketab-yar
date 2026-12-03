@@ -41,6 +41,22 @@ const SyncSchema = z.object({
   days: z.array(DaySchema).max(400),
 })
 
+function parseByHour(raw: string): number[] {
+  const out = new Array(24).fill(0)
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.length === 24) {
+      for (let i = 0; i < 24; i++) {
+        const n = Number(parsed[i])
+        out[i] = Number.isFinite(n) && n >= 0 ? n : 0
+      }
+    }
+  } catch {
+    /* ignore malformed stored JSON */
+  }
+  return out
+}
+
 export async function POST(req: NextRequest) {
   try {
     const owner = await getEffectiveOwner()
@@ -63,16 +79,7 @@ export async function POST(req: NextRequest) {
           })
 
       if (existing) {
-        // Merge: max pages / seconds; per-hour max for byHour.
-        let existingByHour: number[] = new Array(24).fill(0)
-        try {
-          const parsed = JSON.parse(existing.byHour)
-          if (Array.isArray(parsed) && parsed.length === 24) {
-            existingByHour = parsed.map(Number)
-          }
-        } catch {
-          /* ignore */
-        }
+        const existingByHour = parseByHour(existing.byHour)
         const mergedByHour = d.byHour.map((v, i) => Math.max(v, existingByHour[i] || 0))
         await db.readingHistoryDayRow.update({
           where: { id: existing.id },
@@ -99,23 +106,12 @@ export async function POST(req: NextRequest) {
       take: 365,
     })
 
-    const merged = rows.map((r) => {
-      let byHour: number[] = new Array(24).fill(0)
-      try {
-        const parsed = JSON.parse(r.byHour)
-        if (Array.isArray(parsed) && parsed.length === 24) {
-          byHour = parsed.map(Number)
-        }
-      } catch {
-        /* ignore */
-      }
-      return {
-        date: r.date,
-        pages: r.pages,
-        seconds: r.seconds,
-        byHour,
-      }
-    })
+    const merged = rows.map((r) => ({
+      date: r.date,
+      pages: r.pages,
+      seconds: r.seconds,
+      byHour: parseByHour(r.byHour),
+    }))
 
     return NextResponse.json(
       { ok: true, days: merged },
@@ -142,27 +138,16 @@ export async function GET() {
       take: 365,
     })
 
-    const days = rows.map((r) => {
-      let byHour: number[] = new Array(24).fill(0)
-      try {
-        const parsed = JSON.parse(r.byHour)
-        if (Array.isArray(parsed) && parsed.length === 24) {
-          byHour = parsed.map(Number)
-        }
-      } catch {
-        /* ignore */
-      }
-      return {
-        date: r.date,
-        pages: r.pages,
-        seconds: r.seconds,
-        byHour,
-      }
-    })
+    const days = rows.map((r) => ({
+      date: r.date,
+      pages: r.pages,
+      seconds: r.seconds,
+      byHour: parseByHour(r.byHour),
+    }))
 
     return NextResponse.json(
       { ok: true, days },
-      { headers: { 'Cache-Control': 'private, max-age=10' } },
+      { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch (err) {
     console.error('[/api/reading/history/sync] GET failed:', err)

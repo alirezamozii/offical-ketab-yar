@@ -1,7 +1,8 @@
 'use client'
 
 import { LogIn } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 export interface HeaderUser {
   name?: string | null
@@ -32,29 +33,39 @@ async function readSession(): Promise<HeaderUser | null> {
 }
 
 export function SiteHeaderAuth() {
+  const router = useRouter()
   const [user, setUser] = useState<HeaderUser | null>(null)
   const [checked, setChecked] = useState(false)
-
-  const refresh = useCallback(async () => {
-    if (checked) return user
-    const nextUser = await readSession()
-    setUser(nextUser)
-    setChecked(true)
-    return nextUser
-  }, [checked, user])
+  const aliveRef = useRef(true)
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void refresh()
-    }, 8000)
-    return () => clearTimeout(timer)
-  }, [refresh])
+    aliveRef.current = true
+    void readSession().then((nextUser) => {
+      if (!aliveRef.current) return
+      setUser(nextUser)
+      setChecked(true)
+    })
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   async function handleLogin() {
-    const activeUser = await refresh()
-    if (activeUser) return
-    const { signIn } = await import('next-auth/react')
-    await signIn('google', { callbackUrl: '/dashboard' })
+    if (!checked) {
+      const activeUser = await readSession()
+      if (!aliveRef.current) return
+      setUser(activeUser)
+      setChecked(true)
+      if (activeUser) return
+    } else if (user) {
+      return
+    }
+    const pathname = window.location.pathname
+    const currentTarget =
+      pathname === '/' || pathname.startsWith('/auth/') || pathname.startsWith('/onboarding')
+        ? '/dashboard'
+        : `${pathname}${window.location.search}`
+    router.push(`/auth/signin?callbackUrl=${encodeURIComponent(currentTarget)}`)
   }
 
   if (user) {

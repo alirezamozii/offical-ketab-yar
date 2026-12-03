@@ -1,8 +1,7 @@
 'use client'
 
-import React, { useState, useEffect, startTransition, useMemo } from 'react'
+import React, { useState, useEffect, startTransition, useMemo, useRef, useCallback } from 'react'
 import Image from 'next/image'
-import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
   Users,
@@ -23,22 +22,16 @@ import {
   Trophy,
   Flame,
   BookMarked,
-  UploadCloud,
   AlertTriangle,
   CheckCircle2,
-  FileCode2,
   Layers,
   MessageSquare,
   Bookmark,
   Trash2,
-  Zap,
   Activity,
-  ArrowUpRight,
   Database,
   RefreshCw,
-  ChevronLeft,
   Eye,
-  MoreVertical,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 const ContentStudio = dynamic(() => import('./ContentStudio').then((mod) => mod.ContentStudio), {
@@ -51,7 +44,6 @@ import {
   banUser,
   unbanUser,
   deleteUser,
-  importBookAction,
   DashboardStats,
   ManagedUser,
 } from './actions'
@@ -70,44 +62,6 @@ const PRESET_BAN_REASONS = [
   'تلاش برای دور زدن سیستم و نقض قوانین سایت',
   'درخواست مسدودسازی موقت توسط خود کاربر',
 ]
-
-const SAMPLE_BOOK_JSON = JSON.stringify(
-  {
-    title: 'The Great Gatsby',
-    titleFa: 'گتسبی بزرگ',
-    slug: 'the-great-gatsby',
-    description: 'A classic 1925 novel by F. Scott Fitzgerald set in the Jazz Age on Long Island.',
-    descriptionFa: 'رمانی کلاسیک نوشته اف. اسکات فیتزجرالد درباره جامعه آمریکا در عصر جاز.',
-    level: 'B2',
-    pageCount: 180,
-    price: 0,
-    author: {
-      name: 'F. Scott Fitzgerald',
-      nameFa: 'اف. اسکات فیتزجرالد',
-      slug: 'f-scott-fitzgerald',
-      nationalityFa: 'آمریکایی',
-    },
-    chapters: [
-      {
-        title: 'Chapter 1',
-        titleFa: 'فصل اول',
-        slug: 'chapter-1',
-        order: 1,
-        startPage: 1,
-      },
-    ],
-    pages: [
-      {
-        pageNumber: 1,
-        english: 'In my younger and more vulnerable years my father gave me some advice that I’ve been turning over in my mind ever since.',
-        farsi: 'در دوران جوانی و آسیب‌پذیری‌ام، پدرم پندی به من داد که از آن زمان تاکنون همواره در ذهنم مرور کرده‌ام.',
-        type: 'text',
-      },
-    ],
-  },
-  null,
-  2,
-)
 
 export const DashboardClient: React.FC<DashboardClientProps> = ({ 
   initialStats, 
@@ -147,11 +101,26 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  
-  // Import state
-  const [jsonInput, setJsonInput] = useState('')
-  const [importLog, setImportLog] = useState('')
-  const [importing, setImporting] = useState(false)
+
+  const searchSeqRef = useRef(0)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const alertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showActionSuccess = useCallback((message: string) => {
+    setActionSuccess(message)
+    if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
+    alertTimerRef.current = setTimeout(() => {
+      setActionSuccess(null)
+      alertTimerRef.current = null
+    }, 3000)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
+    }
+  }, [])
 
   const isOwner = currentAdminRole === 'owner'
 
@@ -175,29 +144,35 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     }
   }, [activeTab])
 
-  // Search users with debounce
-  const handleSearch = async (e?: React.FormEvent) => {
+  // Search users with debounce + stale response guard
+  const handleSearch = useCallback(async (query: string, e?: React.FormEvent) => {
     if (e) e.preventDefault()
+    const seq = ++searchSeqRef.current
     setLoadingUsers(true)
     try {
-      const res = await searchUsers(searchQuery)
-      setUsers(res)
+      const res = await searchUsers(query)
+      if (seq === searchSeqRef.current) {
+        setUsers(res)
+      }
     } catch (err) {
-      console.error(err)
+      if (seq === searchSeqRef.current) {
+        console.error(err)
+      }
     } finally {
-      setLoadingUsers(false)
+      if (seq === searchSeqRef.current) {
+        setLoadingUsers(false)
+      }
     }
-  }
+  }, [])
 
   useEffect(() => {
     const timer = setTimeout(() => {
       startTransition(() => {
-        handleSearch()
+        void handleSearch(searchQuery)
       })
     }, 400)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery])
+  }, [searchQuery, handleSearch])
 
   // Filtered users calculation
   const filteredUsers = useMemo(() => {
@@ -218,10 +193,18 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   }), [users])
 
   // Copy ID helper
-  const handleCopyId = (id: string) => {
-    navigator.clipboard.writeText(id)
-    setCopiedId(id)
-    setTimeout(() => setCopiedId(null), 2000)
+  const handleCopyId = async (id: string) => {
+    try {
+      await navigator.clipboard?.writeText(id)
+      setCopiedId(id)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedId(null)
+        copyTimerRef.current = null
+      }, 2000)
+    } catch {
+      setActionError('امکان کپی در کلیپ‌بورد وجود ندارد.')
+    }
   }
 
   // Permission helpers
@@ -254,8 +237,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       if (selectedUser?.id === userId) {
         setSelectedUser((prev) => (prev ? { ...prev, role } : null))
       }
-      setActionSuccess('نقش کاربر با موفقیت تغییر یافت.')
-      setTimeout(() => setActionSuccess(null), 3000)
+      showActionSuccess('نقش کاربر با موفقیت تغییر یافت.')
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'خطا در تغییر نقش کاربر')
     }
@@ -291,8 +273,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       }
       setBanningUserId(null)
       setBanReason('')
-      setActionSuccess('کاربر با موفقیت مسدود شد.')
-      setTimeout(() => setActionSuccess(null), 3000)
+      showActionSuccess('کاربر با موفقیت مسدود شد.')
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'خطا در مسدودسازی کاربر')
     }
@@ -324,8 +305,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
             : null,
         )
       }
-      setActionSuccess('مسدودیت کاربر لغو و حساب وی فعال گردید.')
-      setTimeout(() => setActionSuccess(null), 3000)
+      showActionSuccess('مسدودیت کاربر لغو و حساب وی فعال گردید.')
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'خطا در رفع مسدودسازی کاربر')
     }
@@ -346,41 +326,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
         setSelectedUser(null)
       }
       setDeletingUserId(null)
-      setActionSuccess('حساب کاربری با موفقیت از سیستم حذف گردید.')
-      setTimeout(() => setActionSuccess(null), 3000)
+      showActionSuccess('حساب کاربری با موفقیت از سیستم حذف گردید.')
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'خطا در حذف حساب کاربری')
     }
-  }
-
-  // Handle Import JSON
-  const handleImport = async () => {
-    if (!jsonInput.trim()) return
-    setImporting(true)
-    setImportLog('در حال ارسال فایل JSON و آغاز درون‌ریزی...\n')
-    try {
-      const res = await importBookAction(jsonInput)
-      setImportLog(res.log)
-      if (res.success) {
-        setJsonInput('')
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setImportLog((prev) => prev + `\nخطای پردازش: ${msg}`)
-    } finally {
-      setImporting(false)
-    }
-  }
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const text = event.target?.result as string
-      setJsonInput(text)
-    }
-    reader.readAsText(file)
   }
 
   return (
@@ -597,7 +546,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
             </div>
 
             {/* Live Search Input */}
-            <form onSubmit={handleSearch} className="user-search-form-control">
+            <form onSubmit={(e) => void handleSearch(searchQuery, e)} className="user-search-form-control">
               <div className="search-input-wrapper">
                 <Search size={15} className="search-icon-prefix" />
                 <input 
@@ -655,7 +604,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           >
                             <div className="avatar-container">
                               {user.image ? (
-                                <Image src={user.image} alt="" width={38} height={38} unoptimized className="user-avatar-image" />
+                                <Image src={user.image} alt="" width={38} height={38} unoptimized referrerPolicy="no-referrer" className="user-avatar-image" />
                               ) : (
                                 <div className="user-avatar-placeholder">
                                   {user.name?.slice(0, 1) || user.email?.slice(0, 1) || 'U'}
@@ -820,7 +769,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   <div className="user-modal-profile-header">
                     <div className="modal-avatar-wrapper">
                       {selectedUser.image ? (
-                        <Image src={selectedUser.image} alt="" width={64} height={64} unoptimized className="modal-avatar-img" />
+                        <Image src={selectedUser.image} alt="" width={64} height={64} unoptimized referrerPolicy="no-referrer" className="modal-avatar-img" />
                       ) : (
                         <div className="modal-avatar-placeholder">
                           {selectedUser.name?.slice(0, 1) || selectedUser.email?.slice(0, 1) || 'U'}

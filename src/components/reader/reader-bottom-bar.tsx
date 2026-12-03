@@ -116,17 +116,39 @@ export function ReaderBottomBar() {
                    AUDIO PLAYER MODE (هنگام فعال بودن گوینده صوتی)
                    ========================================================= */
               <div key="audio-mode" className="space-y-2">
-                {/* Interactive Audio progress bar with click / scrub support */}
+                {/* Interactive Audio progress bar with click / scrub / keyboard support */}
                 <div
-                  className="group relative cursor-pointer py-1.5 touch-none"
+                  className="group relative cursor-pointer py-1.5 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  tabIndex={0}
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     if (rect.width <= 0) return;
                     const isRtl =
-                      document.documentElement.dir === 'rtl' || document.body.dir === 'rtl';
+                      typeof window !== 'undefined' &&
+                      window.getComputedStyle(e.currentTarget).direction === 'rtl';
                     const clickX = e.clientX - rect.left;
                     const ratio = isRtl ? 1 - clickX / rect.width : clickX / rect.width;
                     tts.seekPercent(Math.max(0, Math.min(1, ratio)), true);
+                  }}
+                  onKeyDown={(e) => {
+                    const isRtl =
+                      typeof window !== 'undefined' &&
+                      window.getComputedStyle(e.currentTarget).direction === 'rtl';
+                    const step = 0.05;
+                    const cur = tts.progress || 0;
+                    if (e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      tts.seekPercent(cur + (isRtl ? step : -step), true);
+                    } else if (e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      tts.seekPercent(cur + (isRtl ? -step : step), true);
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      tts.seekPercent(0, true);
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      tts.seekPercent(1, true);
+                    }
                   }}
                   role="slider"
                   aria-label="جابه‌جایی در زمان پخش صدا"

@@ -59,7 +59,7 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
   },
 }, {
   // Seed scripts, payload admin, and test scripts legitimately use console and dynamic types.
-  files: ["prisma/**/*.ts", "scripts/**/*.mjs", "scripts/**/*.ts", "test-db.ts", "src/payload/**/*.ts", "src/payload/**/*.tsx"],
+  files: ["prisma/**/*.ts", "scripts/**/*.mjs", "scripts/**/*.ts", "src/payload/**/*.ts", "src/payload/**/*.tsx"],
   rules: {
     "no-console": "off",
     "@typescript-eslint/no-explicit-any": "off",
@@ -68,7 +68,7 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "@next/next/no-img-element": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills", "upload/**", "ketab2_extract/**", "tool-results/**", "scripts/**", "prisma/seed-content.ts", "prisma/seed-prod.ts", "public/sw.js", "public/swe-worker-*.js", "public/**/*.js"]
+  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "scripts/**", "prisma/seed-content.ts", "prisma/seed-prod.ts", "public/sw.js", "public/**/*.js"]
 }];
 
 export default eslintConfig;

@@ -8,11 +8,98 @@ export interface ZipEntry {
   getText: () => string
 }
 
+function buildZipEntry(
+  fileName: string,
+  compressionMethod: number,
+  compressedData: Buffer,
+  uncompressedSize: number,
+): ZipEntry {
+  const entry: ZipEntry = {
+    path: fileName,
+    uncompressedSize,
+    getData: () => {
+      if (compressionMethod === 0) {
+        return compressedData
+      } else if (compressionMethod === 8) {
+        return zlib.inflateRawSync(compressedData)
+      }
+      throw new Error(`Unsupported compression method: ${compressionMethod}`)
+    },
+    getText: () => entry.getData().toString('utf8'),
+  }
+  return entry
+}
+
+function registerZipEntry(entries: Map<string, ZipEntry>, fileName: string, entry: ZipEntry) {
+  entries.set(fileName, entry)
+  entries.set(fileName.replace(/\\/g, '/'), entry)
+}
+
 export function parseZipBuffer(buffer: Buffer): Map<string, ZipEntry> {
   const entries = new Map<string, ZipEntry>()
-  let offset = 0
+  if (!Buffer.isBuffer(buffer) || buffer.length < 22) {
+    return entries
+  }
 
-  while (offset < buffer.length - 4) {
+  // 1. Prefer Central Directory via End of Central Directory (handles Data Descriptors where bit 3 is set)
+  const minEocdOffset = Math.max(0, buffer.length - 65557)
+  let eocdOffset = -1
+  for (let i = buffer.length - 22; i >= minEocdOffset; i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i
+      break
+    }
+  }
+
+  if (eocdOffset >= 0) {
+    const cdSize = buffer.readUInt32LE(eocdOffset + 12)
+    const cdOffset = buffer.readUInt32LE(eocdOffset + 16)
+    const cdEnd = Math.min(buffer.length, cdOffset + cdSize)
+    let cursor = cdOffset
+
+    while (cursor >= 0 && cursor + 46 <= cdEnd) {
+      if (buffer.readUInt32LE(cursor) !== 0x02014b50) break
+      const compressionMethod = buffer.readUInt16LE(cursor + 10)
+      const compressedSize = buffer.readUInt32LE(cursor + 20)
+      const uncompressedSize = buffer.readUInt32LE(cursor + 24)
+      const fileNameLength = buffer.readUInt16LE(cursor + 28)
+      const extraFieldLength = buffer.readUInt16LE(cursor + 30)
+      const commentLength = buffer.readUInt16LE(cursor + 32)
+      const localHeaderOffset = buffer.readUInt32LE(cursor + 42)
+
+      const nameStart = cursor + 46
+      const nameEnd = nameStart + fileNameLength
+      if (nameEnd > cdEnd) break
+
+      const fileName = buffer.toString('utf8', nameStart, nameEnd)
+      if (
+        localHeaderOffset + 30 <= buffer.length &&
+        buffer.readUInt32LE(localHeaderOffset) === 0x04034b50
+      ) {
+        const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26)
+        const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28)
+        const dataOffset = localHeaderOffset + 30 + localNameLen + localExtraLen
+        if (dataOffset <= buffer.length && dataOffset + compressedSize <= buffer.length) {
+          const compressedData = buffer.subarray(dataOffset, dataOffset + compressedSize)
+          registerZipEntry(
+            entries,
+            fileName,
+            buildZipEntry(fileName, compressionMethod, compressedData, uncompressedSize),
+          )
+        }
+      }
+
+      cursor = nameEnd + extraFieldLength + commentLength
+    }
+
+    if (entries.size > 0) {
+      return entries
+    }
+  }
+
+  // 2. Fallback: scan Local File Headers when Central Directory is missing/truncated
+  let offset = 0
+  while (offset + 30 <= buffer.length) {
     const signature = buffer.readUInt32LE(offset)
 
     if (signature === 0x04034b50) {
@@ -22,39 +109,25 @@ export function parseZipBuffer(buffer: Buffer): Map<string, ZipEntry> {
       const fileNameLength = buffer.readUInt16LE(offset + 26)
       const extraFieldLength = buffer.readUInt16LE(offset + 28)
 
-      const fileName = buffer.toString(
-        'utf8',
-        offset + 30,
-        offset + 30 + fileNameLength,
-      )
-      const dataOffset = offset + 30 + fileNameLength + extraFieldLength
-      const compressedData = buffer.subarray(
-        dataOffset,
-        dataOffset + compressedSize,
-      )
+      const nameStart = offset + 30
+      const nameEnd = nameStart + fileNameLength
+      const dataOffset = nameEnd + extraFieldLength
+      const dataEnd = dataOffset + compressedSize
 
-      const entry: ZipEntry = {
-        path: fileName,
-        uncompressedSize,
-        getData: () => {
-          if (compressionMethod === 0) {
-            return compressedData
-          } else if (compressionMethod === 8) {
-            return zlib.inflateRawSync(compressedData)
-          }
-          throw new Error(
-            `Unsupported compression method: ${compressionMethod}`,
-          )
-        },
-        getText: () => {
-          return entry.getData().toString('utf8')
-        },
+      if (nameEnd > buffer.length || dataOffset > buffer.length || dataEnd > buffer.length) {
+        break
       }
 
-      entries.set(fileName, entry)
-      entries.set(fileName.replace(/\\/g, '/'), entry)
+      const fileName = buffer.toString('utf8', nameStart, nameEnd)
+      const compressedData = buffer.subarray(dataOffset, dataEnd)
 
-      offset = dataOffset + compressedSize
+      registerZipEntry(
+        entries,
+        fileName,
+        buildZipEntry(fileName, compressionMethod, compressedData, uncompressedSize),
+      )
+
+      offset = dataEnd
     } else {
       offset++
     }
@@ -106,6 +179,14 @@ function cleanHtmlText(html: string): string {
     .replace(/<\/p>/gi, '\n\n')
     .replace(/<br\s*[/]?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (full, hex) => {
+      const cp = parseInt(hex, 16)
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full
+    })
+    .replace(/&#(\d+);/g, (full, dec) => {
+      const cp = parseInt(dec, 10)
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full
+    })
     .replace(/&rsquo;/g, "'")
     .replace(/&lsquo;/g, "'")
     .replace(/&rdquo;/g, '"')
@@ -157,7 +238,8 @@ export function parseEpubBuffer(buffer: Buffer, targetPageCount?: number): Parse
     throw new Error('Invalid EPUB: content.opf not found')
   }
 
-  const opfDir = path.dirname(opfEntry.path).replace(/\\/g, '/')
+  const rawOpfDir = path.posix.dirname(opfEntry.path.replace(/\\/g, '/'))
+  const opfDir = rawOpfDir === '.' ? '' : rawOpfDir
   const opfContent = opfEntry.getText()
 
   // Extract Metadata: Title, Creator/Author

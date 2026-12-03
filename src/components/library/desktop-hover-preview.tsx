@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { BookOpen, Clock, Quote, Star } from 'lucide-react'
 import Link from 'next/link'
 import type { BookListItem } from '@/lib/data'
+import { toPersianDigits } from '@/lib/typography'
 
 interface DesktopHoverPreviewProps {
   book: BookListItem
@@ -78,14 +79,14 @@ export function DesktopHoverPreview({
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <span className="inline-flex items-center gap-1 rounded-md bg-gold-500/10 px-1.5 py-0.5 text-xs font-bold text-gold-700 dark:text-gold-300">
                   <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
-                  {book.rating.toFixed(1)}
+                  {toPersianDigits(book.rating.toFixed(1))}
                 </span>
                 <span className="rounded-md border border-border/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                   {book.level}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                   <Clock className="h-3 w-3" />
-                  {minutes} دقیقه
+                  {toPersianDigits(minutes)} دقیقه
                 </span>
               </div>
 
@@ -94,7 +95,7 @@ export function DesktopHoverPreview({
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>پیشرفت</span>
                     <span className="font-bold text-gold-600 dark:text-gold-400">
-                      {progress}%
+                      {toPersianDigits(progress ?? 0)}%
                     </span>
                   </div>
                   <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">

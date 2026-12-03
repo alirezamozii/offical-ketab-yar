@@ -16,7 +16,7 @@
  *    `rateLimit()` signature so callers don't change.
  */
 
-import { timingSafeEqual } from 'crypto'
+import { createHash, timingSafeEqual } from 'crypto'
 
 type Bucket = { count: number; resetAt: number }
 
@@ -100,19 +100,22 @@ export async function getClientIpHash(req: Request): Promise<string> {
     headers.get('x-real-ip')?.trim() ||
     'unknown'
 
-  // sha256 via Web Crypto (available in Next.js runtime).
+  // SHA-256 via Node crypto (consistent across Node runtime and test environments).
   try {
-    const data = new TextEncoder().encode(raw)
-    const buf = await crypto.subtle.digest('SHA-256', data)
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-      .slice(0, 32)
+    return createHash('sha256').update(raw).digest('hex')
   } catch {
-    // Fallback: simple non-crypto hash (dev environments without Web Crypto).
-    let h = 0
-    for (let i = 0; i < raw.length; i++) h = (h * 31 + raw.charCodeAt(i)) | 0
-    return `fallback-${h}`
+    try {
+      const data = new TextEncoder().encode(raw)
+      const buf = await crypto.subtle.digest('SHA-256', data)
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+    } catch {
+      // Fallback: simple non-crypto hash.
+      let h = 0
+      for (let i = 0; i < raw.length; i++) h = (h * 31 + raw.charCodeAt(i)) | 0
+      return `fallback-${h}`
+    }
   }
 }
 

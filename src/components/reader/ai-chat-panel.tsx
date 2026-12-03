@@ -97,6 +97,13 @@ export function AIChatPanel({
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const hydratedRef = useRef(false)
+  const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
 
   // ---- Load persisted chat on mount ----
   useEffect(() => {
@@ -154,6 +161,9 @@ export function AIChatPanel({
 
   const sendRaw = useCallback(
     async (payload: ChatMessage[], contextText: string) => {
+      abortRef.current?.abort()
+      const ctrl = new AbortController()
+      abortRef.current = ctrl
       setLoading(true)
       try {
         const res = await fetch('/api/ai/chat', {
@@ -164,24 +174,40 @@ export function AIChatPanel({
             bookContext: contextText,
             selectedText,
           }),
+          signal: ctrl.signal,
         })
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          const msg =
+            typeof data?.error === 'string' && data.error.trim()
+              ? data.error
+              : res.status === 429
+                ? 'تعداد درخواست‌های هوش مصنوعی بیش از حد مجاز است. لطفاً کمی صبر کنید.'
+                : 'خطا در ارتباط با هوش مصنوعی. دوباره تلاش کنید.'
+          throw new Error(msg)
+        }
         const content =
           data.content || 'پاسخی دریافت نشد. دوباره تلاش کنید.'
         setMessages((prev) => [...prev, { role: 'assistant', content }])
-        // The new assistant message is at index `payload.length` (0-based) after append.
         setTypingIndex(payload.length)
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        const msg =
+          err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+            ? err.message
+            : 'خطا در ارتباط با هوش مصنوعی. دوباره تلاش کنید.'
         setMessages((prev) => [
           ...prev,
           {
             role: 'assistant',
-            content: 'خطا در ارتباط با هوش مصنوعی. دوباره تلاش کنید.',
+            content: msg,
           },
         ])
         setTypingIndex(null)
       } finally {
-        setLoading(false)
+        if (abortRef.current === ctrl) {
+          setLoading(false)
+        }
       }
     },
     [selectedText],
@@ -202,6 +228,9 @@ export function AIChatPanel({
    * (richer than asking the chat model). */
   async function quickTranslate() {
     if (!bookContext || loading) return
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     setTypingIndex(null)
     const userMsg: ChatMessage = {
       role: 'user',
@@ -215,24 +244,41 @@ export function AIChatPanel({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text: bookContext }),
+        signal: ctrl.signal,
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : res.status === 429
+              ? 'تعداد درخواست‌های ترجمه بیش از حد مجاز است. لطفاً کمی صبر کنید.'
+              : 'خطا در ترجمه. دوباره تلاش کنید.'
+        throw new Error(msg)
+      }
       const translation = data.translation || 'ترجمه ناموفق بود.'
       const notes = data.notes ? `\n\nنکته: ${data.notes}` : ''
       const content = `🌐 ترجمه:\n${translation}${notes}`
       setMessages((prev) => [...prev, { role: 'assistant', content }])
       setTypingIndex(next.length)
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      const msg =
+        err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+          ? err.message
+          : 'خطا در ترجمه. دوباره تلاش کنید.'
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'خطا در ترجمه. دوباره تلاش کنید.',
+          content: msg,
         },
       ])
       setTypingIndex(null)
     } finally {
-      setLoading(false)
+      if (abortRef.current === ctrl) {
+        setLoading(false)
+      }
     }
   }
 
@@ -535,36 +581,64 @@ function SummarizeBody({
     'idle',
   )
   const [summary, setSummary] = useState('')
-  const [fetchedSig, setFetchedSig] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+  const attemptedSigRef = useRef('')
+  const abortRef = useRef<AbortController | null>(null)
 
   // Cheap content signature — refetch when the paragraph changes.
   const sig = bookContext.slice(0, 120)
 
   const fetchSummary = useCallback(async () => {
     if (!bookContext) return
+    attemptedSigRef.current = sig
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     setState('loading')
+    setErrorMsg('')
     try {
       const res = await fetch('/api/ai/summarize', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text: bookContext, bookTitle }),
+        signal: ctrl.signal,
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : res.status === 429
+              ? 'تعداد درخواست‌ها بیش از حد مجاز است. کمی صبر کنید.'
+              : 'خطا در دریافت خلاصه. دوباره تلاش کنید.'
+        throw new Error(msg)
+      }
       setSummary(data.summary || 'خلاصه‌ای دریافت نشد.')
-      setFetchedSig(sig)
       setState('done')
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      setErrorMsg(
+        err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+          ? err.message
+          : 'خطا در دریافت خلاصه. دوباره تلاش کنید.',
+      )
       setState('error')
     }
   }, [bookContext, bookTitle, sig])
 
-  // Auto-fetch on first open or when the paragraph changes.
   useEffect(() => {
-    if (state === 'loading') return
-    if (sig !== fetchedSig) {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
+
+  // Auto-fetch on first open or when the paragraph changes. Using attemptedSigRef
+  // prevents an infinite error retry loop if /api/ai/summarize fails.
+  useEffect(() => {
+    if (sig && sig !== attemptedSigRef.current) {
       void fetchSummary()
     }
-  }, [sig, fetchedSig, state, fetchSummary])
+  }, [sig, fetchSummary])
 
   return (
     <div className="space-y-3 p-4">
@@ -591,7 +665,7 @@ function SummarizeBody({
       {state === 'error' && (
         <div className="space-y-2">
           <p className="text-xs opacity-80">
-            خطا در دریافت خلاصه. دوباره تلاش کنید.
+            {errorMsg || 'خطا در دریافت خلاصه. دوباره تلاش کنید.'}
           </p>
           <Button
             size="sm"

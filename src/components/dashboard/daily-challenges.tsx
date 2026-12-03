@@ -14,7 +14,7 @@ import { getLocalProgress } from '@/hooks/reader/use-local-progress'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, Gift, Sparkles, Trophy } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys'
 
 interface ChallengesResponse {
@@ -117,6 +117,15 @@ export function DailyChallenges() {
   const [allDoneBonusClaimed, setAllDoneBonusClaimed] = useState(false)
   const [claiming, setClaiming] = useState<string | null>(null)
   const [justClaimed, setJustClaimed] = useState<{ reward: number } | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
 
   const { data: streakData } = useReadingStreak()
   const todaySeconds = streakData.todaySeconds
@@ -279,9 +288,7 @@ export function DailyChallenges() {
         await postXP({
           pagesRead: 0,
           completedBook: false,
-          bookLevel: 'beginner',
-          isFirstReadToday: false,
-          vocabGameXP: c.reward,
+          vocabGameXP: Math.min(200, Math.round(c.reward)),
         }).catch(() => {})
         const next: StateMap = {
           ...state,
@@ -290,7 +297,10 @@ export function DailyChallenges() {
         setState(next)
         saveState(today, next)
         setJustClaimed({ reward: c.reward })
-        setTimeout(() => setJustClaimed(null), 2200)
+        if (toastTimerRef.current !== null) {
+          window.clearTimeout(toastTimerRef.current)
+        }
+        toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200)
       } finally {
         setClaiming(null)
       }
@@ -305,16 +315,17 @@ export function DailyChallenges() {
       await postXP({
         pagesRead: 0,
         completedBook: false,
-        bookLevel: 'beginner',
-        isFirstReadToday: false,
-        vocabGameXP: ALL_DONE_BONUS,
+        vocabGameXP: Math.min(200, Math.round(ALL_DONE_BONUS)),
       }).catch(() => {})
       try {
         localStorage.setItem(getStorageKey('challengesBonus', today), '1')
       } catch {}
       setAllDoneBonusClaimed(true)
       setJustClaimed({ reward: ALL_DONE_BONUS })
-      setTimeout(() => setJustClaimed(null), 2200)
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+      toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200)
     } finally {
       setClaiming(null)
     }
@@ -472,6 +483,8 @@ export function DailyChallenges() {
         <AnimatePresence>
           {justClaimed && (
             <motion.div
+              role="status"
+              aria-live="polite"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}

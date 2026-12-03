@@ -11,7 +11,7 @@ import {
 } from '@/components/legal/legal-page-shell'
 
 export const metadata: Metadata = {
-  title: 'DMCA و سیاست کپی‌رایت — بوکزی',
+  title: 'DMCA و سیاست کپی‌رایت',
   description:
     'بوکزی متعهد به رعایت حقوق کپی‌رایت است. کتاب‌های عرضه‌شده در مالکیت عمومی هستند. روال ارسال درخواست حذف محتوای نقض‌کننده کپی‌رایت (DMCA takedown).',
   keywords: [

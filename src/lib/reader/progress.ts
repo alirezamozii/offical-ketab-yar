@@ -65,7 +65,7 @@ export function calculateReadingPercent({
  * Formats a percentage number into Persian digits with percent sign (e.g. "۲۵٪").
  */
 export function formatReadingPercent(percent: number): string {
-  const safe = Math.min(100, Math.max(0, Math.round(percent)))
+  const safe = Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : 0
   return `${toPersianDigits(safe)}٪`
 }
 
@@ -77,18 +77,18 @@ export function formatReadingFraction(
   totalPages: number,
   unit: 'صفحه' | 'بخش' = 'صفحه',
 ): string {
-  const current = toPersianDigits(Math.max(1, currentPage + 1))
-  const total = toPersianDigits(Math.max(1, totalPages))
-  return `${unit} ${current} از ${total}`
+  const safeCurrent = Number.isFinite(currentPage) ? Math.max(1, currentPage + 1) : 1
+  const safeTotal = Number.isFinite(totalPages) ? Math.max(1, totalPages) : 1
+  return `${unit} ${toPersianDigits(safeCurrent)} از ${toPersianDigits(safeTotal)}`
 }
 
 /**
  * Derives the reading state ('unread' | 'in-progress' | 'completed') from percent.
  */
 export function getReadingState(percent: number): ReadingProgressState {
+  if (!Number.isFinite(percent) || percent <= 0) return 'unread'
   if (percent >= 100) return 'completed'
-  if (percent > 0) return 'in-progress'
-  return 'unread'
+  return 'in-progress'
 }
 
 /**
@@ -98,8 +98,9 @@ export function calculateRingDashOffset(
   percent: number,
   radius: number,
 ): { circumference: number; strokeOffset: number } {
-  const circumference = 2 * Math.PI * radius
-  const safePercent = Math.min(100, Math.max(0, percent))
+  const safeRadius = Number.isFinite(radius) && radius > 0 ? radius : 0
+  const circumference = 2 * Math.PI * safeRadius
+  const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0
   const strokeOffset = circumference - (safePercent / 100) * circumference
   return { circumference, strokeOffset }
 }
@@ -108,7 +109,7 @@ export function calculateRingDashOffset(
  * Calculates progress bar width style percentage (e.g. "45%").
  */
 export function calculateProgressBarWidth(percent: number): string {
-  const safePercent = Math.min(100, Math.max(0, percent))
+  const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0
   return `${safePercent}%`
 }
 
@@ -119,6 +120,6 @@ export function estimateRemainingMinutes(
   remainingPages: number,
   minutesPerPage = 0.5,
 ): number {
-  if (remainingPages <= 0) return 0
+  if (!Number.isFinite(remainingPages) || remainingPages <= 0) return 0
   return Math.max(1, Math.round(remainingPages * minutesPerPage))
 }

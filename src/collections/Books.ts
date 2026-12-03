@@ -235,7 +235,7 @@ export const booksCollection: CollectionConfig = {
           data.slug = slugify(source)
         }
         if (data && Array.isArray(data.pages)) {
-          if (!data.pageCount || data.pageCount === 0) {
+          if (data.pages.length > 0 || data.pageCount === undefined) {
             data.pageCount = data.pages.length
           }
         }

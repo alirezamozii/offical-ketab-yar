@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, ChevronLeft, ChevronRight, Flame, Trophy } from 'lucide-react'
 import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
+import { dateKey } from '@/lib/gamification'
 import { cn } from '@/lib/utils'
 import { useMemo, useRef, useState } from 'react'
 
@@ -78,9 +79,10 @@ export function StreakWidget() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const dragStart = useRef<{ x: number; offset: number } | null>(null)
 
-  // Build the 7-day window for the current offset.
+  // Build the 7-day window for the current offset using local dates anchored at noon.
   const days = useMemo(() => {
-    const today = new Date()
+    const now = new Date()
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12)
     // Start of current Persian week (Saturday on/before today).
     const persianTodayIdx = jsDayToPersianIndex(today.getDay())
     const saturdayThisWeek = new Date(today.getTime() - persianTodayIdx * DAY)
@@ -94,10 +96,10 @@ export function StreakWidget() {
       isToday: boolean
       isFuture: boolean
     }[] = []
-    const todayStr = today.toISOString().slice(0, 10)
+    const todayStr = dateKey(today)
     for (let i = 0; i < 7; i++) {
       const d = new Date(weekStart.getTime() + i * DAY)
-      const key = d.toISOString().slice(0, 10)
+      const key = dateKey(d)
       const pIdx = jsDayToPersianIndex(d.getDay())
       out.push({
         key,
@@ -105,7 +107,7 @@ export function StreakWidget() {
         full: PERSIAN_DAYS[pIdx].full,
         active: data.activeDays.includes(key),
         isToday: key === todayStr,
-        isFuture: d.getTime() > today.getTime(),
+        isFuture: key > todayStr,
       })
     }
     return out

@@ -82,10 +82,10 @@ export const metadata: Metadata = {
       'کتاب‌های انگلیسی را با ترجمه موازی فارسی، دیکشنری در لحظه، فلش‌کارت و استودیوی کوت بخوانید.',
     images: [
       {
-        url: '/logo.svg',
-        width: 512,
-        height: 512,
-        alt: 'بوکزی',
+        url: '/api/og?title=Bookzi&subtitle=Bilingual%20English%20books%20ecosystem',
+        width: 1200,
+        height: 630,
+        alt: 'بوکزی — زیست‌بومِ کتاب‌های دوزبانه',
       },
     ],
   },
@@ -93,7 +93,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'بوکزی — زیست‌بومِ کتاب‌های دوزبانه',
     description: 'مطالعه هوشمند رمان‌های انگلیسی با ترجمه موازی و هوش مصنوعی در بوکزی',
-    images: ['/logo.svg'],
+    images: ['/api/og?title=Bookzi&subtitle=Bilingual%20English%20books%20ecosystem'],
   },
   robots: {
     index: true,
@@ -115,15 +115,6 @@ export const metadata: Metadata = {
     telephone: false,
     address: false,
     email: false,
-  },
-  verification: {
-    google: '',
-    yandex: '',
-    yahoo: '',
-  },
-  other: {
-    'google-site-verification': '',
-    'msvalidate.01': '',
   },
 }
 
@@ -152,11 +143,11 @@ const organizationLd = {
   url: SITE_URL,
   logo: {
     '@type': 'ImageObject',
-    url: `${SITE_URL}/logo.svg`,
+    url: `${SITE_URL}/icons/icon-512.png`,
     width: 512,
     height: 512,
   },
-  image: `${SITE_URL}/logo.svg`,
+  image: `${SITE_URL}/icons/icon-512.png`,
   description:
     'بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. مطالعه هوشمند رمان‌های انگلیسی با ترجمه موازی، دیکشنری در لحظه، واژگان‌ساز و استودیوی کوت.',
   foundingDate: '2024',
@@ -227,16 +218,9 @@ export default function RootLayout({
           id="theme-init"
           dangerouslySetInnerHTML={{
             __html:
-              "try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',d);addEventListener('DOMContentLoaded',function(){var b=document.getElementById('theme-toggle');if(b)b.addEventListener('click',function(){var n=!document.documentElement.classList.contains('dark');document.documentElement.classList.toggle('dark',n);localStorage.setItem('theme',n?'dark':'light')})})}catch(e){}",
+              "try{var t=localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}",
           }}
         />
-        {/* The browser locale is Persian (fa-IR). Provide an English fallback
-            via an alternate-language link for SEO + screen readers.
-            H-19: the previous `hrefLang="en"` line pointed at `${SITE_URL}/en`
-            — there is NO `/en` route, so Google would crawl it and 404. Only
-            the canonical fa-IR + x-default remain. */}
-        <link rel="alternate" hrefLang="fa-IR" href={SITE_URL} />
-        <link rel="alternate" hrefLang="x-default" href={SITE_URL} />
         <script
           id="organization-jsonld"
           type="application/ld+json"
@@ -249,6 +233,7 @@ export default function RootLayout({
         />
       </head>
       <body
+        id="top"
         className={`${vazirmatn.variable} font-sans antialiased min-h-screen flex flex-col`}
       >
         {/* SkipLink must be the FIRST focusable element on every page so

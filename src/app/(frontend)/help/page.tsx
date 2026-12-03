@@ -5,7 +5,7 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'سوالات متداول — بوکزی',
+  title: 'سوالات متداول',
   description:
     'پاسخ سوال‌های رایج درباره بوکزی و نحوه استفاده از آن: مطالعه دوزبانه، دیکشنری، هایلایت، واژگان و هوش مصنوعی. راهنمای کامل کاربران.',
   keywords: [

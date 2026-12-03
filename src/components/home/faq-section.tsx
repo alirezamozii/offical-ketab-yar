@@ -1,4 +1,5 @@
 import { ChevronDown, HelpCircle } from 'lucide-react'
+import Link from 'next/link'
 
 export interface FaqItem {
   question: string
@@ -60,19 +61,19 @@ export function FaqSection({ items }: FaqSectionProps) {
       {/* Bottom CTA — link to /help for more */}
       <p className="mt-8 text-center text-sm text-muted-foreground">
         سوال دیگری دارید؟{' '}
-        <a
+        <Link
           href="/help"
           className="font-semibold text-gold-700 underline-offset-2 hover:underline dark:text-gold-400"
         >
           صفحه راهنما را ببینید
-        </a>{' '}
+        </Link>{' '}
         یا{' '}
-        <a
+        <Link
           href="/support"
           className="font-semibold text-gold-700 underline-offset-2 hover:underline dark:text-gold-400"
         >
           با ما تماس بگیرید
-        </a>
+        </Link>
         .
       </p>
     </section>

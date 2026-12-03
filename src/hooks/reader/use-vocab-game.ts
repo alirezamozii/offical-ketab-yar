@@ -360,13 +360,38 @@ export function useVocabGame<TQuestion>(
     wordDifficultyFilterRef.current = wordDifficultyFilter
   }, [wordDifficultyFilter])
 
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current)
+      advanceTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      clearAdvanceTimer()
+    }
+  }, [clearAdvanceTimer])
+
   // Load the vocabulary list once on mount.
   useEffect(() => {
-    fetch('/api/vocabulary')
+    const controller = new AbortController()
+    fetch('/api/vocabulary', { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : []))
-      .then((d: VocabWord[]) => setWords(d))
-      .catch(() => setWords([]))
-      .finally(() => setLoading(false))
+      .then((d: VocabWord[]) => {
+        if (!controller.signal.aborted) {
+          setWords(Array.isArray(d) ? d : [])
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (!controller.signal.aborted) setWords([])
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
   }, [])
 
   // The pool of words usable for the current difficulty (used for the
@@ -388,9 +413,7 @@ export function useVocabGame<TQuestion>(
       postXP({
         pagesRead: 0,
         completedBook: false,
-        bookLevel: 'beginner',
-        isFirstReadToday: false,
-        vocabGameXP: totalXPRef.current,
+        vocabGameXP: Math.min(200, Math.round(totalXPRef.current)),
       }).catch(() => {})
     }
   }
@@ -415,6 +438,7 @@ export function useVocabGame<TQuestion>(
   }
 
   function startGame() {
+    clearAdvanceTimer()
     // Apply difficulty filter before building questions. Use the same
     // pool the render computed (it's recomputed each render via
     // `usableWords` so it's already up to date with the latest
@@ -455,6 +479,7 @@ export function useVocabGame<TQuestion>(
   }
 
   function resetGame() {
+    clearAdvanceTimer()
     setState('idle')
     setQuestions([])
     setQIndex(0)
@@ -499,7 +524,9 @@ export function useVocabGame<TQuestion>(
       const result = srsReviewRef.current(getWordIdRef.current(q), true)
       if (result.leveledToMastered || result.leveledTo5)
         setLearnedCount((c) => c + 1)
-      setTimeout(() => {
+      clearAdvanceTimer()
+      advanceTimerRef.current = setTimeout(() => {
+        advanceTimerRef.current = null
         nextQuestion()
       }, correctDelayMs)
     } else {
@@ -512,7 +539,9 @@ export function useVocabGame<TQuestion>(
       recordVocabReview(1)
       srsReviewRef.current(getWordIdRef.current(q), false)
       onWrongRef.current?.(q)
-      setTimeout(() => {
+      clearAdvanceTimer()
+      advanceTimerRef.current = setTimeout(() => {
+        advanceTimerRef.current = null
         if (livesRef.current <= 0) {
           finishGame()
         } else {

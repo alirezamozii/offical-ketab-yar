@@ -1,12 +1,10 @@
 [build]
-  command = "npm run build"
+  command = "bun run build"
   publish = ".next"
 
 [build.environment]
-  NODE_VERSION = "20"
-  USE_SQLITE = "true"
-  DB_OFFLINE = "true"
-  PAYLOAD_SECRET = "bookzi_production_payload_secret_key_minimum_32_characters_default"
+  NODE_VERSION = "22"
 
-[functions]
-  included_files = ["db/**"]
+# Set DATABASE_URL (PostgreSQL), NEXTAUTH_SECRET, NEXTAUTH_URL, and PAYLOAD_SECRET
+# in your Netlify Site Settings -> Environment Variables.
+

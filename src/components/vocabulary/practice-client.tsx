@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,8 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { toPersianDigits } from '@/lib/typography';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { useSrs } from '@/hooks/reader/use-srs';
 import { GameResult } from '@/components/vocabulary/game-result';
@@ -49,9 +50,15 @@ interface PracticeStats {
   bestStreak: number;
 }
 
+const EMPTY_STATS: PracticeStats = {
+  totalSessions: 0,
+  totalAnswered: 0,
+  totalCorrect: 0,
+  bestStreak: 0,
+};
+
 export function loadStats(): PracticeStats {
-  if (typeof window === 'undefined')
-    return { totalSessions: 0, totalAnswered: 0, totalCorrect: 0, bestStreak: 0 };
+  if (typeof window === 'undefined') return EMPTY_STATS;
   try {
     const raw = localStorage.getItem(STATS_KEY);
     if (!raw) return { totalSessions: 0, totalAnswered: 0, totalCorrect: 0, bestStreak: 0 };
@@ -89,12 +96,14 @@ function FlashcardCard({
   flipped,
   current,
   known,
+  reduceMotion,
   onFlip,
   onSpeak,
 }: {
   flipped: boolean;
   current: VocabWord;
   known: boolean;
+  reduceMotion: boolean;
   onFlip: () => void;
   onSpeak: (w: string) => void;
 }) {
@@ -103,10 +112,10 @@ function FlashcardCard({
       <AnimatePresence mode="wait">
         <motion.div
           key={flipped ? 'back' : 'front'}
-          initial={{ rotateY: -90, opacity: 0 }}
+          initial={reduceMotion ? false : { rotateY: -90, opacity: 0 }}
           animate={{ rotateY: 0, opacity: 1 }}
-          exit={{ rotateY: 90, opacity: 0 }}
-          transition={{ duration: 0.25 }}
+          exit={reduceMotion ? undefined : { rotateY: 90, opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.25 }}
           className={cn(
             'flex h-full w-full flex-col items-center justify-center rounded-3xl border-2 p-8 text-center shadow-xl',
             flipped
@@ -123,6 +132,7 @@ function FlashcardCard({
                 {current.word}
               </h2>
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSpeak(current.word);
@@ -233,6 +243,7 @@ function QuizCard({ word, onSpeak }: { word: string; onSpeak: (w: string) => voi
         {word}
       </h2>
       <button
+        type="button"
         onClick={() => onSpeak(word)}
         className="mt-3 flex h-9 w-9 items-center justify-center rounded-full bg-gold-500/15 text-gold-600 transition-transform hover:scale-110 dark:text-gold-400"
         aria-label="تلفظ"
@@ -245,17 +256,19 @@ function QuizCard({ word, onSpeak }: { word: string; onSpeak: (w: string) => voi
 
 function CelebrationToast({
   celebration,
+  reduceMotion,
   onClose,
 }: {
   celebration: VocabWord;
+  reduceMotion: boolean;
   onClose: () => void;
 }) {
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ opacity: 0, y: -20, scale: 0.9 }}
+        initial={reduceMotion ? false : { opacity: 0, y: -20, scale: 0.9 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: -20, scale: 0.9 }}
+        exit={reduceMotion ? undefined : { opacity: 0, y: -20, scale: 0.9 }}
         className="fixed inset-x-0 top-6 z-50 mx-auto w-fit"
         onClick={onClose}
       >
@@ -280,6 +293,7 @@ function CelebrationToast({
 export function PracticeClient() {
   const srs = useSrs();
   const tts = useTTSOrStandalone();
+  const reduceMotion = useReducedMotion() ?? false;
   const [words, setWords] = useState<VocabWord[]>([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<Mode>('flashcard');
@@ -293,9 +307,10 @@ export function PracticeClient() {
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [finished, setFinished] = useState(false);
-  const [stats, setStats] = useState<PracticeStats>(loadStats);
+  const [stats, setStats] = useState<PracticeStats>(EMPTY_STATS);
   const [celebration, setCelebration] = useState<VocabWord | null>(null);
   const [learnedCount, setLearnedCount] = useState(0);
+  const deckInitializedRef = useRef(false);
 
   const buildQuiz = useCallback((d: VocabWord[], i: number) => {
     if (d.length < 4) {
@@ -312,22 +327,44 @@ export function PracticeClient() {
     setPicked(null);
   }, []);
 
-  // Once words load + srs ready, build the initial deck (due-first).
+  // Hydrate persisted stats on the client to avoid SSR hydration mismatches.
   useEffect(() => {
+    setStats(loadStats());
+  }, []);
+
+  // Fetch vocabulary once on mount (never re-fetch when SRS reviews update).
+  useEffect(() => {
+    let cancelled = false;
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
       .then((d: VocabWord[]) => {
-        setWords(d);
-        if (d.length > 0) {
-          const dueIds = new Set(srs.getDueWordIds(d.map((w) => w.id)));
-          const built = buildDeck(d, dueIds, 20);
-          setDeck(built);
-          buildQuiz(built, 0);
-        }
+        if (!cancelled) setWords(d);
       })
-      .catch(() => setWords([]))
-      .finally(() => setLoading(false));
-  }, [srs.isReady, srs, buildQuiz]);
+      .catch(() => {
+        if (!cancelled) setWords([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Build the initial due-first deck exactly once when both words and SRS are ready.
+  const getDueWordIdsRef = useRef(srs.getDueWordIds);
+  useEffect(() => {
+    getDueWordIdsRef.current = srs.getDueWordIds;
+  }, [srs.getDueWordIds]);
+
+  useEffect(() => {
+    if (deckInitializedRef.current || !srs.isReady || words.length === 0) return;
+    deckInitializedRef.current = true;
+    const dueIds = new Set(getDueWordIdsRef.current(words.map((w) => w.id)));
+    const built = buildDeck(words, dueIds, 20);
+    setDeck(built);
+    buildQuiz(built, 0);
+  }, [srs.isReady, words, buildQuiz]);
 
   const current = deck[index];
 
@@ -513,26 +550,29 @@ export function PracticeClient() {
   }
 
   if (finished) {
-    const acc = Math.round((score / deck.length) * 100);
+    const acc = deck.length > 0 ? Math.round((score / deck.length) * 100) : 0;
     return (
       <GameResult
         title="تمرین تمام شد!"
-        subtitle={`${deck.length} واژه مرور شد`}
+        subtitle={`${toPersianDigits(deck.length)} واژه مرور شد`}
         containerClassName="mx-auto max-w-3xl px-4 py-12 sm:px-6"
         trophyClassName="rounded-2xl"
         wrapTitleSubtitle
         stats={[
-          { label: 'امتیاز', value: `${score}/${deck.length}` },
-          { label: 'دقت', value: `${acc}٪` },
+          {
+            label: 'امتیاز',
+            value: `${toPersianDigits(score)}/${toPersianDigits(deck.length)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(acc)}٪` },
           {
             label: 'یاد گرفته شد',
-            value: String(learnedCount),
+            value: toPersianDigits(learnedCount),
             highlight: 'emerald',
           },
         ]}
         learnedContent={
           learnedCount > 0 ? (
-            <>🎉 {learnedCount} واژه جدید به سطح «یاد گرفته شد» رسید!</>
+            <>🎉 {toPersianDigits(learnedCount)} واژه جدید به سطح «یاد گرفته شد» رسید!</>
           ) : undefined
         }
         onPlayAgain={restart}
@@ -548,24 +588,25 @@ export function PracticeClient() {
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">تمرین واژگان</h1>
           <p className="text-sm text-muted-foreground">
-            {deck.length} واژه در دسته — صفحه {index + 1} از {deck.length}
+            {toPersianDigits(deck.length)} واژه در دسته — صفحه {toPersianDigits(index + 1)} از{' '}
+            {toPersianDigits(deck.length)}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <MiniStat
             icon={<Target className="h-3.5 w-3.5" />}
-            value={String(dueTodayCount)}
+            value={toPersianDigits(dueTodayCount)}
             label="مرور امروز"
             highlight={dueTodayCount > 0}
           />
           <MiniStat
             icon={<Sparkles className="h-3.5 w-3.5" />}
-            value={String(learnedTotal)}
+            value={toPersianDigits(learnedTotal)}
             label="یاد گرفته"
           />
           <MiniStat
             icon={<Trophy className="h-3.5 w-3.5" />}
-            value={`${accuracy}٪`}
+            value={`${toPersianDigits(accuracy)}٪`}
             label="دقت کل"
           />
         </div>
@@ -602,6 +643,7 @@ export function PracticeClient() {
             flipped={flipped}
             current={current}
             known={knownIds.has(current.id)}
+            reduceMotion={reduceMotion}
             onFlip={() => setFlipped((f) => !f)}
             onSpeak={speak}
           />
@@ -637,8 +679,9 @@ export function PracticeClient() {
                   return (
                     <motion.button
                       key={i}
-                      whileHover={!showState ? { scale: 1.02 } : {}}
-                      whileTap={!showState ? { scale: 0.98 } : {}}
+                      type="button"
+                      whileHover={!showState && !reduceMotion ? { scale: 1.02 } : undefined}
+                      whileTap={!showState && !reduceMotion ? { scale: 0.98 } : undefined}
                       onClick={() => answer(opt)}
                       disabled={showState}
                       className={cn(
@@ -667,9 +710,9 @@ export function PracticeClient() {
               <AnimatePresence>
                 {quizStatus !== 'idle' && (
                   <motion.div
-                    initial={{ opacity: 0, y: 10 }}
+                    initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
+                    exit={reduceMotion ? undefined : { opacity: 0 }}
                     className={cn(
                       'flex items-center justify-between rounded-xl p-4',
                       quizStatus === 'correct'
@@ -689,8 +732,8 @@ export function PracticeClient() {
               </AnimatePresence>
 
               <div className="flex items-center justify-between text-sm text-muted-foreground">
-                <span>امتیاز: {score}</span>
-                <span>streak: {streak} 🔥</span>
+                <span>امتیاز: {toPersianDigits(score)}</span>
+                <span>زنجیره: {toPersianDigits(streak)} 🔥</span>
               </div>
             </>
           )}
@@ -712,7 +755,11 @@ export function PracticeClient() {
       </div>
 
       {celebration && (
-        <CelebrationToast celebration={celebration} onClose={() => setCelebration(null)} />
+        <CelebrationToast
+          celebration={celebration}
+          reduceMotion={reduceMotion}
+          onClose={() => setCelebration(null)}
+        />
       )}
     </div>
   );
@@ -729,6 +776,7 @@ function ModeButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
         'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',

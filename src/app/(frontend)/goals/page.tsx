@@ -3,7 +3,7 @@ import { GoalsPageLoader } from '@/components/goals/goals-page-loader'
 import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = {
-  title: 'اهداف مطالعه | بوکزی',
+  title: 'اهداف مطالعه',
   description:
     'اهداف روزانه، هفتگی و ماهانه مطالعه خود را تنظیم کنید، پیشرفت خود را در نمودارها و تقویم استمرار دنبال کنید و دستاوردهای مطالعه را ببینید.',
   alternates: { canonical: `${SITE.url}/goals` },

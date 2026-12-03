@@ -94,6 +94,7 @@ export function useReaderState(book: ReaderBook) {
     restoreHighlightsRef: scroll.restoreHighlightsRef,
     selectedText: selection.selectedText,
     selectedRange: selection.selectedRange,
+    selectedLocation: selection.selectedLocation,
     emit,
   });
 

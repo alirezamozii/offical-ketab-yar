@@ -355,6 +355,7 @@ function HeroScene({ payload }: { payload: StatsPayload }) {
 /* ------------------------------------------------------------------ */
 
 function TopGenresScene({ genres }: { genres: GenreStat[] }) {
+  const reduceMotion = useReducedMotion()
   const { toPersianDigits, formatNumber } = usePersianLocale()
   if (genres.length === 0) {
     return <EmptyState message="هنوز ژانری برای نمایش وجود ندارد. با شروع اولین کتاب، ژانرهای محبوب شما اینجا ظاهر می‌شوند." />
@@ -382,10 +383,10 @@ function TopGenresScene({ genres }: { genres: GenreStat[] }) {
           <div className="h-2.5 overflow-hidden rounded-full bg-muted">
             <motion.div
               className={cn('h-full rounded-full bg-gradient-to-l', i === 0 ? 'from-gold-400 to-amber-600' : i === 1 ? 'from-emerald-400 to-teal-600' : 'from-rose-400 to-red-500')}
-              initial={{ width: 0 }}
+              initial={reduceMotion ? false : { width: 0 }}
               whileInView={{ width: `${(g.count / max) * 100}%` }}
               viewport={{ once: true }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+              transition={reduceMotion ? { duration: 0 } : { duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             />
           </div>
         </div>
@@ -449,10 +450,10 @@ function StreakScene({ payload }: { payload: StatsPayload }) {
         <div className="h-3 overflow-hidden rounded-full bg-muted">
           <motion.div
             className="h-full rounded-full bg-gradient-to-l from-rose-400 to-amber-500"
-            initial={{ width: 0 }}
+            initial={reduceMotion ? false : { width: 0 }}
             whileInView={{ width: `${Math.max(2, ratio * 100)}%` }}
             viewport={{ once: true }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
           />
         </div>
         <p className="text-center text-[11px] text-muted-foreground">
@@ -601,6 +602,7 @@ function ReadingRhythmScene({ payload }: { payload: StatsPayload }) {
 /* ------------------------------------------------------------------ */
 
 function BookJourneyScene({ books }: { books: BookJourneyEntry[] }) {
+  const reduceMotion = useReducedMotion()
   const { toPersianDigits } = usePersianLocale()
   if (books.length === 0) {
     return <EmptyState message="هنوز کتابی را همراه خود نداشته‌اید. اولین کتاب را پیدا کنید و سفر آغاز شود." />
@@ -618,10 +620,10 @@ function BookJourneyScene({ books }: { books: BookJourneyEntry[] }) {
             <motion.div
               key={b.slug}
               role="listitem"
-              initial={{ opacity: 0, y: 12 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.4, delay: Math.min(i * 0.05, 0.5) }}
+              transition={reduceMotion ? { duration: 0 } : { duration: 0.4, delay: Math.min(i * 0.05, 0.5) }}
               className="shrink-0"
             >
               <Link
@@ -802,6 +804,7 @@ function AchievementsScene({
   achievements: AchievementState[]
   rarest: StatsPayload['achievements']['rarest']
 }) {
+  const reduceMotion = useReducedMotion()
   const unlocked = achievements.filter((a) => a.unlocked)
 
   if (unlocked.length === 0) {
@@ -850,10 +853,10 @@ function AchievementsScene({
           <motion.div
             key={a.id}
             role="listitem"
-            initial={{ opacity: 0, scale: 0.85 }}
+            initial={reduceMotion ? false : { opacity: 0, scale: 0.85 }}
             whileInView={{ opacity: 1, scale: 1 }}
             viewport={{ once: true }}
-            transition={{ duration: 0.3, delay: Math.min(i * 0.04, 0.4) }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.3, delay: Math.min(i * 0.04, 0.4) }}
             className="group relative flex flex-col items-center gap-2 rounded-2xl border border-border/60 bg-card p-3 text-center"
           >
             <span
@@ -893,6 +896,7 @@ function AchievementsScene({
 
 function PersonalityScene({ payload }: { payload: StatsPayload }) {
   const reduceMotion = useReducedMotion()
+  const { toPersianDigits } = usePersianLocale()
   const p = payload.personality
 
   return (
@@ -933,16 +937,16 @@ function PersonalityScene({ payload }: { payload: StatsPayload }) {
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-foreground">امتیاز استمرار</span>
             <span className="font-bold text-gold-600 dark:text-gold-400">
-              {payload.totals.consistencyScore} از ۱۰۰
+              {toPersianDigits(payload.totals.consistencyScore)} از ۱۰۰
             </span>
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
             <motion.div
               className="h-full rounded-full bg-gradient-to-l from-gold-400 to-amber-600"
-              initial={{ width: 0 }}
+              initial={reduceMotion ? false : { width: 0 }}
               whileInView={{ width: `${payload.totals.consistencyScore}%` }}
               viewport={{ once: true }}
-              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+              transition={reduceMotion ? { duration: 0 } : { duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
             />
           </div>
         </div>
@@ -956,11 +960,11 @@ function PersonalityScene({ payload }: { payload: StatsPayload }) {
 /* ------------------------------------------------------------------ */
 
 export function StatsPageClient() {
+  const reduceMotion = useReducedMotion()
   const { toPersianDigits, formatNumber } = usePersianLocale()
   const [payload, setPayload] = useState<StatsPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [shareOpen, setShareOpen] = useState(false)
   const streak = useReadingStreak()
   const shareCardRef = useRef<HTMLDivElement | null>(null)
 
@@ -1012,6 +1016,7 @@ export function StatsPageClient() {
   // ── Override with localStorage data ─────────────────────────────────
   useEffect(() => {
     if (!payload) return
+    let cancelled = false
 
     let next: StatsPayload = { ...payload }
 
@@ -1056,7 +1061,7 @@ export function StatsPageClient() {
         fetch(`/api/books?slugs=${encodeURIComponent(slugs.join(','))}`)
           .then((r) => (r.ok ? r.json() : []))
           .then((books: BookListItem[] | { error?: string }) => {
-            if (!Array.isArray(books)) return
+            if (cancelled || !Array.isArray(books)) return
             const booksMeta: BookMeta[] = books.map((b) => ({
               slug: b.slug,
               title: b.title,
@@ -1207,6 +1212,9 @@ export function StatsPageClient() {
     }
 
     setPayload(next)
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- This effect enriches `payload` with localStorage + streak data once `streak` has loaded. Adding `payload`, `achievementDefs`, or `streak.data.*` would cause an infinite loop because we call `setPayload` inside.
   }, [streak.loaded])
 
@@ -1267,9 +1275,13 @@ export function StatsPageClient() {
           variant="outline"
           size="sm"
           className="gap-1.5 border-gold-500/30 bg-card/80 backdrop-blur"
-          onClick={() => setShareOpen((v) => !v)}
-          aria-label="اشتراک‌گذاری کارت آمار"
-          aria-expanded={shareOpen}
+          onClick={() =>
+            shareCardRef.current?.scrollIntoView({
+              behavior: reduceMotion ? 'auto' : 'smooth',
+              block: 'center',
+            })
+          }
+          aria-label="اسکرول به کارت اشتراک‌گذاری"
         >
           <Share2 className="h-4 w-4 text-gold-600 dark:text-gold-400" aria-hidden="true" />
           اشتراک‌گذاری
@@ -1398,10 +1410,12 @@ export function StatsPageClient() {
           variant="glow"
           size="sm"
           className="gap-1.5 shadow-xl"
-          onClick={() => {
-            setShareOpen(true)
-            shareCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-          }}
+          onClick={() =>
+            shareCardRef.current?.scrollIntoView({
+              behavior: reduceMotion ? 'auto' : 'smooth',
+              block: 'center',
+            })
+          }
           aria-label="اسکرول به کارت اشتراک‌گذاری"
         >
           <Share2 className="h-4 w-4" aria-hidden="true" />

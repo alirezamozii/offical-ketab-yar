@@ -10,22 +10,24 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { toPersianDigits } from '@/lib/typography'
+import type { ActiveFilter } from '@/components/library/active-filter-chips'
 
-interface MobileFiltersDrawerProps {
+export interface MobileFiltersDrawerProps<TStatus extends string = string> {
   open: boolean
   onOpenChange: (open: boolean) => void
   activeFiltersCount: number
-  status: string
-  setStatus: (status: any) => void
+  status: TStatus
+  setStatus: (status: TStatus) => void
   minRating: number
   setMinRating: (rating: number) => void
   genre: string
   setGenre: (genre: string) => void
   popularGenres: string[]
   genres: string[]
-  statusOptions: readonly { readonly value: string; readonly label: string }[]
+  statusOptions: readonly { readonly value: TStatus; readonly label: string }[]
   ratingOptions: { value: number; label: string }[]
-  activeFilters: any[]
+  activeFilters: ActiveFilter[]
   clearAll: () => void
   filteredCount: number
 }
@@ -55,7 +57,7 @@ function Chip({
   )
 }
 
-export function MobileFiltersDrawer({
+export function MobileFiltersDrawer<TStatus extends string = string>({
   open,
   onOpenChange,
   activeFiltersCount,
@@ -72,7 +74,7 @@ export function MobileFiltersDrawer({
   activeFilters,
   clearAll,
   filteredCount,
-}: MobileFiltersDrawerProps) {
+}: MobileFiltersDrawerProps<TStatus>) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
@@ -86,7 +88,7 @@ export function MobileFiltersDrawer({
           فیلتر
           {activeFiltersCount > 0 && (
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-              {activeFiltersCount}
+              {toPersianDigits(activeFiltersCount)}
             </span>
           )}
         </Button>

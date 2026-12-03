@@ -7,19 +7,20 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, ChevronLeft, Settings2, Target, Trophy } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
+import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { cn } from '@/lib/utils'
 
-function formatTime(s: number): string {
-  if (s < 60) return `${Math.round(s)} ث`
+function formatTime(s: number, toPersianDigits: (n: number | string) => string): string {
+  if (s < 60) return `${toPersianDigits(Math.round(s))} ث`
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m} دقیقه`
+  if (m < 60) return `${toPersianDigits(m)} دقیقه`
   const h = Math.floor(m / 60)
-  return `${h} ساعت ${m % 60} دقیقه`
+  return `${toPersianDigits(h)} ساعت ${toPersianDigits(m % 60)} دقیقه`
 }
 
 const GOAL_PRESETS = [
@@ -38,12 +39,14 @@ const GOAL_PRESETS = [
 export function DailyGoalCard() {
   const { data, goalProgress, goalReached, setGoal } = useReadingStreak()
   const [goalOpen, setGoalOpen] = useState(false)
+  const reduceMotion = useReducedMotion()
+  const { toPersianDigits } = usePersianLocale()
 
   const currentGoalMins = Math.round(data.dailyGoalSeconds / 60)
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.08 }}
       className="relative h-full overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-sm sm:p-6"
@@ -52,10 +55,10 @@ export function DailyGoalCard() {
         <div>
           <p className="text-sm font-medium text-muted-foreground">هدف امروز</p>
           <p className="mt-1 text-3xl font-extrabold tabular-nums">
-            {formatTime(data.todaySeconds)}
+            {formatTime(data.todaySeconds, toPersianDigits)}
           </p>
           <p className="text-xs text-muted-foreground">
-            از {formatTime(data.dailyGoalSeconds)}
+            از {formatTime(data.dailyGoalSeconds, toPersianDigits)}
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -158,13 +161,15 @@ export function DailyGoalCard() {
                 : 'bg-gradient-to-r from-gold-400 to-gold-600',
             )}
             style={{ transformOrigin: 'right', width: '100%' }}
-            initial={{ scaleX: 0 }}
+            initial={reduceMotion ? false : { scaleX: 0 }}
             animate={{ scaleX: Math.min(1, Math.max(0, goalProgress / 100)) }}
-            transition={{ duration: 0.6, ease: 'easeOut' }}
+            transition={{ duration: reduceMotion ? 0 : 0.6, ease: 'easeOut' }}
           />
         </div>
         <p className="mt-2 text-center text-xs font-medium text-muted-foreground">
-          {goalReached ? '🎉 هدف امروز محقق شد!' : `${goalProgress}٪ — ادامه دهید`}
+          {goalReached
+            ? '🎉 هدف امروز محقق شد!'
+            : `${toPersianDigits(goalProgress)}٪ — ادامه دهید`}
         </p>
       </div>
 

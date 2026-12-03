@@ -21,10 +21,18 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const book = await getReaderBook(slug)
-  if (!book) return { title: 'کتاب یافت نشد' }
+  if (!book) {
+    return {
+      title: 'کتاب یافت نشد',
+      robots: { index: false, follow: false },
+    }
+  }
   const canonical = `${SITE.url}/books/read/${slug}`
   const title = `مطالعه دوزبانه ${book.title} اثر ${book.author}`
   const description = `متن کامل انگلیسی و ترجمه فارسی کتاب ${book.title} اثر ${book.author}. مطالعه دوزبانه همراه با سیستم هوشمند تلفظ صوتی و دیکشنری.`
+  const ogImage =
+    book.coverImageUrl ||
+    `/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`
   return {
     title,
     description,
@@ -37,11 +45,20 @@ export async function generateMetadata({
       siteName: SITE.name,
       locale: SITE.locale,
       type: 'article',
+      images: [
+        {
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          alt: book.title,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
+      images: [ogImage],
     },
     robots: { index: true, follow: true },
   }

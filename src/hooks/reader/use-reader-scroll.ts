@@ -156,8 +156,10 @@ export function useReaderScroll({
     let cancelled = false;
     let attempts = 0;
     const maxAttempts = 25;
+    let retryRafId: number | null = null;
 
     const performRestore = () => {
+      retryRafId = null;
       if (cancelled) return;
       const el = scrollRef.current;
       const node = paragraphRefs.current[savedPage];
@@ -165,7 +167,7 @@ export function useReaderScroll({
       // Wait until container has layout and node is mounted
       if (!el || (!node && savedPage > 0)) {
         if (attempts++ < maxAttempts) {
-          window.requestAnimationFrame(performRestore);
+          retryRafId = window.requestAnimationFrame(performRestore);
         } else {
           restoredRef.current = true;
         }
@@ -200,7 +202,8 @@ export function useReaderScroll({
           .catch(() => {});
       }
 
-      window.requestAnimationFrame(() => {
+      retryRafId = window.requestAnimationFrame(() => {
+        retryRafId = null;
         if (!cancelled) {
           restoredRef.current = true;
         }
@@ -211,6 +214,10 @@ export function useReaderScroll({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (retryRafId != null) {
+        window.cancelAnimationFrame(retryRafId);
+        retryRafId = null;
+      }
     };
   }, [book.slug, totalPages]);
 
@@ -274,10 +281,24 @@ export function useReaderScroll({
       // Debounced highlight re-restoration
       if (hlRestoreTimerRef.current) clearTimeout(hlRestoreTimerRef.current);
       hlRestoreTimerRef.current = setTimeout(() => {
+        hlRestoreTimerRef.current = null;
         restoreHighlightsRef.current();
       }, 350);
     });
   }, [totalPages, restoreHighlightsRef]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current != null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (hlRestoreTimerRef.current) {
+        clearTimeout(hlRestoreTimerRef.current);
+        hlRestoreTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // ---- Latest state ref for reliable saves ----
   const latestStateRef = useRef({

@@ -67,7 +67,7 @@ const QuerySchema = z.object({
 })
 
 const XP_PER_PAGE = 50
-const LEADERBOARD_CACHE_CONTROL = 'public, max-age=60, s-maxage=120, stale-while-revalidate=300'
+const LEADERBOARD_CACHE_CONTROL = 'private, no-store'
 const CACHE_TTL_MS = 60_000 // 60 seconds
 
 // In-memory cache for aggregated period results (shared across all requests)
@@ -274,7 +274,7 @@ export async function GET(req: NextRequest) {
   // Fast retrieval: uses in-memory cached base entries (0ms) or bounded safeQuery
   const baseEntries = await getAggregatedPeriodEntries(period)
 
-  const isGuest = !userId || Boolean(guestId) || ownerId.startsWith('g_')
+  const isGuest = !userId
   const fallbackGuestName = isGuest ? formatGuestDisplayName(guestId || ownerId) : (user?.name || 'کاربر بوکزی')
 
   // Find if current user is already in top entries

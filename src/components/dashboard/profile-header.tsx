@@ -51,11 +51,17 @@ export function ProfileHeader() {
   const [memberSince, setMemberSince] = useState<string>('')
 
   useEffect(() => {
+    let alive = true
     setMemberSince(getMemberSince())
     fetch('/api/xp')
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: XPStats | null) => setXp(d))
+      .then((d: XPStats | null) => {
+        if (alive) setXp(d)
+      })
       .catch(() => {})
+    return () => {
+      alive = false
+    }
   }, [])
 
   // Share handler — uses the Web Share API if available, falls back to
@@ -66,7 +72,7 @@ export function ProfileHeader() {
     const streak = xp?.streakDays ? toPersianNumber(xp.streakDays) : '۰'
     const text = `بوکزی | سطح ${level} · ${xpStr} امتیاز · ${streak} روز استمرار — BOOKZI.IR`
     try {
-      if (navigator.share) {
+      if (typeof navigator.share === 'function') {
         await navigator.share({ title: 'بوکزی', text, url: 'https://bookzi.ir' })
       } else {
         await navigator.clipboard.writeText(text)

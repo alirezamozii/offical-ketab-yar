@@ -159,12 +159,43 @@ export function useWordPopupState(
   const [history, setHistory] = useState<string[]>([]);
   /** Incremented by `retry` to re-run the lookup effect. */
   const [retryNonce, setRetryNonce] = useState(0);
+  const [savingVocab, setSavingVocab] = useState(false);
   const requestId = useRef(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingVocabRef = useRef(false);
+
+  const stopAudio = useCallback(() => {
+    if (audioTimerRef.current) {
+      clearTimeout(audioTimerRef.current);
+      audioTimerRef.current = null;
+    }
+    const prev = audioRef.current;
+    if (prev) {
+      prev.onplay = null;
+      prev.onended = null;
+      prev.onerror = null;
+      try {
+        prev.pause();
+        prev.removeAttribute('src');
+        prev.load();
+      } catch {}
+      audioRef.current = null;
+    }
+    setIsPlayingAudio(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAudio();
+    };
+  }, [stopAudio]);
 
   useEffect(() => {
     setWord(wordProp);
     setHistory([]);
-  }, [wordProp]);
+    stopAudio();
+  }, [wordProp, stopAudio]);
 
   useEffect(() => {
     const clean = word.trim();
@@ -175,6 +206,7 @@ export function useWordPopupState(
     }
     let active = true;
     const id = ++requestId.current;
+    const ctrl = new AbortController();
 
     // Instant paint from the client cache…
     const cached = cacheGet(clean);
@@ -195,6 +227,7 @@ export function useWordPopupState(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ word: clean, context }),
+        signal: ctrl.signal,
       })
         .then(async (r) => {
           const data = await r.json().catch(() => ({}));
@@ -209,6 +242,7 @@ export function useWordPopupState(
           setResult(data);
         })
         .catch((err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
           if (active && id === requestId.current && !cached) {
             setError(err.message || 'خطا در دریافت اطلاعات دیکشنری.');
           }
@@ -220,60 +254,50 @@ export function useWordPopupState(
 
     return () => {
       active = false;
+      ctrl.abort();
     };
   }, [word, context, retryNonce]);
 
   const speak = useCallback(() => {
     const clean = word.trim();
     if (!clean) return;
+    stopAudio();
     setIsPlayingAudio(true);
-
-    let finished = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const targetAudioUrl = result?.audioUrl || `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
     try {
       const audio = new Audio(targetAudioUrl);
+      audioRef.current = audio;
 
       // 4s watchdog: Never let word pronunciation hang indefinitely
-      timer = setTimeout(() => {
-        if (!finished) {
-          finished = true;
-          try {
-            audio.pause();
-            audio.removeAttribute('src');
-            audio.load();
-          } catch {}
-          setIsPlayingAudio(false);
-        }
+      audioTimerRef.current = setTimeout(() => {
+        stopAudio();
       }, 4000);
 
       audio.onplay = () => {
-        finished = true;
-        if (timer) clearTimeout(timer);
+        if (audioTimerRef.current) {
+          clearTimeout(audioTimerRef.current);
+          audioTimerRef.current = null;
+        }
       };
       audio.onended = () => {
-        finished = true;
-        if (timer) clearTimeout(timer);
-        setIsPlayingAudio(false);
+        stopAudio();
       };
       audio.onerror = () => {
-        finished = true;
-        if (timer) clearTimeout(timer);
-        setIsPlayingAudio(false);
+        stopAudio();
       };
       audio.play().catch(() => {
-        finished = true;
-        if (timer) clearTimeout(timer);
-        setIsPlayingAudio(false);
+        stopAudio();
       });
     } catch {
-      setIsPlayingAudio(false);
+      stopAudio();
     }
-  }, [word, result?.audioUrl]);
+  }, [word, result?.audioUrl, stopAudio]);
 
   const addToVocab = useCallback(() => {
-    if (!result) return;
+    if (!result || savingVocabRef.current) return;
+    savingVocabRef.current = true;
+    setSavingVocab(true);
     const translation = result.translation || result.persian || '';
     fetch('/api/vocabulary', {
       method: 'POST',
@@ -286,8 +310,17 @@ export function useWordPopupState(
         bookSlug,
       }),
     })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed');
+      .then(async (res) => {
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(
+            typeof errBody?.error === 'string' && errBody.error.trim()
+              ? errBody.error
+              : res.status === 429
+                ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
+                : 'خطا در ذخیره واژه',
+          );
+        }
         toast.success(
           translation
             ? `«${result.word || word}» با معنی «${translation}» به لیست واژه‌های تو اضافه شد ✓`
@@ -295,7 +328,17 @@ export function useWordPopupState(
         );
         onSaved?.();
       })
-      .catch(() => toast.error('خطا در ذخیره واژه'));
+      .catch((err) =>
+        toast.error(
+          err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+            ? err.message
+            : 'خطا در ذخیره واژه',
+        ),
+      )
+      .finally(() => {
+        savingVocabRef.current = false;
+        setSavingVocab(false);
+      });
   }, [result, word, context, bookSlug, onSaved]);
 
   const navigateToWord = useCallback(
@@ -324,6 +367,7 @@ export function useWordPopupState(
   return {
     word,
     loading,
+    savingVocab,
     result,
     error,
     isPlayingAudio,
@@ -403,6 +447,7 @@ export function WordPopupDictionary({
 function DictionaryBody({
   word,
   loading,
+  savingVocab,
   result,
   error,
   isPlayingAudio,
@@ -418,6 +463,7 @@ function DictionaryBody({
 }: {
   word: string;
   loading: boolean;
+  savingVocab: boolean;
   result: DictPayload | null;
   error: string | null;
   isPlayingAudio: boolean;
@@ -435,6 +481,13 @@ function DictionaryBody({
   const [localQuery, setLocalQuery] = useState(word);
   const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setLocalQuery(word);
@@ -468,7 +521,8 @@ function DictionaryBody({
       ?.writeText(displayTranslation)
       .then(() => {
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
       })
       .catch(() => {});
   }
@@ -783,12 +837,12 @@ function DictionaryBody({
           <Button
             size="sm"
             onClick={addToVocab}
-            disabled={!result || loading}
+            disabled={!result || loading || savingVocab}
             className="gap-1.5 rounded-xl px-4 font-bold shadow"
             style={{ background: s.accent, color: '#fff' }}
           >
             <BookmarkPlus className="h-4 w-4" />
-            افزودن به واژگان
+            {savingVocab ? 'در حال ذخیره...' : 'افزودن به واژگان'}
           </Button>
         </div>
       </div>

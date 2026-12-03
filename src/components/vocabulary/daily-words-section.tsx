@@ -114,7 +114,7 @@ export function DailyWordsSection({ savedWords }: { savedWords: SavedWord[] }) {
           {daily.map((dw, i) => (
             <div
               key={dw.id}
-              className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all duration-200 hover:shadow-lg hover:-translate-y-1 animate-in fade-in slide-in-from-bottom-3 fill-mode-both"
+              className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all duration-200 hover:shadow-lg hover:-translate-y-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 fill-mode-both"
               style={{
                 animationDelay: `${Math.min(i * 50, 350)}ms`,
               }}
@@ -122,6 +122,7 @@ export function DailyWordsSection({ savedWords }: { savedWords: SavedWord[] }) {
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => speak(dw.word)}
                     className="flex h-8 w-8 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400"
                     aria-label={`تلفظ ${dw.word}`}

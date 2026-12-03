@@ -83,15 +83,30 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  await db.user.update({
-    where: { id: user.id },
-    data: {
-      username,
-      englishLevel,
-      ...(name ? { name } : {}),
-      onboardingCompleted: true,
-    },
-  })
+  try {
+    await db.user.update({
+      where: { id: user.id },
+      data: {
+        username,
+        englishLevel,
+        ...(name ? { name } : {}),
+        onboardingCompleted: true,
+      },
+    })
+  } catch (err) {
+    const code = err !== null && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
+    if (code === 'P2002') {
+      return NextResponse.json(
+        { error: 'این نام کاربری قبلاً گرفته شده است.' },
+        { status: 409 },
+      )
+    }
+    console.error('[/api/auth/onboarding] update failed:', err)
+    return NextResponse.json(
+      { error: 'ذخیره اطلاعات اولیه ناموفق بود.' },
+      { status: 500 },
+    )
+  }
 
   return NextResponse.json({ ok: true, username, englishLevel })
 }

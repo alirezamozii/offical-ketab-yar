@@ -169,7 +169,7 @@ export function WelcomeWidget() {
               <Button asChild variant="glow" size="sm" className="gap-1.5">
                 <Link href={`/books/${book.slug}`}>
                   <BookOpen className="h-4 w-4" />
-                  شروع مطالعه «{book.title}»
+                  شروع مطالعه «<bdi dir="ltr">{book.title}</bdi>»
                   <ArrowLeft className="h-4 w-4" />
                 </Link>
               </Button>

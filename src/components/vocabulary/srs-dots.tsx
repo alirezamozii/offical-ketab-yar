@@ -1,6 +1,7 @@
 'use client'
 
 import { boxColor, type SrsBox } from '@/hooks/reader/use-srs'
+import { toPersianDigits } from '@/lib/typography'
 import { cn } from '@/lib/utils'
 import { memo } from 'react'
 
@@ -32,8 +33,8 @@ export const SrsDots = memo(function SrsDots({
     <span
       className={cn('inline-flex items-center gap-1', className)}
       role="img"
-      aria-label={`سطح یادگیری ${box} از ۷`}
-      title={`سطح ${box} از ۷`}
+      aria-label={`سطح یادگیری ${toPersianDigits(box)} از ۷`}
+      title={`سطح ${toPersianDigits(box)} از ۷`}
     >
       {[1, 2, 3].map((i) => {
         const filled = i <= box

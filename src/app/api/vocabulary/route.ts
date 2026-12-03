@@ -52,7 +52,9 @@ export async function GET() {
       where,
       orderBy: { createdAt: 'desc' },
     })
-    return NextResponse.json(words)
+    return NextResponse.json(words, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    })
   } catch (err) {
     console.warn('[/api/vocabulary] GET DB offline or query error, returning fallback:', err)
     return NextResponse.json([], { status: 200, headers: { 'x-db-fallback': 'true' } })

@@ -2,12 +2,12 @@
 # Bookzi (بوکزی) — local development & test docker-compose stack
 #
 # Usage:
-#   1. Start PostgreSQL only (for local development with `npm run dev`):
-#        npm run db:up
+#   1. Start PostgreSQL only (for local development with `bun run dev`):
+#        bun run db:local:up
 #        OR: docker compose -f docker-compose.local.yml up -d db
 #
 #   2. Start full stack (PostgreSQL + Next.js app):
-#        npm run docker:local:up
+#        bun run docker:local:up
 #        OR: docker compose -f docker-compose.local.yml up -d --build
 #
 #   3. Stop stack:
@@ -22,15 +22,15 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ky}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ketabyar_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-ketabyar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bookzi_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-bookzi}
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --locale=C.UTF-8"
     volumes:
       - pgdata_local:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ky} -d ${POSTGRES_DB:-ketabyar}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ky} -d ${POSTGRES_DB:-bookzi}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -49,13 +49,13 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-ky}:${POSTGRES_PASSWORD:-ketabyar_secret}@db:5432/${POSTGRES_DB:-ketabyar}?schema=public"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-ky}:${POSTGRES_PASSWORD:-bookzi_local_dev}@db:5432/${POSTGRES_DB:-bookzi}?schema=public"
       NODE_ENV: production
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-development_secret_key_at_least_16_characters_long}
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:-development_secret_key_at_least_32_characters_long_for_payload}
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
       SIGNUP_MODE: ${SIGNUP_MODE:-open}
-      ADMIN_EMAIL_WHITELIST: ${ADMIN_EMAIL_WHITELIST:-*}
+      ADMIN_EMAIL_WHITELIST: ${ADMIN_EMAIL_WHITELIST:-}
       PORT: 3000
     ports:
       - "3000:3000"

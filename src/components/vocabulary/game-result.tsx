@@ -15,6 +15,7 @@ import { RotateCw, Trophy } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { toPersianDigits } from '@/lib/typography'
 
 export type ResultStatHighlight = 'gold' | 'emerald' | undefined
 
@@ -62,7 +63,7 @@ export function GameResult({
   containerClassName = 'mx-auto max-w-2xl px-4 py-12 sm:px-6',
   wrapTitleSubtitle = false,
 }: GameResultProps) {
-  const cols = stats.length === 3 ? 'grid-cols-3' : 'grid-cols-4'
+  const cols = stats.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'
   return (
     <div className={containerClassName}>
       <div
@@ -95,7 +96,7 @@ export function GameResult({
         {bestMultiplier != null && bestMultiplier > 1 && (
           <div className="flex items-center gap-2 rounded-full bg-gold-500/15 px-4 py-1.5 text-sm font-bold text-gold-700 dark:text-gold-300">
             <Trophy className="h-4 w-4" />
-            بهترین ضریب: ×{bestMultiplier}
+            بهترین ضریب: ×{toPersianDigits(bestMultiplier)}
           </div>
         )}
         {learnedContent && (

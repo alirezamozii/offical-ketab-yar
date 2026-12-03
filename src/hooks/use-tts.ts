@@ -100,37 +100,78 @@ interface CachedAudio {
 }
 
 /**
+ * Decode Base64-encoded JSON word boundaries using UTF-8 (never raw Latin-1 atob)
+ * so Persian/non-ASCII tokens never suffer mojibake.
+ */
+export function decodeWordBoundariesHeader(wbHeader: string | null): WordBoundary[] {
+  if (!wbHeader) return [];
+  try {
+    let decoded: string;
+    if (typeof window !== 'undefined' && typeof TextDecoder !== 'undefined') {
+      const binary = atob(wbHeader);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      decoded = new TextDecoder('utf-8').decode(bytes);
+    } else {
+      decoded = Buffer.from(wbHeader, 'base64').toString('utf-8');
+    }
+    const parsed = JSON.parse(decoded);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Split `text` into chunks ≤ `maxChars`, preferring sentence boundaries.
  * Falls back to word boundaries, then to hard character splits. Always
  * returns at least one chunk (the trimmed text itself) for non-empty input.
  */
-function splitIntoChunks(text: string, maxChars = MAX_CHUNK_CHARS): string[] {
+export function splitIntoChunks(text: string, maxChars = MAX_CHUNK_CHARS): string[] {
   const clean = text.trim();
-  if (clean.length <= maxChars) return clean ? [clean] : [];
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
 
   const chunks: string[] = [];
-  // Try sentence boundaries first (EN + FA punctuation).
-  const sentences = clean.match(/[^.!?؟!]+[.!?؟!]+\s*/g) || [clean];
+  // Include trailing unpunctuated text via (?:[.!?؟!\n]+\s*|$) so the tail is never dropped.
+  const sentences = clean.match(/[^.!?؟!\n]+(?:[.!?؟!\n]+\s*|$)/g) || [clean];
   let cur = '';
+
+  const pushLongSegment = (seg: string) => {
+    const words = seg.trim().split(/\s+/);
+    let w = '';
+    for (const word of words) {
+      if (!word) continue;
+      if (word.length > maxChars) {
+        if (w.trim()) {
+          chunks.push(w.trim());
+          w = '';
+        }
+        for (let i = 0; i < word.length; i += maxChars) {
+          chunks.push(word.slice(i, i + maxChars));
+        }
+        continue;
+      }
+      const candidate = w ? `${w} ${word}` : word;
+      if (candidate.length > maxChars) {
+        if (w.trim()) chunks.push(w.trim());
+        w = word;
+      } else {
+        w = candidate;
+      }
+    }
+    if (w.trim()) chunks.push(w.trim());
+  };
+
   for (const s of sentences) {
     if (s.length > maxChars) {
-      // Flush current chunk first.
       if (cur.trim()) {
         chunks.push(cur.trim());
         cur = '';
       }
-      // Sub-split this long sentence at word boundaries.
-      const words = s.split(/\s+/);
-      let w = '';
-      for (const word of words) {
-        if ((w + ' ' + word).trim().length > maxChars) {
-          if (w.trim()) chunks.push(w.trim());
-          w = word;
-        } else {
-          w = (w + ' ' + word).trim();
-        }
-      }
-      if (w.trim()) chunks.push(w.trim());
+      pushLongSegment(s);
       continue;
     }
     if ((cur + s).length <= maxChars) {
@@ -150,18 +191,17 @@ export function useTTS(): UseTTSReturn {
   const cacheRef = useRef<Map<string, CachedAudio>>(new Map());
   const currentKeyRef = useRef<string | null>(null);
   const rafRef = useRef<number | null>(null);
+  const playbackIdRef = useRef<number>(0);
+  const unmountedRef = useRef<boolean>(false);
   // Queue of pending chunks for long-form playback (e.g. a full reader page).
   const queueRef = useRef<string[]>([]);
   const queueLangRef = useRef<TTSLang>('en');
   const queueSpeedRef = useRef<number | undefined>(undefined);
   const totalChunksRef = useRef<number>(0);
   const chunkIndexRef = useRef<number>(0);
-  const playNextChunkRef = useRef<(() => void) | null>(null);
   const boundariesRef = useRef<WordBoundary[]>([]);
   const activeWordIndexRef = useRef<number>(-1);
-  // AbortController for the in-flight /api/tts fetch. Aborted when a new
-  // speak() call supersedes the current one and on unmount — prevents
-  // memory leaks + the "setState on unmounted component" React warning.
+  // AbortControllers for in-flight fetches; aborted on supersession, stop(), or unmount.
   const fetchAbortRef = useRef<AbortController | null>(null);
   const prefetchAbortRef = useRef<AbortController | null>(null);
   const prefetchPromiseMap = useRef<Map<string, Promise<CachedAudio | null>>>(new Map());
@@ -181,10 +221,38 @@ export function useTTS(): UseTTSReturn {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [currentText, setCurrentText] = useState('');
   const [activeContext, setActiveContext] = useState<TTSPlaybackContext | null>(null);
-  const activeContextRef = useRef<TTSPlaybackContext | null>(null);
   const [wordBoundaries, setWordBoundaries] = useState<WordBoundary[]>([]);
   const [activeWordIndex, setActiveWordIndex] = useState<number>(-1);
   const audioSpeed = useReaderSettingsStore((state) => state.audioSpeed);
+
+  // Refs for DOM <audio> event handlers attached lazily in getAudio()
+  const onAudioEndedRef = useRef<() => void>(() => {});
+  const onAudioErrorRef = useRef<() => void>(() => {});
+  const onAudioPauseRef = useRef<() => void>(() => {});
+  const onAudioPlayRef = useRef<() => void>(() => {});
+  const listenersCleanupRef = useRef<(() => void) | null>(null);
+
+  const setCachedAudio = useCallback((key: string, entry: CachedAudio) => {
+    const cache = cacheRef.current;
+    if (cache.has(key)) {
+      cache.delete(key);
+    }
+    cache.set(key, entry);
+    if (cache.size > MAX_CACHE_ENTRIES) {
+      const firstKey = cache.keys().next().value;
+      if (firstKey) cache.delete(firstKey);
+    }
+  }, []);
+
+  const getCachedAudio = useCallback((key: string): CachedAudio | undefined => {
+    const cache = cacheRef.current;
+    const hit = cache.get(key);
+    if (!hit) return undefined;
+    // Refresh LRU order
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }, []);
 
   // Dynamically update playbackRate on active audio element when audioSpeed changes
   useEffect(() => {
@@ -195,7 +263,7 @@ export function useTTS(): UseTTSReturn {
     }
   }, [audioSpeed]);
 
-  // ---- Lazily create the audio element on the client ----
+  // ---- Lazily create the audio element + wire DOM listeners once ----
   const getAudio = useCallback((): HTMLAudioElement => {
     if (typeof window === 'undefined') {
       throw new Error('useTTS can only be used in the browser');
@@ -203,8 +271,25 @@ export function useTTS(): UseTTSReturn {
     if (!audioRef.current) {
       const el = new Audio();
       el.preload = 'auto';
-      // Modest default; users can still use the OS mixer.
       el.volume = 1;
+
+      const handleEnded = () => onAudioEndedRef.current();
+      const handleError = () => onAudioErrorRef.current();
+      const handlePause = () => onAudioPauseRef.current();
+      const handlePlay = () => onAudioPlayRef.current();
+
+      el.addEventListener('ended', handleEnded);
+      el.addEventListener('error', handleError);
+      el.addEventListener('pause', handlePause);
+      el.addEventListener('play', handlePlay);
+
+      listenersCleanupRef.current = () => {
+        el.removeEventListener('ended', handleEnded);
+        el.removeEventListener('error', handleError);
+        el.removeEventListener('pause', handlePause);
+        el.removeEventListener('play', handlePlay);
+      };
+
       audioRef.current = el;
     }
     return audioRef.current;
@@ -220,15 +305,15 @@ export function useTTS(): UseTTSReturn {
 
   // ---- Stop playback immediately + revoke any object URL ----
   const stop = useCallback(() => {
+    playbackIdRef.current += 1;
     cancelTick();
-    // Abort any in-flight /api/tts fetch so its `.then` doesn't fire on a
-    // stopped / unmounted instance.
     fetchAbortRef.current?.abort();
     fetchAbortRef.current = null;
     prefetchAbortRef.current?.abort();
     prefetchAbortRef.current = null;
     prefetchPromiseMap.current.clear();
     queueRef.current = [];
+    queueSpeedRef.current = undefined;
     totalChunksRef.current = 0;
     chunkIndexRef.current = 0;
     boundariesRef.current = [];
@@ -253,14 +338,15 @@ export function useTTS(): UseTTSReturn {
       objectUrlRef.current = null;
     }
     currentKeyRef.current = null;
+    setIsLoading(false);
     setIsPlaying(false);
     setIsPaused(false);
+    setError(null);
     setProgress(0);
     setElapsedSec(0);
     setDurationSec(0);
     setCurrentText('');
     setActiveContext(null);
-    activeContextRef.current = null;
   }, [cancelTick]);
 
   // ---- Tick loop: drives progress + elapsed time state and exact word boundary highlight ----
@@ -269,7 +355,10 @@ export function useTTS(): UseTTSReturn {
     let lastUiUpdateMs = 0;
     const loop = () => {
       const el = audioRef.current;
-      if (!el) return;
+      if (!el || el.paused || el.ended) {
+        rafRef.current = null;
+        return;
+      }
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const currentMs = (el.currentTime || 0) * 1000;
 
@@ -281,7 +370,6 @@ export function useTTS(): UseTTSReturn {
           activeWordIndexRef.current = foundIndex;
           setActiveWordIndex(foundIndex);
         } else if (foundIndex === -1 && activeWordIndexRef.current !== -1) {
-          // Check if between words or still within short gap
           const nextIdx = bounds.findIndex((w) => currentMs < w.start);
           if (nextIdx > 0 && currentMs - bounds[nextIdx - 1].end > 350) {
             activeWordIndexRef.current = -1;
@@ -290,7 +378,7 @@ export function useTTS(): UseTTSReturn {
         }
       }
 
-      // Smooth throttled progress/time updates for React state (~4Hz)
+      // Smooth throttled progress/time updates for React state (~4-5Hz)
       if (now - lastUiUpdateMs >= 200) {
         lastUiUpdateMs = now;
         const dur = Number.isFinite(el.duration) ? el.duration : 0;
@@ -308,12 +396,13 @@ export function useTTS(): UseTTSReturn {
   const seek = useCallback(
     (timeSec: number, autoPlay: boolean = true) => {
       const el = audioRef.current;
-      if (!el) return;
+      if (!el || !Number.isFinite(timeSec)) return;
       const duration =
         Number.isFinite(el.duration) && el.duration > 0 ? el.duration : durationSecRef.current || 0;
       if (duration <= 0) return;
 
       const clamped = Math.max(0, Math.min(duration, timeSec));
+      const myPlaybackId = playbackIdRef.current;
       try {
         if (typeof (el as unknown as { fastSeek?: (n: number) => void }).fastSeek === 'function') {
           try {
@@ -336,15 +425,16 @@ export function useTTS(): UseTTSReturn {
           setActiveWordIndex(found);
         }
 
-        // If autoPlay is enabled and audio element has valid src, resume playing from new position
         if (autoPlay && el.src) {
           el.play()
             .then(() => {
+              if (unmountedRef.current || playbackIdRef.current !== myPlaybackId) return;
               setIsPlaying(true);
               setIsPaused(false);
               startTick();
             })
             .catch((err) => {
+              if (unmountedRef.current || playbackIdRef.current !== myPlaybackId) return;
               console.warn('[tts] play on seek error:', err);
             });
         }
@@ -358,6 +448,7 @@ export function useTTS(): UseTTSReturn {
   // ---- Seek audio by progress ratio (0 to 1) ----
   const seekPercent = useCallback(
     (ratio: number, autoPlay: boolean = true) => {
+      if (!Number.isFinite(ratio)) return;
       const el = audioRef.current;
       const duration =
         el && Number.isFinite(el.duration) && el.duration > 0
@@ -372,18 +463,22 @@ export function useTTS(): UseTTSReturn {
 
   // ---- Background chunk prefetching for zero-latency continuous playback ----
   const prefetchSingleChunk = useCallback(
-    async (chunkText: string, lang: TTSLang, signal: AbortSignal): Promise<CachedAudio | null> => {
-      const { voiceId, audioSpeed } = useReaderSettingsStore.getState();
+    async (
+      chunkText: string,
+      lang: TTSLang,
+      effectiveSpeed: number,
+      signal: AbortSignal,
+    ): Promise<CachedAudio | null> => {
+      const { voiceId } = useReaderSettingsStore.getState();
       const selectedVoice = voiceId.startsWith(lang)
         ? voiceId
         : lang === 'fa'
           ? 'fa-IR-DilaraNeural'
           : 'en-US-AvaMultilingualNeural';
-      const key = cacheKey(chunkText, lang, selectedVoice, audioSpeed);
+      const key = cacheKey(chunkText, lang, selectedVoice, effectiveSpeed);
 
-      if (cacheRef.current.has(key)) {
-        return cacheRef.current.get(key) || null;
-      }
+      const existing = getCachedAudio(key);
+      if (existing) return existing;
       if (prefetchPromiseMap.current.has(key)) {
         return prefetchPromiseMap.current.get(key) || null;
       }
@@ -397,37 +492,19 @@ export function useTTS(): UseTTSReturn {
               text: chunkText,
               lang,
               voice: selectedVoice,
-              speed: audioSpeed,
+              speed: effectiveSpeed,
             }),
             signal,
           });
-          if (!res.ok) return null;
+          if (!res.ok || signal.aborted) return null;
           const ct = res.headers.get('content-type') || '';
           if (ct.includes('application/json')) return null;
 
-          let boundaries: WordBoundary[] = [];
-          const wbHeader = res.headers.get('x-tts-word-boundaries');
-          if (wbHeader) {
-            try {
-              const decoded =
-                typeof window !== 'undefined'
-                  ? atob(wbHeader)
-                  : Buffer.from(wbHeader, 'base64').toString('utf-8');
-              const parsedBounds = JSON.parse(decoded);
-              if (Array.isArray(parsedBounds)) {
-                boundaries = parsedBounds;
-              }
-            } catch {}
-          }
-
+          const boundaries = decodeWordBoundariesHeader(res.headers.get('x-tts-word-boundaries'));
           const blob = await res.blob();
-          if (!blob || blob.size === 0) return null;
+          if (!blob || blob.size === 0 || signal.aborted) return null;
           const cachedItem: CachedAudio = { blob, wordBoundaries: boundaries };
-          cacheRef.current.set(key, cachedItem);
-          if (cacheRef.current.size > MAX_CACHE_ENTRIES) {
-            const firstKey = cacheRef.current.keys().next().value;
-            if (firstKey) cacheRef.current.delete(firstKey);
-          }
+          setCachedAudio(key, cachedItem);
           return cachedItem;
         } catch {
           return null;
@@ -439,21 +516,20 @@ export function useTTS(): UseTTSReturn {
       prefetchPromiseMap.current.set(key, promise);
       return promise;
     },
-    [],
+    [getCachedAudio, setCachedAudio],
   );
 
   const startBackgroundPrefetch = useCallback(
-    (chunks: string[], lang: TTSLang) => {
+    (chunks: string[], lang: TTSLang, effectiveSpeed: number) => {
       prefetchAbortRef.current?.abort();
       const ctrl = new AbortController();
       prefetchAbortRef.current = ctrl;
 
       void (async () => {
         for (const chunk of chunks) {
-          if (ctrl.signal.aborted) break;
-          await prefetchSingleChunk(chunk, lang, ctrl.signal);
-          if (ctrl.signal.aborted) break;
-          // Small pause between background chunk downloads to respect rate limit
+          if (ctrl.signal.aborted || unmountedRef.current) break;
+          await prefetchSingleChunk(chunk, lang, effectiveSpeed, ctrl.signal);
+          if (ctrl.signal.aborted || unmountedRef.current) break;
           await new Promise((r) => setTimeout(r, 350));
         }
       })();
@@ -463,10 +539,19 @@ export function useTTS(): UseTTSReturn {
 
   // ---- Fetch a single chunk's audio (cache-aware) with automatic retry ----
   const loadChunk = useCallback(
-    async (text: string, lang: TTSLang, speedOverride?: number): Promise<boolean> => {
+    async (
+      text: string,
+      lang: TTSLang,
+      speedOverride: number | undefined,
+      expectedPlaybackId: number,
+    ): Promise<boolean> => {
+      const isStale = () =>
+        unmountedRef.current || playbackIdRef.current !== expectedPlaybackId;
+      if (isStale()) return false;
+
       const el = getAudio();
-      const { voiceId, audioSpeed } = useReaderSettingsStore.getState();
-      const effectiveSpeed = speedOverride ?? queueSpeedRef.current ?? audioSpeed;
+      const { voiceId, audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
+      const effectiveSpeed = speedOverride ?? queueSpeedRef.current ?? storeSpeed;
       const selectedVoice = voiceId.startsWith(lang)
         ? voiceId
         : lang === 'fa'
@@ -474,23 +559,25 @@ export function useTTS(): UseTTSReturn {
           : 'en-US-AvaMultilingualNeural';
       const key = cacheKey(text, lang, selectedVoice, effectiveSpeed);
 
-      let cached = cacheRef.current.get(key);
+      let cached = getCachedAudio(key);
       if (!cached && prefetchPromiseMap.current.has(key)) {
         try {
           cached = (await prefetchPromiseMap.current.get(key)) || undefined;
         } catch {}
       }
+      if (isStale()) return false;
+
       let blob: Blob | undefined = cached?.blob;
       let boundaries: WordBoundary[] = cached?.wordBoundaries || [];
 
       if (!blob) {
-        // Persistent retry loop: Try up to 3 times to fetch the authentic Edge TTS audio.
-        // Never falls back to robotic OS speech.
+        // Persistent retry loop: Try up to 3 times to fetch authentic Edge TTS audio.
         const MAX_RETRIES = 3;
         let lastErrorMsg = 'سرویس صدا در دسترس نیست';
         let success = false;
 
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+          if (isStale()) return false;
           fetchAbortRef.current?.abort();
           const ctrl = new AbortController();
           fetchAbortRef.current = ctrl;
@@ -508,13 +595,19 @@ export function useTTS(): UseTTSReturn {
               signal: ctrl.signal,
             });
 
-            if (ctrl.signal.aborted) return false;
+            if (ctrl.signal.aborted || isStale()) return false;
 
             const ct = res.headers.get('content-type') || '';
             if (!res.ok || ct.includes('application/json')) {
               const j = await res.json().catch(() => ({}));
-              if (j && typeof j.error === 'string') {
+              if (j && typeof j.error === 'string' && j.error.trim()) {
                 lastErrorMsg = j.error;
+              } else if (res.status === 429) {
+                lastErrorMsg = 'تعداد درخواست‌های صوتی بیش از حد مجاز است. کمی صبر کنید.';
+              }
+              // Never retry rate-limited (429) or client-validation (4xx) responses.
+              if (res.status === 429 || (res.status >= 400 && res.status < 500)) {
+                break;
               }
               if (attempt < MAX_RETRIES) {
                 await new Promise((r) => setTimeout(r, 350 * attempt));
@@ -523,30 +616,12 @@ export function useTTS(): UseTTSReturn {
               break;
             }
 
-            // Extract WordBoundaries from header if present
-            const wbHeader = res.headers.get('x-tts-word-boundaries');
-            if (wbHeader) {
-              try {
-                const decoded =
-                  typeof window !== 'undefined'
-                    ? atob(wbHeader)
-                    : Buffer.from(wbHeader, 'base64').toString('utf-8');
-                const parsedBounds = JSON.parse(decoded);
-                if (Array.isArray(parsedBounds)) {
-                  boundaries = parsedBounds;
-                }
-              } catch (e) {
-                console.warn('[tts] failed to parse word boundaries header:', e);
-              }
-            }
+            boundaries = decodeWordBoundariesHeader(res.headers.get('x-tts-word-boundaries'));
 
             blob = await res.blob();
+            if (isStale()) return false;
             if (blob && blob.size > 0) {
-              cacheRef.current.set(key, { blob, wordBoundaries: boundaries });
-              if (cacheRef.current.size > MAX_CACHE_ENTRIES) {
-                const firstKey = cacheRef.current.keys().next().value;
-                if (firstKey) cacheRef.current.delete(firstKey);
-              }
+              setCachedAudio(key, { blob, wordBoundaries: boundaries });
               success = true;
               break;
             }
@@ -557,11 +632,12 @@ export function useTTS(): UseTTSReturn {
             console.warn(`[tts] loadChunk attempt ${attempt} failed:`, err);
           }
 
-          if (attempt < MAX_RETRIES) {
+          if (attempt < MAX_RETRIES && !isStale()) {
             await new Promise((r) => setTimeout(r, 350 * attempt));
           }
         }
 
+        if (isStale()) return false;
         if (!success || !blob) {
           setError(lastErrorMsg);
           toast.error(lastErrorMsg);
@@ -569,6 +645,7 @@ export function useTTS(): UseTTSReturn {
         }
       }
 
+      if (isStale()) return false;
       boundariesRef.current = boundaries;
       activeWordIndexRef.current = -1;
       setWordBoundaries(boundaries);
@@ -584,14 +661,17 @@ export function useTTS(): UseTTSReturn {
       el.src = url;
       return true;
     },
-    [getAudio],
+    [getAudio, getCachedAudio, setCachedAudio],
   );
 
   // ---- Advance to the next queued chunk (if any) ----
   const playNextChunk = useCallback(async (): Promise<void> => {
+    const myPlaybackId = playbackIdRef.current;
+    const isStale = () => unmountedRef.current || playbackIdRef.current !== myPlaybackId;
+
     const next = queueRef.current.shift();
     if (next == null) {
-      // Queue drained — natural end of long-form playback.
+      if (isStale()) return;
       setIsPlaying(false);
       setIsPaused(false);
       setProgress(1);
@@ -606,35 +686,39 @@ export function useTTS(): UseTTSReturn {
       chunkIndexRef.current = 0;
       return;
     }
+
     chunkIndexRef.current += 1;
     setChunkIndex(chunkIndexRef.current);
     setCurrentText(next);
-
     setIsLoading(true);
-    const ok = await loadChunk(next, queueLangRef.current);
+
+    const ok = await loadChunk(next, queueLangRef.current, queueSpeedRef.current, myPlaybackId);
+    if (isStale()) return;
     if (!ok) {
       setIsLoading(false);
       setIsPlaying(false);
       return;
     }
+
     setIsLoading(false);
-    startTick();
     const el = audioRef.current;
     if (!el) return;
     try {
+      const rate = queueSpeedRef.current ?? useReaderSettingsStore.getState().audioSpeed;
+      try {
+        el.playbackRate = rate;
+      } catch {}
       await el.play();
+      if (isStale()) return;
       setIsPlaying(true);
       setIsPaused(false);
+      startTick();
     } catch (playErr) {
+      if (isStale()) return;
       console.error('[tts] play failed:', playErr);
       setIsPlaying(false);
     }
   }, [loadChunk, startTick]);
-
-  // Keep playNextChunkRef updated
-  useEffect(() => {
-    playNextChunkRef.current = playNextChunk;
-  }, [playNextChunk]);
 
   // ---- Core: speak arbitrary text (auto-chunks if too long) ----
   const speak = useCallback(
@@ -647,15 +731,12 @@ export function useTTS(): UseTTSReturn {
       const clean = String(text || '').trim();
       if (!clean) return;
 
-      setActiveContext(context ?? null);
-      activeContextRef.current = context ?? null;
-
       const chunks = splitIntoChunks(clean, MAX_CHUNK_CHARS);
       if (chunks.length === 0) return;
 
-      const { voiceId, audioSpeed } = useReaderSettingsStore.getState();
+      const { voiceId, audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
       const effectiveSpeed =
-        speedOverride && Number.isFinite(speedOverride) ? speedOverride : audioSpeed;
+        speedOverride && Number.isFinite(speedOverride) ? speedOverride : storeSpeed;
       const selectedVoice = voiceId.startsWith(lang)
         ? voiceId
         : lang === 'fa'
@@ -672,7 +753,19 @@ export function useTTS(): UseTTSReturn {
         return;
       }
 
-      // Stop any current playback before starting a new one.
+      // Supersede any in-flight speak()/prefetch() requests immediately.
+      const myPlaybackId = ++playbackIdRef.current;
+      const isStale = () => unmountedRef.current || playbackIdRef.current !== myPlaybackId;
+
+      cancelTick();
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+      prefetchAbortRef.current?.abort();
+      prefetchAbortRef.current = null;
+      prefetchPromiseMap.current.clear();
+
+      setActiveContext(context ?? null);
+
       const el = getAudio();
       try {
         el.pause();
@@ -686,7 +779,9 @@ export function useTTS(): UseTTSReturn {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
       }
-      queueRef.current = chunks.slice(1); // remaining chunks after the first
+      currentKeyRef.current = null;
+
+      queueRef.current = chunks.slice(1);
       queueLangRef.current = lang;
       queueSpeedRef.current = speedOverride;
       totalChunksRef.current = chunks.length;
@@ -699,36 +794,43 @@ export function useTTS(): UseTTSReturn {
       setActiveWordIndex(-1);
       setIsPlaying(false);
       setIsPaused(false);
+      setProgress(0);
+      setElapsedSec(0);
+      setDurationSec(0);
       setError(null);
       setCurrentText(chunks[0]);
       setIsLoading(true);
 
       // Prefetch upcoming chunks in background so next transitions are instant!
       if (chunks.length > 1) {
-        startBackgroundPrefetch(chunks.slice(1), lang);
+        startBackgroundPrefetch(chunks.slice(1), lang, effectiveSpeed);
       }
 
-      const ok = await loadChunk(chunks[0], lang, effectiveSpeed);
+      const ok = await loadChunk(chunks[0], lang, effectiveSpeed, myPlaybackId);
+      if (isStale()) return;
       if (!ok) {
         setIsLoading(false);
         setIsPlaying(false);
         return;
       }
+
       setIsLoading(false);
-      startTick();
       try {
         try {
           el.playbackRate = effectiveSpeed;
         } catch {}
         await el.play();
+        if (isStale()) return;
         setIsPlaying(true);
         setIsPaused(false);
+        startTick();
       } catch (playErr) {
+        if (isStale()) return;
         console.error('[tts] play failed:', playErr);
         setIsPlaying(false);
       }
     },
-    [getAudio, loadChunk, startTick, startBackgroundPrefetch],
+    [cancelTick, getAudio, loadChunk, startTick, startBackgroundPrefetch],
   );
 
   const pause = useCallback(() => {
@@ -744,69 +846,89 @@ export function useTTS(): UseTTSReturn {
   const resume = useCallback(() => {
     const el = audioRef.current;
     if (el && el.paused && el.src) {
+      const myPlaybackId = playbackIdRef.current;
       el.play()
         .then(() => {
+          if (unmountedRef.current || playbackIdRef.current !== myPlaybackId) return;
           setIsPlaying(true);
           setIsPaused(false);
           startTick();
         })
         .catch((err) => {
+          if (unmountedRef.current || playbackIdRef.current !== myPlaybackId) return;
           console.error('[tts] resume failed:', err);
           toast.error('ادامه پخش صدا ناموفق بود.');
         });
     }
   }, [startTick]);
 
-  // ---- Wire <audio> events ----
+  // Keep DOM <audio> handler refs pointing to latest callbacks
   useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-
-    const onEnded = () => {
+    onAudioEndedRef.current = () => {
       cancelTick();
-      // If there are more chunks queued, advance to the next one.
+      const el = audioRef.current;
       if (queueRef.current.length > 0) {
         setProgress(0);
         setElapsedSec(0);
         setDurationSec(0);
-        // Fire-and-forget — internal errors are toasted inside.
-        playNextChunk();
+        void playNextChunk();
         return;
       }
       setIsPlaying(false);
       setIsPaused(true);
       setProgress(1);
-      // Reset elapsed so the UI shows the final position
-      const d = Number.isFinite(el.duration) ? el.duration : durationSecRef.current || 0;
+      const d =
+        el && Number.isFinite(el.duration) ? el.duration : durationSecRef.current || 0;
       setElapsedSec(d);
       boundariesRef.current = [];
       activeWordIndexRef.current = -1;
       setWordBoundaries([]);
       setActiveWordIndex(-1);
     };
-    const onError = () => {
+
+    onAudioErrorRef.current = () => {
+      const el = audioRef.current;
+      // Ignore spurious error events fired when stop()/speak() clears `src`.
+      if (!el?.src) return;
       cancelTick();
       setIsPlaying(false);
       setIsPaused(false);
       setIsLoading(false);
       setError('پخش صدا با خطا مواجه شد.');
-      // Don't toast here — the fetch error path already toasted.
     };
 
-    el.addEventListener('ended', onEnded);
-    el.addEventListener('error', onError);
-    return () => {
-      el.removeEventListener('ended', onEnded);
-      el.removeEventListener('error', onError);
+    onAudioPauseRef.current = () => {
+      const el = audioRef.current;
+      if (!el || el.ended || !el.src) return;
+      cancelTick();
+      setIsPlaying(false);
+      setIsPaused(true);
     };
-  }, [cancelTick, playNextChunk]);
+
+    onAudioPlayRef.current = () => {
+      const el = audioRef.current;
+      if (!el || !el.src) return;
+      setIsPlaying(true);
+      setIsPaused(false);
+      startTick();
+    };
+  }, [cancelTick, playNextChunk, startTick]);
 
   // ---- Cleanup on unmount ----
   useEffect(() => {
+    unmountedRef.current = false;
+    const promiseMap = prefetchPromiseMap.current;
     return () => {
+      unmountedRef.current = true;
+      playbackIdRef.current += 1;
       cancelTick();
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
+      prefetchAbortRef.current?.abort();
+      prefetchAbortRef.current = null;
+      promiseMap.clear();
+      listenersCleanupRef.current?.();
+      listenersCleanupRef.current = null;
       const el = audioRef.current;
       if (el) {
         try {
@@ -814,6 +936,7 @@ export function useTTS(): UseTTSReturn {
           el.removeAttribute('src');
           el.load();
         } catch {}
+        audioRef.current = null;
       }
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);

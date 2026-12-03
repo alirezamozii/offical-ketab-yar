@@ -95,8 +95,8 @@ try {
     console.log('✅ Postgres container is ready.\n')
     // Ensure payload schema exists for Payload CMS isolation
     try {
-      const dbName = process.env.POSTGRES_DB || 'ketabyar'
-      execSync(`${composeCmd} exec -T db psql -U ky -d ${dbName} -c "CREATE SCHEMA IF NOT EXISTS payload;"`, {
+      const dbName = process.env.POSTGRES_DB || 'bookzi'
+      execSync(`${composeCmd} exec -T db psql -U ${process.env.POSTGRES_USER || 'ky'} -d ${dbName} -c "CREATE SCHEMA IF NOT EXISTS payload;"`, {
         stdio: 'ignore',
       })
       console.log('✅ Payload PostgreSQL schema verified.\n')
@@ -136,7 +136,7 @@ if (!isPostgresUp) {
 if (isPostgresUp) {
   try {
     console.log('🔄 Syncing Prisma database schema...')
-    execSync('npx prisma db push --skip-generate --accept-data-loss', {
+    execSync('npx prisma db push --skip-generate', {
       stdio: 'inherit',
     })
     execSync('npx prisma generate', { stdio: 'inherit' })

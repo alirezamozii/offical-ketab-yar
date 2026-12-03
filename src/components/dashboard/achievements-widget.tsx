@@ -1,6 +1,6 @@
 'use client'
 
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronLeft, Lock, PartyPopper } from 'lucide-react'
 import Link from 'next/link'
 import { useAchievements } from '@/hooks/reader/use-achievements'
@@ -8,6 +8,7 @@ import { toPersianNumber } from '@/lib/gamification'
 import { cn } from '@/lib/utils'
 
 export function AchievementsWidget() {
+  const reduceMotion = useReducedMotion()
   const { achievements, unlockedCount, total, newlyUnlocked } = useAchievements()
 
   return (
@@ -84,13 +85,13 @@ export function AchievementsWidget() {
                       : 'bg-muted grayscale',
                   )}
                   animate={
-                    a.unlocked
+                    a.unlocked && !reduceMotion
                       ? { y: [0, -3, 0] }
                       : {}
                   }
                   transition={{
                     duration: 3,
-                    repeat: a.unlocked ? Infinity : 0,
+                    repeat: a.unlocked && !reduceMotion ? Infinity : 0,
                     delay: i * 0.2,
                   }}
                 >

@@ -96,7 +96,11 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { STORAGE_KEYS, clearAllKyStorage } from '@/lib/storage-keys'
-import { useReaderSettingsStore, type ReaderTheme as ReaderStoreTheme } from '@/lib/store/reader-settings-store'
+import {
+  useReaderSettingsStore,
+  type ReaderFontFamily as ReaderStoreFontFamily,
+  type ReaderTheme as ReaderStoreTheme,
+} from '@/lib/store/reader-settings-store'
 import {
   type ReadingLanguage,
   type ReadingFontFamily,
@@ -121,13 +125,24 @@ import {
 // Section registry
 // ---------------------------------------------------------------------------
 
-function TimePicker24({ value, onChange, ariaLabel }: { value: string, onChange: (v: string) => void, ariaLabel?: string }) {
+function TimePicker24({
+  id,
+  value,
+  onChange,
+  ariaLabel = 'زمان',
+}: {
+  id?: string
+  value: string
+  onChange: (v: string) => void
+  ariaLabel?: string
+}) {
   const [h = '20', m = '00'] = (value || '20:00').split(':')
   return (
     <div className="flex h-9 w-32 items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring" style={{ direction: 'ltr' }}>
       <div className="flex items-center gap-0.5 tabular-nums">
-        <select 
-          value={h} 
+        <select
+          id={id}
+          value={h}
           onChange={e => onChange(`${e.target.value}:${m}`)}
           className="appearance-none bg-transparent outline-none cursor-pointer hover:text-gold-500 transition-colors"
           aria-label={`${ariaLabel} ساعت`}
@@ -138,8 +153,8 @@ function TimePicker24({ value, onChange, ariaLabel }: { value: string, onChange:
           })}
         </select>
         <span className="text-muted-foreground pb-0.5">:</span>
-        <select 
-          value={m} 
+        <select
+          value={m}
           onChange={e => onChange(`${h}:${e.target.value}`)}
           className="appearance-none bg-transparent outline-none cursor-pointer hover:text-gold-500 transition-colors"
           aria-label={`${ariaLabel} دقیقه`}
@@ -329,7 +344,7 @@ function ReadingSection() {
     } else if (key === 'letterSpacing' && typeof value === 'number') {
       readerStore.setLetterSpacing(value)
     } else if (key === 'fontFamily' && typeof value === 'string') {
-      readerStore.setFontFamily(value as any)
+      readerStore.setFontFamily(value as ReaderStoreFontFamily)
     } else if (key === 'theme' && typeof value === 'string') {
       const themeMap: Record<string, ReaderStoreTheme> = {
         day: 'light',
@@ -948,6 +963,7 @@ function NotificationsSection() {
           {n.dailyReminder && (
             <div className="flex items-center gap-4 rounded-xl border border-border/40 bg-card/40 p-4">
               <TimePicker24
+                id="reminder-time"
                 value={n.reminderTime}
                 onChange={(val) => setN('reminderTime', val)}
                 ariaLabel="زمان یادآوری"
@@ -986,6 +1002,7 @@ function NotificationsSection() {
                 </p>
               </div>
               <TimePicker24
+                id="streak-alerts-time"
                 value={n.streakAlertsTime}
                 onChange={(val) => setN('streakAlertsTime', val)}
                 ariaLabel="زمان هشدار زنجیره"
@@ -1281,7 +1298,7 @@ function DataSection() {
       a.href = url
       a.download = `bookzi-backup-${date}.json`
       a.click()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       toast.success('داده‌ها در فایل JSON ذخیره شد')
     } catch {
       toast.error('خطا در پشتیبان‌گیری')
@@ -1426,7 +1443,7 @@ function DataSection() {
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       toast.success('داده‌های سرور دانلود شد')
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'خروجی داده‌های سرور ناموفق بود'))
@@ -1457,10 +1474,14 @@ function DataSection() {
       setDeleteAccountOpen(false)
       setDeleteConfirm('')
       // Sign out + redirect home. The server session is already invalid
-      // (the user row was deleted), but we still call signOut to clear
-      // the client-side session cookie + redirect cleanly.
+      // (the user row was deleted), but we still clear client caches and call
+      // signOut to clear the client-side session cookie + redirect cleanly.
       setTimeout(() => {
-        signOut({ callbackUrl: '/' })
+        void import('@/lib/client-logout')
+          .then(({ clearPrivateClientCaches }) => clearPrivateClientCaches())
+          .finally(() => {
+            void signOut({ callbackUrl: '/' })
+          })
       }, 600)
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'حذف حساب ناموفق بود'))

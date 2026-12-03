@@ -15,10 +15,10 @@ import {
   Loader2,
   Share2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useReadingStreak, type StreakData } from '@/hooks/reader/use-reading-streak'
-import { getLocalProgress } from '@/hooks/reader/use-local-progress'
+import { getLocalProgress, type ProgressEntry } from '@/hooks/reader/use-local-progress'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { SITE } from '@/lib/site'
 
@@ -40,8 +40,13 @@ async function fetchXP(): Promise<XPStat | null> {
   }
 }
 
-const fa = (n: number | string) =>
-  String(n).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
+function csvEscape(val: unknown): string {
+  const s = String(val ?? '')
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  return s
+}
 
 type ExportFormat = 'png' | 'json' | 'csv'
 
@@ -111,6 +116,11 @@ export function StatsExport() {
   const [exporting, setExporting] = useState<ExportFormat | null>(null)
   const [open, setOpen] = useState(false)
   const [lastFormat, setLastFormat] = useState<ExportFormat | null>(null)
+  const [progress, setProgress] = useState<Record<string, ProgressEntry>>({})
+
+  useEffect(() => {
+    setProgress(getLocalProgress())
+  }, [open])
 
   function drawRoundedRect(
     ctx: CanvasRenderingContext2D,
@@ -195,7 +205,7 @@ export function StatsExport() {
       ctx.fillText('LVL', badgeX, badgeY - 6)
       ctx.fillStyle = '#ffffff'
       ctx.font = 'bold 22px sans-serif'
-      ctx.fillText(fa(xp.level), badgeX, badgeY + 16)
+      ctx.fillText(toPersianDigits(xp.level), badgeX, badgeY + 16)
 
       ctx.textAlign = 'left'
       ctx.fillStyle = '#523d2c'
@@ -206,8 +216,8 @@ export function StatsExport() {
       const remaining = Math.max(0, xp.xpForNextLevel - xp.totalXP)
       const progressLabel =
         xp.progressPercentage >= 100
-          ? `${fa(xp.totalXP)} XP — حداکثر سطح`
-          : `${fa(xp.totalXP)} XP — ${fa(remaining)} XP تا سطح بعد`
+          ? `${toPersianDigits(xp.totalXP)} XP — حداکثر سطح`
+          : `${toPersianDigits(xp.totalXP)} XP — ${toPersianDigits(remaining)} XP تا سطح بعد`
       ctx.fillText(progressLabel, 130, badgeY + 18)
 
       const barX = 480
@@ -227,7 +237,7 @@ export function StatsExport() {
       ctx.fillStyle = '#8a6847'
       ctx.font = '11px sans-serif'
       ctx.textAlign = 'right'
-      ctx.fillText(`${fa(xp.progressPercentage)}٪`, barX + barW, barY + 26)
+      ctx.fillText(`${toPersianDigits(xp.progressPercentage)}٪`, barX + barW, barY + 26)
     } else {
       ctx.fillStyle = '#8a6847'
       ctx.font = 'bold 16px sans-serif'
@@ -236,22 +246,22 @@ export function StatsExport() {
     }
 
     // compute stats
-    const progress = getLocalProgress()
-    const booksStarted = Object.keys(progress).length
-    const booksCompleted = Object.values(progress).filter((p) => p.percent >= 100).length
-    const totalPages = Object.values(progress).reduce(
+    const localProgress = getLocalProgress()
+    const booksStarted = Object.keys(localProgress).length
+    const booksCompleted = Object.values(localProgress).filter((p) => p.percent >= 100).length
+    const totalPages = Object.values(localProgress).reduce(
       (s, p) => s + Math.round((p.percent / 100) * p.totalPages),
       0,
     )
     const minutes = Math.floor(data.todaySeconds / 60)
 
     const stats = [
-      { label: 'کتاب شروع‌شده', value: fa(booksStarted) },
-      { label: 'کتاب تمام‌شده', value: fa(booksCompleted) },
-      { label: 'صفحات خوانده‌شده', value: fa(totalPages) },
-      { label: 'روز فعال', value: fa(data.totalReadingDays) },
-      { label: 'بهترین رکورد', value: fa(data.longestStreak) + ' روز' },
-      { label: 'دقیقه امروز', value: fa(minutes) },
+      { label: 'کتاب شروع‌شده', value: toPersianDigits(booksStarted) },
+      { label: 'کتاب تمام‌شده', value: toPersianDigits(booksCompleted) },
+      { label: 'صفحات خوانده‌شده', value: toPersianDigits(totalPages) },
+      { label: 'روز فعال', value: toPersianDigits(data.totalReadingDays) },
+      { label: 'بهترین رکورد', value: `${toPersianDigits(data.longestStreak)} روز` },
+      { label: 'دقیقه امروز', value: toPersianDigits(minutes) },
     ]
     const cardW = 220
     const cardH = 84
@@ -293,7 +303,7 @@ export function StatsExport() {
     a.href = url
     a.download = filename
     a.click()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   async function downloadPng() {
@@ -334,7 +344,8 @@ export function StatsExport() {
       } else {
         await downloadPng()
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
       toast.error('اشتراک‌گذاری ناموفق بود')
     } finally {
       setExporting(null)
@@ -348,7 +359,7 @@ export function StatsExport() {
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: 'application/json',
       })
-      downloadBlob(blob, `ketab-yar-stats-${Date.now()}.json`)
+      downloadBlob(blob, `bookzi-stats-${Date.now()}.json`)
       toast.success('فایل JSON دانلود شد')
       setLastFormat('json')
       setOpen(false)
@@ -365,30 +376,30 @@ export function StatsExport() {
       const payload = await collectPayload(data)
       const rows: string[] = [
         'field,value',
-        `exportedAt,${payload.exportedAt}`,
-        `level,${payload.level ?? ''}`,
-        `levelTitle,${payload.levelTitle ?? ''}`,
-        `totalXP,${payload.totalXP ?? ''}`,
-        `progressPercentage,${payload.progressPercentage ?? ''}`,
-        `booksStarted,${payload.booksStarted}`,
-        `booksCompleted,${payload.booksCompleted}`,
-        `totalPagesRead,${payload.totalPagesRead}`,
-        `totalReadingDays,${payload.totalReadingDays}`,
-        `longestStreak,${payload.longestStreak}`,
-        `currentStreak,${payload.currentStreak}`,
-        `todayMinutes,${payload.todayMinutes}`,
+        `exportedAt,${csvEscape(payload.exportedAt)}`,
+        `level,${csvEscape(payload.level ?? '')}`,
+        `levelTitle,${csvEscape(payload.levelTitle ?? '')}`,
+        `totalXP,${csvEscape(payload.totalXP ?? '')}`,
+        `progressPercentage,${csvEscape(payload.progressPercentage ?? '')}`,
+        `booksStarted,${csvEscape(payload.booksStarted)}`,
+        `booksCompleted,${csvEscape(payload.booksCompleted)}`,
+        `totalPagesRead,${csvEscape(payload.totalPagesRead)}`,
+        `totalReadingDays,${csvEscape(payload.totalReadingDays)}`,
+        `longestStreak,${csvEscape(payload.longestStreak)}`,
+        `currentStreak,${csvEscape(payload.currentStreak)}`,
+        `todayMinutes,${csvEscape(payload.todayMinutes)}`,
         '',
         'slug,currentPage,totalPages,percent,lastReadAt',
         ...payload.books.map(
           (b) =>
-            `${b.slug},${b.currentPage},${b.totalPages},${b.percent},${b.lastReadAt ?? ''}`,
+            `${csvEscape(b.slug)},${csvEscape(b.currentPage)},${csvEscape(b.totalPages)},${csvEscape(b.percent)},${csvEscape(b.lastReadAt ?? '')}`,
         ),
       ]
       // Prepend BOM so Excel reads UTF-8 (Persian text) correctly.
       const blob = new Blob(['\uFEFF' + rows.join('\n')], {
         type: 'text/csv;charset=utf-8',
       })
-      downloadBlob(blob, `ketab-yar-stats-${Date.now()}.csv`)
+      downloadBlob(blob, `bookzi-stats-${Date.now()}.csv`)
       toast.success('فایل CSV دانلود شد')
       setLastFormat('csv')
       setOpen(false)
@@ -400,7 +411,6 @@ export function StatsExport() {
   }
 
   // Build a small live preview of the data that will be exported.
-  const progress = typeof window !== 'undefined' ? getLocalProgress() : {}
   const previewStats = [
     { label: 'سطح', value: '—' },
     { label: 'کتاب شروع‌شده', value: toPersianDigits(Object.keys(progress).length) },

@@ -2,10 +2,11 @@
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Ear, Volume2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
+import { toPersianDigits } from '@/lib/typography';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { useVocabGame } from '@/hooks/reader/use-vocab-game';
 import { GameEmpty, GameLoading } from '@/components/vocabulary/game-states';
@@ -32,17 +33,29 @@ function buildQuestions(words: VocabWord[]): Question[] {
 }
 
 export function ListenGameClient() {
-  const [speechOk, setSpeechOk] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const timersRef = useRef<number[]>([]);
+  const mountedRef = useRef(true);
+  const reduceMotion = useReducedMotion();
   const tts = useTTSOrStandalone();
 
+  function clearPendingTimers() {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setSpeechOk(true);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPendingTimers();
+    };
   }, []);
 
   function speak(text: string) {
-    if (!text) return;
+    if (!text || !mountedRef.current) return;
     void tts.speak(text, 'en');
   }
 
@@ -62,12 +75,18 @@ export function ListenGameClient() {
     gameMode: 'listen',
     onStart: (q) => {
       // Let the UI settle on the first transition, then play + focus.
-      setTimeout(() => speak(q.word.word), 350);
-      setTimeout(() => inputRef.current?.focus(), 400);
+      clearPendingTimers();
+      timersRef.current.push(
+        window.setTimeout(() => speak(q.word.word), 350),
+        window.setTimeout(() => inputRef.current?.focus(), 400),
+      );
     },
     onAdvance: (q) => {
-      setTimeout(() => speak(q.word.word), 250);
-      setTimeout(() => inputRef.current?.focus(), 300);
+      clearPendingTimers();
+      timersRef.current.push(
+        window.setTimeout(() => speak(q.word.word), 250),
+        window.setTimeout(() => inputRef.current?.focus(), 300),
+      );
     },
   });
 
@@ -92,21 +111,24 @@ export function ListenGameClient() {
     return (
       <GameResult
         title="بازی تمام شد!"
-        subtitle={`${game.questions.length} سوال پاسخ داده شد`}
+        subtitle={`${toPersianDigits(game.questions.length)} سوال پاسخ داده شد`}
         stats={[
-          { label: 'امتیاز', value: `${game.score}/${game.questions.length}` },
-          { label: 'دقت', value: `${accuracy}٪` },
-          { label: 'XP', value: `+${game.totalXP}`, highlight: 'gold' },
+          {
+            label: 'امتیاز',
+            value: `${toPersianDigits(game.score)}/${toPersianDigits(game.questions.length)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(accuracy)}٪` },
+          { label: 'XP', value: `+${toPersianDigits(game.totalXP)}`, highlight: 'gold' },
           {
             label: 'یاد گرفته',
-            value: String(game.learnedCount),
+            value: toPersianDigits(game.learnedCount),
             highlight: 'emerald',
           },
         ]}
         bestMultiplier={game.bestMultiplier}
         learnedContent={
           game.learnedCount > 0 ? (
-            <>{game.learnedCount} واژه به سطح «یاد گرفته شد» رسید!</>
+            <>{toPersianDigits(game.learnedCount)} واژه به سطح «یاد گرفته شد» رسید!</>
           ) : undefined
         }
         onPlayAgain={game.startGame}
@@ -122,10 +144,10 @@ export function ListenGameClient() {
         title="بازی شنیداری"
         description="کلمه را گوش کن، املای درست را تایپ کن — هر پاسخ درست XP می‌آورد!"
         stats={[
-          { value: String(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
+          { value: toPersianDigits(QUESTIONS_PER_GAME), label: 'سوال', color: 'gold' },
           { value: '۳', label: 'جان', color: 'red' },
           {
-            value: `+${XP_PER_CORRECT}`,
+            value: `+${toPersianDigits(XP_PER_CORRECT)}`,
             label: 'XP هر درست',
             color: 'emerald',
           },
@@ -135,13 +157,6 @@ export function ListenGameClient() {
         soundEnabled={game.sound.enabled}
         onToggleSound={game.sound.toggle}
         onStart={game.startGame}
-        warning={
-          !speechOk ? (
-            <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-              ⚠️ مرورگر شما از تلفظ پشتیبانی نمی‌کند. برای تجربه بهتر از Chrome یا Edge استفاده کنید.
-            </p>
-          ) : undefined
-        }
       />
     );
   }
@@ -168,10 +183,10 @@ export function ListenGameClient() {
       <AnimatePresence mode="wait">
         <motion.div
           key={game.qIndex}
-          initial={{ opacity: 0, y: 16 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -16 }}
-          transition={{ duration: 0.25 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -16 }}
+          transition={{ duration: reduceMotion ? 0 : 0.25 }}
         >
           {/* Audio prompt */}
           <div className="mb-6 rounded-2xl border-2 border-border/60 bg-card p-8 text-center shadow-sm">
@@ -179,6 +194,7 @@ export function ListenGameClient() {
               این کلمه را گوش کن و تایپش کن
             </p>
             <button
+              type="button"
               onClick={() => speak(q.word.word)}
               className="mx-auto mt-4 flex h-16 w-16 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400"
               aria-label="پخش دوباره"
@@ -216,7 +232,7 @@ export function ListenGameClient() {
           {/* Feedback / reveal */}
           {showAnswer && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className={cn(
                 'mt-4 rounded-xl p-4 text-center',
@@ -227,9 +243,11 @@ export function ListenGameClient() {
             >
               <p className="font-bold">
                 {game.feedback === 'correct'
-                  ? `✓ آفرین! +${Math.round(
-                      (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier,
-                    )} XP${game.multiplier > 1 ? ` (×${game.multiplier})` : ''}`
+                  ? `✓ آفرین! +${toPersianDigits(
+                      Math.round(
+                        (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier,
+                      ),
+                    )} XP${game.multiplier > 1 ? ` (×${toPersianDigits(game.multiplier)})` : ''}`
                   : '✗ نادرست'}
               </p>
               {game.feedback === 'wrong' && (

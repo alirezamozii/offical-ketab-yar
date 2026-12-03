@@ -3,9 +3,24 @@ import { withSentryConfig } from '@sentry/nextjs';
 import { sentryBuildOptions } from './sentry.config';
 import { withPayload } from '@payloadcms/next/withPayload';
 
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://avatars.githubusercontent.com",
+  "font-src 'self' data:",
+  "media-src 'self' blob: data:",
+  "connect-src 'self' https://*.ingest.sentry.io https://*.sentry.io https://accounts.google.com",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self' https://accounts.google.com",
+  "object-src 'none'",
+].join('; ');
+
 const securityHeaders = [
+  { key: 'Content-Security-Policy', value: contentSecurityPolicy },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
@@ -33,9 +48,6 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     '*': ['node:*', 'node:inspector', 'node:crypto'],
   },
-  outputFileTracingIncludes: {
-    '/**': ['./db/**/*'],
-  },
   serverExternalPackages: [
     'node:inspector',
     'node:crypto',
@@ -61,7 +73,7 @@ const nextConfig: NextConfig = {
     ],
   },
 
-  allowedDevOrigins: ['*.space-z.ai', '*.preview.z.ai', 'localhost', '127.0.0.1'],
+  allowedDevOrigins: ['localhost', '127.0.0.1'],
 
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false,
@@ -75,19 +87,15 @@ const nextConfig: NextConfig = {
     optimizePackageImports: [
       'framer-motion',
       'lucide-react',
-      'date-fns',
       'date-fns-jalali',
       'recharts',
       'sonner',
-      'next-themes',
       '@radix-ui/react-avatar',
       '@radix-ui/react-dropdown-menu',
       '@radix-ui/react-dialog',
       '@radix-ui/react-popover',
       '@radix-ui/react-select',
-      '@radix-ui/react-accordion',
       '@radix-ui/react-tabs',
-      '@radix-ui/react-tooltip',
       '@radix-ui/react-scroll-area',
       '@radix-ui/react-slider',
       '@radix-ui/react-switch',
@@ -95,23 +103,25 @@ const nextConfig: NextConfig = {
       '@radix-ui/react-toggle',
       '@radix-ui/react-toggle-group',
       '@radix-ui/react-checkbox',
-      '@radix-ui/react-collapsible',
-      'embla-carousel-react',
       '@tanstack/react-query',
     ],
   },
 
   async headers() {
     return [
-      {
-        source: '/_next/static/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      },
+      ...(process.env.NODE_ENV === 'production'
+        ? [
+            {
+              source: '/_next/static/:path*',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'public, max-age=31536000, immutable',
+                },
+              ],
+            },
+          ]
+        : []),
       {
         source: '/:path*',
         headers: securityHeaders,

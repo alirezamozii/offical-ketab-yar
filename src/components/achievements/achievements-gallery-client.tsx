@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion'
 import {
   Award,
@@ -124,6 +124,7 @@ function CircularProgressRing({
   strokeWidth?: number
 }) {
   const reduceMotion = useReducedMotion()
+  const ringGradientId = useId()
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
   const safePct = Math.max(0, Math.min(100, percent))
@@ -139,7 +140,7 @@ function CircularProgressRing({
       className="shrink-0"
     >
       <defs>
-        <linearGradient id="ring-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={ringGradientId} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="hsl(43 74% 67%)" />
           <stop offset="50%" stopColor="hsl(35 70% 55%)" />
           <stop offset="100%" stopColor="hsl(28 60% 42%)" />
@@ -160,7 +161,7 @@ function CircularProgressRing({
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="url(#ring-gold)"
+        stroke={`url(#${ringGradientId})`}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}
@@ -443,6 +444,7 @@ interface ConfettiPiece {
   delay: number
   size: number
   duration: number
+  distance: number
 }
 
 function generateConfetti(count: number): ConfettiPiece[] {
@@ -455,6 +457,7 @@ function generateConfetti(count: number): ConfettiPiece[] {
     delay: Math.random() * 0.3,
     size: 6 + Math.random() * 10,
     duration: 1.6 + Math.random() * 1.4,
+    distance: 35 + Math.random() * 20,
   }))
 }
 
@@ -475,9 +478,8 @@ function LegendaryConfetti({ active }: { active: boolean }) {
       {pieces.map((p) => {
         const angle = (p.id % 24) * 15
         const rad = (angle * Math.PI) / 180
-        const distance = 35 + Math.random() * 20
-        const targetX = p.x + Math.cos(rad) * distance
-        const targetY = p.y + Math.sin(rad) * distance
+        const targetX = p.x + Math.cos(rad) * p.distance
+        const targetY = p.y + Math.sin(rad) * p.distance
         return (
           <motion.div
             key={p.id}

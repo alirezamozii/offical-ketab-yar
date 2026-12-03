@@ -51,4 +51,18 @@ describe('extractSnippetAndSegments', () => {
     const result = extractSnippetAndSegments(text, 'rabbit', 50)
     expect(result.segments[0].match).toBe(false)
   })
+
+  it('preserves exact character boundaries when original text contains Persian/Arabic diacritics', () => {
+    const text = 'این کِتَابٌ بسیار خواندنی است و داستان زیبایی دارد.'
+    const result = extractSnippetAndSegments(text, 'کتاب', 60)
+    const matched = result.segments.find((s) => s.match)
+    expect(matched?.text).toBe('کِتَابٌ')
+  })
+
+  it('matches ZWNJ words against spaced query without offset drift', () => {
+    const text = 'داستان کتاب\u200Cیار برای زبان‌آموزان عالی است.'
+    const result = extractSnippetAndSegments(text, 'کتاب یار', 60)
+    const matched = result.segments.find((s) => s.match)
+    expect(matched?.text).toBe('کتاب\u200Cیار')
+  })
 })

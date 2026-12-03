@@ -50,14 +50,17 @@ function saveDismissed(set: Set<string>) {
   } catch {}
 }
 
-function readingTimeEstimate(pages: number): string {
+function readingTimeEstimate(
+  pages: number,
+  toPersianDigits: (n: number | string) => string,
+): string {
   // ~1.5 min/page for an EN-learner with bilingual support.
   const mins = Math.max(1, Math.round(pages * 1.5))
   const h = Math.floor(mins / 60)
   const m = mins % 60
-  if (h === 0) return `${m} دقیقه`
-  if (m === 0) return `${h} ساعت`
-  return `${h} ساعت و ${m} دقیقه`
+  if (h === 0) return `${toPersianDigits(m)} دقیقه`
+  if (m === 0) return `${toPersianDigits(h)} ساعت`
+  return `${toPersianDigits(h)} ساعت و ${toPersianDigits(m)} دقیقه`
 }
 
 function reasonText(rec: RecResponse, book: BookListItem): string {
@@ -80,11 +83,19 @@ export function RecommendationsWidget() {
   const { toPersianDigits } = usePersianLocale()
 
   useEffect(() => {
+    let alive = true
     fetch('/api/recommendations?limit=6')
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setData(d))
+      .then((d) => {
+        if (alive) setData(d)
+      })
       .catch(() => {})
-      .finally(() => setLoading(false))
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [])
 
   const visibleBooks = useMemo(() => {
@@ -198,7 +209,7 @@ export function RecommendationsWidget() {
                       className="gap-1 px-1.5 py-0 text-[10px]"
                     >
                       <Clock className="h-2.5 w-2.5" />
-                      {readingTimeEstimate(b.pageCount)}
+                      {readingTimeEstimate(b.pageCount, toPersianDigits)}
                     </Badge>
                   </div>
 

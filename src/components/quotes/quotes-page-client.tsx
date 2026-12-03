@@ -15,6 +15,7 @@
  */
 
 import * as React from 'react'
+import { useReducedMotion } from 'framer-motion'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
@@ -190,7 +191,7 @@ export function QuotesPageClient({
   initialQuoteOfTheDay,
 }: QuotesPageClientProps) {
   const { toPersianDigits } = usePersianLocale()
-  const prefersReduced = false
+  const prefersReduced = useReducedMotion()
   const searchParams = useSearchParams()
   const tabParam = searchParams.get('tab')
 
@@ -255,11 +256,11 @@ export function QuotesPageClient({
   )
 
   const handleVote = React.useCallback(
-    (quoteId: string, type: 'like' | 'dislike') => {
+    (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => {
       setReactions((prev) => {
         const current = prev[quoteId] || {
-          likes: Math.floor(Math.random() * 24) + 12,
-          dislikes: Math.floor(Math.random() * 3),
+          likes: defaults?.likes ?? 12,
+          dislikes: defaults?.dislikes ?? 0,
         }
         let nextLikes = current.likes
         let nextDislikes = current.dislikes
@@ -465,7 +466,7 @@ export function QuotesPageClient({
           isSaved={savedQuoteSet.has(heroQuote.id)}
           onToggleSave={() => toggleSave(heroQuote.id)}
           reaction={reactions[heroQuote.id]}
-          onVote={(type) => handleVote(heroQuote.id, type)}
+          onVote={(type) => handleVote(heroQuote.id, type, { likes: 28, dislikes: 1 })}
           toPersianDigits={toPersianDigits}
           prefersReduced={!!prefersReduced}
           heroIdx={heroIdx}
@@ -796,7 +797,7 @@ function QuoteOfTheDayHero({
                     {quote.bookTitle}
                   </div>
                   <div className="text-xs text-muted-foreground" dir="ltr">
-                    {quote.bookAuthor} · صفحه {toPersianDigits(quote.pageNumber)}
+                    {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
                   </div>
                 </div>
               </Link>
@@ -806,7 +807,7 @@ function QuoteOfTheDayHero({
                   {quote.bookTitle}
                 </div>
                 <div className="text-xs text-muted-foreground" dir="ltr">
-                  {quote.bookAuthor} · صفحه {toPersianDigits(quote.pageNumber)}
+                  {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
                 </div>
               </div>
             )}
@@ -1141,7 +1142,7 @@ interface QuoteMasonryProps {
   bookLookup: Record<string, BookListItem>
   savedSet: Set<string>
   reactions: Record<string, ReactionData>
-  onVote: (quoteId: string, type: 'like' | 'dislike') => void
+  onVote: (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => void
   onOpenStudio: (quote: CuratedQuote, book?: BookListItem) => void
   onShare: (q: CuratedQuote) => void
   onToggleSave: (id: string) => void
@@ -1172,7 +1173,7 @@ function QuoteMasonry({
           book={bookLookup[q.bookSlug]}
           isSaved={savedSet.has(q.id)}
           reaction={reactions[q.id]}
-          onVote={(t) => onVote(q.id, t)}
+          onVote={(t) => onVote(q.id, t, { likes: 12 + (i % 15), dislikes: 0 })}
           onOpenStudio={() => onOpenStudio(q, bookLookup[q.bookSlug])}
           onShare={() => onShare(q)}
           onToggleSave={() => onToggleSave(q.id)}
@@ -1305,7 +1306,7 @@ function QuoteCard({
               {quote.bookTitle}
             </Link>
             <span className="truncate text-[11px] text-muted-foreground" dir="ltr">
-              {quote.bookAuthor} · صفحه {toPersianDigits(quote.pageNumber)}
+              {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
             </span>
           </div>
           <Badge
@@ -1768,7 +1769,7 @@ function PersonalQuoteCard({
               {book?.title || highlight.bookSlug}
             </Link>
             <span className="truncate text-[11px] text-muted-foreground" dir="ltr">
-              {book?.author || ''} · صفحه {toPersianDigits(highlight.page + 1)}
+              {book?.author || ''} · <span dir="rtl">صفحه {toPersianDigits(highlight.page + 1)}</span>
             </span>
           </div>
           <Badge

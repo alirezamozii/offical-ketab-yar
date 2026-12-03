@@ -6,7 +6,7 @@ import { AuthProvider } from '@/components/providers/auth-provider'
 
 export const metadata: Metadata = {
   alternates: { canonical: `${SITE.url}/settings` },
-  title: 'تنظیمات | بوکزی',
+  title: 'تنظیمات',
   description:
     'تنظیمات برنامه بوکزی: ظاهر، مطالعه، اعلان‌ها، دسترسی‌پذیری، حریم خصوصی، زبان و مدیریت داده.',
   robots: {

@@ -12,8 +12,8 @@
 #      POSTGRES_PASSWORD, GOOGLE_CLIENT_*).
 #   2. `docker compose up -d` (the one-shot migrate service applies Prisma migrations)
 #   3. Seed the book catalog (idempotent — skips books that already exist):
-#        docker compose run --rm app sh -c "bun run db:seed:prod"
-#   5. Visit https://{$DOMAIN}.
+#        docker compose run --rm app sh -c "node_modules/.bin/tsx prisma/seed-prod.ts"
+#   4. Visit https://{$DOMAIN}.
 #
 # Backups land in ./backups/ (or the named volume `pg_backups`). Restore:
 #   docker compose exec -T db psql -U "$POSTGRES_USER" "$POSTGRES_DB" < backups/2025-01-01.sql
@@ -101,6 +101,10 @@ services:
       ADMIN_EMAIL_WHITELIST: ${ADMIN_EMAIL_WHITELIST:-}
       # Used by Caddyfile.prod for the auto-HTTPS site block.
       DOMAIN: ${DOMAIN:?DOMAIN is required — e.g. your-domain.tld}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://${DOMAIN}}
+      NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
     expose:
       - "3000"
     volumes:

@@ -59,6 +59,7 @@ export async function GET() {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Disposition': `attachment; filename="ketab-yar-data-export-${Date.now()}.json"`,
+        'Cache-Control': 'private, no-store',
       },
     })
   } catch (err) {

@@ -58,8 +58,9 @@ export function useAchievements() {
   // celebration popup would fire on every visit.
   const [loaded, setLoaded] = useState(false)
 
-  // compute current progress data
-  const progressMap = typeof window !== 'undefined' ? getLocalProgress() : {}
+  // compute current progress data only after client mount (`loaded`) so
+  // SSR HTML and initial client hydration produce identical output.
+  const progressMap = loaded ? getLocalProgress() : {}
   const booksStarted = Object.keys(progressMap).length
   const booksCompleted = Object.values(progressMap).filter(
     (p) => p.percent >= 100,
@@ -68,7 +69,9 @@ export function useAchievements() {
   const longestStreak = streak.longestStreak
   const totalReadingDays = streak.totalReadingDays
 
-  const vocabCount = typeof window !== 'undefined' ? (window as unknown as { __kyVocabCount?: number }).__kyVocabCount || 0 : 0
+  const vocabCount = loaded
+    ? (window as unknown as { __kyVocabCount?: number }).__kyVocabCount || 0
+    : 0
 
   // load seen + games played from localStorage on mount. Also subscribe to
   // cross-tab `storage` events so achievements unlocked in another tab are

@@ -1,10 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Bookzi (بوکزی) — production Caddyfile
 #
-# This is the PRODUCTION Caddyfile. The dev Caddyfile (./Caddyfile, listens
-# on :81, has the XTransformPort SSRF hack for sandbox preview iframes) is
-# untouched — do not overwrite it.
-#
 # What this file does:
 #   • {$DOMAIN} is a Caddy env-var interpolation — set DOMAIN in .env /
 #     docker-compose.yml. Caddy auto-issues a Let's Encrypt cert on first
@@ -13,11 +9,10 @@
 #   • health_uri /api/health/ready → Caddy considers the upstream "down"
 #     if /api/health/ready returns non-200, and returns 502 instead of
 #     forwarding to a broken instance.
-#   • gzip + brotli compression (brotli for modern clients, gzip fallback).
+#   • zstd + gzip compression.
 #   • Static asset caching headers (immutable for _next/static hashed files).
-#   • Security headers as defense-in-depth (Next.js also sets most of these
-#     in next.config.ts — Caddy at the edge is the second layer).
-#   • NO XTransformPort hack — that was sandbox-only.
+#   • Security headers as defense-in-depth (Next.js also sets these in
+#     next.config.ts — Caddy at the edge is the second layer).
 # ─────────────────────────────────────────────────────────────────────────────
 
 {
@@ -42,7 +37,7 @@
 # ── Main site ────────────────────────────────────────────────────────────────
 {$DOMAIN} {
 	encode {
-		# Order matters: brotli first (smaller, modern), gzip fallback.
+		# Order matters: zstd first (smaller, modern), gzip fallback.
 		zstd
 		gzip
 	}
@@ -55,9 +50,9 @@
 		# all subdomains are HTTPS, submit to https://hstspreload.org.
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 
-		# Clickjacking — Next.js sets X-Frame-Options: DENY in next.config.ts
-		# but we mirror it here so cached responses are also protected.
-		X-Frame-Options "DENY"
+		# Clickjacking — matches next.config.ts (SAMEORIGIN allows Payload CMS
+		# Live Preview iframes on the same origin while blocking third-party framing).
+		X-Frame-Options "SAMEORIGIN"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 

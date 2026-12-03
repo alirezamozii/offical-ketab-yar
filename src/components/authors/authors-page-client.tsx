@@ -30,7 +30,7 @@ import type { AuthorBio, AuthorEra } from '@/lib/authors'
 import { AUTHOR_ERAS } from '@/lib/authors'
 import { cn } from '@/lib/utils'
 
-export type AuthorWithBio = AuthorSummary & {
+export type AuthorWithBio = Omit<AuthorSummary, 'bio'> & {
   bio: AuthorBio | null
   photoUrl?: string
   photoBlurhash?: string
@@ -325,7 +325,7 @@ function AuthorCard({ author }: AuthorCardProps) {
   const locale = usePersianLocale()
   const initials = getInitials(author.name)
   const bio = author.bio
-  const photoUrl = (author as any).photoUrl || ''
+  const photoUrl = author.photoUrl || ''
 
   const yearsLabel =
     bio && bio.birthYear > 0
@@ -362,6 +362,7 @@ function AuthorCard({ author }: AuthorCardProps) {
                 src={photoUrl}
                 alt={author.name}
                 fill
+                referrerPolicy="no-referrer"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
                 sizes="64px"
               />

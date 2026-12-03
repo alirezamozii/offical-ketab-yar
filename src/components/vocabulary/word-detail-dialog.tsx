@@ -77,6 +77,13 @@ interface BookInfo {
   author: string;
 }
 
+function formatFaDate(value: string | number | null | undefined): string | null {
+  if (value == null || value === '') return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('fa-IR');
+}
+
 // fallow-ignore-next-line complexity
 export function WordDetailDialog({
   word,
@@ -201,13 +208,26 @@ export function WordDetailDialog({
           definition: editDefinition.trim(),
         }),
       });
-      if (!res.ok) throw new Error('save failed');
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof errBody?.error === 'string' && errBody.error.trim()
+            ? errBody.error
+            : res.status === 429
+              ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
+              : 'خطا در ذخیره تغییرات',
+        );
+      }
       const updated: VocabWord = await res.json();
       toast.success('تغییرات ذخیره شد');
       setEditing(false);
       onSaved?.(updated);
-    } catch {
-      toast.error('خطا در ذخیره تغییرات');
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
+          ? err.message
+          : 'خطا در ذخیره تغییرات',
+      );
     } finally {
       setSaving(false);
     }
@@ -275,6 +295,7 @@ export function WordDetailDialog({
             <div className="flex items-center gap-3">
               <div className="flex flex-col items-center gap-1">
                 <button
+                  type="button"
                   onClick={speakTTS}
                   className={cn(
                     'relative flex h-11 w-11 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400',
@@ -304,6 +325,7 @@ export function WordDetailDialog({
                   )}
                 </button>
                 <button
+                  type="button"
                   onClick={() => speakSlow(0.6)}
                   className="text-[10px] text-muted-foreground hover:text-foreground"
                   aria-label="تلفظ آهسته"
@@ -441,6 +463,7 @@ export function WordDetailDialog({
                   >
                     <span dir="ltr">{s}</span>
                     <button
+                      type="button"
                       onClick={() => removeSynonym(s)}
                       aria-label={`حذف مترادف ${s}`}
                       className="hover:text-red-500"
@@ -490,6 +513,7 @@ export function WordDetailDialog({
                   >
                     <span dir="ltr">{s}</span>
                     <button
+                      type="button"
                       onClick={() => removeAntonym(s)}
                       aria-label={`حذف متضاد ${s}`}
                       className="hover:text-red-500"
@@ -536,6 +560,7 @@ export function WordDetailDialog({
                   return (
                     <button
                       key={lvl}
+                      type="button"
                       onClick={() =>
                         meta.setMeta(word.id, {
                           difficulty: active ? undefined : lvl,
@@ -580,6 +605,7 @@ export function WordDetailDialog({
                     >
                       {c.label}
                       <button
+                        type="button"
                         onClick={() => meta.removeFromCategory(word.id, c.id)}
                         aria-label={`حذف از دسته ${c.label}`}
                         className="hover:text-red-500"
@@ -709,9 +735,10 @@ export function WordDetailDialog({
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
               {boxLabel(box)} —{' '}
-              {status.lastReviewedAt
-                ? `آخرین مرور: ${new Date(status.lastReviewedAt).toLocaleDateString('fa-IR')}`
-                : 'هنوز مرور نشده'}
+              {(() => {
+                const lastReviewedLabel = formatFaDate(status.lastReviewedAt);
+                return lastReviewedLabel ? `آخرین مرور: ${lastReviewedLabel}` : 'هنوز مرور نشده';
+              })()}
             </p>
             {onReset && box > 1 && (
               <Button
@@ -727,10 +754,15 @@ export function WordDetailDialog({
           </div>
 
           {/* Created-at footer */}
-          <p className="flex items-center justify-center gap-1 text-[10px] text-muted-foreground/70">
-            <Sparkles className="h-3 w-3" />
-            ذخیره شده در {new Date(word.createdAt).toLocaleDateString('fa-IR')}
-          </p>
+          {(() => {
+            const createdLabel = formatFaDate(word.createdAt);
+            return createdLabel ? (
+              <p className="flex items-center justify-center gap-1 text-[10px] text-muted-foreground/70">
+                <Sparkles className="h-3 w-3" />
+                ذخیره شده در {createdLabel}
+              </p>
+            ) : null;
+          })()}
         </div>
       </DialogContent>
     </Dialog>

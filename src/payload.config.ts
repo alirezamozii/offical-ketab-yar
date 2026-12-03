@@ -13,15 +13,13 @@
  * ---------------------------------------------------------------
  */
 
+import crypto from 'node:crypto';
 import { buildConfig } from 'payload';
 import { lexicalEditor } from '@payloadcms/richtext-lexical';
 import { postgresAdapter } from '@payloadcms/db-postgres';
-import { sqliteAdapter } from '@payloadcms/db-sqlite';
 import { en } from '@payloadcms/translations/languages/en';
 import { fa } from '@payloadcms/translations/languages/fa';
 import sharp from 'sharp';
-import fs from 'node:fs';
-import path from 'node:path';
 import { booksCollection } from './collections/Books';
 import { authorsCollection } from './collections/Authors';
 import { blogPostsCollection } from './collections/BlogPosts';
@@ -29,61 +27,22 @@ import { quotesCollection } from './collections/Quotes';
 import { mediaCollection } from './collections/Media';
 import { UsersCollection } from './collections/Users';
 
-const defaultPayloadSecret = 'bookzi_production_payload_secret_key_minimum_32_characters_default';
-const payloadSecret =
-  process.env.PAYLOAD_SECRET || process.env.NEXTAUTH_SECRET || defaultPayloadSecret;
-
-function getSqliteUrl(): string {
-  if (process.env.SQLITE_DATABASE_URL) {
-    return process.env.SQLITE_DATABASE_URL;
+function resolvePayloadSecret(): string {
+  const configured = process.env.PAYLOAD_SECRET || process.env.NEXTAUTH_SECRET;
+  if (configured && configured.length >= 16) {
+    return configured;
   }
-
-  const isServerless = Boolean(
-    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL,
-  );
-
-  const tmpDbPath = path.join('/tmp', 'payload.db');
-
-  if (isServerless) {
-    try {
-      const candidates = [
-        path.join(process.cwd(), 'db', 'payload.db'),
-        path.resolve('db/payload.db'),
-        path.join('/var/task', 'db', 'payload.db'),
-        path.join(__dirname, '..', '..', 'db', 'payload.db'),
-      ];
-
-      let foundSource: string | null = null;
-      for (const cand of candidates) {
-        if (fs.existsSync(cand)) {
-          foundSource = cand;
-          break;
-        }
-      }
-
-      if (foundSource) {
-        if (!fs.existsSync(tmpDbPath) || fs.statSync(tmpDbPath).size === 0) {
-          fs.copyFileSync(foundSource, tmpDbPath);
-        }
-      }
-      return `file:${tmpDbPath}`;
-    } catch (e) {
-      console.warn('[payload.config] Serverless /tmp copy fallback warning:', e);
-      return `file:${tmpDbPath}`;
-    }
+  const isBuildPhase = process.env.NEXT_PHASE === 'phase-production-build';
+  if (process.env.NODE_ENV === 'production' && !isBuildPhase) {
+    throw new Error(
+      'PAYLOAD_SECRET (min 16 characters) is required in production. Generate one with `openssl rand -base64 32`.',
+    );
   }
-
-  return 'file:./db/payload.db';
+  // Ephemeral random secret for local development, tests, or static build analysis only
+  return crypto.randomBytes(32).toString('hex');
 }
 
-const shouldUseSqlite =
-  process.env.USE_SQLITE === 'true' ||
-  process.env.DB_OFFLINE === 'true' ||
-  Boolean(process.env.NETLIFY) ||
-  Boolean(process.env.VERCEL) ||
-  !process.env.DATABASE_URL ||
-  process.env.DATABASE_URL.includes('127.0.0.1') ||
-  process.env.DATABASE_URL.includes('localhost');
+const payloadSecret = resolvePayloadSecret();
 
 export default buildConfig({
   sharp,
@@ -98,7 +57,6 @@ export default buildConfig({
       },
       afterNavLinks: ['@/payload/components/QuickPanelNavLinks#QuickPanelNavLinks'],
     },
-    // Persian RTL support will be added via custom components later
     disable: false,
     livePreview: {
       breakpoints: [
@@ -126,21 +84,14 @@ export default buildConfig({
     UsersCollection,
   ],
 
-  // Database — SQLite for serverless/local/offline, Postgres when valid DATABASE_URL is available
-  db: shouldUseSqlite
-    ? sqliteAdapter({
-        client: {
-          url: getSqliteUrl(),
-        },
-        push: true,
-      })
-    : postgresAdapter({
-        pool: {
-          connectionString: process.env.DATABASE_URL,
-        },
-        schemaName: 'payload',
-        push: true,
-      }),
+  // Database — PostgreSQL shared with Prisma, isolated in the `payload` schema
+  db: postgresAdapter({
+    pool: {
+      connectionString: process.env.DATABASE_URL,
+    },
+    schemaName: 'payload',
+    push: process.env.PAYLOAD_DB_PUSH !== 'false',
+  }),
 
   // Rich text editor — Lexical (Payload's default)
   editor: lexicalEditor(),
@@ -150,8 +101,13 @@ export default buildConfig({
 
   onInit: async (payload) => {
     try {
-      const adminEmail = 'alirezakaregar05@gmail.com';
-      const adminPass = 'Kar147852369';
+      const adminEmail = (process.env.OWNER_EMAIL || '').trim();
+      const adminPass = process.env.ADMIN_BOOTSTRAP_PASSWORD || '';
+
+      if (!adminEmail || !adminPass) {
+        return;
+      }
+
       const users = await payload.find({
         collection: 'users',
         where: {
@@ -166,7 +122,7 @@ export default buildConfig({
           data: {
             email: adminEmail,
             password: adminPass,
-            name: 'Alireza',
+            name: process.env.OWNER_NAME || 'Owner',
             role: 'owner',
           },
         });

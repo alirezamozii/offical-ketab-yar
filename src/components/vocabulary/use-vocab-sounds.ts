@@ -51,6 +51,12 @@ export function useVocabSounds(): UseVocabSoundsReturn {
 
   useEffect(() => {
     setEnabledState(loadEnabled())
+    return () => {
+      if (ctxRef.current && ctxRef.current.state !== 'closed') {
+        ctxRef.current.close().catch(() => {})
+      }
+      ctxRef.current = null
+    }
   }, [])
 
   /** Lazily create (or resume) the AudioContext. */

@@ -216,7 +216,7 @@ export const getBooks = cache(async function getBooks(): Promise<BookListItem[]>
           take: 100,
         }),
       [],
-      250,
+      2500,
     );
     if (books.length > 0) return books.map(toListItem);
     return SEED_BOOKS.map(seedToListItem);
@@ -239,7 +239,7 @@ export const getRecentlyAddedBooks = cache(async function getRecentlyAddedBooks(
           take: limit,
         }),
       [],
-      250,
+      2500,
     );
     if (books.length > 0) return books.map(toListItem);
     return SEED_BOOKS.slice(0, limit).map(seedToListItem);
@@ -262,7 +262,7 @@ export const getHighestRatedBooks = cache(async function getHighestRatedBooks(
           take: limit,
         }),
       [],
-      250,
+      2500,
     );
     if (books.length > 0) return books.map(toListItem);
     return [...SEED_BOOKS]
@@ -291,7 +291,7 @@ export const getMostReadBooks = cache(async function getMostReadBooks(
           take: limit,
         }),
       [],
-      250,
+      2500,
     );
     if (books.length > 0) return books.map(toListItem);
     return [...SEED_BOOKS]
@@ -322,7 +322,9 @@ export async function getBookOfTheDay(): Promise<BookListItem | null> {
   return books[idx];
 }
 
-export async function getBookBySlug(slug: string): Promise<BookDetail | null> {
+export const getBookBySlug = cache(async function getBookBySlug(
+  slug: string,
+): Promise<BookDetail | null> {
   try {
     const book = await safeQuery(
       () =>
@@ -335,9 +337,10 @@ export async function getBookBySlug(slug: string): Promise<BookDetail | null> {
           },
         }),
       null,
-      250,
+      4000,
     );
     if (book) {
+      if (!book.isPublished) return null;
       const base = toListItem(book);
       return {
         ...base,
@@ -390,9 +393,9 @@ export async function getBookBySlug(slug: string): Promise<BookDetail | null> {
     ],
     reviews: seedReviews,
   };
-}
+});
 
-export async function getReaderBook(
+export const getReaderBook = cache(async function getReaderBook(
   slug: string,
   from?: number,
   to?: number,
@@ -415,9 +418,10 @@ export async function getReaderBook(
           },
         }),
       null,
-      250,
+      4000,
     );
     if (book) {
+      if (!book.isPublished) return null;
       return {
         slug: book.slug,
         title: book.title,
@@ -491,7 +495,7 @@ export async function getReaderBook(
       ],
     })),
   };
-}
+});
 
 export async function getRelatedBooks(
   slug: string,
@@ -537,7 +541,7 @@ export async function incrementViewCount(slug: string): Promise<void> {
           data: { viewCount: { increment: 1 } },
         }),
       null,
-      250,
+      2500,
     );
   } catch {
     // silent
@@ -553,7 +557,7 @@ export async function getBookById(id: string): Promise<BookListItem | null> {
           select: bookSelect,
         }),
       null,
-      250,
+      2500,
     );
     if (!book) return null;
     return toListItem(book);
@@ -580,7 +584,7 @@ export async function getBooksByGenre(
           take: 200,
         }),
       [],
-      250,
+      3000,
     );
 
     if (allBooks.length > 0) {
@@ -628,7 +632,7 @@ export const getCatalogStats = cache(async function getCatalogStats(): Promise<C
           _sum: { pageCount: true, viewCount: true },
         }),
       null,
-      250,
+      2500,
     );
     if (aggregate && aggregate._count.id && aggregate._count.id > 0) {
       const booksCount = aggregate._count.id;
@@ -649,7 +653,7 @@ export const getCatalogStats = cache(async function getCatalogStats(): Promise<C
 
 export async function getBooksCount(): Promise<number> {
   try {
-    const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 250);
+    const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 2500);
     if (count > 0) return count;
   } catch {
     // fallback
@@ -685,7 +689,7 @@ export async function searchBooks(
           take: 100,
         }),
       [],
-      250,
+      3500,
     );
 
     if (books.length > 0) {
@@ -741,7 +745,7 @@ export async function searchBooks(
 
 export async function getRandomBook(): Promise<BookListItem | null> {
   try {
-    const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 250);
+    const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 2500);
     if (count > 0) {
       const skip = Math.floor(Math.random() * count);
       const books = await safeQuery(
@@ -753,7 +757,7 @@ export async function getRandomBook(): Promise<BookListItem | null> {
             take: 1,
           }),
         [],
-        250,
+        2500,
       );
       if (books.length > 0) return toListItem(books[0]);
     }
@@ -764,7 +768,7 @@ export async function getRandomBook(): Promise<BookListItem | null> {
   return random ? seedToListItem(random) : null;
 }
 
-export async function getAuthors(): Promise<AuthorSummary[]> {
+export const getAuthors = cache(async function getAuthors(): Promise<AuthorSummary[]> {
   try {
     const authors = await safeQuery(
       () =>
@@ -781,7 +785,7 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
           },
         }),
       [],
-      250,
+      4000,
     );
 
     if (authors.length > 0) {
@@ -863,4 +867,4 @@ export async function getAuthors(): Promise<AuthorSummary[]> {
       yearsActive,
     };
   });
-}
+});

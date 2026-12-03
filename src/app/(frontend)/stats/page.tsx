@@ -3,7 +3,7 @@ import { StatsPageLoader } from '@/components/stats/stats-page-loader'
 import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = {
-  title: 'آمار مطالعه | بوکزی',
+  title: 'آمار مطالعه',
   description:
     'مرور سال شما در کتاب‌ها: صفحات خوانده‌شده، استمرار، ژانرهای محبوب، الگوی زمانی، رشد واژگان و دستاوردها — به سبک Spotify Wrapped.',
   alternates: { canonical: `${SITE.url}/stats` },

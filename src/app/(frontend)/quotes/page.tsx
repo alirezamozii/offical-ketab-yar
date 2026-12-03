@@ -9,7 +9,7 @@ import { QuotesPageClient } from '@/components/quotes/quotes-page-client'
 export const revalidate = 0 // always fresh — new CMS content must appear on the next click
 
 export const metadata: Metadata = {
-  title: 'کوت‌ها | بوکزی',
+  title: 'کوت‌ها',
   description:
     'گالری کوت‌های برگزیده از کتاب‌ها و هایلایت‌های شما در بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. کوت روز، طراحی استوری کارت، اشتراک‌گذاری و ذخیره‌سازی.',
   keywords: [

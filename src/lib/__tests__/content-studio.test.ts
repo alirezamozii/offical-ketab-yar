@@ -8,6 +8,11 @@ import {
   QUOTES_PROMPT,
   ALL_AI_PROMPTS,
 } from '@/payload/prompts/ai-prompts'
+import {
+  normalizeTextList,
+  parseAuthorNameAndInput,
+  buildBookData,
+} from '@/payload/components/action-helpers'
 
 describe('AI Prompts & Schemas Validation Suite', () => {
   it('should have all 7 core prompt definitions configured', () => {
@@ -64,4 +69,35 @@ describe('AI Prompts & Schemas Validation Suite', () => {
     expect(BLOG_POST_PROMPT.systemPrompt).toContain('Markdown')
     expect(QUOTES_PROMPT.systemPrompt).toContain('نقل‌قول')
   })
+
+  it('normalizes text lists, parses author inputs, and builds book data accurately', () => {
+    expect(normalizeTextList([' Classic ', '', 'Drama'])).toEqual(['Classic', 'Drama'])
+    expect(normalizeTextList('Fantasy, Adventure , ')).toEqual(['Fantasy', 'Adventure'])
+    expect(normalizeTextList([])).toBeUndefined()
+    expect(normalizeTextList(null)).toBeUndefined()
+
+    expect(parseAuthorNameAndInput({ author: ' George Orwell ' })).toEqual({
+      authorName: 'George Orwell',
+      authorInput: null,
+    })
+    expect(parseAuthorNameAndInput({ author: { name: 'Jane Austen', nationalityFa: 'انگلیسی' } })).toEqual({
+      authorName: 'Jane Austen',
+      authorInput: { name: 'Jane Austen', nationalityFa: 'انگلیسی' },
+    })
+    expect(() => parseAuthorNameAndInput({ author: '' })).toThrow()
+
+    const built = buildBookData(
+      { title: '1984', genres: ['Dystopian'], isPublished: false, isPremium: true },
+      '1984',
+      42,
+      [{ pageNumber: 1, english: 'It was a bright cold day.', farsi: 'روز سردی بود.' }],
+      [{ title: 'Part 1', startPage: 1 }],
+    )
+    expect(built.slug).toBe('1984')
+    expect(built.author).toBe(42)
+    expect(built.pageCount).toBe(1)
+    expect(built.isPublished).toBe(false)
+    expect(built.isPremium).toBe(true)
+  })
 })
+

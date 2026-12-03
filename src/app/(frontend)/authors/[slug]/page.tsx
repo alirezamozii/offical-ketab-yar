@@ -1,4 +1,3 @@
-import Script from 'next/script'
 import { Button } from '@/components/ui/button'
 import { safeJsonLd } from '@/lib/json-ld'
 import {
@@ -67,7 +66,7 @@ export async function generateMetadata({
   const canonical = `${SITE.url}/authors/${summary.slug}`
   const title = bio?.nameFa
     ? `${bio.nameFa} (${summary.name}) — زندگی‌نامه و کتاب‌ها`
-    : `${summary.name} — کتاب‌ها در بوکزی`
+    : `${summary.name} — زندگی‌نامه و کتاب‌ها`
   const description = bio?.bioFa
     ? `${bio.bioFa} ${summary.bookCount} کتاب از ${summary.name} در زیست‌بومِ کتاب‌های دوزبانه بوکزی.`
     : `${summary.name} — ${summary.bookCount} کتاب در زیست‌بومِ کتاب‌های دوزبانه بوکزی.`
@@ -218,17 +217,17 @@ export default async function AuthorDetailPage({ params }: PageProps) {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <Script
+      <script
         id="author-person-ld"
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(personLd) }}
       />
-      <Script
+      <script
         id="author-itemlist-ld"
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(itemListLd) }}
       />
-      <Script
+      <script
         id="author-breadcrumb-ld"
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }}

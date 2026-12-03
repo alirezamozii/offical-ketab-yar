@@ -176,6 +176,7 @@ export function SignupPrompt() {
 
         {/* Close button */}
         <button
+          type="button"
           onClick={handleLater}
           className="absolute top-4 left-4 flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5 text-gold-700 dark:text-gold-300"
           aria-label="بستن"
@@ -228,7 +229,7 @@ export function SignupPrompt() {
           <div className="space-y-2 pt-2">
             <Button
               onClick={handleSignup}
-              className="h-12 w-full gap-3 border-2 text-base font-medium bg-white hover:bg-stone-50 border-gold-300 text-gold-950 dark:text-gold-100"
+              className="h-12 w-full gap-3 border-2 text-base font-medium bg-white hover:bg-stone-50 border-gold-300 text-gold-950 dark:bg-stone-900 dark:hover:bg-stone-800 dark:border-gold-500/40 dark:text-gold-100"
               variant="outline"
             >
               <GoogleIcon className="h-5 w-5" />

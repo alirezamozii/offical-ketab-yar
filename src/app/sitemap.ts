@@ -29,8 +29,6 @@ export const dynamic = 'force-dynamic'
 
 const SITE_URL = SITE.url
 
-export const revalidate = 3600 // 1 hour ISR
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date()
 
@@ -98,10 +96,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ]
 
-  // Dynamic book detail pages.
+  // Dynamic book detail pages — only published books.
   let books: { slug: string; createdAt: Date }[] = []
   try {
     books = await db.book.findMany({
+      where: { isPublished: true },
       select: { slug: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     })

@@ -46,12 +46,7 @@ export function isDbOffline(): boolean {
   if (
     process.env.DB_OFFLINE === 'true' ||
     process.env.DB_OFFLINE === '1' ||
-    process.env.USE_SQLITE === 'true' ||
-    Boolean(process.env.NETLIFY) ||
-    Boolean(process.env.VERCEL) ||
-    !process.env.DATABASE_URL ||
-    process.env.DATABASE_URL.includes('127.0.0.1') ||
-    process.env.DATABASE_URL.includes('localhost')
+    !process.env.DATABASE_URL
   ) {
     return true;
   }

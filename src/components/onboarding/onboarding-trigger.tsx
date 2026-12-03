@@ -50,5 +50,5 @@ export function OnboardingTrigger() {
   }, [isEligibleRoute])
 
   if (!isEligibleRoute || shouldRender !== true) return null
-  return <OnboardingFlow />
+  return <OnboardingFlow onClose={() => setShouldRender(false)} />
 }

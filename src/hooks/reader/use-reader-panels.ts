@@ -20,7 +20,7 @@
  * `closeAllPanels` helper receives callbacks to close those too.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 interface UseReaderPanelsOptions {
   /** Close the chat panel — owned by use-reader-chat.ts. */
@@ -43,6 +43,11 @@ export function useReaderPanels({
   const [showSearch, setShowSearch] = useState(false)
   const [isFocusMode, setIsFocusMode] = useState(false)
   const [showFocusHint, setShowFocusHint] = useState(true)
+  const isFocusModeRef = useRef(isFocusMode)
+
+  useEffect(() => {
+    isFocusModeRef.current = isFocusMode
+  }, [isFocusMode])
 
   const closeAllPanels = useCallback(() => {
     setShowSettings(false)
@@ -57,9 +62,10 @@ export function useReaderPanels({
   }, [closeChat, closeDictionary, closeTextMenu])
 
   const toggleFocusMode = useCallback(() => {
-    setIsFocusMode((v) => !v)
-    // Hide chrome immediately when entering focus.
-    setShowControls(false)
+    const entering = !isFocusModeRef.current
+    isFocusModeRef.current = entering
+    setIsFocusMode(entering)
+    setShowControls(!entering)
   }, [])
 
   // ---- Focus-mode hint auto-hide ----

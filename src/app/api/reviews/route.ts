@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { db } from '@/lib/db'
-import { revalidatePath } from 'next/cache'
+import { db, isDbOffline } from '@/lib/db'
+import { revalidateBook } from '@/lib/revalidate'
 import { getCurrentUser } from '@/lib/auth-session'
 import { getEffectiveOwner } from '@/lib/session'
 import { rateLimit, getClientIpHash, rateLimitKey } from '@/lib/rate-limit'
@@ -160,29 +160,31 @@ export async function POST(req: NextRequest) {
     })
 
     // Sync the updated rating and review count back to Payload CMS
-    try {
-      const { getPayloadClient } = await import('@/lib/payload')
-      const payload = await getPayloadClient()
-      const updatedBook = await db.book.findUnique({
-        where: { id: book.id },
-        select: { rating: true, reviewCount: true },
-      })
-      if (updatedBook) {
-        await payload.update({
-          collection: 'books',
-          id: book.id,
-          data: {
-            rating: updatedBook.rating,
-            reviewCount: updatedBook.reviewCount,
-          },
+    if (!isDbOffline()) {
+      try {
+        const { getPayloadClient } = await import('@/lib/payload')
+        const payload = await getPayloadClient()
+        const updatedBook = await db.book.findUnique({
+          where: { id: book.id },
+          select: { rating: true, reviewCount: true },
         })
-        console.warn(`[Review Sync] Synced book rating/reviewCount back to Payload for ID: ${book.id}`)
+        if (updatedBook) {
+          await payload.update({
+            collection: 'books',
+            id: book.id,
+            data: {
+              rating: updatedBook.rating,
+              reviewCount: updatedBook.reviewCount,
+            },
+          })
+          console.warn(`[Review Sync] Synced book rating/reviewCount back to Payload for ID: ${book.id}`)
+        }
+      } catch (err) {
+        console.error('[Review Sync Error] Failed to sync rating back to Payload:', err)
       }
-    } catch (err) {
-      console.error('[Review Sync Error] Failed to sync rating back to Payload:', err)
     }
 
-    revalidatePath(`/books/${bookSlug}`)
+    revalidateBook(bookSlug)
 
     return NextResponse.json(
       {
@@ -195,6 +197,13 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     )
   } catch (err) {
+    const code = err !== null && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
+    if (code === 'P2002') {
+      return NextResponse.json(
+        { error: 'شما قبلاً برای این کتاب نقد ثبت کرده‌اید' },
+        { status: 409 },
+      )
+    }
     console.error('[/api/reviews] POST failed:', err)
     return apiError('ثبت نظر ناموفق بود. لطفاً دوباره تلاش کنید.', 500)
   }

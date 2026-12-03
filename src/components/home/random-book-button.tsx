@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button'
 import { Dices } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /**
  * RandomBookButton — "Feeling Lucky"-style CTA. Fetches the full book list
@@ -19,13 +19,23 @@ export function RandomBookButton({
 } = {}) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   async function pickRandom() {
     if (loading) return
     setLoading(true)
     try {
       const res = await fetch('/api/books')
+      if (!res.ok) throw new Error('fetch failed')
       const books = await res.json()
+      if (!aliveRef.current) return
       if (!Array.isArray(books) || books.length === 0) {
         router.push('/library')
         return
@@ -33,9 +43,9 @@ export function RandomBookButton({
       const random = books[Math.floor(Math.random() * books.length)]
       router.push(`/books/read/${random.slug}`)
     } catch {
-      router.push('/library')
+      if (aliveRef.current) router.push('/library')
     } finally {
-      setLoading(false)
+      if (aliveRef.current) setLoading(false)
     }
   }
 

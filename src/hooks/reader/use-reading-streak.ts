@@ -30,6 +30,20 @@ const DEFAULT: StreakData = {
   dailyGoalSeconds: 10 * 60, // 10 minutes/day goal
 }
 
+function parseDayUTC(key: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key)
+  if (!m) return null
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+}
+
+function formatUTCDayKey(ms: number): string {
+  const d = new Date(ms)
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 function todayKey(d = new Date()): string {
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
@@ -59,35 +73,40 @@ function save(d: StreakData) {
   } catch {}
 }
 
-function computeStreaks(activeDays: string[]): { current: number; longest: number } {
+export function computeStreaks(
+  activeDays: string[],
+  referenceTodayKey = todayKey(),
+): { current: number; longest: number } {
   if (activeDays.length === 0) return { current: 0, longest: 0 }
-  const set = new Set(activeDays)
-  // longest: count consecutive days in the set
+  const set = new Set(activeDays.filter((d) => parseDayUTC(d) !== null))
+  if (set.size === 0) return { current: 0, longest: 0 }
+
+  // longest: count consecutive calendar days in UTC milliseconds (immune to local TZ & DST)
   let longest = 0
   let cur = 0
   const sorted = [...set].sort()
-  let prev: string | null = null
+  let prevMs: number | null = null
   for (const d of sorted) {
-    if (prev) {
-      const diff = (new Date(d).getTime() - new Date(prev).getTime()) / DAY
+    const dMs = parseDayUTC(d)
+    if (dMs === null) continue
+    if (prevMs !== null) {
+      const diff = Math.round((dMs - prevMs) / DAY)
       cur = diff === 1 ? cur + 1 : 1
     } else {
       cur = 1
     }
     longest = Math.max(longest, cur)
-    prev = d
+    prevMs = dMs
   }
-  // current streak: count back from today
-  const today = todayKey()
+
+  // current streak: count back from today (keeping yesterday alive if today not read yet)
+  const todayMs = parseDayUTC(referenceTodayKey)
+  if (todayMs === null) return { current: 0, longest }
   let current = 0
-  let cursor = new Date(today)
-  // if today not active, allow yesterday to keep streak alive
-  if (!set.has(today)) {
-    cursor = new Date(cursor.getTime() - DAY)
-  }
-  while (set.has(todayKey(cursor))) {
+  let cursorMs = set.has(referenceTodayKey) ? todayMs : todayMs - DAY
+  while (set.has(formatUTCDayKey(cursorMs))) {
     current += 1
-    cursor = new Date(cursor.getTime() - DAY)
+    cursorMs -= DAY
   }
   return { current, longest }
 }
@@ -167,8 +186,11 @@ export function useReadingStreak() {
     return out
   })()
 
-  const goalProgress = Math.min(100, Math.round((data.todaySeconds / data.dailyGoalSeconds) * 100))
-  const goalReached = data.todaySeconds >= data.dailyGoalSeconds
+  const goalProgress =
+    data.dailyGoalSeconds > 0
+      ? Math.min(100, Math.round((data.todaySeconds / data.dailyGoalSeconds) * 100))
+      : 0
+  const goalReached = data.dailyGoalSeconds > 0 && data.todaySeconds >= data.dailyGoalSeconds
 
   /** Last 12 weeks (84 days) for the calendar heatmap, grouped by week (oldest → newest). */
   const heatmap = (() => {

@@ -1,12 +1,12 @@
 'use client'
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Check, Copy, Download, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { buildShareText, MONTHS_FA, type StatsPayload } from '@/lib/stats-data'
+import { buildShareText, type StatsPayload } from '@/lib/stats-data'
 import { cn } from '@/lib/utils'
 
 /**
@@ -59,8 +59,15 @@ export function ShareCard({ payload }: ShareCardProps) {
   const reduceMotion = useReducedMotion()
   const { toPersianDigits, formatNumber } = usePersianLocale()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [copied, setCopied] = useState(false)
   const [downloading, setDownloading] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
 
   const shareText = useMemo(() => buildShareText(payload), [payload])
   const [gradFrom, gradTo] = useMemo(
@@ -70,9 +77,16 @@ export function ShareCard({ payload }: ShareCardProps) {
 
   const topGenre = payload.topGenres[0]?.name ?? '—'
   const topAuthor = payload.topAuthors[0]?.name ?? '—'
-  const now = new Date()
-  const monthLabel = MONTHS_FA[now.getMonth() % 12]
-  const yearLabel = toPersianDigits(now.getFullYear() - 621) // rough Jalali year offset
+  const dateLabel = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('fa-IR', {
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date())
+    } catch {
+      return toPersianDigits(new Date().getFullYear() - 621)
+    }
+  }, [toPersianDigits])
 
   // ── Canvas PNG renderer ──────────────────────────────────────────────
   const renderToCanvas = useCallback(
@@ -102,7 +116,7 @@ export function ShareCard({ payload }: ShareCardProps) {
       ctx.fillText('بوکزی', W - 60, 80)
       ctx.fillStyle = 'rgba(255,255,255,0.6)'
       ctx.font = '500 26px sans-serif'
-      ctx.fillText(`${monthLabel} ${yearLabel}`, 60, 80)
+      ctx.fillText(dateLabel, 60, 80)
 
       // (3) Headline.
       ctx.fillStyle = '#fafaf9' // stone-50
@@ -211,8 +225,7 @@ export function ShareCard({ payload }: ShareCardProps) {
       payload,
       gradFrom,
       gradTo,
-      monthLabel,
-      yearLabel,
+      dateLabel,
       formatNumber,
       toPersianDigits,
       topAuthor,
@@ -243,7 +256,7 @@ export function ShareCard({ payload }: ShareCardProps) {
           document.body.appendChild(a)
           a.click()
           document.body.removeChild(a)
-          URL.revokeObjectURL(url)
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
           resolve()
         }, 'image/png')
       })
@@ -261,7 +274,8 @@ export function ShareCard({ payload }: ShareCardProps) {
       await navigator.clipboard.writeText(shareText)
       setCopied(true)
       toast.success('متن آمار کپی شد.')
-      setTimeout(() => setCopied(false), 2000)
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 2000)
     } catch (err) {
       console.error('[ShareCard] copy failed:', err)
       toast.error('کپی متن ناموفق بود.')
@@ -324,7 +338,7 @@ export function ShareCard({ payload }: ShareCardProps) {
       <div className="flex items-center justify-between border-b border-white/5 px-5 py-3">
         <span className="text-xs font-medium text-gold-400">بوکزی</span>
         <span className="text-[10px] text-white/40">
-          {monthLabel} {yearLabel}
+          {dateLabel}
         </span>
       </div>
 

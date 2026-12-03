@@ -1,6 +1,6 @@
 import { performance } from 'perf_hooks'
 
-const BASE_URL = 'http://localhost:3000'
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
 
 const ROUTES = [
   '/',
@@ -95,7 +95,7 @@ async function auditRoute(route: string): Promise<AuditResult> {
       totalImages: imgTags.length,
       performanceRating
     }
-  } catch (err: any) {
+  } catch {
     return {
       route,
       status: 0,

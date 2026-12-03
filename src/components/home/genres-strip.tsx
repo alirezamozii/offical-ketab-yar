@@ -1,7 +1,7 @@
 import { GenreCard } from '@/components/library/genre-card'
 import { SectionHeader } from '@/components/layout/section-header'
 import { LazyReveal } from '@/components/home/lazy-reveal'
-import { db, safeQuery } from '@/lib/db'
+import { db, isDbOffline, safeQuery } from '@/lib/db'
 import { parseGenres } from '@/lib/books-query'
 import Link from 'next/link'
 import { ChevronLeft, Compass } from 'lucide-react'
@@ -18,7 +18,7 @@ async function getTopGenres() {
   )
 
   // Direct Payload CMS fallback if Prisma has no rows yet (e.g. freshly created books)
-  if (!books || books.length === 0) {
+  if (!isDbOffline() && (!books || books.length === 0)) {
     try {
       const { getPayloadClient } = await import('@/lib/payload')
       const payload = await getPayloadClient()
@@ -28,10 +28,13 @@ async function getTopGenres() {
         limit: 100,
       })
       if (payloadBooks?.docs?.length > 0) {
-        books = payloadBooks.docs.map((b: any) => ({
-          genres: JSON.stringify(parseGenres(b.genres)),
-          viewCount: Number(b.viewCount) || 0,
-        }))
+        books = payloadBooks.docs.map((doc) => {
+          const b = doc as Record<string, unknown>
+          return {
+            genres: JSON.stringify(parseGenres(b.genres as string | string[] | null | undefined)),
+            viewCount: Number(b.viewCount) || 0,
+          }
+        })
       }
     } catch {
       // payload fallback optional

@@ -22,11 +22,9 @@
 
 /** Shape of the POST body accepted by /api/xp. */
 export interface XPPostBody {
-  pagesRead?: number
+  pagesRead: number
   completedBook?: boolean
   bookSlug?: string
-  bookLevel?: string
-  isFirstReadToday?: boolean
   vocabGameXP?: number
 }
 

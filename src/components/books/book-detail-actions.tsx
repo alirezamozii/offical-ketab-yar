@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button'
 import { BookOpen, CheckCircle2, ChevronLeft, RotateCcw, Search } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { getLocalProgress, clearLocalProgress } from '@/hooks/reader/use-local-progress'
 import { toPersianDigits } from '@/lib/typography'
 import {
@@ -42,6 +42,7 @@ export function BookDetailActions({
   const [percent, setPercent] = useState(0)
   const [currentPage, setCurrentPage] = useState(0)
   const [hydrated, setHydrated] = useState(false)
+  const progressGradId = useId()
 
   useEffect(() => {
     const map = getLocalProgress()
@@ -131,7 +132,7 @@ export function BookDetailActions({
                   cy="32"
                   r={radius}
                   fill="none"
-                  stroke="url(#progressGradientDetail)"
+                  stroke={`url(#${progressGradId})`}
                   strokeWidth="5"
                   strokeLinecap="round"
                   strokeDasharray={circumference}
@@ -139,7 +140,7 @@ export function BookDetailActions({
                   className="transition-[stroke-dashoffset] duration-700 ease-out"
                 />
                 <defs>
-                  <linearGradient id="progressGradientDetail" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <linearGradient id={progressGradId} x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stopColor="#f4d35e" />
                     <stop offset="100%" stopColor="#b8956a" />
                   </linearGradient>

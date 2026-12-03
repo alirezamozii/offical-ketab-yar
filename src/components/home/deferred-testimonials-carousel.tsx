@@ -32,6 +32,10 @@ export function DeferredTestimonialsCarousel() {
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setInteractive(true)
+      return
+    }
 
     const observer = new IntersectionObserver(
       ([entry]) => {

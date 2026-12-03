@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getOrCreateGuestId } from '@/lib/session'
+import { getEffectiveOwner } from '@/lib/session'
 
 /**
  * GET /api/vocabulary/daily-words
@@ -77,19 +77,20 @@ interface DailyWord {
 
 export async function GET(req: NextRequest) {
   try {
-    const { id: guestId } = await getOrCreateGuestId()
+    const owner = await getEffectiveOwner()
+    const seedOwner = owner.userId ?? owner.guestId ?? 'guest'
     const url = new URL(req.url)
     const requestedDate = url.searchParams.get('date')
     const day = requestedDate || todayKey()
 
-    // Seeded RNG so the same (day, guestId) returns the same word set.
-    const rng = seededRandom(`${day}:${guestId}`)
+    // Seeded RNG so the same (day, owner) returns the same word set.
+    const rng = seededRandom(`${day}:${seedOwner}`)
 
     // Personalized source: prefer pages from books the reader is actually
-    // reading (ReadingProgress for this guest), then top up from the rest of
-    // the published catalog so there are always enough candidates.
+    // reading (ReadingProgress for this user or guest), then top up from the
+    // rest of the published catalog so there are always enough candidates.
     const progress = await db.readingProgress.findMany({
-      where: { guestId },
+      where: owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! },
       select: { bookSlug: true },
       orderBy: { lastReadAt: 'desc' },
       take: 20,
@@ -143,7 +144,7 @@ export async function GET(req: NextRequest) {
       if (out.length >= WORDS_PER_DAY) break
       if (!page.english) continue
       const tokens = page.english
-        .replace(/['".,!?;:()[]{}—–-]/g, ' ')
+        .replace(/['".,!?;:()[\]{}—–-]/g, ' ')
         .split(/\s+/)
         .map((t) => t.trim().toLowerCase())
         .filter(

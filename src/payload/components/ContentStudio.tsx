@@ -1,7 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import Link from 'next/link'
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   Sparkles,
   Copy,
@@ -16,10 +15,7 @@ import {
   Eye,
   ExternalLink,
   Layers,
-  Save,
-  Plus,
   Trash2,
-  ChevronRight,
   ChevronLeft,
   RefreshCw,
   AlertTriangle,
@@ -27,22 +23,14 @@ import {
   X,
   Code,
   Edit3,
-  Database,
   Search,
-  Filter,
-  CheckCircle,
-  Sliders,
   Wand2,
-  Info,
   Terminal,
-  ArrowRight,
   FileJson,
-  Play,
   RotateCcw,
   Download,
 } from 'lucide-react'
 import {
-  ALL_AI_PROMPTS,
   FULL_BOOK_BUNDLE_PROMPT,
   AUTHOR_PROMPT,
   BOOK_INFO_PROMPT,
@@ -122,6 +110,26 @@ export const ContentStudio: React.FC = () => {
 
   // Blog Posts list
   const [blogList, setBlogList] = useState<any[]>([])
+
+  const loadSeqRef = useRef(0)
+  const alertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showTempSuccess = useCallback((message: string, duration = 3500) => {
+    setStatusSuccess(message)
+    if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
+    alertTimerRef.current = setTimeout(() => {
+      setStatusSuccess(null)
+      alertTimerRef.current = null
+    }, duration)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   // Organized Categories for Stages
   const stageCategories: StageCategoryGroup[] = useMemo(() => [
@@ -277,19 +285,24 @@ export const ContentStudio: React.FC = () => {
   // Load book details when selected for visual editing
   const loadBookForEditing = useCallback(async (slug: string) => {
     if (!slug) return
+    const seq = ++loadSeqRef.current
     setLoadingBookContent(true)
     setStatusError(null)
     try {
       const data = await getBookContentForEditingAction(slug)
+      if (seq !== loadSeqRef.current) return
       if (data) {
         setEditingBookData(data)
       } else {
         setStatusError('اطلاعات کتاب یافت نشد.')
       }
     } catch (err: any) {
+      if (seq !== loadSeqRef.current) return
       setStatusError(err?.message || 'خطا در بارگذاری محتوای کتاب.')
     } finally {
-      setLoadingBookContent(false)
+      if (seq === loadSeqRef.current) {
+        setLoadingBookContent(false)
+      }
     }
   }, [])
 
@@ -300,14 +313,22 @@ export const ContentStudio: React.FC = () => {
   }, [selectedBookSlug, activeTab, loadBookForEditing])
 
   // Copy AI Prompt
-  const handleCopyPrompt = (prompt: AIPromptDefinition) => {
-    navigator.clipboard.writeText(prompt.systemPrompt)
-    setCopiedPromptId(prompt.id)
-    setStatusSuccess(`دستورالعمل هوش مصنوعی برای «${prompt.title}» کپی شد! اکنون آن را در ChatGPT یا Claude جای‌گذاری کنید.`)
-    setTimeout(() => {
-      setCopiedPromptId(null)
-      setStatusSuccess(null)
-    }, 4000)
+  const handleCopyPrompt = async (prompt: AIPromptDefinition) => {
+    try {
+      await navigator.clipboard?.writeText(prompt.systemPrompt)
+      setCopiedPromptId(prompt.id)
+      showTempSuccess(
+        `دستورالعمل هوش مصنوعی برای «${prompt.title}» کپی شد! اکنون آن را در ChatGPT یا Claude جای‌گذاری کنید.`,
+        4000,
+      )
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedPromptId(null)
+        copyTimerRef.current = null
+      }, 4000)
+    } catch {
+      setStatusError('دسترسی به کلیپ‌بورد مسدود است. لطفاً از دکمه دانلود فایل متنی استفاده کنید.')
+    }
   }
 
   // Download AI Prompt as File
@@ -321,15 +342,13 @@ export const ContentStudio: React.FC = () => {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    setStatusSuccess(`فایل متنی دستورالعمل «${prompt.title}» دانلود شد.`)
-    setTimeout(() => setStatusSuccess(null), 3500)
+    showTempSuccess(`فایل متنی دستورالعمل «${prompt.title}» دانلود شد.`, 3500)
   }
 
   // Load Sample JSON Template
   const handleLoadSample = () => {
     setJsonInput(JSON.stringify(currentPromptDef.sampleJson, null, 2))
-    setStatusSuccess(`قالب نمونه استاندارد برای بخش «${activeStageItem.title}» در کادر درج شد.`)
-    setTimeout(() => setStatusSuccess(null), 3000)
+    showTempSuccess(`قالب نمونه استاندارد برای بخش «${activeStageItem.title}» در کادر درج شد.`, 3000)
   }
 
   // Prettify JSON
@@ -338,8 +357,7 @@ export const ContentStudio: React.FC = () => {
     try {
       const parsed = JSON.parse(jsonInput)
       setJsonInput(JSON.stringify(parsed, null, 2))
-      setStatusSuccess('کد JSON با موفقیت مرتب و فرمت‌بندی شد.')
-      setTimeout(() => setStatusSuccess(null), 2500)
+      showTempSuccess('کد JSON با موفقیت مرتب و فرمت‌بندی شد.', 2500)
     } catch (err: any) {
       setStatusError(`امکان مرتب‌سازی وجود ندارد؛ ساختار JSON نامعتبر است: ${err?.message}`)
     }
@@ -347,14 +365,18 @@ export const ContentStudio: React.FC = () => {
 
   // Handle File Upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const input = e.target
+    const file = input.files?.[0]
+    input.value = ''
     if (!file) return
     const reader = new FileReader()
     reader.onload = (ev) => {
-      const text = ev.target?.result as string
+      const text = typeof ev.target?.result === 'string' ? ev.target.result : ''
       setJsonInput(text)
-      setStatusSuccess(`فایل «${file.name}» با موفقیت بارگذاری شد.`)
-      setTimeout(() => setStatusSuccess(null), 3000)
+      showTempSuccess(`فایل «${file.name}» با موفقیت بارگذاری شد.`, 3000)
+    }
+    reader.onerror = () => {
+      setStatusError(`خطا در خواندن فایل «${file.name}».`)
     }
     reader.readAsText(file)
   }
@@ -434,14 +456,31 @@ export const ContentStudio: React.FC = () => {
     setStatusSuccess(null)
 
     try {
+      const pagesToSave = editingBookData.pages || []
       const res = await saveBookPagesAction(
         selectedBookSlug,
         editingBookData.chapters || [],
-        editingBookData.pages || [],
+        pagesToSave,
+        {
+          title: editingBookData.title,
+          level: editingBookData.level,
+        },
       )
       if (res.success) {
-        setStatusSuccess(res.message)
-        setTimeout(() => setStatusSuccess(null), 3000)
+        setBooksList((prev) =>
+          prev.map((b) =>
+            b.slug === selectedBookSlug
+              ? {
+                  ...b,
+                  title: editingBookData.title || b.title,
+                  level: editingBookData.level || b.level,
+                  pagesLength: pagesToSave.length,
+                  pageCount: pagesToSave.length,
+                }
+              : b,
+          ),
+        )
+        showTempSuccess(res.message, 3000)
       } else {
         setStatusError(res.message)
       }

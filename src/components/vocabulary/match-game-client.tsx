@@ -18,6 +18,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Layers, X } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { toast } from 'sonner';
@@ -32,6 +33,7 @@ import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
 import { Button } from '@/components/ui/button';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
 
 const DIFFICULTY_CONFIG: Record<Difficulty, { pairs: number; seconds: number; xpPerPair: number }> =
@@ -131,6 +133,9 @@ export function MatchGameClient() {
   const soundRef = useRef(sound);
   const difficultyRef = useRef(difficulty);
   const srsReviewRef = useRef(srs.review);
+  const totalXPRef = useRef(0);
+  const finishedRef = useRef(false);
+  const wrongTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -151,8 +156,19 @@ export function MatchGameClient() {
     srsReviewRef.current = srs.review;
   }, [srs.review]);
 
+  // Clear pending wrong-flash timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (wrongTimerRef.current !== null) {
+        window.clearTimeout(wrongTimerRef.current);
+        wrongTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Load prefs + words on mount.
   useEffect(() => {
+    let cancelled = false;
     const p = loadPrefs();
     setDifficultyState(p.difficulty);
     if (typeof window !== 'undefined') {
@@ -162,9 +178,18 @@ export function MatchGameClient() {
     }
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
-      .then((d: VocabWord[]) => setWords(d))
-      .catch(() => setWords([]))
-      .finally(() => setLoading(false));
+      .then((d: VocabWord[]) => {
+        if (!cancelled) setWords(d);
+      })
+      .catch(() => {
+        if (!cancelled) setWords([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const cfg = DIFFICULTY_CONFIG[difficulty];
@@ -182,18 +207,23 @@ export function MatchGameClient() {
   }, []);
 
   const finishGame = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    if (wrongTimerRef.current !== null) {
+      window.clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = null;
+    }
     setState('finished');
-    if (totalXP > 0) {
+    const xp = totalXPRef.current;
+    if (xp > 0) {
       postXP({
         pagesRead: 0,
         completedBook: false,
-        bookLevel: 'beginner',
-        isFirstReadToday: false,
-        vocabGameXP: totalXP,
+        vocabGameXP: Math.min(200, Math.round(xp)),
       }).catch(() => {});
     }
     soundRef.current.play('gameover');
-  }, [totalXP]);
+  }, []);
 
   const startGame = useCallback(() => {
     const built = buildCards(words, cfg.pairs);
@@ -201,6 +231,12 @@ export function MatchGameClient() {
       toast.error('حداقل ۴ واژه با ترجمه لازم است');
       return;
     }
+    if (wrongTimerRef.current !== null) {
+      window.clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = null;
+    }
+    finishedRef.current = false;
+    totalXPRef.current = 0;
     setCards(built);
     setSelectedId(null);
     setHearts(MAX_HEARTS);
@@ -280,12 +316,9 @@ export function MatchGameClient() {
       setSelectedId(card.id);
       return;
     }
-    setAttempts((a) => a + 1);
-    recordVocabReview(1);
-
     // Must be on opposite sides to count as a match attempt.
     if (prevCard.side === card.side) {
-      // Switch selection to the newly-clicked card.
+      // Switch selection to the newly-clicked card without penalising accuracy.
       setSelectedId(card.id);
       setCards((prev) =>
         prev.map((c) => {
@@ -297,12 +330,16 @@ export function MatchGameClient() {
       return;
     }
 
+    setAttempts((a) => a + 1);
+    recordVocabReview(1);
+
     // Check match by wordId.
     if (prevCard.wordId === card.wordId) {
       // Correct!
       const newStreak = streak + 1;
       const newMultiplier = Math.min(3, 1 + Math.floor(newStreak / 3) * 0.5);
       const gained = Math.round(cfg.xpPerPair * newMultiplier);
+      totalXPRef.current += gained;
       setStreak(newStreak);
       setBestStreak((b) => Math.max(b, newStreak));
       if (newMultiplier > multiplier) {
@@ -310,7 +347,7 @@ export function MatchGameClient() {
         setBestMultiplier((b) => Math.max(b, newMultiplier));
         soundRef.current.play('streak');
       }
-      setTotalXP((x) => x + gained);
+      setTotalXP(totalXPRef.current);
       setPairsMatched((p) => p + 1);
       setSelectedId(null);
       setCards((prev) =>
@@ -346,7 +383,11 @@ export function MatchGameClient() {
         }),
       );
       // After a brief flash, reset the wrong cards.
-      setTimeout(() => {
+      if (wrongTimerRef.current !== null) {
+        window.clearTimeout(wrongTimerRef.current);
+      }
+      wrongTimerRef.current = window.setTimeout(() => {
+        wrongTimerRef.current = null;
         setCards((prev) =>
           prev.map((c) => (c.state === 'wrong' ? { ...c, state: 'idle' as CardState } : c)),
         );
@@ -375,20 +416,25 @@ export function MatchGameClient() {
     return (
       <GameResult
         title={won ? 'آفرین! همه جفت‌ها را پیدا کردی!' : 'بازی تمام شد!'}
-        subtitle={`${pairsMatched} از ${cfg.pairs} جفت در ${attempts} تلاش`}
+        subtitle={`${toPersianDigits(pairsMatched)} از ${toPersianDigits(cfg.pairs)} جفت در ${toPersianDigits(attempts)} تلاش`}
         stats={[
-          { label: 'جفت‌ها', value: `${pairsMatched}/${cfg.pairs}` },
-          { label: 'دقت', value: `${acc}٪` },
-          { label: 'XP', value: `+${totalXP}`, highlight: 'gold' },
+          {
+            label: 'جفت‌ها',
+            value: `${toPersianDigits(pairsMatched)}/${toPersianDigits(cfg.pairs)}`,
+          },
+          { label: 'دقت', value: `${toPersianDigits(acc)}٪` },
+          { label: 'XP', value: `+${toPersianDigits(totalXP)}`, highlight: 'gold' },
           {
             label: 'یاد گرفته',
-            value: String(learnedCount),
+            value: toPersianDigits(learnedCount),
             highlight: 'emerald',
           },
         ]}
         bestMultiplier={bestMultiplier}
         learnedContent={
-          learnedCount > 0 ? <>{learnedCount} واژه به سطح «یاد گرفته شد» رسید!</> : undefined
+          learnedCount > 0 ? (
+            <>{toPersianDigits(learnedCount)} واژه به سطح «یاد گرفته شد» رسید!</>
+          ) : undefined
         }
         onPlayAgain={startGame}
         playAgainLabel="دوباره بازی"
@@ -403,10 +449,10 @@ export function MatchGameClient() {
         title="تطبیق کلمات"
         description="کلمات انگلیسی را به ترجمه فارسی‌شان وصل کن. هر جفت درست XP می‌آورد و با زنجیره درست، ضریب امتیاز بالا می‌رود!"
         stats={[
-          { value: String(cfg.pairs), label: 'جفت', color: 'gold' },
-          { value: String(MAX_HEARTS), label: 'جان', color: 'red' },
+          { value: toPersianDigits(cfg.pairs), label: 'جفت', color: 'gold' },
+          { value: toPersianDigits(MAX_HEARTS), label: 'جان', color: 'red' },
           {
-            value: `+${cfg.xpPerPair}`,
+            value: `+${toPersianDigits(cfg.xpPerPair)}`,
             label: 'XP هر جفت',
             color: 'emerald',
           },
@@ -438,7 +484,9 @@ export function MatchGameClient() {
           ))}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-bold text-gold-600 dark:text-gold-400">{totalXP} XP</span>
+          <span className="font-bold text-gold-600 dark:text-gold-400">
+            {toPersianDigits(totalXP)} XP
+          </span>
           {streak >= 2 && (
             <motion.span
               key={`s-${streak}`}
@@ -446,7 +494,7 @@ export function MatchGameClient() {
               animate={{ scale: 1, opacity: 1 }}
               className="flex items-center gap-1 rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-600 dark:text-orange-400"
             >
-              🔥 {streak}
+              🔥 {toPersianDigits(streak)}
             </motion.span>
           )}
           {multiplier > 1 && (
@@ -456,7 +504,7 @@ export function MatchGameClient() {
               animate={{ scale: 1, opacity: 1 }}
               className="flex items-center gap-1 rounded-full bg-gold-500/20 px-2 py-0.5 text-xs font-extrabold text-gold-700 dark:text-gold-300"
             >
-              ×{multiplier}
+              ×{toPersianDigits(multiplier)}
             </motion.span>
           )}
         </div>
@@ -474,10 +522,10 @@ export function MatchGameClient() {
       </div>
       <div className="mb-4 flex items-center justify-center gap-2 text-sm">
         <span className={cn('font-bold tabular-nums', timeLeft <= 10 ? 'text-red-500' : '')}>
-          {timeLeft}ث
+          {toPersianDigits(timeLeft)}ث
         </span>
         <span className="text-muted-foreground">
-          · {pairsMatched} از {cfg.pairs} جفت
+          · {toPersianDigits(pairsMatched)} از {toPersianDigits(cfg.pairs)} جفت
         </span>
       </div>
 
@@ -488,16 +536,24 @@ export function MatchGameClient() {
           return (
             <motion.button
               key={card.id}
+              type="button"
               initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: reduceMotion ? 0 : i * 0.03, duration: 0.25 }}
-              whileHover={card.state === 'idle' || card.state === 'selected' ? { scale: 1.02 } : {}}
-              whileTap={card.state === 'idle' || card.state === 'selected' ? { scale: 0.98 } : {}}
+              transition={{ delay: reduceMotion ? 0 : i * 0.03, duration: reduceMotion ? 0 : 0.25 }}
+              whileHover={
+                !reduceMotion && (card.state === 'idle' || card.state === 'selected')
+                  ? { scale: 1.02 }
+                  : undefined
+              }
+              whileTap={
+                !reduceMotion && (card.state === 'idle' || card.state === 'selected')
+                  ? { scale: 0.98 }
+                  : undefined
+              }
               onClick={() => clickCard(card)}
               disabled={card.state === 'matched' || card.state === 'wrong'}
               className={cn(
-                'flex min-h-16 items-center justify-center rounded-2xl border-2 p-4 text-center font-bold transition-[transform,opacity,colors,border-color,background-color]',
-                isEn ? 'text-base' : 'text-base',
+                'flex min-h-16 items-center justify-center rounded-2xl border-2 p-4 text-center text-base font-bold transition-[transform,opacity,colors,border-color,background-color]',
                 card.state === 'idle' && 'border-border bg-card hover:border-primary/50',
                 card.state === 'selected' &&
                   'border-gold-500 bg-gold-500/15 text-gold-700 dark:text-gold-300',
@@ -522,9 +578,9 @@ export function MatchGameClient() {
       <AnimatePresence>
         {selectedId && (
           <motion.p
-            initial={{ opacity: 0, y: 8 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0 }}
             className="mt-5 text-center text-xs text-muted-foreground"
           >
             یک کارت از ستون دیگر انتخاب کن تا جفت بسازی
@@ -535,7 +591,7 @@ export function MatchGameClient() {
       {/* Footer actions */}
       <div className="mt-8 flex items-center justify-between">
         <Button asChild variant="ghost" size="sm">
-          <a href="/vocabulary">بازگشت به واژگان</a>
+          <Link href="/vocabulary">بازگشت به واژگان</Link>
         </Button>
         <Button onClick={startGame} variant="outline" size="sm" className="gap-1">
           شروع دوباره

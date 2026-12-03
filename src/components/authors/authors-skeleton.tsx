@@ -70,4 +70,3 @@ function AuthorCardSkeleton() {
   )
 }
 
-export default AuthorsDirectorySkeleton

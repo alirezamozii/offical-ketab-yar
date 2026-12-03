@@ -92,10 +92,8 @@ export function setOnboardingState(state: OnboardingState): void {
 
 /**
  * Mark onboarding as completed with the user's selections. Awards a
- * "first login" XP bonus (POST /api/xp with `isFirstReadToday: true`
- * so the backend credits +50 first-read-of-the-day XP). The bonus is
- * intentionally fired-and-forgotten — the wizard still completes if
- * the network is offline.
+ * 50 XP welcome bonus via POST /api/xp. The bonus is intentionally
+ * fired-and-forgotten — the wizard still completes if offline.
  */
 export async function completeOnboarding(
   state?: Partial<Omit<OnboardingState, 'completed' | 'skipped' | 'completedAt'>>,
@@ -114,7 +112,7 @@ export async function completeOnboarding(
   // the fetch-based xp-events module into the server bundle.
   try {
     const { postXP } = await import('@/lib/xp-events')
-    await postXP({ isFirstReadToday: true })
+    await postXP({ pagesRead: 0, vocabGameXP: 50 })
   } catch {
     /* ignore — onboarding must complete even if XP award fails */
   }

@@ -19,6 +19,7 @@ import { Clock, Flame, Heart, Zap } from 'lucide-react'
 import { useEffect } from 'react'
 import { cn } from '@/lib/utils'
 import { fmtTime } from '@/components/vocabulary/game-utils'
+import { toPersianDigits } from '@/lib/typography'
 
 export interface GameHudProps {
   lives: number
@@ -85,7 +86,7 @@ export function GameHud({
         <div className="flex items-center gap-2 text-sm">
           <span className="flex items-center gap-1 font-bold text-gold-600 dark:text-gold-400">
             <Zap className="h-4 w-4" />
-            {totalXP} XP
+            {toPersianDigits(totalXP)} XP
           </span>
           {streak >= 2 && (
             <span
@@ -93,16 +94,16 @@ export function GameHud({
               className="flex items-center gap-1 rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-600 dark:text-orange-400 motion-safe:animate-badge-pop"
             >
               <Flame className="h-3 w-3" />
-              {streak}
+              {toPersianDigits(streak)}
             </span>
           )}
           {multiplier > 1 && (
             <span
               key={`mult-${multiplier}`}
               className="flex items-center gap-1 rounded-full bg-gold-500/20 px-2 py-0.5 text-xs font-extrabold text-gold-700 dark:text-gold-300 motion-safe:animate-badge-pop"
-              aria-label={`ضریب امتیاز ${multiplier}`}
+              aria-label={`ضریب امتیاز ${toPersianDigits(multiplier)}`}
             >
-              ×{multiplier}
+              ×{toPersianDigits(multiplier)}
             </span>
           )}
         </div>
@@ -143,10 +144,10 @@ export function GameHud({
               lowTime ? 'text-red-500 motion-safe:animate-pulse font-extrabold' : '',
             )}
           >
-            {fmtTime(timeLeft)}
+            {toPersianDigits(fmtTime(timeLeft))}
           </span>
           <span className="text-muted-foreground">
-            · سوال {qIndex + 1} از {totalQuestions}
+            · سوال {toPersianDigits(qIndex + 1)} از {toPersianDigits(totalQuestions)}
           </span>
         </div>
         {timeFrac !== null && (

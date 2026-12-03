@@ -95,19 +95,27 @@ export function QuoteStudioModal({
 
   const cardRef = React.useRef<HTMLDivElement>(null)
   const stageRef = React.useRef<HTMLDivElement>(null)
+  const copiedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const [stageDimensions, setStageDimensions] = React.useState<{ width: number; height: number }>({
     width: 600,
     height: 600,
   })
 
+  React.useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
   // Measure preview stage to dynamically fit card without squeezing internal layout
   React.useEffect(() => {
     if (!stageRef.current) return
-    let rafId: number
+    let rafId = 0
     const updateDimensions = () => {
       if (stageRef.current) {
         const { clientWidth, clientHeight } = stageRef.current
         if (clientWidth > 0 && clientHeight > 0) {
+          if (rafId) cancelAnimationFrame(rafId)
           rafId = requestAnimationFrame(() => {
             setStageDimensions((prev) => {
               if (prev.width === clientWidth && prev.height === clientHeight) return prev
@@ -121,7 +129,7 @@ export function QuoteStudioModal({
     const observer = new ResizeObserver(updateDimensions)
     observer.observe(stageRef.current)
     return () => {
-      cancelAnimationFrame(rafId)
+      if (rafId) cancelAnimationFrame(rafId)
       observer.disconnect()
     }
   }, [open])
@@ -205,7 +213,8 @@ export function QuoteStudioModal({
           new ClipboardItem({ 'image/png': blob }),
         ])
         setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = setTimeout(() => setCopied(false), 2000)
         toast.success('تصویر در کلیپ‌بورد کپی شد (آماده پیست در تلگرام و چت)', {
           id: toastId,
         })
@@ -245,14 +254,13 @@ export function QuoteStudioModal({
               text: shareText,
               files: [file],
             })
-            toast.dismiss(toastId)
-            setIsExporting(false)
             return
           }
         }
-      } catch {
-        /* fallback */
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
       } finally {
+        toast.dismiss(toastId)
         setIsExporting(false)
       }
     }
@@ -264,8 +272,8 @@ export function QuoteStudioModal({
           text: shareText,
         })
         return
-      } catch {
-        /* user cancelled */
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
       }
     }
 

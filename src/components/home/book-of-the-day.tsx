@@ -110,7 +110,7 @@ export async function BookOfTheDay() {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1">
                   <Star className="h-3.5 w-3.5 fill-gold-500 text-gold-500" />
-                  {book.rating.toFixed(1)}
+                  {toPersianDigits(book.rating.toFixed(1))}
                 </span>
                 <span className="flex items-center gap-1">
                   <BookOpen className="h-3.5 w-3.5" />

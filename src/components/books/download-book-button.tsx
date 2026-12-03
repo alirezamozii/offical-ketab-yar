@@ -3,8 +3,9 @@
 import { Button } from '@/components/ui/button'
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher'
 import { CheckCircle2, Download, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { toPersianDigits } from '@/lib/typography'
 
 interface DownloadBookButtonProps {
   slug: string
@@ -16,9 +17,14 @@ export function DownloadBookButton({ slug, title, pageCount }: DownloadBookButto
   const [cached, setCached] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [progress, setProgress] = useState(0)
+  const aliveRef = useRef(true)
 
   useEffect(() => {
+    aliveRef.current = true
     setCached(isBookFullyCached(slug))
+    return () => {
+      aliveRef.current = false
+    }
   }, [slug])
 
   const handleDownload = async () => {
@@ -28,18 +34,20 @@ export function DownloadBookButton({ slug, title, pageCount }: DownloadBookButto
 
     try {
       await prefetchBook(slug, title, pageCount, (p) => {
-        setProgress(p)
+        if (aliveRef.current) setProgress(p)
       })
+      if (!aliveRef.current) return
       setCached(true)
       toast.success('کتاب با موفقیت دانلود شد!', {
         description: 'اکنون می‌توانید این کتاب را به‌صورت کاملاً آفلاین مطالعه کنید.',
       })
     } catch {
+      if (!aliveRef.current) return
       toast.error('دانلود ناموفق بود', {
         description: 'لطفاً اتصال خود را بررسی کرده و دوباره تلاش کنید.',
       })
     } finally {
-      setDownloading(false)
+      if (aliveRef.current) setDownloading(false)
     }
   }
 
@@ -68,7 +76,7 @@ export function DownloadBookButton({ slug, title, pageCount }: DownloadBookButto
       {downloading ? (
         <>
           <Loader2 className="h-4 w-4 animate-spin" />
-          در حال دانلود... {progress}٪
+          در حال دانلود... {toPersianDigits(progress)}٪
         </>
       ) : (
         <>

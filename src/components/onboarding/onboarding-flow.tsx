@@ -1003,15 +1003,15 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
 
   // Prevent body scroll while the wizard is open. Radix Dialog normally
   // handles this, but our DialogContent is custom-styled so we add an
-  // extra guard.
+  // extra guard. Tied to `open` so closing unlocks scrolling immediately.
   React.useEffect(() => {
-    if (typeof document === 'undefined') return
+    if (!open || typeof document === 'undefined') return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prev
     }
-  }, [])
+  }, [open])
 
   function go(next: number) {
     const clamped = Math.max(0, Math.min(TOTAL_STEPS - 1, next))
@@ -1184,7 +1184,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
         </header>
 
         {/* Step body — animated transitions */}
-        <main className="relative flex-1 px-4 pb-6 pt-4 sm:px-6 sm:pb-8 sm:pt-6">
+        <div className="relative flex-1 px-4 pb-6 pt-4 sm:px-6 sm:pb-8 sm:pt-6">
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={step}
@@ -1198,7 +1198,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
               {renderStep()}
             </motion.div>
           </AnimatePresence>
-        </main>
+        </div>
 
         {/* Footer — Back / Next */}
         {showFooter && (

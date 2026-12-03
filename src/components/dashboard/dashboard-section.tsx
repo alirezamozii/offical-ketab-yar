@@ -1,6 +1,6 @@
 'use client'
 
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -31,15 +31,21 @@ export function DashboardSection({
   className,
   children,
 }: DashboardSectionProps) {
+  const reduceMotion = useReducedMotion()
+
   return (
     <motion.section
-      initial={{ opacity: 0, y: 14 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{
-        delay: Math.min(index * 0.05, 0.4),
-        duration: 0.4,
-        ease: 'easeOut',
-      }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : {
+              delay: Math.min(index * 0.05, 0.4),
+              duration: 0.4,
+              ease: 'easeOut',
+            }
+      }
       className={cn('space-y-4', className)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

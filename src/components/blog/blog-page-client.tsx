@@ -71,6 +71,7 @@ export function BlogPageClient({
   const [posts, setPosts] = useState<BlogPostListItem[]>(initialPosts)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(initialTotalPages)
+  const [retryKey, setRetryKey] = useState(0)
 
   const isInitialMount = useRef(true)
 
@@ -100,7 +101,7 @@ export function BlogPageClient({
     return () => {
       alive = false
     }
-  }, [page])
+  }, [page, retryKey])
 
   const showEmpty = state === 'ready' && posts.length === 0
   const showLoading = state === 'loading'
@@ -161,7 +162,7 @@ export function BlogPageClient({
         <Button
           variant="outline"
           className="mt-8 gap-2"
-          onClick={() => setPage((p) => p)}
+          onClick={() => setRetryKey((k) => k + 1)}
         >
           <Sparkles className="h-4 w-4" />
           تلاش مجدد
@@ -219,6 +220,7 @@ export function BlogPageClient({
                         alt={`تصویر مقاله ${post.title}`}
                         width={176}
                         height={128}
+                        referrerPolicy="no-referrer"
                         className="hidden h-32 w-44 shrink-0 rounded-xl object-cover ring-1 ring-border/60 sm:block"
                       />
                     ) : (

@@ -11,7 +11,7 @@ import { getQueryClient } from '@/components/providers/query-provider'
 import { queryKeys } from '@/lib/api/queries'
 
 interface SyncPayload {
-  settings: string | null
+  settings: Record<string, unknown> | string | null
   collections: (Omit<Collection, 'bookSlugs'> & { bookSlugs: string })[]
   goals: Record<string, { target: number; unit: string }>
   history: (Omit<ReadingHistoryDay, 'byHour'> & { byHour: string })[]
@@ -52,7 +52,19 @@ export function useSyncOnAuth() {
           })
         }
         writeCollections([...collections.values()])
-        persist(STORAGE_KEYS.goals, data.goals)
+        let localGoals: Record<string, { target: number; unit: string }> = {}
+        try {
+          const rawLocalGoals = localStorage.getItem(STORAGE_KEYS.goals)
+          if (rawLocalGoals) {
+            const parsed = JSON.parse(rawLocalGoals)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              localGoals = parsed
+            }
+          }
+        } catch {
+          localGoals = {}
+        }
+        persist(STORAGE_KEYS.goals, { ...localGoals, ...(data.goals || {}) })
 
         const history = new Map(readReadingHistory().map(day => [day.date, day]))
         for (const row of data.history) {
@@ -67,7 +79,15 @@ export function useSyncOnAuth() {
         }
         persist(STORAGE_KEYS.readingHistory, [...history.values()].sort((a, b) => a.date.localeCompare(b.date)))
         if (data.settings) {
-          try { persist(STORAGE_KEYS.settings, JSON.parse(data.settings)) } catch { /* retain valid local settings */ }
+          try {
+            const parsedSettings =
+              typeof data.settings === 'string' ? JSON.parse(data.settings) : data.settings
+            if (parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings)) {
+              persist(STORAGE_KEYS.settings, parsedSettings)
+            }
+          } catch {
+            /* retain valid local settings */
+          }
         }
         persist(STORAGE_KEYS.progress, mergeServerProgress(getLocalProgress(), data.progress))
         getQueryClient().setQueryData(queryKeys.vocabulary, data.vocabulary)
