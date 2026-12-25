@@ -18,53 +18,12 @@ import {
   Atom,
   Feather,
   type LucideIcon,
-} from 'lucide-react'
-import Link from 'next/link'
-import { cn } from '@/lib/utils'
+} from 'lucide-react';
+import Link from 'next/link';
+import { cn } from '@/lib/utils';
+import { getGenreLabelFa, type GenreInfo } from '@/lib/genres';
 
-export interface GenreInfo {
-  name: string
-  count: number
-  views: number
-}
-
-/**
- * Persian translations for common genre tags so CMS-managed English genres
- * are presented to Persian users with native terminology while preserving
- * the English subtitle.
- */
-const GENRE_FA_MAP: Record<string, string> = {
-  fiction: 'داستان و رمان',
-  classic: 'کلاسیک',
-  classics: 'کلاسیک',
-  drama: 'درام و نمایشنامه',
-  tragedy: 'تراژدی',
-  adventure: 'ماجراجویی',
-  fantasy: 'فانتزی و تخیلی',
-  romance: 'عاشقانه',
-  children: 'کودک و نوجوان',
-  kids: 'کودک و نوجوان',
-  'young adult': 'نوجوانان',
-  mystery: 'معمایی و کارآگاهی',
-  detective: 'کارآگاهی',
-  horror: 'وحشت و ترسناک',
-  gothic: 'گوتیک',
-  history: 'تاریخی',
-  historical: 'تاریخی',
-  philosophy: 'فلسفی',
-  philosophical: 'فلسفی',
-  psychology: 'روانشناسی',
-  'self-help': 'خودیاری و توسعه فردی',
-  business: 'کسب‌وکار و مدیریت',
-  science: 'علمی',
-  'sci-fi': 'علمی‌تخیلی',
-  'science fiction': 'علمی‌تخیلی',
-  biography: 'زندگی‌نامه',
-  memoir: 'خاطرات',
-  poetry: 'شعر و ادب منظوم',
-  comedy: 'طنز و کمدی',
-  nature: 'طبیعت',
-}
+export type { GenreInfo };
 
 /**
  * Genre-specific icon mapping (Persian & English keywords).
@@ -195,16 +154,16 @@ const GENRE_ICONS: Record<string, LucideIcon> = {
   poem: Feather,
   شعر: Feather,
   منظوم: Feather,
-}
+};
 
 /** Returns the genre-specific icon, or BookOpen as fallback. */
 function getGenreIcon(genreName: string): LucideIcon {
-  const key = genreName.toLowerCase().trim()
-  if (GENRE_ICONS[key]) return GENRE_ICONS[key]
+  const key = genreName.toLowerCase().trim();
+  if (GENRE_ICONS[key]) return GENRE_ICONS[key];
   for (const known of Object.keys(GENRE_ICONS)) {
-    if (key.includes(known)) return GENRE_ICONS[known]
+    if (key.includes(known)) return GENRE_ICONS[known];
   }
-  return BookOpen
+  return BookOpen;
 }
 
 // Deterministic gradient per genre name.
@@ -227,30 +186,28 @@ const GRADIENTS = [
   'from-emerald-500 to-teal-700',
   'from-rose-500 to-red-700',
   'from-yellow-500 to-orange-700',
-]
+];
 
 function hash(s: string): number {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
-  return h
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
 }
 
 export function GenreCard({
   genre,
   index,
 }: {
-  genre: GenreInfo
-  index: number
-  sort?: 'count' | 'views'
+  genre: GenreInfo;
+  index: number;
+  sort?: 'count' | 'views';
 }) {
-  const grad = GRADIENTS[hash(genre.name) % GRADIENTS.length]
-  const Icon = getGenreIcon(genre.name)
+  const grad = GRADIENTS[hash(genre.name) % GRADIENTS.length];
+  const Icon = getGenreIcon(genre.name);
 
-  const lowerName = genre.name.toLowerCase().trim()
-  const faTranslation = GENRE_FA_MAP[lowerName]
-  const isPersian = /[\u0600-\u06FF]/.test(genre.name)
-  const displayTitle = isPersian ? genre.name : (faTranslation || genre.name)
-  const displaySubtitle = !isPersian && faTranslation ? genre.name : null
+  const displayTitle = getGenreLabelFa(genre.name);
+  const isPersian = /[\u0600-\u06FF]/.test(genre.name);
+  const displaySubtitle = !isPersian && displayTitle !== genre.name.trim() ? genre.name : null;
 
   return (
     <div
@@ -266,7 +223,12 @@ export function GenreCard({
         aria-label={`ژانر ${displayTitle} — ${genre.count} کتاب`}
       >
         <div className="relative h-28 overflow-hidden">
-          <div className={cn('absolute inset-0 bg-gradient-to-br opacity-90 transition-transform duration-500 ease-out-expo group-hover:scale-105', grad)} />
+          <div
+            className={cn(
+              'absolute inset-0 bg-gradient-to-br opacity-90 transition-transform duration-500 ease-out-expo group-hover:scale-105',
+              grad,
+            )}
+          />
           {/* Subtle dot pattern */}
           <div className="absolute inset-0 bg-dot-pattern opacity-20" />
           {/* Top-light glow */}
@@ -290,7 +252,10 @@ export function GenreCard({
               {displayTitle}
             </h3>
             {displaySubtitle && (
-              <span className="shrink-0 text-[11px] font-medium text-muted-foreground/75 uppercase tracking-wider" dir="ltr">
+              <span
+                className="shrink-0 text-[11px] font-medium text-muted-foreground/75 uppercase tracking-wider"
+                dir="ltr"
+              >
                 {displaySubtitle}
               </span>
             )}
@@ -300,14 +265,10 @@ export function GenreCard({
               <BookOpen className="h-3 w-3" />
               {genre.count.toLocaleString('fa-IR')} کتاب
             </span>
-            {genre.views > 0 && (
-              <span>
-                {genre.views.toLocaleString('fa-IR')} بازدید
-              </span>
-            )}
+            {genre.views > 0 && <span>{genre.views.toLocaleString('fa-IR')} بازدید</span>}
           </div>
         </div>
       </Link>
     </div>
-  )
+  );
 }

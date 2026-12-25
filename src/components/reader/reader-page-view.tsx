@@ -27,7 +27,8 @@ interface ParagraphGroup {
  */
 export function countSpokenWords(text: string | null | undefined): number {
   if (!text) return 0;
-  return text.split(/\s+/).filter((tok) => /[\p{L}\p{N}]/u.test(tok)).length;
+  const normalized = text.replace(/[—–]/g, ' ');
+  return normalized.split(/\s+/).filter((tok) => /[\p{L}\p{N}]/u.test(tok)).length;
 }
 
 /**
@@ -250,9 +251,9 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     }
 
     let wordIdx = startWordOffset - 1;
-    const tokens = text.split(/(\s+)/);
+    const tokens = text.split(/([—–]|\s+)/);
     const content = tokens.map((token, idx) => {
-      if (/^\s+$/.test(token)) {
+      if (/^\s*$/.test(token) || /^[—–]$/.test(token)) {
         return token;
       }
       const isWord = isSpokenWord(token);
@@ -268,11 +269,11 @@ export const ParagraphBlock = memo(function ParagraphBlock({
       return (
         <span
           key={idx}
-          className="rounded px-1 font-semibold transition-all duration-75 inline"
+          className="inline rounded-md px-1 py-0.5 font-semibold transition-colors duration-100"
           style={{
-            background: accent + '33',
+            background: accent + '2e',
             color: accent,
-            boxShadow: `0 0 0 2px ${accent}44`,
+            borderBottom: `2px solid ${accent}`,
           }}
         >
           {token}
@@ -375,14 +376,16 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                   )}
                   {pair.secondary && (
                     <div
-                      className="text-[0.86em]"
+                      className="rounded-lg py-1.5 text-[0.86em] transition-colors"
                       dir={secondaryDir}
                       style={{
                         borderInlineStart: `3px solid ${accent}`,
                         paddingInlineStart: '0.75rem',
+                        paddingInlineEnd: '0.5rem',
+                        background: accent + '0c',
                         lineHeight: prefs.lineHeight,
                         color: 'inherit',
-                        opacity: 0.78,
+                        opacity: 0.85,
                         textAlign: secondaryDir === 'rtl' ? 'right' : 'start',
                       }}
                     >

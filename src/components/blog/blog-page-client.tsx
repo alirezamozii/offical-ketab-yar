@@ -1,14 +1,14 @@
-'use client'
+'use client';
 
-import Link from 'next/link'
-import Image from 'next/image'
-import { BlogCover } from '@/components/blog/blog-cover'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Calendar, Clock, BookOpen, User, Eye, Sparkles } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
+import Link from 'next/link';
+import Image from 'next/image';
+import { BlogCover } from '@/components/blog/blog-cover';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Calendar, Clock, BookOpen, User, Eye, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
 
 /**
  * BlogPageClient — public blog index.
@@ -23,101 +23,176 @@ import { usePersianLocale } from '@/hooks/use-persian-locale'
  */
 
 interface BlogAuthor {
-  id: string
-  name?: string | null
-  username?: string | null
-  image?: string | null
+  id: string;
+  name?: string | null;
+  username?: string | null;
+  image?: string | null;
 }
 
 interface BlogPostListItem {
-  id: string
-  slug: string
-  title: string
-  excerpt: string
-  coverUrl?: string
-  coverBlurhash?: string
-  tags: string[]
-  publishedAt: string | null
-  viewCount: number
-  readingMinutes: number
-  author: BlogAuthor
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  coverUrl?: string;
+  coverBlurhash?: string;
+  tags: string[];
+  publishedAt: string | null;
+  viewCount: number;
+  readingMinutes: number;
+  author: BlogAuthor;
 }
 
 interface BlogListResponse {
-  ok: boolean
-  posts: BlogPostListItem[]
-  page: number
-  limit: number
-  total: number
-  totalPages: number
+  ok: boolean;
+  posts: BlogPostListItem[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
-type LoadState = 'loading' | 'ready' | 'error'
+type LoadState = 'loading' | 'ready' | 'error';
 
 export function BlogPageClient({
   initialPosts = [],
   initialTotal = 0,
   initialTotalPages = 1,
 }: {
-  initialPosts?: BlogPostListItem[]
-  initialTotal?: number
-  initialTotalPages?: number
+  initialPosts?: BlogPostListItem[];
+  initialTotal?: number;
+  initialTotalPages?: number;
 } = {}) {
-  const { formatDate, toPersianDigits, formatNumber } = usePersianLocale()
+  const { formatDate, toPersianDigits, formatNumber } = usePersianLocale();
 
   const [state, setState] = useState<LoadState>(() =>
     initialPosts.length > 0 || initialTotal === 0 ? 'ready' : 'loading',
-  )
-  const [posts, setPosts] = useState<BlogPostListItem[]>(initialPosts)
-  const [page, setPage] = useState(1)
-  const [totalPages, setTotalPages] = useState(initialTotalPages)
-  const [retryKey, setRetryKey] = useState(0)
+  );
+  const [posts, setPosts] = useState<BlogPostListItem[]>(initialPosts);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(initialTotalPages);
+  const [retryKey, setRetryKey] = useState(0);
 
-  const isInitialMount = useRef(true)
+  const isInitialMount = useRef(true);
+
+  // Save blog posts for offline fallback & hydrate if SSR arrived empty
+  useEffect(() => {
+    const cacheKey = `bz:offline:blog:p${page}`;
+    if (initialPosts.length > 0 && page === 1) {
+      try {
+        localStorage.setItem(
+          cacheKey,
+          JSON.stringify({ posts: initialPosts, totalPages: initialTotalPages }),
+        );
+      } catch {}
+      return;
+    }
+    if (initialPosts.length === 0 && page === 1) {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw) as { posts?: BlogPostListItem[]; totalPages?: number };
+          if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+            setPosts(cached.posts);
+            setTotalPages(cached.totalPages || 1);
+            setState('ready');
+          }
+        }
+      } catch {}
+    }
+  }, [initialPosts, initialTotalPages, page]);
+
+  // Silent background refresh on reconnect
+  useEffect(() => {
+    const onReconnect = () => {
+      fetch(`/api/blog?page=${page}`)
+        .then(async (r) => {
+          if (!r.ok) return null;
+          return (await r.json()) as BlogListResponse;
+        })
+        .then((data) => {
+          if (!data || !Array.isArray(data.posts)) return;
+          setPosts(data.posts);
+          setTotalPages(data.totalPages || 1);
+          setState('ready');
+          try {
+            localStorage.setItem(
+              `bz:offline:blog:p${page}`,
+              JSON.stringify({ posts: data.posts, totalPages: data.totalPages || 1 }),
+            );
+          } catch {}
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('bookzi:reconnected', onReconnect);
+    return () => window.removeEventListener('bookzi:reconnected', onReconnect);
+  }, [page]);
 
   useEffect(() => {
     if (isInitialMount.current) {
-      isInitialMount.current = false
-      return
+      isInitialMount.current = false;
+      return;
     }
-    let alive = true
-    setState('loading')
+    let alive = true;
+    setState('loading');
     fetch(`/api/blog?page=${page}`)
       .then(async (r) => {
-        if (!r.ok) throw new Error('failed')
-        return (await r.json()) as BlogListResponse
+        if (!r.ok) throw new Error('failed');
+        return (await r.json()) as BlogListResponse;
       })
       .then((data) => {
-        if (!alive) return
-        setPosts(data.posts || [])
-        setTotalPages(data.totalPages || 1)
-        setState('ready')
+        if (!alive) return;
+        setPosts(data.posts || []);
+        setTotalPages(data.totalPages || 1);
+        setState('ready');
+        try {
+          localStorage.setItem(
+            `bz:offline:blog:p${page}`,
+            JSON.stringify({ posts: data.posts || [], totalPages: data.totalPages || 1 }),
+          );
+        } catch {}
       })
       .catch(() => {
-        if (!alive) return
-        setPosts([])
-        setState('error')
-      })
+        if (!alive) return;
+        // Fall back to cached page instead of wiping existing posts
+        try {
+          const raw = localStorage.getItem(`bz:offline:blog:p${page}`);
+          if (raw) {
+            const cached = JSON.parse(raw) as { posts?: BlogPostListItem[]; totalPages?: number };
+            if (Array.isArray(cached.posts) && cached.posts.length > 0) {
+              setPosts(cached.posts);
+              setTotalPages(cached.totalPages || 1);
+              setState('ready');
+              return;
+            }
+          }
+        } catch {}
+        setPosts((prev) => {
+          if (prev.length > 0) return prev;
+          return [];
+        });
+        setState('error');
+      });
     return () => {
-      alive = false
-    }
-  }, [page, retryKey])
+      alive = false;
+    };
+  }, [page, retryKey]);
 
-  const showEmpty = state === 'ready' && posts.length === 0
-  const showLoading = state === 'loading'
-  const showError = state === 'error'
+  const showEmpty = state === 'ready' && posts.length === 0;
+  const showLoading = state === 'loading';
+  const showError = state === 'error';
 
   // Stable initials for the author avatar fallback (first letters of name or @username).
   const authorInitials = useMemo(
     () => (a: BlogAuthor) => {
-      const base = (a.name || a.username || 'KY').trim()
-      const parts = base.split(/\s+/).filter(Boolean)
-      if (parts.length === 0) return 'KY'
-      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-      return (parts[0][0] + parts[1][0]).toUpperCase()
+      const base = (a.name || a.username || 'KY').trim();
+      const parts = base.split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return 'KY';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[1][0]).toUpperCase();
     },
     [],
-  )
+  );
 
   // ---- Empty state --------------------------------------------------------
   if (showEmpty) {
@@ -130,9 +205,8 @@ export function BlogPageClient({
           به‌زودی مقالات جدید منتشر می‌شوند
         </h2>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
-          ما در حال آماده‌سازی مقالاتی درباره یادگیری زبان با کتاب، معرفی
-          برترین کتاب‌ها و نکات مطالعه هستیم. به‌محض انتشار اولین مقاله،
-          اینجا قرار می‌گیرد.
+          ما در حال آماده‌سازی مقالاتی درباره یادگیری زبان با کتاب، معرفی برترین کتاب‌ها و نکات مطالعه
+          هستیم. به‌محض انتشار اولین مقاله، اینجا قرار می‌گیرد.
         </p>
         <Button asChild variant="glow" className="mt-8 gap-2">
           <Link href="/library" aria-label="مرور کتابخانه">
@@ -142,7 +216,7 @@ export function BlogPageClient({
           </Link>
         </Button>
       </div>
-    )
+    );
   }
 
   // ---- Error state --------------------------------------------------------
@@ -156,19 +230,14 @@ export function BlogPageClient({
           بارگذاری مقالات ناموفق بود
         </h2>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
-          لطفاً چند لحظه دیگر صفحه را بازنشانی کنید یا از مرور کتابخانه استفاده
-          کنید.
+          لطفاً چند لحظه دیگر صفحه را بازنشانی کنید یا از مرور کتابخانه استفاده کنید.
         </p>
-        <Button
-          variant="outline"
-          className="mt-8 gap-2"
-          onClick={() => setRetryKey((k) => k + 1)}
-        >
+        <Button variant="outline" className="mt-8 gap-2" onClick={() => setRetryKey((k) => k + 1)}>
           <Sparkles className="h-4 w-4" />
           تلاش مجدد
         </Button>
       </div>
-    )
+    );
   }
 
   // ---- Main list ----------------------------------------------------------
@@ -178,12 +247,9 @@ export function BlogPageClient({
         <span className="inline-block rounded-full bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-700 dark:text-gold-400">
           بلاگ بوکزی
         </span>
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          یادگیری زبان با کتاب
-        </h1>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">یادگیری زبان با کتاب</h1>
         <p className="text-sm text-muted-foreground sm:text-base">
-          مقالاتی درباره مطالعه دوزبانه، معرفی کتاب‌های برجسته و نکات عملی برای
-          تقویت زبان انگلیسی.
+          مقالاتی درباره مطالعه دوزبانه، معرفی کتاب‌های برجسته و نکات عملی برای تقویت زبان انگلیسی.
         </p>
       </div>
 
@@ -205,10 +271,7 @@ export function BlogPageClient({
         <>
           <div className="divide-y divide-border/60">
             {posts.map((post) => (
-              <article
-                key={post.id}
-                className="group py-6"
-              >
+              <article key={post.id} className="group py-6">
                 <Link
                   href={`/blog/${post.slug}`}
                   className="block space-y-3 transition-colors hover:text-primary"
@@ -224,11 +287,7 @@ export function BlogPageClient({
                         className="hidden h-32 w-44 shrink-0 rounded-xl object-cover ring-1 ring-border/60 sm:block"
                       />
                     ) : (
-                      <BlogCover
-                        tag={post.tags[0]}
-                        title={post.title}
-                        variant="list"
-                      />
+                      <BlogCover tag={post.tags[0]} title={post.title} variant="list" />
                     )}
                     <div className="flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -264,10 +323,7 @@ export function BlogPageClient({
                         <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                           <Avatar className="h-6 w-6">
                             {post.author.image ? (
-                              <AvatarImage
-                                src={post.author.image}
-                                alt={post.author.name || ''}
-                              />
+                              <AvatarImage src={post.author.image} alt={post.author.name || ''} />
                             ) : null}
                             <AvatarFallback className="bg-gold-500/15 text-[10px] font-bold text-gold-700 dark:text-gold-300">
                               {authorInitials(post.author)}
@@ -319,5 +375,5 @@ export function BlogPageClient({
         </>
       )}
     </div>
-  )
+  );
 }

@@ -1,12 +1,12 @@
-'use client'
+'use client';
 
-import { X } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export interface ActiveFilter {
-  key: string
-  label: string
-  onRemove: () => void
+  key: string;
+  label: string;
+  onRemove: () => void;
 }
 
 /**
@@ -25,10 +25,10 @@ export function ActiveFilterChips({
   filters,
   onClearAll,
 }: {
-  filters: ActiveFilter[]
-  onClearAll?: () => void
+  filters: ActiveFilter[];
+  onClearAll?: () => void;
 }) {
-  if (filters.length === 0) return null
+  if (filters.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-medium text-muted-foreground">فیلترهای فعال:</span>
@@ -38,7 +38,7 @@ export function ActiveFilterChips({
           type="button"
           onClick={f.onRemove}
           className={cn(
-            'group inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1',
+            'group inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-start',
             'text-xs font-medium text-primary transition-all duration-200 hover:bg-primary/20 active:scale-95 animate-in fade-in zoom-in-90',
           )}
           aria-label={`حذف فیلتر ${f.label}`}
@@ -60,5 +60,5 @@ export function ActiveFilterChips({
         </>
       )}
     </div>
-  )
+  );
 }

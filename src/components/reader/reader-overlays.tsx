@@ -2,8 +2,18 @@
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import { useReader } from '@/components/reader/reader-context';
+import type { QuoteStudioModalProps } from '@/components/quotes/quote-studio-modal';
 import { useTTSActions } from '@/hooks/tts-provider';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import {
+  normalizeBilingualQuote,
+  readerBookToListItem,
+  resolveBilingualCounterpart,
+} from '@/lib/reader/bilingual-pair';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+
+const QuoteStudioModal = lazy(() =>
+  import('@/components/quotes/quote-studio-modal').then((m) => ({ default: m.QuoteStudioModal })),
+);
 
 const TextSelectionMenu = lazy(() =>
   import('@/components/reader/text-selection-menu').then((m) => ({ default: m.TextSelectionMenu })),
@@ -57,6 +67,9 @@ export function ReaderOverlays() {
   const tts = useTTSActions();
   const hlJumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [selectionQuoteOpen, setSelectionQuoteOpen] = useState(false);
+  const [selectionQuoteData, setSelectionQuoteData] =
+    useState<QuoteStudioModalProps['quote']>(null);
 
   useEffect(() => {
     return () => {
@@ -118,6 +131,39 @@ export function ReaderOverlays() {
     paragraphRefs,
   } = useReader();
 
+  const quoteBookItem = useMemo(() => readerBookToListItem(book), [book]);
+
+  const handleOpenQuoteFromSelection = () => {
+    const trimmed = selectedText.trim();
+    if (!trimmed) return;
+    const rawPageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+    const pageIndex = Math.max(0, Math.min(Math.max(0, book.pages.length - 1), rawPageIdx));
+    const counterpart = resolveBilingualCounterpart({
+      book,
+      pageIndex,
+      selectedText: trimmed,
+      primaryLang: prefs.language,
+      itemIndex: selectedLocation?.itemIndex,
+      pairIds: selectedLocation?.pairIds,
+    });
+    const { text, textFa } = normalizeBilingualQuote({
+      text: trimmed,
+      mirrorText: counterpart,
+    });
+    const pageNumber = book.pages[pageIndex]?.pageNumber ?? pageIndex + 1;
+    setSelectionQuoteData({
+      id: `sel_${Date.now()}`,
+      text,
+      textFa,
+      bookSlug: book.slug,
+      bookTitle: book.title,
+      bookAuthor: book.author,
+      pageNumber,
+    });
+    setSelectionQuoteOpen(true);
+    setShowTextMenu(false);
+  };
+
   useEffect(() => {
     if (!chromeVisible) {
       setShowSettings(false);
@@ -148,6 +194,7 @@ export function ReaderOverlays() {
             onShowDictionary={handleShowDictionary}
             onAddToVocabulary={handleAddToVocab}
             onCopy={handleCopy}
+            onQuoteStudio={handleOpenQuoteFromSelection}
             onSpeak={() => {
               if (!selectedText) return;
               const isFa = /[\u0600-\u06FF]/.test(selectedText);
@@ -167,6 +214,20 @@ export function ReaderOverlays() {
           />
         )}
       </Suspense>
+
+      {/* ---- Quote Studio opened directly from text selection ---- */}
+      {selectionQuoteOpen && (
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <QuoteStudioModal
+              open={selectionQuoteOpen}
+              onOpenChange={setSelectionQuoteOpen}
+              quote={selectionQuoteData}
+              book={quoteBookItem}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {/* ---- Word popup dictionary (centered modal — Radix Dialog) ---- */}
       {showDictionary && (
@@ -225,6 +286,7 @@ export function ReaderOverlays() {
               highlights={highlights}
               currentPage={currentParagraph}
               theme={prefs.theme}
+              book={book}
               bookTitle={book.title}
               bookAuthor={book.author}
               bookSlug={book.slug}

@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
-import { db, isDbOffline } from '@/lib/db'
-import { revalidateBook } from '@/lib/revalidate'
-import { getCurrentUser } from '@/lib/auth-session'
-import { getEffectiveOwner } from '@/lib/session'
-import { rateLimit, getClientIpHash, rateLimitKey } from '@/lib/rate-limit'
-import { parseBody } from '@/lib/api-validate'
-import { apiError } from '@/lib/api-error'
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { db, isDbOffline } from '@/lib/db';
+import { revalidateBook } from '@/lib/revalidate';
+import { getCurrentUser } from '@/lib/auth-session';
+import { getEffectiveOwner } from '@/lib/session';
+import { rateLimit, getClientIpHash, rateLimitKey } from '@/lib/rate-limit';
+import { parseBody } from '@/lib/api-validate';
+import { apiError } from '@/lib/api-error';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // H-05 — Review POST hardening
@@ -42,10 +42,11 @@ const ReviewSchema = z.object({
     .min(1, 'bookSlug الزامی است.')
     .max(200, 'bookSlug بیش از حد طولانی است.'),
   userName: z
-    .string({ error: 'نام کاربر الزامی است.' })
+    .string({ error: 'نام کاربر نامعتبر است.' })
     .trim()
-    .min(1, 'نام کاربر الزامی است.')
-    .max(60, 'نام نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.'),
+    .max(60, 'نام نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.')
+    .optional()
+    .or(z.literal('')),
   rating: z
     .number({ error: 'امتیاز الزامی است.' })
     .int('امتیاز باید عدد صحیح باشد.')
@@ -56,36 +57,36 @@ const ReviewSchema = z.object({
     .trim()
     .min(3, 'متن نظر باید حداقل ۳ کاراکتر باشد.')
     .max(2000, 'متن نظر نمی‌تواند بیشتر از ۲۰۰۰ کاراکتر باشد.'),
-})
+});
 
 export async function POST(req: NextRequest) {
   // ⏱ Rate limit: 5 reviews per minute per IP.
-  const ipHash = await getClientIpHash(req)
-  const rl = rateLimit({ key: rateLimitKey('review-post', ipHash), limit: 5, windowMs: 60_000 })
+  const ipHash = await getClientIpHash(req);
+  const rl = rateLimit({ key: rateLimitKey('review-post', ipHash), limit: 5, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json(
       { error: 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید و دوباره تلاش کنید.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } },
-    )
+    );
   }
 
-  const parsed = await parseBody(req, ReviewSchema, 'ورودی نامعتبر است')
-  if (!parsed.ok) return parsed.response
+  const parsed = await parseBody(req, ReviewSchema, 'ورودی نامعتبر است');
+  if (!parsed.ok) return parsed.response;
 
-  const { bookSlug, userName, rating, comment } = parsed.data
+  const { bookSlug, userName, rating, comment } = parsed.data;
 
   // Identity — userId if signed in, otherwise the verified guestId from the
   // signed cookie. Body-supplied guestId is NEVER trusted.
-  const owner = await getEffectiveOwner()
-  const user = await getCurrentUser().catch(() => null)
+  const owner = await getEffectiveOwner();
+  const user = await getCurrentUser().catch(() => null);
 
   try {
     const book = await db.book.findUnique({
       where: { slug: bookSlug },
       select: { id: true },
-    })
+    });
     if (!book) {
-      return NextResponse.json({ error: 'کتاب یافت نشد' }, { status: 404 })
+      return NextResponse.json({ error: 'کتاب یافت نشد' }, { status: 404 });
     }
 
     // ── Dedup check: one review per (owner, book) ──────────────────────
@@ -93,23 +94,23 @@ export async function POST(req: NextRequest) {
       const existing = await db.review.findFirst({
         where: { userId: owner.userId, bookId: book.id },
         select: { id: true },
-      })
+      });
       if (existing) {
         return NextResponse.json(
           { error: 'شما قبلاً برای این کتاب نقد ثبت کرده‌اید' },
           { status: 409 },
-        )
+        );
       }
     } else if (owner.guestId) {
       const existing = await db.review.findFirst({
         where: { guestId: owner.guestId, bookId: book.id },
         select: { id: true },
-      })
+      });
       if (existing) {
         return NextResponse.json(
           { error: 'شما قبلاً برای این کتاب نقد ثبت کرده‌اید' },
           { status: 409 },
-        )
+        );
       }
     }
 
@@ -119,8 +120,12 @@ export async function POST(req: NextRequest) {
       // so a banned user can't post under a forged identity. The body
       // `userName` is kept as the fallback for anonymous guests.
       const resolvedUserName = owner.userId
-        ? user?.name || user?.username || userName
-        : userName
+        ? user?.name?.trim() ||
+          user?.username?.trim() ||
+          user?.email?.split('@')[0]?.trim() ||
+          userName?.trim() ||
+          'کاربر'
+        : userName?.trim() || 'کاربر مهمان';
       const created = await tx.review.create({
         data: {
           bookId: book.id,
@@ -138,7 +143,7 @@ export async function POST(req: NextRequest) {
                 guestId: owner.guestId,
               }),
         },
-      })
+      });
 
       // Recompute aggregate rating + count on the book inside the same
       // transaction so a crash mid-write can't desync Book.rating from
@@ -147,27 +152,27 @@ export async function POST(req: NextRequest) {
         where: { bookId: book.id },
         _avg: { rating: true },
         _count: { _all: true },
-      })
+      });
       await tx.book.update({
         where: { id: book.id },
         data: {
           rating: Number(agg._avg.rating?.toFixed(2) || 0),
           reviewCount: agg._count._all,
         },
-      })
+      });
 
-      return created
-    })
+      return created;
+    });
 
     // Sync the updated rating and review count back to Payload CMS
     if (!isDbOffline()) {
       try {
-        const { getPayloadClient } = await import('@/lib/payload')
-        const payload = await getPayloadClient()
+        const { getPayloadClient } = await import('@/lib/payload');
+        const payload = await getPayloadClient();
         const updatedBook = await db.book.findUnique({
           where: { id: book.id },
           select: { rating: true, reviewCount: true },
-        })
+        });
         if (updatedBook) {
           await payload.update({
             collection: 'books',
@@ -176,15 +181,17 @@ export async function POST(req: NextRequest) {
               rating: updatedBook.rating,
               reviewCount: updatedBook.reviewCount,
             },
-          })
-          console.warn(`[Review Sync] Synced book rating/reviewCount back to Payload for ID: ${book.id}`)
+          });
+          console.warn(
+            `[Review Sync] Synced book rating/reviewCount back to Payload for ID: ${book.id}`,
+          );
         }
       } catch (err) {
-        console.error('[Review Sync Error] Failed to sync rating back to Payload:', err)
+        console.error('[Review Sync Error] Failed to sync rating back to Payload:', err);
       }
     }
 
-    revalidateBook(bookSlug)
+    revalidateBook(bookSlug);
 
     return NextResponse.json(
       {
@@ -195,16 +202,19 @@ export async function POST(req: NextRequest) {
         createdAt: review.createdAt.toISOString(),
       },
       { status: 201 },
-    )
+    );
   } catch (err) {
-    const code = err !== null && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined
+    const code =
+      err !== null && typeof err === 'object' && 'code' in err
+        ? (err as { code?: unknown }).code
+        : undefined;
     if (code === 'P2002') {
       return NextResponse.json(
         { error: 'شما قبلاً برای این کتاب نقد ثبت کرده‌اید' },
         { status: 409 },
-      )
+      );
     }
-    console.error('[/api/reviews] POST failed:', err)
-    return apiError('ثبت نظر ناموفق بود. لطفاً دوباره تلاش کنید.', 500)
+    console.error('[/api/reviews] POST failed:', err);
+    return apiError('ثبت نظر ناموفق بود. لطفاً دوباره تلاش کنید.', 500);
   }
 }

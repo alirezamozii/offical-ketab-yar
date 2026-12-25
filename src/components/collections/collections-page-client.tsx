@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * CollectionsPageClient — full client page for /collections.
@@ -24,9 +24,9 @@
  * from the gold/amber/emerald/rose/stone/teal palette — zero indigo/blue.
  */
 
-import { BookCard } from '@/components/books/book-card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { BookCard } from '@/components/books/book-card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -34,12 +34,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
 import {
   COLLECTION_COLORS,
   COLLECTION_COLOR_LIST,
@@ -50,13 +50,9 @@ import {
   type Collection,
   type CollectionColor,
   type CollectionIconName,
-} from '@/lib/collections-client'
-import { cn } from '@/lib/utils'
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-} from 'framer-motion'
+} from '@/lib/collections-client';
+import { cn } from '@/lib/utils';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertCircle,
   BookMarked,
@@ -73,70 +69,52 @@ import {
   Sparkles,
   Trash2,
   X,
-} from 'lucide-react'
-import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
-import type { BookListItem } from '@/lib/data'
+} from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import type { BookListItem } from '@/lib/data';
 
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
 
 export function CollectionsPageClient() {
-  const locale = usePersianLocale()
-  const reduceMotion = useReducedMotion()
-  const {
-    collections,
-    loaded,
-    create,
-    remove,
-    addBook,
-    removeBook,
-  } = useCollections()
+  const locale = usePersianLocale();
+  const reduceMotion = useReducedMotion();
+  const { collections, loaded, create, remove, addBook, removeBook } = useCollections();
 
-  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
-    null,
-  )
-  const [createOpen, setCreateOpen] = useState(false)
-  const [pickerForCollection, setPickerForCollection] = useState<string | null>(
-    null,
-  )
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [pickerForCollection, setPickerForCollection] = useState<string | null>(null);
 
   const activeCollection = useMemo(
     () => collections.find((c) => c.id === activeCollectionId) ?? null,
     [collections, activeCollectionId],
-  )
+  );
 
   // Stats
   const totalBooks = useMemo(
-    () =>
-      collections.reduce(
-        (sum, c) => sum + c.bookSlugs.length,
-        0,
-      ),
+    () => collections.reduce((sum, c) => sum + c.bookSlugs.length, 0),
     [collections],
-  )
-  const customCount = useMemo(
-    () => collections.filter((c) => !c.isDefault).length,
-    [collections],
-  )
+  );
+  const customCount = useMemo(() => collections.filter((c) => !c.isDefault).length, [collections]);
   const mostBooksInOne = useMemo(
     () => collections.reduce((m, c) => Math.max(m, c.bookSlugs.length), 0),
     [collections],
-  )
+  );
 
   const handleDelete = useCallback(
     (c: Collection) => {
       if (c.isDefault) {
-        toast.error('پلی‌لیست‌های پیش‌فرض قابل حذف نیستند.')
-        return
+        toast.error('پلی‌لیست‌های پیش‌فرض قابل حذف نیستند.');
+        return;
       }
-      remove(c.id)
-      toast.success(`پلی‌لیست «${c.name}» حذف شد.`)
+      remove(c.id);
+      toast.success(`پلی‌لیست «${c.name}» حذف شد.`);
     },
     [remove],
-  )
+  );
 
   return (
     <div className="space-y-8">
@@ -161,12 +139,7 @@ export function CollectionsPageClient() {
             </p>
           </div>
         </div>
-        <Button
-          variant="glow"
-          size="lg"
-          onClick={() => setCreateOpen(true)}
-          className="gap-2"
-        >
+        <Button variant="glow" size="lg" onClick={() => setCreateOpen(true)} className="gap-2">
           <Plus className="h-5 w-5" />
           پلی‌لیست جدید
         </Button>
@@ -210,12 +183,12 @@ export function CollectionsPageClient() {
         <EmptyCollections
           onCreate={() => setCreateOpen(true)}
           onCreateNamed={(name, description, color, icon) => {
-            const c = create(name, description, color, icon)
+            const c = create(name, description, color, icon);
             if (c) {
-              toast.success(`پلی‌لیست «${c.name}» ایجاد شد.`)
-              setActiveCollectionId(c.id)
+              toast.success(`پلی‌لیست «${c.name}» ایجاد شد.`);
+              setActiveCollectionId(c.id);
             } else {
-              toast.error('ایجاد پلی‌لیست ناموفق بود.')
+              toast.error('ایجاد پلی‌لیست ناموفق بود.');
             }
           }}
         />
@@ -244,9 +217,9 @@ export function CollectionsPageClient() {
         onOpenChange={(o) => !o && setActiveCollectionId(null)}
         onAddBook={() => setPickerForCollection(activeCollectionId)}
         onRemoveBook={(slug) => {
-          if (!activeCollectionId) return
-          removeBook(activeCollectionId, slug)
-          toast.success('کتاب از پلی‌لیست حذف شد.')
+          if (!activeCollectionId) return;
+          removeBook(activeCollectionId, slug);
+          toast.success('کتاب از پلی‌لیست حذف شد.');
         }}
       />
 
@@ -255,13 +228,13 @@ export function CollectionsPageClient() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={(name, description, color, icon) => {
-          const c = create(name, description, color, icon)
+          const c = create(name, description, color, icon);
           if (c) {
-            toast.success(`پلی‌لیست «${c.name}» ایجاد شد.`)
-            setCreateOpen(false)
-            setActiveCollectionId(c.id)
+            toast.success(`پلی‌لیست «${c.name}» ایجاد شد.`);
+            setCreateOpen(false);
+            setActiveCollectionId(c.id);
           } else {
-            toast.error('ایجاد پلی‌لیست ناموفق بود.')
+            toast.error('ایجاد پلی‌لیست ناموفق بود.');
           }
         }}
       />
@@ -271,36 +244,31 @@ export function CollectionsPageClient() {
         open={Boolean(pickerForCollection)}
         onOpenChange={(o) => !o && setPickerForCollection(null)}
         onPick={(slug) => {
-          if (!pickerForCollection) return
-          addBook(pickerForCollection, slug)
-          toast.success('کتاب به پلی‌لیست اضافه شد.')
+          if (!pickerForCollection) return;
+          addBook(pickerForCollection, slug);
+          toast.success('کتاب به پلی‌لیست اضافه شد.');
         }}
-        existingSlugs={
-          collections.find((c) => c.id === pickerForCollection)?.bookSlugs ??
-          []
-        }
+        existingSlugs={collections.find((c) => c.id === pickerForCollection)?.bookSlugs ?? []}
       />
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
 // StatCard
 // ---------------------------------------------------------------------------
 
-type StatTone = 'gold' | 'amber' | 'emerald' | 'rose' | 'teal' | 'stone'
+type StatTone = 'gold' | 'amber' | 'emerald' | 'rose' | 'teal' | 'stone';
 
 const STAT_TONE_CLASSES: Record<StatTone, string> = {
   gold: 'from-gold-500/15 to-gold-500/5 text-gold-700 dark:text-gold-300 ring-gold-500/20',
-  amber:
-    'from-amber-500/15 to-amber-500/5 text-amber-700 dark:text-amber-300 ring-amber-500/20',
+  amber: 'from-amber-500/15 to-amber-500/5 text-amber-700 dark:text-amber-300 ring-amber-500/20',
   emerald:
     'from-emerald-500/15 to-emerald-500/5 text-emerald-700 dark:text-emerald-300 ring-emerald-500/20',
   rose: 'from-rose-500/15 to-rose-500/5 text-rose-700 dark:text-rose-300 ring-rose-500/20',
   teal: 'from-teal-500/15 to-teal-500/5 text-teal-700 dark:text-teal-300 ring-teal-500/20',
-  stone:
-    'from-stone-500/15 to-stone-500/5 text-stone-700 dark:text-stone-300 ring-stone-500/20',
-}
+  stone: 'from-stone-500/15 to-stone-500/5 text-stone-700 dark:text-stone-300 ring-stone-500/20',
+};
 
 function StatCard({
   icon,
@@ -308,10 +276,10 @@ function StatCard({
   value,
   tone,
 }: {
-  icon: React.ReactNode
-  label: string
-  value: string
-  tone: StatTone
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  tone: StatTone;
 }) {
   return (
     <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-card p-4 shadow-sm-warm">
@@ -324,11 +292,9 @@ function StatCard({
         {icon}
       </div>
       <div className="text-2xl font-extrabold leading-none">{value}</div>
-      <div className="mt-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
-        {label}
-      </div>
+      <div className="mt-1 text-[11px] font-medium text-muted-foreground sm:text-xs">{label}</div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -341,16 +307,16 @@ function CollectionCardItem({
   onOpen,
   onDelete,
 }: {
-  collection: Collection
-  index: number
-  onOpen: () => void
-  onDelete: () => void
+  collection: Collection;
+  index: number;
+  onOpen: () => void;
+  onDelete: () => void;
 }) {
-  const locale = usePersianLocale()
-  const reduceMotion = useReducedMotion()
-  const tokens = COLLECTION_COLORS[collection.color]
-  const bookCount = collection.bookSlugs.length
-  const updatedLabel = locale.formatRelativeTime(collection.updatedAt)
+  const locale = usePersianLocale();
+  const reduceMotion = useReducedMotion();
+  const tokens = COLLECTION_COLORS[collection.color];
+  const bookCount = collection.bookSlugs.length;
+  const updatedLabel = locale.formatRelativeTime(collection.updatedAt);
 
   return (
     <motion.div
@@ -435,11 +401,11 @@ function CollectionCardItem({
         <button
           type="button"
           onClick={(e) => {
-            e.stopPropagation()
-            onOpen()
+            e.stopPropagation();
+            onOpen();
           }}
           aria-label={`مشاهده ${collection.name}`}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-gold-700 shadow-lg backdrop-blur-md transition-colors hover:bg-white dark:bg-gray-900/95 dark:text-gold-300"
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-transparent bg-white/95 text-gold-700 shadow-lg backdrop-blur-md transition-colors hover:bg-white dark:border-gold-400/25 dark:bg-[#231c15]/95 dark:text-gold-300 dark:hover:bg-[#2e251c]"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -447,18 +413,18 @@ function CollectionCardItem({
           <button
             type="button"
             onClick={(e) => {
-              e.stopPropagation()
-              onDelete()
+              e.stopPropagation();
+              onDelete();
             }}
             aria-label={`حذف ${collection.name}`}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-rose-600 shadow-lg backdrop-blur-md transition-colors hover:bg-rose-50 hover:text-rose-700 dark:bg-gray-900/95 dark:text-rose-400"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-transparent bg-white/95 text-rose-600 shadow-lg backdrop-blur-md transition-colors hover:bg-rose-50 hover:text-rose-700 dark:border-rose-400/25 dark:bg-[#231c15]/95 dark:text-rose-400 dark:hover:bg-rose-950/60"
           >
             <Trash2 className="h-4 w-4" />
           </button>
         )}
       </div>
     </motion.div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -473,10 +439,7 @@ function CollectionsGridSkeleton() {
       className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
     >
       {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="overflow-hidden rounded-2xl border-2 border-border/70 bg-card"
-        >
+        <div key={i} className="overflow-hidden rounded-2xl border-2 border-border/70 bg-card">
           <Skeleton className="h-28 w-full rounded-none" />
           <div className="space-y-3 p-4">
             <Skeleton className="h-5 w-2/3" />
@@ -488,7 +451,7 @@ function CollectionsGridSkeleton() {
       ))}
       <span className="sr-only">در حال بارگذاری پلی‌لیست‌ها…</span>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -498,12 +461,12 @@ function CollectionsGridSkeleton() {
 // ---------------------------------------------------------------------------
 
 type SuggestionTemplate = {
-  name: string
-  description: string
-  icon: typeof Heart
-  color: CollectionColor
-  iconName: CollectionIconName
-}
+  name: string;
+  description: string;
+  icon: typeof Heart;
+  color: CollectionColor;
+  iconName: CollectionIconName;
+};
 
 const COLLECTION_SUGGESTIONS: SuggestionTemplate[] = [
   {
@@ -527,21 +490,21 @@ const COLLECTION_SUGGESTIONS: SuggestionTemplate[] = [
     color: 'emerald',
     iconName: 'CheckCircle',
   },
-]
+];
 
 function EmptyCollections({
   onCreate,
   onCreateNamed,
 }: {
-  onCreate: () => void
+  onCreate: () => void;
   onCreateNamed: (
     name: string,
     description: string,
     color: CollectionColor,
     icon: CollectionIconName,
-  ) => void
+  ) => void;
 }) {
-  const reduceMotion = useReducedMotion()
+  const reduceMotion = useReducedMotion();
 
   return (
     <motion.div
@@ -585,8 +548,8 @@ function EmptyCollections({
           پلی‌لیست‌های خود را بسازید
         </h3>
         <p className="mx-auto text-sm leading-relaxed text-muted-foreground sm:text-base">
-          کتاب‌های موردعلاقه‌تان را در پلی‌لیست‌های شخصی دسته‌بندی کنید و هر زمان
-          که خواستید به آن‌ها دسترسی سریع داشته باشید.
+          کتاب‌های موردعلاقه‌تان را در پلی‌لیست‌های شخصی دسته‌بندی کنید و هر زمان که خواستید به آن‌ها
+          دسترسی سریع داشته باشید.
         </p>
       </motion.div>
 
@@ -600,12 +563,7 @@ function EmptyCollections({
           delay: 0.26,
         }}
       >
-        <Button
-          variant="glow"
-          size="lg"
-          onClick={onCreate}
-          className="gap-2"
-        >
+        <Button variant="glow" size="lg" onClick={onCreate} className="gap-2">
           <Plus className="h-5 w-5" />
           پلی‌لیست جدید بسازید
         </Button>
@@ -617,15 +575,13 @@ function EmptyCollections({
         aria-label="الگوهای پیشنهادی پلی‌لیست"
       >
         {COLLECTION_SUGGESTIONS.map((s, i) => {
-          const Icon = s.icon
-          const tokens = COLLECTION_COLORS[s.color]
+          const Icon = s.icon;
+          const tokens = COLLECTION_COLORS[s.color];
           return (
             <motion.button
               key={s.name}
               type="button"
-              onClick={() =>
-                onCreateNamed(s.name, s.description, s.color, s.iconName)
-              }
+              onClick={() => onCreateNamed(s.name, s.description, s.color, s.iconName)}
               initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{
@@ -654,9 +610,7 @@ function EmptyCollections({
               </span>
               <div className="space-y-0.5">
                 <p className="text-sm font-bold">{s.name}</p>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {s.description}
-                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{s.description}</p>
               </div>
               <span
                 aria-hidden="true"
@@ -666,11 +620,11 @@ function EmptyCollections({
                 ساخت سریع
               </span>
             </motion.button>
-          )
+          );
         })}
       </div>
     </motion.div>
-  )
+  );
 }
 
 /**
@@ -689,23 +643,12 @@ function BookshelfIllustration() {
     >
       <defs>
         {/* Wood-tone gradient for the shelf plank. */}
-        <linearGradient
-          id="shelf-wood"
-          x1="0"
-          y1="0"
-          x2="0"
-          y2="1"
-        >
+        <linearGradient id="shelf-wood" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#a87553" />
           <stop offset="100%" stopColor="#6b4226" />
         </linearGradient>
         {/* Warm gold glow gradient for the lamp aura. */}
-        <radialGradient
-          id="lamp-glow"
-          cx="50%"
-          cy="50%"
-          r="50%"
-        >
+        <radialGradient id="lamp-glow" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.45" />
           <stop offset="60%" stopColor="#f59e0b" stopOpacity="0.12" />
           <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
@@ -739,21 +682,8 @@ function BookshelfIllustration() {
       {/* Reading lamp — base + arm + shade. */}
       <g>
         {/* Lamp base. */}
-        <ellipse
-          cx="58"
-          cy="150"
-          rx="14"
-          ry="3"
-          fill="#3f3a32"
-        />
-        <rect
-          x="55"
-          y="92"
-          width="6"
-          height="58"
-          rx="3"
-          fill="#52473b"
-        />
+        <ellipse cx="58" cy="150" rx="14" ry="3" fill="#3f3a32" />
+        <rect x="55" y="92" width="6" height="58" rx="3" fill="#52473b" />
         {/* Articulated arm. */}
         <path
           d="M58 92 L42 60 L60 50"
@@ -777,44 +707,17 @@ function BookshelfIllustration() {
       {/* Potted plant on the right of the shelf. */}
       <g>
         {/* Leaves. */}
-        <path
-          d="M232 132 C222 110 224 96 230 88 C236 96 238 110 232 132 Z"
-          fill="#10b981"
-        />
-        <path
-          d="M244 132 C252 112 250 98 244 90 C238 100 236 114 244 132 Z"
-          fill="#34d399"
-        />
-        <path
-          d="M238 132 C238 116 238 104 238 96 C238 104 238 116 238 132 Z"
-          fill="#059669"
-        />
+        <path d="M232 132 C222 110 224 96 230 88 C236 96 238 110 232 132 Z" fill="#10b981" />
+        <path d="M244 132 C252 112 250 98 244 90 C238 100 236 114 244 132 Z" fill="#34d399" />
+        <path d="M238 132 C238 116 238 104 238 96 C238 104 238 116 238 132 Z" fill="#059669" />
         {/* Pot. */}
-        <path
-          d="M222 132 L260 132 L256 152 L226 152 Z"
-          fill="#a87553"
-        />
+        <path d="M222 132 L260 132 L256 152 L226 152 Z" fill="#a87553" />
         <rect x="220" y="130" width="42" height="5" rx="2" fill="#6b4226" />
       </g>
 
       {/* Shelf plank (wooden). */}
-      <rect
-        x="10"
-        y="148"
-        width="260"
-        height="10"
-        rx="3"
-        fill="url(#shelf-wood)"
-      />
-      <rect
-        x="10"
-        y="156"
-        width="260"
-        height="3"
-        rx="1.5"
-        fill="#3f2818"
-        opacity="0.6"
-      />
+      <rect x="10" y="148" width="260" height="10" rx="3" fill="url(#shelf-wood)" />
+      <rect x="10" y="156" width="260" height="3" rx="1.5" fill="#3f2818" opacity="0.6" />
 
       {/* Books — varied widths, heights, and rotations for a lived-in feel. */}
       {/* Book 1 — tall gold. */}
@@ -873,13 +776,9 @@ function BookshelfIllustration() {
       </g>
 
       {/* A small bookmark ribbon hanging from book 4. */}
-      <path
-        d="M77 148 L77 162 L80 158 L83 162 L83 148 Z"
-        fill="#dc2626"
-        opacity="0.85"
-      />
+      <path d="M77 148 L77 162 L80 158 L83 162 L83 148 Z" fill="#dc2626" opacity="0.85" />
     </svg>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -893,60 +792,63 @@ function CollectionDetailDialog({
   onAddBook,
   onRemoveBook,
 }: {
-  collection: Collection | null
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onAddBook: () => void
-  onRemoveBook: (slug: string) => void
+  collection: Collection | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAddBook: () => void;
+  onRemoveBook: (slug: string) => void;
 }) {
-  const locale = usePersianLocale()
-  const reduceMotion = useReducedMotion()
-  const [books, setBooks] = useState<BookListItem[]>([])
+  const locale = usePersianLocale();
+  const reduceMotion = useReducedMotion();
+  const [books, setBooks] = useState<BookListItem[]>([]);
   // `loadedKey` tracks which collection+slugs combo is currently loaded.
   // `loading` is derived during render — no setLoading(true) in the effect
   // (which would fire react-hooks/set-state-in-effect and cause an extra render).
   const currentKey =
     !open || !collection || collection.bookSlugs.length === 0
       ? null
-      : `${collection.id}:${collection.bookSlugs.join(',')}`
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  const loading = currentKey !== null && loadedKey !== currentKey
+      : `${collection.id}:${collection.bookSlugs.join(',')}`;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = currentKey !== null && loadedKey !== currentKey;
   // When the dialog is closed / collection is empty, show no books.
-  const displayBooks = currentKey === null ? [] : books
+  const displayBooks = currentKey === null ? [] : books;
 
   useEffect(() => {
-    if (currentKey === null) return
-    let active = true
-    const slugs = collection!.bookSlugs.join(',')
+    if (currentKey === null) return;
+    let active = true;
+    const slugs = collection!.bookSlugs.join(',');
     fetch(`/api/books?slugs=${encodeURIComponent(slugs)}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data: BookListItem[]) => {
-        if (!active) return
+        if (!active) return;
         // Preserve collection order
-        const order = collection!.bookSlugs
+        const order = collection!.bookSlugs;
         const sorted = order
           .map((s) => data.find((b) => b.slug === s))
-          .filter(Boolean) as BookListItem[]
-        setBooks(sorted)
-        setLoadedKey(currentKey)
+          .filter(Boolean) as BookListItem[];
+        setBooks(sorted);
+        setLoadedKey(currentKey);
       })
       .catch(() => {
-        if (!active) return
-        setBooks([])
-        setLoadedKey(currentKey)
-      })
+        if (!active) return;
+        setBooks([]);
+        setLoadedKey(currentKey);
+      });
     return () => {
-      active = false
-    }
-  }, [currentKey, collection])
+      active = false;
+    };
+  }, [currentKey, collection]);
 
-  if (!collection) return null
+  if (!collection) return null;
 
-  const tokens = COLLECTION_COLORS[collection.color]
+  const tokens = COLLECTION_COLORS[collection.color];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined} className="max-h-[90vh] max-w-4xl overflow-hidden p-0 sm:rounded-2xl">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] max-w-4xl overflow-hidden p-0 sm:rounded-2xl"
+      >
         {/* Header — gradient bar with icon + name + count */}
         <div
           className={cn(
@@ -962,13 +864,11 @@ function CollectionDetailDialog({
             <CollectionIconGlyph name={collection.icon} className="h-7 w-7" />
           </span>
           <div className="relative min-w-0 flex-1 space-y-1">
-            <h2 className="truncate text-xl font-extrabold leading-tight">
-              {collection.name}
-            </h2>
+            <h2 className="truncate text-xl font-extrabold leading-tight">{collection.name}</h2>
             <p className="line-clamp-1 text-xs text-white/80">
               {collection.description || 'بدون توضیحات'} ·{' '}
-              {locale.toPersianDigits(collection.bookSlugs.length)} کتاب ·
-              به‌روزرسانی {locale.formatRelativeTime(collection.updatedAt)}
+              {locale.toPersianDigits(collection.bookSlugs.length)} کتاب · به‌روزرسانی{' '}
+              {locale.formatRelativeTime(collection.updatedAt)}
             </p>
           </div>
           <Button
@@ -989,12 +889,7 @@ function CollectionDetailDialog({
             <BookMarked className="h-4 w-4 text-muted-foreground" />
             کتاب‌های این پلی‌لیست
           </div>
-          <Button
-            variant="glow"
-            size="sm"
-            onClick={onAddBook}
-            className="gap-2"
-          >
+          <Button variant="glow" size="sm" onClick={onAddBook} className="gap-2">
             <Plus className="h-4 w-4" />
             افزودن کتاب
           </Button>
@@ -1069,7 +964,7 @@ function CollectionDetailDialog({
         </ScrollArea>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1081,80 +976,83 @@ function CreateCollectionDialog({
   onOpenChange,
   onCreate,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onCreate: (
     name: string,
     description: string,
     color: CollectionColor,
     icon: CollectionIconName,
-  ) => void
+  ) => void;
 }) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [color, setColor] = useState<CollectionColor>('gold')
-  const [icon, setIcon] = useState<CollectionIconName>('Bookmark')
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [color, setColor] = useState<CollectionColor>('gold');
+  const [icon, setIcon] = useState<CollectionIconName>('Bookmark');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Reset form whenever the dialog closes.
   useEffect(() => {
-    let t: number | undefined
+    let t: number | undefined;
     if (!open) {
       t = window.setTimeout(() => {
-        setName('')
-        setDescription('')
-        setColor('gold')
-        setIcon('Bookmark')
-        setError(null)
-        setSubmitting(false)
-      }, 200)
+        setName('');
+        setDescription('');
+        setColor('gold');
+        setIcon('Bookmark');
+        setError(null);
+        setSubmitting(false);
+      }, 200);
     }
     return () => {
-      if (t !== undefined) window.clearTimeout(t)
-    }
-  }, [open])
+      if (t !== undefined) window.clearTimeout(t);
+    };
+  }, [open]);
 
   const submit = async () => {
-    setError(null)
+    setError(null);
     if (!name.trim()) {
-      setError('نام پلی‌لیست نمی‌تواند خالی باشد.')
-      return
+      setError('نام پلی‌لیست نمی‌تواند خالی باشد.');
+      return;
     }
     if (name.trim().length > 60) {
-      setError('نام پلی‌لیست نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.')
-      return
+      setError('نام پلی‌لیست نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.');
+      return;
     }
-    setSubmitting(true)
+    setSubmitting(true);
     try {
       // Validate via API first (Persian errors) — then persist via the hook.
       const res = await fetch('/api/collections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, description, color, icon }),
-      })
+      });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        setError(data.error ?? 'ایجاد پلی‌لیست ناموفق بود.')
-        setSubmitting(false)
-        return
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? 'ایجاد پلی‌لیست ناموفق بود.');
+        setSubmitting(false);
+        return;
       }
-      onCreate(name, description, color, icon)
+      onCreate(name, description, color, icon);
     } catch {
       // Network error — still call onCreate so the local hook creates it.
       // The user sees a toast either way.
-      onCreate(name, description, color, icon)
+      onCreate(name, description, color, icon);
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
 
   // Live-preview tokens
-  const tokens = COLLECTION_COLORS[color]
+  const tokens = COLLECTION_COLORS[color];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="max-w-lg gap-0 p-0 overflow-hidden rounded-3xl border shadow-2xl">
+      <DialogContent
+        showCloseButton={false}
+        className="max-w-lg gap-0 p-0 overflow-hidden rounded-3xl border shadow-2xl"
+      >
         {/* Header */}
         <div
           className={cn(
@@ -1199,9 +1097,7 @@ function CreateCollectionDialog({
               maxLength={60}
               autoFocus
             />
-            <p className="text-[11px] text-muted-foreground">
-              {name.length} / ۶۰
-            </p>
+            <p className="text-[11px] text-muted-foreground">{name.length} / ۶۰</p>
           </div>
 
           {/* Description */}
@@ -1217,9 +1113,7 @@ function CreateCollectionDialog({
               maxLength={240}
               rows={3}
             />
-            <p className="text-[11px] text-muted-foreground">
-              {description.length} / ۲۴۰
-            </p>
+            <p className="text-[11px] text-muted-foreground">{description.length} / ۲۴۰</p>
           </div>
 
           {/* Color picker */}
@@ -1227,8 +1121,8 @@ function CreateCollectionDialog({
             <label className="text-sm font-semibold">رنگ پلی‌لیست</label>
             <div className="flex flex-wrap gap-2.5">
               {COLLECTION_COLOR_LIST.map((c) => {
-                const t = COLLECTION_COLORS[c]
-                const selected = c === color
+                const t = COLLECTION_COLORS[c];
+                const selected = c === color;
                 return (
                   <button
                     key={c}
@@ -1240,16 +1134,14 @@ function CreateCollectionDialog({
                     className={cn(
                       'relative h-10 w-10 rounded-full ring-2 ring-offset-2 ring-offset-background transition-[transform,opacity,colors,border-color,background-color]',
                       t.swatch,
-                      selected
-                        ? 'ring-foreground scale-110'
-                        : 'ring-transparent hover:scale-105',
+                      selected ? 'ring-foreground scale-110' : 'ring-transparent hover:scale-105',
                     )}
                   >
                     {selected && (
                       <Check className="absolute inset-0 m-auto h-5 w-5 text-white drop-shadow-md" />
                     )}
                   </button>
-                )
+                );
               })}
             </div>
           </div>
@@ -1259,7 +1151,7 @@ function CreateCollectionDialog({
             <label className="text-sm font-semibold">نماد پلی‌لیست</label>
             <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
               {COLLECTION_ICON_LIST.map((name) => {
-                const selected = name === icon
+                const selected = name === icon;
                 return (
                   <button
                     key={name}
@@ -1277,7 +1169,7 @@ function CreateCollectionDialog({
                   >
                     <CollectionIconGlyph name={name} className="h-5 w-5" />
                   </button>
-                )
+                );
               })}
             </div>
           </div>
@@ -1296,11 +1188,7 @@ function CreateCollectionDialog({
 
         {/* Footer */}
         <DialogFooter className="border-t border-border/60 px-5 py-3">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={submitting}
-          >
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             انصراف
           </Button>
           <Button
@@ -1324,7 +1212,7 @@ function CreateCollectionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1337,54 +1225,54 @@ function BookPickerDialog({
   onPick,
   existingSlugs,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onPick: (slug: string) => void
-  existingSlugs: string[]
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPick: (slug: string) => void;
+  existingSlugs: string[];
 }) {
-  const [books, setBooks] = useState<BookListItem[]>([])
+  const [books, setBooks] = useState<BookListItem[]>([]);
   // `loadedOpen` tracks whether we've fetched the book list for the current
   // `open=true` cycle. `loading` is derived during render — no setLoading(true)
   // in the effect body (avoids react-hooks/set-state-in-effect).
-  const [loadedOpen, setLoadedOpen] = useState(false)
-  const loading = open && !loadedOpen
-  const [query, setQuery] = useState('')
-  const locale = usePersianLocale()
+  const [loadedOpen, setLoadedOpen] = useState(false);
+  const loading = open && !loadedOpen;
+  const [query, setQuery] = useState('');
+  const locale = usePersianLocale();
 
   useEffect(() => {
-    if (!open) return
-    let active = true
+    if (!open) return;
+    let active = true;
     fetch('/api/books?limit=100')
       .then((r) => (r.ok ? r.json() : []))
       .then((data: BookListItem[]) => {
-        if (!active) return
-        setBooks(data)
-        setLoadedOpen(true)
+        if (!active) return;
+        setBooks(data);
+        setLoadedOpen(true);
       })
       .catch(() => {
-        if (!active) return
-        setBooks([])
-        setLoadedOpen(true)
-      })
+        if (!active) return;
+        setBooks([]);
+        setLoadedOpen(true);
+      });
     return () => {
-      active = false
-    }
-  }, [open])
+      active = false;
+    };
+  }, [open]);
 
   // When the dialog is closed, show no books and ignore the query input.
   // The filtered list is computed inside useMemo below (stable deps).
 
   const filtered = useMemo(() => {
-    if (!open) return []
-    const q = query.trim().toLowerCase()
-    if (!q) return books
+    if (!open) return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return books;
     return books.filter(
       (b) =>
         b.title.toLowerCase().includes(q) ||
         b.author.toLowerCase().includes(q) ||
         b.genres.some((g) => g.toLowerCase().includes(q)),
-    )
-  }, [open, books, query])
+    );
+  }, [open, books, query]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1436,7 +1324,7 @@ function BookPickerDialog({
             ) : (
               <ul role="list" className="space-y-1.5">
                 {filtered.map((b) => {
-                  const inCollection = existingSlugs.includes(b.slug)
+                  const inCollection = existingSlugs.includes(b.slug);
                   return (
                     <li key={b.slug}>
                       <button
@@ -1487,7 +1375,7 @@ function BookPickerDialog({
                         </span>
                       </button>
                     </li>
-                  )
+                  );
                 })}
               </ul>
             )}
@@ -1504,5 +1392,5 @@ function BookPickerDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 import {
   BookOpen,
@@ -11,11 +11,11 @@ import {
   Sparkles,
   Trophy,
   Volume2,
-} from 'lucide-react'
-import { useReducedMotion } from 'framer-motion'
-import { useEffect, useRef, useState } from 'react'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { cn } from '@/lib/utils'
+} from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { cn } from '@/lib/utils';
 
 const FEATURE_SCENARIOS = [
   {
@@ -36,12 +36,12 @@ const FEATURE_SCENARIOS = [
   {
     icon: Highlighter,
     title: 'هایلایت هوشمند',
-    text: 'جمله‌ای که دوست دارم را با یکی از سه رنگ هایلایت می‌کنم. در پنل هایلایت‌ها می‌توانم بعداً به همه‌شان برگردم.',
+    text: 'جمله‌ای که دوست دارم را با یکی از شش رنگ هایلایت می‌کنم. در پنل هایلایت‌ها می‌توانم بعداً به همه‌شان برگردم یا کارت نقل‌قول بسازم.',
   },
   {
     icon: Trophy,
     title: 'بازی‌وارسازی',
-    text: 'هر پاراگراف امتیاز می‌آورد. هر روز یک چالش دارم. سطح من از ۱ تا ۱۰ بالا می‌رود و انگیزه برای ادامه مطالعه را زنده نگه می‌دارد.',
+    text: 'هر صفحه مطالعه و بازی امتیاز می‌آورد. هر روز سه چالش مشترک دارم و سطح من از ۱ تا ۹۹ بالا می‌رود تا انگیزه مطالعه زنده بماند.',
   },
   {
     icon: Volume2,
@@ -53,85 +53,83 @@ const FEATURE_SCENARIOS = [
     title: 'واژگان‌ساز',
     text: 'هر کلمه ناشناخته را به واژگان‌ساز اضافه می‌کنم و با بازی‌های تکرار با فاصله، آن‌ها را در حافظه‌ام می‌کارم.',
   },
-]
+];
 
-const INTERVAL_MS = 5500
+const INTERVAL_MS = 5500;
 
 export function TestimonialsCarousel() {
-  const reduceMotion = useReducedMotion()
-  const { toPersianDigits } = usePersianLocale()
-  const [index, setIndex] = useState(0)
-  const [paused, setPaused] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const isVisibleRef = useRef(false)
+  const reduceMotion = useReducedMotion();
+  const { toPersianDigits } = usePersianLocale();
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isVisibleRef = useRef(false);
 
   // Only run the auto-advance interval when the carousel is in viewport
   // AND the tab is active AND the user hasn't hovered (paused) or requested reduced motion
   useEffect(() => {
-    if (paused || reduceMotion) return
+    if (paused || reduceMotion) return;
 
-    const el = containerRef.current
-    if (!el) return
+    const el = containerRef.current;
+    if (!el) return;
 
-    let intervalId: ReturnType<typeof setInterval> | undefined
+    let intervalId: ReturnType<typeof setInterval> | undefined;
 
     const startInterval = () => {
-      if (intervalId) return
+      if (intervalId) return;
       intervalId = setInterval(() => {
-        setIndex((i) => (i + 1) % FEATURE_SCENARIOS.length)
-      }, INTERVAL_MS)
-    }
+        setIndex((i) => (i + 1) % FEATURE_SCENARIOS.length);
+      }, INTERVAL_MS);
+    };
 
     const stopInterval = () => {
       if (intervalId) {
-        clearInterval(intervalId)
-        intervalId = undefined
+        clearInterval(intervalId);
+        intervalId = undefined;
       }
-    }
+    };
 
     const onVisibilityChange = () => {
       if (document.hidden || !isVisibleRef.current) {
-        stopInterval()
+        stopInterval();
       } else {
-        startInterval()
+        startInterval();
       }
-    }
+    };
 
     if (typeof IntersectionObserver === 'undefined') {
-      startInterval()
-      return () => stopInterval()
+      startInterval();
+      return () => stopInterval();
     }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        isVisibleRef.current = entry.isIntersecting
+        isVisibleRef.current = entry.isIntersecting;
         if (entry.isIntersecting && !document.hidden) {
-          startInterval()
+          startInterval();
         } else {
-          stopInterval()
+          stopInterval();
         }
       },
       { threshold: 0.3 },
-    )
+    );
 
-    observer.observe(el)
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    observer.observe(el);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      stopInterval()
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [paused, reduceMotion])
+      stopInterval();
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [paused, reduceMotion]);
 
   function go(dir: 1 | -1) {
-    setIndex(
-      (i) => (i + dir + FEATURE_SCENARIOS.length) % FEATURE_SCENARIOS.length,
-    )
+    setIndex((i) => (i + dir + FEATURE_SCENARIOS.length) % FEATURE_SCENARIOS.length);
   }
 
-  const current = FEATURE_SCENARIOS[index]
-  const Icon = current.icon
+  const current = FEATURE_SCENARIOS[index];
+  const Icon = current.icon;
 
   return (
     <div
@@ -173,10 +171,7 @@ export function TestimonialsCarousel() {
 
         {/* ─── ANIMATED CONTENT (CSS animation only) ─── */}
         <div className="relative mx-auto flex min-h-[180px] max-w-2xl flex-col items-center justify-center gap-6 text-center">
-          <div
-            key={index}
-            className="flex flex-col items-center gap-6 testimonial-enter"
-          >
+          <div key={index} className="flex flex-col items-center gap-6 testimonial-enter">
             {/* Icon chip */}
             <span
               aria-hidden="true"
@@ -242,5 +237,5 @@ export function TestimonialsCarousel() {
         </button>
       </div>
     </div>
-  )
+  );
 }

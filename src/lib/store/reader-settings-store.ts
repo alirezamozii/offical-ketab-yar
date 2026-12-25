@@ -14,53 +14,57 @@
  * ---------------------------------------------------------------
  */
 
-import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { idbStorage } from './storage'
+import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import { idbStorage } from './storage';
 
-export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast'
-export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans'
-export type ReaderFontWeight = 'thin' | 'normal' | 'bold'
-export type ReaderPageMode = 'paged' | 'scroll'
+export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast';
+export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans';
+export type ReaderFontWeight = 'thin' | 'normal' | 'bold';
+export type ReaderPageMode = 'paged' | 'scroll';
 
 interface ReaderSettingsState {
   // Typography
-  fontSize: number
-  fontFamily: ReaderFontFamily
-  fontWeight: ReaderFontWeight
-  lineHeight: number
-  letterSpacing: number
+  fontSize: number;
+  fontFamily: ReaderFontFamily;
+  fontWeight: ReaderFontWeight;
+  lineHeight: number;
+  letterSpacing: number;
 
   // Theme
-  theme: ReaderTheme
+  theme: ReaderTheme;
 
   // Translation + subtitles
-  showTranslation: boolean
-  showSubtitles: boolean
+  showTranslation: boolean;
+  showSubtitles: boolean;
 
   // Page mode
-  pageMode: ReaderPageMode
+  pageMode: ReaderPageMode;
 
   // Audio
-  voiceId: string
-  audioSpeed: number
+  voiceId: string;
+  enVoiceId: string;
+  faVoiceId: string;
+  audioSpeed: number;
 
   // Actions
-  setFontSize: (size: number) => void
-  setFontFamily: (family: ReaderFontFamily) => void
-  setFontWeight: (weight: ReaderFontWeight) => void
-  setLineHeight: (height: number) => void
-  setLetterSpacing: (spacing: number) => void
-  setTheme: (theme: ReaderTheme) => void
-  toggleTheme: () => void
-  setShowTranslation: (show: boolean) => void
-  toggleTranslation: () => void
-  setShowSubtitles: (show: boolean) => void
-  toggleSubtitles: () => void
-  setPageMode: (mode: ReaderPageMode) => void
-  setVoiceId: (id: string) => void
-  setAudioSpeed: (speed: number) => void
-  reset: () => void
+  setFontSize: (size: number) => void;
+  setFontFamily: (family: ReaderFontFamily) => void;
+  setFontWeight: (weight: ReaderFontWeight) => void;
+  setLineHeight: (height: number) => void;
+  setLetterSpacing: (spacing: number) => void;
+  setTheme: (theme: ReaderTheme) => void;
+  toggleTheme: () => void;
+  setShowTranslation: (show: boolean) => void;
+  toggleTranslation: () => void;
+  setShowSubtitles: (show: boolean) => void;
+  toggleSubtitles: () => void;
+  setPageMode: (mode: ReaderPageMode) => void;
+  setVoiceId: (id: string) => void;
+  setEnVoiceId: (id: string) => void;
+  setFaVoiceId: (id: string) => void;
+  setAudioSpeed: (speed: number) => void;
+  reset: () => void;
 }
 
 const DEFAULTS = {
@@ -74,8 +78,10 @@ const DEFAULTS = {
   showSubtitles: true,
   pageMode: 'scroll' as ReaderPageMode,
   voiceId: 'fa-IR-DilaraNeural',
+  enVoiceId: 'en-US-AvaMultilingualNeural',
+  faVoiceId: 'fa-IR-DilaraNeural',
   audioSpeed: 1.0,
-}
+};
 
 export const useReaderSettingsStore = create<ReaderSettingsState>()(
   persist(
@@ -90,16 +96,23 @@ export const useReaderSettingsStore = create<ReaderSettingsState>()(
       setTheme: (theme) => set({ theme }),
       toggleTheme: () =>
         set((s) => {
-          const themes: ReaderTheme[] = ['light', 'sepia', 'dark', 'high-contrast']
-          const idx = themes.indexOf(s.theme)
-          return { theme: themes[(idx + 1) % themes.length] }
+          const themes: ReaderTheme[] = ['light', 'sepia', 'dark', 'high-contrast'];
+          const idx = themes.indexOf(s.theme);
+          return { theme: themes[(idx + 1) % themes.length] };
         }),
       setShowTranslation: (showTranslation) => set({ showTranslation }),
       toggleTranslation: () => set((s) => ({ showTranslation: !s.showTranslation })),
       setShowSubtitles: (showSubtitles) => set({ showSubtitles }),
       toggleSubtitles: () => set((s) => ({ showSubtitles: !s.showSubtitles })),
       setPageMode: (pageMode) => set({ pageMode }),
-      setVoiceId: (voiceId) => set({ voiceId }),
+      setVoiceId: (voiceId) =>
+        set((s) => ({
+          voiceId,
+          enVoiceId: voiceId.startsWith('en') ? voiceId : s.enVoiceId,
+          faVoiceId: voiceId.startsWith('fa') ? voiceId : s.faVoiceId,
+        })),
+      setEnVoiceId: (enVoiceId) => set({ enVoiceId }),
+      setFaVoiceId: (faVoiceId) => set({ faVoiceId }),
       setAudioSpeed: (audioSpeed) => set({ audioSpeed }),
       reset: () => set(DEFAULTS),
     }),
@@ -109,4 +122,4 @@ export const useReaderSettingsStore = create<ReaderSettingsState>()(
       version: 1,
     },
   ),
-)
+);

@@ -37,6 +37,7 @@ import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
 import { Button } from '@/components/ui/button';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { getOfflineVocab, mergeVocabLists } from '@/lib/offline-vocab';
 import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
 
@@ -219,13 +220,14 @@ export function SentenceGameClient() {
     let cancelled = false;
     const p = loadPrefs();
     setDifficultyState(p.difficulty);
+    const localWords = getOfflineVocab() as unknown as VocabWord[];
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
       .then((d: VocabWord[]) => {
-        if (!cancelled) setWords(d);
+        if (!cancelled) setWords(mergeVocabLists(Array.isArray(d) ? d : [], localWords));
       })
       .catch(() => {
-        if (!cancelled) setWords([]);
+        if (!cancelled) setWords(localWords);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -573,18 +575,26 @@ export function SentenceGameClient() {
                   : 'border-border/60 bg-card',
             )}
           >
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-              این جمله را بساز
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+              جمله انگلیسی را با استفاده از کلمه‌های زیر مرتب کن
             </p>
             <h2 className="mt-3 text-xl font-extrabold leading-tight sm:text-2xl">
               {current.translation}
             </h2>
+            {current.word.word ? (
+              <p className="mt-2 text-xs text-muted-foreground" dir="rtl">
+                کلمه کلیدی جمله:{' '}
+                <span className="font-semibold text-foreground" dir="ltr">
+                  {current.word.word}
+                </span>
+              </p>
+            ) : null}
           </div>
 
-          {/* Build area (the arranged tiles) */}
+          {/* Build area (arranged tiles — click any placed tile to remove it!) */}
           <div
             className={cn(
-              'mb-4 min-h-16 rounded-xl border-2 border-dashed p-3 transition-colors',
+              'mb-4 min-h-16 rounded-2xl border-2 border-dashed p-3 transition-colors',
               showState && feedback === 'correct'
                 ? 'border-emerald-500 bg-emerald-500/5'
                 : showState && feedback === 'wrong'
@@ -593,19 +603,25 @@ export function SentenceGameClient() {
             )}
             dir="ltr"
           >
-            {arranged.length === 0 ? (
+            {placedOrder.length === 0 ? (
               <p className="py-3 text-center text-xs text-muted-foreground">
-                کلمات را به ترتیب کلیک کن…
+                کلمات را به ترتیب کلیک کن… (برای برداشتن هر کلمه دوباره رویش بزن)
               </p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {arranged.map((tok, i) => (
-                  <span
-                    key={`${tok}-${i}`}
-                    className="rounded-lg bg-gold-500/20 px-2.5 py-1 text-sm font-bold text-gold-700 dark:text-gold-300"
+                {placedOrder.map((poolIdx, pos) => (
+                  <button
+                    key={`${poolIdx}-${pos}`}
+                    type="button"
+                    disabled={showState}
+                    onClick={() =>
+                      !showState && setPlacedOrder((prev) => prev.filter((_, p) => p !== pos))
+                    }
+                    className="rounded-lg bg-gold-500/20 px-2.5 py-1.5 text-sm font-bold text-gold-700 transition-colors hover:bg-gold-500/35 dark:text-gold-300"
+                    title="حذف از جمله"
                   >
-                    {tok}
-                  </span>
+                    {shuffledTokens[poolIdx]}
+                  </button>
                 ))}
               </div>
             )}

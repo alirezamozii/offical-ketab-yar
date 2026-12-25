@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { useLastReadBook } from '@/hooks/reader/use-last-read-book';
+import { getOfflineLibrarySnapshot } from '@/lib/offline-cache';
 import { calculateRingDashOffset, formatReadingPercent } from '@/lib/reader/progress';
 import { useEffect, useId, useState } from 'react';
 
@@ -57,10 +58,23 @@ export function BottomNavContinue() {
     let cancelled = false;
     fetch('/api/books')
       .then((r) => (r.ok ? r.json() : []))
-      .then((books: SimpleBook[]) => {
-        if (!cancelled) setBotd(pickBookOfTheDay(books));
+      .then(async (books: SimpleBook[]) => {
+        if (cancelled) return;
+        if (Array.isArray(books) && books.length > 0) {
+          setBotd(pickBookOfTheDay(books));
+          return;
+        }
+        const snap = await getOfflineLibrarySnapshot();
+        if (!cancelled && snap?.books?.length) {
+          setBotd(pickBookOfTheDay(snap.books));
+        }
       })
-      .catch(() => {});
+      .catch(async () => {
+        const snap = await getOfflineLibrarySnapshot();
+        if (!cancelled && snap?.books?.length) {
+          setBotd(pickBookOfTheDay(snap.books));
+        }
+      });
     return () => {
       cancelled = true;
     };

@@ -46,7 +46,9 @@ interface UseReaderSelectionOptions {
 
 export interface SelectedLocation {
   pageIndex?: number;
+  itemIndex?: number;
   pairId?: string;
+  pairIds?: string[];
 }
 
 export function useReaderSelection({
@@ -188,29 +190,76 @@ export function useReaderSelection({
       setSelectedText(text);
       setSelectedRange(range.cloneRange());
 
-      // Extract precise page index and sentence pair ID from DOM nodes
+      // Extract precise page index, item index, and sentence pair IDs from DOM nodes
       let pageIndex: number | undefined;
+      let itemIndex: number | undefined;
       let pairId: string | undefined;
 
-      const container = range.startContainer;
-      const startEl =
-        container.nodeType === Node.ELEMENT_NODE
-          ? (container as HTMLElement)
-          : container.parentElement;
+      const toElement = (node: Node | null): HTMLElement | null => {
+        if (!node) return null;
+        return node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+      };
 
-      const pageEl = startEl?.closest('[data-paragraph-index]');
+      const startEl = toElement(range.startContainer);
+      const endEl = toElement(range.endContainer);
+
+      const pageEl =
+        startEl?.closest('[data-paragraph-index]') ?? endEl?.closest('[data-paragraph-index]');
       if (pageEl) {
         const pIdx = Number(pageEl.getAttribute('data-paragraph-index'));
         if (!isNaN(pIdx)) pageIndex = pIdx;
       }
 
-      const pairEl = startEl?.closest('[data-pair-id]');
-      if (pairEl) {
-        pairId = pairEl.getAttribute('data-pair-id') || undefined;
+      const itemEl = startEl?.closest('[data-item-index]') ?? endEl?.closest('[data-item-index]');
+      if (itemEl) {
+        const iIdx = Number(itemEl.getAttribute('data-item-index'));
+        if (!isNaN(iIdx)) itemIndex = iIdx;
       }
 
+      const pairIdsSet = new Set<string>();
+      const scopeEl = itemEl ?? pageEl;
+      if (scopeEl) {
+        scopeEl.querySelectorAll('span[data-pair-id]').forEach((span) => {
+          try {
+            if (!range.intersectsNode(span)) return;
+            if (
+              range.startContainer !== range.endContainer &&
+              ((span.contains(range.endContainer) && range.endOffset === 0) ||
+                (span.contains(range.startContainer) &&
+                  ((range.startContainer.nodeType === Node.TEXT_NODE &&
+                    range.startOffset >= (range.startContainer.textContent?.length ?? 0)) ||
+                    (range.startContainer === span &&
+                      range.startOffset >= span.childNodes.length))))
+            ) {
+              return;
+            }
+            const pid = span.getAttribute('data-pair-id');
+            if (pid) pairIdsSet.add(pid);
+          } catch {
+            // ignore detached range errors
+          }
+        });
+      }
+
+      const pairEl = startEl?.closest('[data-pair-id]') ?? endEl?.closest('[data-pair-id]');
+      if (pairEl) {
+        pairId = pairEl.getAttribute('data-pair-id') || undefined;
+        if (pairId && pairIdsSet.size === 0) {
+          pairIdsSet.add(pairId);
+        }
+      }
+      if (!pairId && pairIdsSet.size > 0) {
+        pairId = Array.from(pairIdsSet)[0];
+      }
+      const pairIds = pairIdsSet.size > 0 ? Array.from(pairIdsSet) : undefined;
+
       setSelectedLocation(
-        pageIndex !== undefined || pairId !== undefined ? { pageIndex, pairId } : null,
+        pageIndex !== undefined ||
+          itemIndex !== undefined ||
+          pairId !== undefined ||
+          pairIds !== undefined
+          ? { pageIndex, itemIndex, pairId, pairIds }
+          : null,
       );
 
       const rect = range.getBoundingClientRect();
@@ -248,8 +297,15 @@ export function useReaderSelection({
 
   // ---- Add to vocabulary (with AbortController) ----
   const handleAddToVocab = useCallback(() => {
-    const word = selectedText.trim();
+    const raw = selectedText.trim();
+    const word = raw.replace(/^['"“«([]+|[.,!?;:)'"»\]]+$/g, '').trim() || raw;
     if (!word) return;
+    const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+    const item =
+      selectedLocation?.itemIndex !== undefined
+        ? book.pages[pageIdx]?.items[selectedLocation.itemIndex]
+        : undefined;
+    const context = item ? (currentLanguage === 'farsi' ? item.farsi : item.english) : '';
     // Abort any in-flight request before starting a new one.
     vocabAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -257,7 +313,7 @@ export function useReaderSelection({
     fetch('/api/vocabulary', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ word, bookSlug: book.slug }),
+      body: JSON.stringify({ word, context, bookSlug: book.slug }),
       signal: ctrl.signal,
     })
       .then((res) => {
@@ -270,7 +326,15 @@ export function useReaderSelection({
         emit({ type: 'vocab-error' });
       });
     setShowTextMenu(false);
-  }, [selectedText, book.slug, emit]);
+  }, [
+    selectedText,
+    selectedLocation,
+    currentParagraph,
+    currentLanguage,
+    book.pages,
+    book.slug,
+    emit,
+  ]);
 
   const handleCopy = useCallback(async () => {
     if (!selectedText) {

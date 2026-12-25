@@ -3,7 +3,16 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
-import { BookOpen, BookmarkPlus, Copy, MessageSquare, Share2, Volume2, X } from 'lucide-react';
+import {
+  BookOpen,
+  BookmarkPlus,
+  Copy,
+  MessageSquare,
+  Palette,
+  Share2,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   HIGHLIGHT_LABELS,
   HIGHLIGHT_SWATCHES,
@@ -20,6 +29,7 @@ interface TextSelectionMenuProps {
   onAddToVocabulary?: () => void;
   onCopy?: () => void;
   onShare?: () => void;
+  onQuoteStudio?: () => void;
   onSpeak?: () => void;
   onAIChat: () => void;
   onClose: () => void;
@@ -36,6 +46,7 @@ export function TextSelectionMenu({
   onAddToVocabulary,
   onCopy,
   onShare,
+  onQuoteStudio,
   onSpeak,
   onAIChat,
   onClose,
@@ -110,6 +121,11 @@ export function TextSelectionMenu({
       {onCopy && (
         <IconButton theme={theme} onClick={onCopy} label="کپی">
           <Copy className={cn('h-5 w-5', dark ? 'text-emerald-400' : 'text-emerald-600')} />
+        </IconButton>
+      )}
+      {onQuoteStudio && (
+        <IconButton theme={theme} onClick={onQuoteStudio} label="ساخت کارت کوت">
+          <Palette className={cn('h-5 w-5', dark ? 'text-amber-400' : 'text-gold-600')} />
         </IconButton>
       )}
       {onShare && (

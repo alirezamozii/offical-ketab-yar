@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="لیمر / لیمویی کلاسیک">
+  <rect width="512" height="512" fill="#84cc16"/>
+  <g fill="#65a30d" opacity="0.55">
+         <path d="M256 18 L292 66 L256 96 L220 66 Z"/>
+         <path d="M178 14 L204 52 L176 76 L154 44 Z" opacity="0.65"/>
+         <path d="M334 14 L308 52 L336 76 L358 44 Z" opacity="0.65"/>
+       </g>
+    <path d="M-10 175 L40 96 Q118 28 192 92 Q256 146 320 92 Q394 28 472 96 L522 175 L522 288 Q380 326 256 292 Q132 326 -10 288 Z" fill="#3f6212" opacity="0.45"/>
+    <path d="M54 198 C54 96 218 82 222 204 L222 254 C222 308 54 312 54 202 Z" fill="#bef264"/>
+    <path d="M458 198 C458 96 294 82 290 204 L290 254 C290 308 458 312 458 202 Z" fill="#bef264"/>
+  
+      <ellipse cx="142" cy="198" rx="74" ry="82" fill="#ffffff"/>
+      <ellipse cx="370" cy="198" rx="74" ry="82" fill="#ffffff"/>
+      <ellipse cx="142" cy="198" rx="36" ry="44" fill="#1f1b18"/>
+      <ellipse cx="370" cy="198" rx="36" ry="44" fill="#1f1b18"/>
+      <circle cx="128" cy="178" r="14" fill="#ffffff"/>
+      <circle cx="356" cy="178" r="14" fill="#ffffff"/>
+    <ellipse cx="232" cy="300" rx="6" ry="13" transform="rotate(-24 232 300)" fill="#3f6212"/>
+    <ellipse cx="280" cy="300" rx="6" ry="13" transform="rotate(24 280 300)" fill="#3f6212"/>
+  
+        <path d="M88 362 Q256 410 424 362" stroke="#ea580c" stroke-width="18" stroke-linecap="round" fill="none"/>
+        <path d="M312 384 Q366 392 386 436 Q394 468 358 476 Q326 480 314 446 Z" fill="#ff5c77"/>
+        <path d="M332 396 Q356 426 356 456" stroke="#e03e5a" stroke-width="6" stroke-linecap="round" fill="none"/>
+</svg>

@@ -1,46 +1,47 @@
-'use client'
+'use client';
 
-import * as React from 'react'
-import { BookCover } from '@/components/books/book-cover'
-import type { BookListItem } from '@/lib/data'
+import * as React from 'react';
+import { BookCover } from '@/components/books/book-cover';
+import type { BookListItem } from '@/lib/data';
 import {
   type PaperStyle,
   type AspectRatio,
   type HighlightMarker,
   PAPER_STYLES,
   HIGHLIGHT_MARKERS,
-} from '@/lib/quotes'
-import { toPersianDigits } from '@/lib/typography'
-import { cn } from '@/lib/utils'
-import { BookOpen, Quote as QuoteIcon, Sparkles } from 'lucide-react'
+} from '@/lib/quotes';
+import { isPersianText, resolveBookTitle } from '@/lib/reader/bilingual-pair';
+import { toPersianDigits } from '@/lib/typography';
+import { cn } from '@/lib/utils';
+import { BookOpen, Quote as QuoteIcon, Sparkles } from 'lucide-react';
 
 export interface PaperQuoteCardProps {
   quote: {
-    id: string
-    text: string
-    textFa?: string
-    bookTitle?: string
-    bookAuthor?: string
-    pageNumber?: number
-    bookSlug?: string
-  }
-  book?: BookListItem
-  paperStyle?: PaperStyle
-  aspectRatio?: AspectRatio
-  highlightMarker?: HighlightMarker
-  languageMode?: 'bilingual' | 'en' | 'fa'
-  fontSizeScale?: number
-  showWatermark?: boolean
-  className?: string
+    id: string;
+    text: string;
+    textFa?: string;
+    bookTitle?: string;
+    bookAuthor?: string;
+    pageNumber?: number;
+    bookSlug?: string;
+  };
+  book?: BookListItem;
+  paperStyle?: PaperStyle;
+  aspectRatio?: AspectRatio;
+  highlightMarker?: HighlightMarker;
+  languageMode?: 'bilingual' | 'en' | 'fa';
+  fontSizeScale?: number;
+  showWatermark?: boolean;
+  className?: string;
 }
 
 const BACKDROP_GRADIENTS: Record<
   HighlightMarker,
   {
-    background: string
-    glowColor: string
-    watermarkColor: string
-    isLight: boolean
+    background: string;
+    glowColor: string;
+    watermarkColor: string;
+    isLight: boolean;
   }
 > = {
   none: {
@@ -51,36 +52,41 @@ const BACKDROP_GRADIENTS: Record<
     isLight: true,
   },
   amber: {
-    background: 'radial-gradient(circle at 50% 30%, rgba(245, 158, 11, 0.28) 0%, rgba(28, 22, 16, 0.96) 65%, #0c0a09 100%)',
+    background:
+      'radial-gradient(circle at 50% 30%, rgba(245, 158, 11, 0.28) 0%, rgba(28, 22, 16, 0.96) 65%, #0c0a09 100%)',
     glowColor: '#f59e0b',
     watermarkColor: 'rgba(255, 255, 255, 0.75)',
     isLight: false,
   },
   emerald: {
-    background: 'radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.28) 0%, rgba(12, 28, 22, 0.96) 65%, #06120e 100%)',
+    background:
+      'radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.28) 0%, rgba(12, 28, 22, 0.96) 65%, #06120e 100%)',
     glowColor: '#10b981',
     watermarkColor: 'rgba(255, 255, 255, 0.75)',
     isLight: false,
   },
   rose: {
-    background: 'radial-gradient(circle at 50% 30%, rgba(244, 63, 94, 0.28) 0%, rgba(32, 14, 20, 0.96) 65%, #100609 100%)',
+    background:
+      'radial-gradient(circle at 50% 30%, rgba(244, 63, 94, 0.28) 0%, rgba(32, 14, 20, 0.96) 65%, #100609 100%)',
     glowColor: '#f43f5e',
     watermarkColor: 'rgba(255, 255, 255, 0.75)',
     isLight: false,
   },
   sky: {
-    background: 'radial-gradient(circle at 50% 30%, rgba(14, 165, 233, 0.28) 0%, rgba(14, 24, 38, 0.96) 65%, #060d16 100%)',
+    background:
+      'radial-gradient(circle at 50% 30%, rgba(14, 165, 233, 0.28) 0%, rgba(14, 24, 38, 0.96) 65%, #060d16 100%)',
     glowColor: '#0ea5e9',
     watermarkColor: 'rgba(255, 255, 255, 0.75)',
     isLight: false,
   },
   purple: {
-    background: 'radial-gradient(circle at 50% 30%, rgba(168, 85, 247, 0.28) 0%, rgba(26, 16, 36, 0.96) 65%, #0e0616 100%)',
+    background:
+      'radial-gradient(circle at 50% 30%, rgba(168, 85, 247, 0.28) 0%, rgba(26, 16, 36, 0.96) 65%, #0e0616 100%)',
     glowColor: '#a855f7',
     watermarkColor: 'rgba(255, 255, 255, 0.75)',
     isLight: false,
   },
-}
+};
 
 export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardProps>(
   (
@@ -97,61 +103,71 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
     },
     ref,
   ) => {
-    const config = PAPER_STYLES[paperStyle] || PAPER_STYLES['kraft-torn']
-    const marker =
-      HIGHLIGHT_MARKERS.find((m) => m.id === highlightMarker) ||
-      HIGHLIGHT_MARKERS[0]
+    const config = PAPER_STYLES[paperStyle] || PAPER_STYLES['kraft-torn'];
+    const marker = HIGHLIGHT_MARKERS.find((m) => m.id === highlightMarker) || HIGHLIGHT_MARKERS[0];
 
-    const backdrop = BACKDROP_GRADIENTS[highlightMarker] || BACKDROP_GRADIENTS.amber
+    const backdrop = BACKDROP_GRADIENTS[highlightMarker] || BACKDROP_GRADIENTS.amber;
 
-    const hasEn = languageMode !== 'fa' && Boolean(quote.text)
-    const hasFa = languageMode !== 'en' && Boolean(quote.textFa)
+    const rawText = quote.text?.trim() || '';
+    const rawTextFa = quote.textFa?.trim() || '';
+    const rawIsPureFa = isPersianText(rawText) && !/[A-Za-z]/.test(rawText);
+    const enText = rawIsPureFa ? '' : rawText;
+    const faText = rawTextFa || (rawIsPureFa ? rawText : '');
+
+    const hasEn = languageMode !== 'fa' && Boolean(enText);
+    const hasFa = languageMode !== 'en' && Boolean(faText);
 
     // Compute text length to calculate smart auto-scaling factor
-    const totalChars =
-      (hasEn ? quote.text.length : 0) +
-      (hasFa && quote.textFa ? quote.textFa.length : 0)
-    const isBilingual = hasEn && hasFa
+    const totalChars = (hasEn ? enText.length : 0) + (hasFa ? faText.length : 0);
+    const isBilingual = hasEn && hasFa;
 
     // Smart adaptive scale factor — generous and bold
-    let autoScale = 1
+    let autoScale = 1;
     if (aspectRatio === 'square') {
-      if (totalChars > 220 || (isBilingual && totalChars > 150)) autoScale = 0.84
-      else if (totalChars > 140 || (isBilingual && totalChars > 90)) autoScale = 0.92
-      else autoScale = 1.0
+      if (totalChars > 220 || (isBilingual && totalChars > 150)) autoScale = 0.84;
+      else if (totalChars > 140 || (isBilingual && totalChars > 90)) autoScale = 0.92;
+      else autoScale = 1.0;
     } else if (aspectRatio === 'banner') {
-      if (totalChars > 220 || (isBilingual && totalChars > 150)) autoScale = 0.80
-      else if (totalChars > 140 || (isBilingual && totalChars > 90)) autoScale = 0.88
-      else autoScale = 0.96
+      if (totalChars > 220 || (isBilingual && totalChars > 150)) autoScale = 0.8;
+      else if (totalChars > 140 || (isBilingual && totalChars > 90)) autoScale = 0.88;
+      else autoScale = 0.96;
     } else if (aspectRatio === 'story') {
-      if (totalChars > 320) autoScale = 0.90
-      else if (totalChars > 200) autoScale = 0.98
-      else autoScale = 1.06
+      if (totalChars > 320) autoScale = 0.9;
+      else if (totalChars > 200) autoScale = 0.98;
+      else autoScale = 1.06;
     } else {
       // auto
-      autoScale = 1.05
+      autoScale = 1.05;
     }
 
-    const effectiveScale = fontSizeScale * autoScale
+    const effectiveScale = fontSizeScale * autoScale;
 
     // Canvas Frame aspect styling — uncompromised design dimensions for HD preview & export
     const frameClasses = cn(
       'relative flex flex-col items-center overflow-hidden transition-all duration-300 rounded-3xl shadow-2xl shrink-0 my-auto',
       {
-        'w-[380px] h-[675px] max-w-[380px] min-h-[675px] p-5 justify-between': aspectRatio === 'story',
-        'w-[440px] h-[440px] max-w-[440px] min-h-[440px] p-5 justify-center': aspectRatio === 'square',
-        'w-[580px] h-[326px] max-w-[580px] min-h-[326px] p-4.5 justify-center': aspectRatio === 'banner',
+        'w-[380px] h-[675px] max-w-[380px] min-h-[675px] p-5 justify-between':
+          aspectRatio === 'story',
+        'w-[440px] h-[440px] max-w-[440px] min-h-[440px] p-5 justify-center':
+          aspectRatio === 'square',
+        'w-[580px] h-[326px] max-w-[580px] min-h-[326px] p-4.5 justify-center':
+          aspectRatio === 'banner',
         'w-[440px] min-h-[320px] max-w-[440px] p-5 justify-center': aspectRatio === 'auto',
       },
       className,
-    )
+    );
 
     // Paper inner container style
-    const isNotebook = paperStyle === 'notebook'
+    const isNotebook = paperStyle === 'notebook';
+    const resolvedBookTitle = resolveBookTitle(quote.bookTitle, quote.bookSlug, book);
+    const resolvedBookAuthor = quote.bookAuthor || book?.author || '';
+    const titleIsFa = isPersianText(resolvedBookTitle);
+    const authorIsFa = isPersianText(resolvedBookAuthor);
 
     return (
       <div
         ref={ref}
+        dir="rtl"
         className={frameClasses}
         data-quote-card="true"
         style={{
@@ -185,9 +201,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
         )}
 
         {/* Paper Element Wrapper */}
-        <div
-          className="relative w-full max-w-[94%] transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-2xl sm:rounded-3xl"
-        >
+        <div className="relative w-full max-w-[94%] transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-2xl sm:rounded-3xl">
           {/* Main Paper Body with Clean Aesthetic Styling */}
           <div
             className={cn(
@@ -257,24 +271,22 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
               {hasEn && (
                 <blockquote
                   dir="ltr"
-                  className="font-serif font-medium leading-relaxed tracking-normal transition-all"
+                  className="font-serif font-medium leading-relaxed tracking-normal transition-all text-left"
                   style={{
                     fontSize: `${1.22 * effectiveScale}rem`,
                     lineHeight: 1.55,
                     color: config.textColor,
+                    textAlign: 'left',
                   }}
                 >
                   <span
                     className="rounded-md px-1.5 py-0.5 box-decoration-clone"
                     style={{
                       backgroundColor: marker.bg,
-                      boxShadow:
-                        marker.id !== 'none'
-                          ? `0 0 0 2.5px ${marker.bg}`
-                          : undefined,
+                      boxShadow: marker.id !== 'none' ? `0 0 0 2.5px ${marker.bg}` : undefined,
                     }}
                   >
-                    “{quote.text}”
+                    “{enText}”
                   </span>
                 </blockquote>
               )}
@@ -282,14 +294,15 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
               {hasFa && (
                 <p
                   dir="rtl"
-                  className="leading-relaxed font-semibold transition-all"
+                  className="leading-relaxed font-semibold transition-all text-right"
                   style={{
                     fontSize: `${1.04 * effectiveScale}rem`,
                     lineHeight: 1.6,
                     color: hasEn ? config.subTextColor : config.textColor,
+                    textAlign: 'right',
                   }}
                 >
-                  {quote.textFa}
+                  {faText}
                 </p>
               )}
             </div>
@@ -320,18 +333,24 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
                 )}
                 <div className="min-w-0">
                   <p
-                    className="font-extrabold text-xs sm:text-sm leading-tight truncate"
-                    dir="ltr"
+                    className={cn(
+                      'font-extrabold text-xs sm:text-sm leading-tight truncate',
+                      titleIsFa ? 'text-right' : 'text-left',
+                    )}
+                    dir={titleIsFa ? 'rtl' : 'ltr'}
                     style={{ color: config.textColor }}
                   >
-                    {quote.bookTitle || book?.title || 'Bookzi'}
+                    {resolvedBookTitle}
                   </p>
                   <p
-                    className="text-xs opacity-75 truncate mt-0.5"
-                    dir="ltr"
+                    className={cn(
+                      'text-xs opacity-75 truncate mt-0.5',
+                      authorIsFa ? 'text-right' : 'text-left',
+                    )}
+                    dir={authorIsFa ? 'rtl' : 'ltr'}
                     style={{ color: config.subTextColor }}
                   >
-                    {quote.bookAuthor || book?.author || ''}
+                    {resolvedBookAuthor}
                   </p>
                 </div>
               </div>
@@ -359,16 +378,21 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
             <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-xs font-semibold tracking-wide">
               <BookOpen className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
               <span className="whitespace-nowrap font-bold">بوکزی</span>
-              <span className="opacity-50" aria-hidden="true">-</span>
-              <span dir="ltr" className="whitespace-nowrap font-medium text-[11px] tracking-normal opacity-90">
+              <span className="opacity-50" aria-hidden="true">
+                -
+              </span>
+              <span
+                dir="ltr"
+                className="whitespace-nowrap font-medium text-[11px] tracking-normal opacity-90"
+              >
                 bookzi.ir
               </span>
             </div>
           </div>
         )}
       </div>
-    )
+    );
   },
-)
+);
 
-PaperQuoteCard.displayName = 'PaperQuoteCard'
+PaperQuoteCard.displayName = 'PaperQuoteCard';

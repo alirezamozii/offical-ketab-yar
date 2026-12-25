@@ -1,31 +1,30 @@
 'use client';
 
 /**
- * DailyWordsSection — "کلمات روزانه" widget.
+ * DailyWordsSection — unified "کلمات روزانه" & "بررسی روزانه" compact widget.
  *
- * Shows a daily practice set of 5 words picked deterministically from the
- * user's OWN saved vocabulary (the words they marked as unknown while
- * reading). Nothing is auto-extracted from book text — if the user hasn't
- * saved any words, we show an empty state guiding them to the reader.
- *
- * The pick is stable for the whole day and rotates at midnight local time.
+ * Shows a daily practice set of up to 5 words picked deterministically from the
+ * user's own saved vocabulary alongside the daily SRS review CTA, avoiding two
+ * redundant stacked boxes above the vocabulary toolbar.
  */
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { usePersianLocale } from '@/hooks/use-persian-locale';
 import { useTTSOrStandalone } from '@/hooks/tts-provider';
-import { BookOpen, CalendarDays, Sparkles, Volume2 } from 'lucide-react';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { cn } from '@/lib/utils';
+import { BookOpen, CalendarDays, ChevronDown, RotateCw, Target, Volume2 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
-interface SavedWord {
+export interface DailySavedWord {
   id: string;
   word: string;
   definition: string;
   translation: string;
   context: string;
   bookSlug: string;
+  createdAt?: string;
 }
 
 const WORDS_PER_DAY = 5;
@@ -54,8 +53,30 @@ function todayKey(d = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
-export function DailyWordsSection({ savedWords }: { savedWords: SavedWord[] }) {
+function formatSlugFallback(slug: string): string {
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+export function DailyWordsSection({
+  savedWords,
+  dailyReviewCount = 0,
+  bookTitles = {},
+  loading = false,
+  onSelectWord,
+}: {
+  savedWords: DailySavedWord[];
+  dailyReviewCount?: number;
+  bookTitles?: Record<string, string>;
+  loading?: boolean;
+  onSelectWord?: (word: DailySavedWord) => void;
+}) {
   const { toPersianDigits, formatDate } = usePersianLocale();
+  const [expanded, setExpanded] = useState(true);
+  const tts = useTTSOrStandalone();
 
   // Deterministic per-day pick from the user's own saved words.
   const daily = useMemo(() => {
@@ -69,8 +90,6 @@ export function DailyWordsSection({ savedWords }: { savedWords: SavedWord[] }) {
     return pool.slice(0, Math.min(WORDS_PER_DAY, pool.length));
   }, [savedWords]);
 
-  const tts = useTTSOrStandalone();
-
   function speak(w: string) {
     if (!w) return;
     void tts.speak(w, 'en');
@@ -79,91 +98,166 @@ export function DailyWordsSection({ savedWords }: { savedWords: SavedWord[] }) {
   return (
     <section
       aria-labelledby="daily-words-heading"
-      className="rounded-3xl border border-gold-400/30 bg-gradient-to-br from-gold-500/5 via-card to-gold-700/5 p-5 shadow-sm sm:p-6"
+      className="rounded-2xl border border-gold-400/30 bg-gradient-to-br from-gold-500/[0.06] via-card to-gold-700/[0.04] p-3.5 shadow-sm sm:rounded-3xl sm:p-5"
     >
-      <header className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2
-            id="daily-words-heading"
-            className="flex items-center gap-2 text-xl font-extrabold tracking-tight sm:text-2xl"
-          >
-            <CalendarDays className="h-5 w-5 text-gold-600 dark:text-gold-400" />
-            کلمات روزانه
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-            {daily.length > 0
-              ? `${toPersianDigits(daily.length)} کلمه از واژه‌های ذخیره‌شده‌ات برای امروز — ${formatDate(new Date(), 'long')}`
-              : `واژه‌های ذخیره‌شده‌ات برای امروز — ${formatDate(new Date(), 'long')}`}
-          </p>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2
+              id="daily-words-heading"
+              className="flex items-center gap-1.5 text-base font-extrabold tracking-tight sm:text-lg"
+            >
+              <CalendarDays className="h-4 w-4 shrink-0 text-gold-600 dark:text-gold-400 sm:h-5 sm:w-5" />
+              کلمات روزانه
+            </h2>
+            {daily.length > 0 && (
+              <Badge
+                variant="secondary"
+                className="h-5 bg-gold-500/15 px-2 text-[11px] font-semibold text-gold-800 dark:text-gold-300"
+              >
+                {toPersianDigits(daily.length)} کلمه
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">{formatDate(new Date(), 'long')}</p>
         </div>
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <Link href="/library">
-            <BookOpen className="h-4 w-4" />
-            کتابخانه
-          </Link>
-        </Button>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {daily.length === 0 ? (
+            <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs">
+              <Link href="/library">
+                <BookOpen className="h-3.5 w-3.5" />
+                کتابخانه
+              </Link>
+            </Button>
+          ) : (
+            <>
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <Link href="/library">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">کتابخانه</span>
+                </Link>
+              </Button>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                aria-label={expanded ? 'جمع‌کردن کلمات روزانه' : 'نمایش کلمات روزانه'}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/70 bg-background/70 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <span>{expanded ? 'بستن' : 'نمایش'}</span>
+                <ChevronDown
+                  className={cn(
+                    'h-3.5 w-3.5 transition-transform duration-200',
+                    expanded && 'rotate-180',
+                  )}
+                />
+              </button>
+            </>
+          )}
+        </div>
       </header>
 
-      {daily.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          هنوز واژه‌ای ذخیره نکرده‌ای. موقع مطالعه، کلمه‌های ناآشنا رو انتخاب کن و به واژگانت اضافه‌شون
-          کن تا اینجا هر روز برای مرور نمایش داده بشن.
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {daily.map((dw, i) => (
-            <div
-              key={dw.id}
-              className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all duration-200 hover:shadow-lg hover:-translate-y-1 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 fill-mode-both"
-              style={{
-                animationDelay: `${Math.min(i * 50, 350)}ms`,
-              }}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => speak(dw.word)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400"
-                    aria-label={`تلفظ ${dw.word}`}
-                  >
-                    <Volume2 className="h-4 w-4" />
-                  </button>
-                  <h3 className="text-lg font-extrabold leading-none" dir="ltr">
-                    {dw.word}
-                  </h3>
-                </div>
-                {dw.translation && (
-                  <Badge variant="secondary" className="max-w-[60%] truncate">
-                    {dw.translation}
-                  </Badge>
-                )}
-              </div>
-
-              {dw.context && (
-                <p className="line-clamp-2 text-xs italic text-muted-foreground" dir="ltr">
-                  “{dw.context}”
-                </p>
-              )}
-
-              <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-                <Link
-                  href={`/books/${dw.bookSlug}`}
-                  className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-gold-700 dark:hover:text-gold-400"
-                >
-                  <BookOpen className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{dw.bookSlug}</span>
-                </Link>
-              </div>
-            </div>
-          ))}
+      {/* Integrated daily SRS review bar */}
+      {!loading && dailyReviewCount > 0 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold-400/35 bg-background/75 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-300">
+              <Target className="h-3.5 w-3.5" />
+            </span>
+            <p className="truncate text-xs font-semibold sm:text-sm">
+              بررسی روزانه: {toPersianDigits(dailyReviewCount)} واژه آماده مرور
+            </p>
+          </div>
+          <Button asChild variant="glow" size="sm" className="h-8 shrink-0 gap-1.5 px-3 text-xs">
+            <Link href="/vocabulary/practice">
+              <RotateCw className="h-3.5 w-3.5" />
+              مرور همه
+            </Link>
+          </Button>
         </div>
       )}
 
-      <p className="mt-3 flex items-center gap-1 text-[11px] text-muted-foreground">
-        <Sparkles className="h-3 w-3" />
-        هر روز {toPersianDigits(WORDS_PER_DAY)} کلمه از واژه‌های ذخیره‌شده‌ی خودت انتخاب می‌شود.
-      </p>
+      {daily.length === 0 ? (
+        <div className="mt-3 rounded-xl border border-dashed border-border/80 bg-background/40 px-4 py-5 text-center text-xs leading-relaxed text-muted-foreground sm:text-sm">
+          هنوز واژه‌ای ذخیره نکرده‌ای. موقع مطالعه، کلمه‌های ناآشنا را انتخاب کن تا هر روز برای مرور
+          اینجا نمایش داده شوند.
+        </div>
+      ) : (
+        expanded && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {daily.map((dw) => {
+              const bookTitle = dw.bookSlug
+                ? bookTitles[dw.bookSlug] || formatSlugFallback(dw.bookSlug)
+                : '';
+              return (
+                <div
+                  key={dw.id}
+                  onClick={onSelectWord ? () => onSelectWord(dw) : undefined}
+                  className={cn(
+                    'flex flex-col gap-1.5 rounded-xl border border-border/60 bg-card/90 p-3 shadow-xs transition-colors hover:border-gold-400/50',
+                    onSelectWord && 'cursor-pointer',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speak(dw.word);
+                        }}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-105 dark:text-gold-400"
+                        aria-label={`تلفظ ${dw.word}`}
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                      <h3
+                        className="min-w-0 truncate text-sm font-extrabold leading-tight sm:text-base"
+                        dir="ltr"
+                      >
+                        {dw.word}
+                      </h3>
+                    </div>
+                    {dw.translation && (
+                      <Badge
+                        variant="secondary"
+                        className="max-w-[48%] shrink-0 truncate px-2 py-0.5 text-[11px]"
+                      >
+                        {dw.translation}
+                      </Badge>
+                    )}
+                  </div>
+
+                  {dw.context && (
+                    <p className="line-clamp-1 text-[11px] italic text-muted-foreground" dir="ltr">
+                      “{dw.context}”
+                    </p>
+                  )}
+
+                  {dw.bookSlug && (
+                    <div className="mt-auto pt-0.5">
+                      <Link
+                        href={`/books/${dw.bookSlug}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex max-w-full items-center gap-1 text-[11px] text-muted-foreground hover:text-gold-700 dark:hover:text-gold-400"
+                      >
+                        <BookOpen className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{bookTitle}</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
     </section>
   );
 }

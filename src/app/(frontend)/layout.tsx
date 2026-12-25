@@ -1,12 +1,12 @@
-import { ConditionalLayout } from '@/components/layout/conditional-layout'
-import { safeJsonLd } from '@/lib/json-ld'
-import { SkipLink } from '@/components/layout/skip-link'
-import { RegisterSW } from '@/components/pwa/register-sw'
-import { SITE } from '@/lib/site'
-import type { Metadata, Viewport } from 'next'
-import localFont from 'next/font/local'
-import { WebVitals } from '@/components/analytics/WebVitals'
-import '@/app/globals.css'
+import { ConditionalLayout } from '@/components/layout/conditional-layout';
+import { safeJsonLd } from '@/lib/json-ld';
+import { SkipLink } from '@/components/layout/skip-link';
+import { RegisterSW } from '@/components/pwa/register-sw';
+import { SITE } from '@/lib/site';
+import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
+import { WebVitals } from '@/components/analytics/WebVitals';
+import '@/app/globals.css';
 
 const vazirmatn = localFont({
   src: '../../../public/fonts/Vazirmatn-subset.woff2',
@@ -16,9 +16,9 @@ const vazirmatn = localFont({
   preload: true,
   fallback: ['system-ui', 'Segoe UI', 'Roboto', 'Arial', 'sans-serif'],
   adjustFontFallback: 'Arial',
-})
+});
 
-const SITE_URL = SITE.url
+const SITE_URL = SITE.url;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -37,15 +37,13 @@ export const metadata: Metadata = {
   // flagged that the old SVG-only setup failed Chrome's PNG-icon check.
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '32x32' },
-      { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
-      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/favicon.ico?v=2', sizes: '32x32' },
+      { url: '/favicon-32.png?v=2', sizes: '32x32', type: 'image/png' },
+      { url: '/icons/icon-192.png?v=2', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png?v=2', sizes: '512x512', type: 'image/png' },
     ],
-    apple: [
-      { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-    ],
-    shortcut: ['/favicon.ico'],
+    apple: [{ url: '/apple-touch-icon.png?v=2', sizes: '180x180', type: 'image/png' }],
+    shortcut: ['/favicon.ico?v=2'],
   },
   keywords: [
     'بوکزی',
@@ -116,7 +114,7 @@ export const metadata: Metadata = {
     address: false,
     email: false,
   },
-}
+};
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -131,7 +129,7 @@ export const viewport: Viewport = {
     { media: '(prefers-color-scheme: light)', color: '#b8956a' },
     { media: '(prefers-color-scheme: dark)', color: '#1a1612' },
   ],
-}
+};
 
 /** Global Organization + WebSite structured data, rendered once in <head>. */
 const organizationLd = {
@@ -185,7 +183,7 @@ const organizationLd = {
       areaServed: 'IR',
     },
   ],
-}
+};
 
 const websiteLd = {
   '@context': 'https://schema.org',
@@ -196,8 +194,7 @@ const websiteLd = {
   url: SITE_URL,
   inLanguage: 'fa-IR',
   publisher: { '@id': `${SITE_URL}/#organization` },
-  description:
-    'پلتفرم هوشمند مطالعه دوزبانه کتاب‌های انگلیسی با هوش مصنوعی، دیکشنری و واژگان‌ساز.',
+  description: 'پلتفرم هوشمند مطالعه دوزبانه کتاب‌های انگلیسی با هوش مصنوعی، دیکشنری و واژگان‌ساز.',
   potentialAction: {
     '@type': 'SearchAction',
     target: {
@@ -206,11 +203,9 @@ const websiteLd = {
     },
     'query-input': 'required name=search_term_string',
   },
-}
+};
 
-export default function RootLayout({
-  children,
-}: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
@@ -247,5 +242,5 @@ export default function RootLayout({
         {process.env.NEXT_PUBLIC_SENTRY_DSN ? <WebVitals /> : null}
       </body>
     </html>
-  )
+  );
 }

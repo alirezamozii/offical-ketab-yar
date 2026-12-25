@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 import {
   Select,
@@ -6,41 +6,41 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select'
-import { Star, ThumbsDown, ThumbsUp } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { cn } from '@/lib/utils'
-import { STORAGE_KEYS } from '@/lib/storage-keys'
-import { compareReviews } from '@/lib/review-sort'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
+} from '@/components/ui/select';
+import { Star, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { cn } from '@/lib/utils';
+import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { compareReviews } from '@/lib/review-sort';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 export interface ReviewWithVote {
-  id: string
-  userName: string
-  userAvatar: string
-  rating: number
-  comment: string
-  createdAt: string
+  id: string;
+  userName: string;
+  userAvatar: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
 }
 
 interface VoteData {
-  up: number
-  down: number
-  myVote: 'up' | 'down' | null
+  up: number;
+  down: number;
+  myVote: 'up' | 'down' | null;
 }
 
-type SortKey = 'helpful' | 'newest' | 'highest' | 'lowest'
+type SortKey = 'helpful' | 'newest' | 'highest' | 'lowest';
 
 const SORT_LABELS: Record<SortKey, string> = {
   helpful: 'مفیدترین',
   newest: 'جدیدترین',
   highest: 'بالاترین امتیاز',
   lowest: 'پایین‌ترین امتیاز',
-}
+};
 
-const NEW_REVIEW_KEY = STORAGE_KEYS.newReview
+const NEW_REVIEW_KEY = STORAGE_KEYS.newReview;
 
 /**
  * ReviewsList — pure grid of reviews. Sorts by the provided `sort` key.
@@ -59,31 +59,31 @@ export function ReviewsList({
   sort = 'helpful',
   newReviewId,
 }: {
-  reviews: ReviewWithVote[]
-  sort?: SortKey
-  newReviewId?: string | null
+  reviews: ReviewWithVote[];
+  sort?: SortKey;
+  newReviewId?: string | null;
 }) {
-  const queryClient = useQueryClient()
-  const [guestId, setGuestId] = useState('guest')
-  const [hydrated, setHydrated] = useState(false)
-  const { formatRelativeTime } = usePersianLocale()
+  const queryClient = useQueryClient();
+  const [guestId, setGuestId] = useState('guest');
+  const [hydrated, setHydrated] = useState(false);
+  const { formatRelativeTime } = usePersianLocale();
 
   useEffect(() => {
-    const match = document.cookie.match(/ky_guest=([^;]+)/)
-    if (match) setGuestId(match[1])
-    setHydrated(true)
-  }, [])
+    const match = document.cookie.match(/ky_guest=([^;]+)/);
+    if (match) setGuestId(match[1]);
+    setHydrated(true);
+  }, []);
 
   const { data: votes = {} } = useQuery<Record<string, VoteData>>({
     queryKey: ['votes', guestId],
     queryFn: async () => {
-      const res = await fetch('/api/reviews/vote')
-      if (!res.ok) return {}
-      return res.json()
+      const res = await fetch('/api/reviews/vote');
+      if (!res.ok) return {};
+      return res.json();
     },
     enabled: hydrated,
     staleTime: 60 * 1000,
-  })
+  });
 
   const voteMutation = useMutation({
     mutationFn: async ({ reviewId, direction }: { reviewId: string; direction: 'up' | 'down' }) => {
@@ -91,34 +91,35 @@ export function ReviewsList({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ reviewId, direction }),
-      })
-      const data = await res.json().catch(() => ({}))
+      });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg =
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
             : res.status === 429
               ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
-              : 'ثبت رأی ناموفق بود.'
-        throw new Error(msg)
+              : 'ثبت رأی ناموفق بود.';
+        throw new Error(msg);
       }
-      return data
+      return data;
     },
     onMutate: async ({ reviewId, direction }) => {
-      await queryClient.cancelQueries({ queryKey: ['votes', guestId] })
-      const previousVotes = queryClient.getQueryData<Record<string, VoteData>>(['votes', guestId]) || {}
-      
-      const current = previousVotes[reviewId] || { up: 0, down: 0, myVote: null }
-      const newVote = current.myVote === direction ? null : direction
-      let upDiff = 0
-      let downDiff = 0
-      
-      if (current.myVote === 'up') upDiff -= 1
-      if (current.myVote === 'down') downDiff -= 1
-      
-      if (newVote === 'up') upDiff += 1
-      if (newVote === 'down') downDiff += 1
-      
+      await queryClient.cancelQueries({ queryKey: ['votes', guestId] });
+      const previousVotes =
+        queryClient.getQueryData<Record<string, VoteData>>(['votes', guestId]) || {};
+
+      const current = previousVotes[reviewId] || { up: 0, down: 0, myVote: null };
+      const newVote = current.myVote === direction ? null : direction;
+      let upDiff = 0;
+      let downDiff = 0;
+
+      if (current.myVote === 'up') upDiff -= 1;
+      if (current.myVote === 'down') downDiff -= 1;
+
+      if (newVote === 'up') upDiff += 1;
+      if (newVote === 'down') downDiff += 1;
+
       const nextVotes = {
         ...previousVotes,
         [reviewId]: {
@@ -126,50 +127,47 @@ export function ReviewsList({
           down: Math.max(0, current.down + downDiff),
           myVote: newVote,
         },
-      }
-      
-      queryClient.setQueryData(['votes', guestId], nextVotes)
-      return { previousVotes }
+      };
+
+      queryClient.setQueryData(['votes', guestId], nextVotes);
+      return { previousVotes };
     },
     onError: (err, _variables, context) => {
       if (context) {
-        queryClient.setQueryData(['votes', guestId], context.previousVotes)
+        queryClient.setQueryData(['votes', guestId], context.previousVotes);
       }
-      toast.error(err instanceof Error && err.message ? err.message : 'ثبت رأی ناموفق بود.')
+      toast.error(err instanceof Error && err.message ? err.message : 'ثبت رأی ناموفق بود.');
     },
     onSuccess: (data) => {
       if (data.reviewId) {
         queryClient.setQueryData<Record<string, VoteData>>(['votes', guestId], (prev) => ({
           ...prev,
           [data.reviewId]: { up: data.up, down: data.down, myVote: data.myVote },
-        }))
+        }));
       }
     },
-  })
+  });
 
   const vote = (reviewId: string, direction: 'up' | 'down') => {
-    voteMutation.mutate({ reviewId, direction })
-  }
-
+    voteMutation.mutate({ reviewId, direction });
+  };
 
   const sorted = useMemo(() => {
-    return [...reviews].sort((a, b) => compareReviews(a, b, sort, votes))
-  }, [reviews, sort, votes])
+    return [...reviews].sort((a, b) => compareReviews(a, b, sort, votes));
+  }, [reviews, sort, votes]);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {sorted.map((r) => {
-        const v = votes[r.id] || { up: 0, down: 0, myVote: null }
-        const isNew = newReviewId === r.id
+        const v = votes[r.id] || { up: 0, down: 0, myVote: null };
+        const isNew = newReviewId === r.id;
         return (
           <div
             key={r.id}
             className={cn(
-              'group/review relative flex flex-col rounded-2xl border bg-card p-5 shadow-sm transition-colors',
+              'group/review relative flex min-w-0 flex-col rounded-2xl border bg-card p-5 shadow-sm transition-colors',
               'hover:border-gold-500/40 hover:shadow-md hover:shadow-gold-500/5',
-              isNew
-                ? 'border-gold-500/60 ring-2 ring-gold-500/30'
-                : 'border-border/60',
+              isNew ? 'border-gold-500/60 ring-2 ring-gold-500/30' : 'border-border/60',
             )}
           >
             {isNew && (
@@ -204,15 +202,13 @@ export function ReviewsList({
                 ))}
               </div>
             </div>
-            <p className="flex-1 whitespace-pre-line text-sm leading-relaxed text-foreground/80">
+            <p className="min-w-0 flex-1 whitespace-pre-line break-words wrap-anywhere text-sm leading-relaxed text-foreground/80">
               {r.comment}
             </p>
 
             {/* Voting */}
             <div className="mt-3 flex items-center gap-2 border-t border-border/50 pt-3">
-              <span className="text-[11px] text-muted-foreground">
-                آیا مفید بود؟
-              </span>
+              <span className="text-[11px] text-muted-foreground">آیا مفید بود؟</span>
               <button
                 type="button"
                 onClick={() => vote(r.id, 'up')}
@@ -245,10 +241,10 @@ export function ReviewsList({
               </button>
             </div>
           </div>
-        )
+        );
       })}
     </div>
-  )
+  );
 }
 
 /** Palette of warm gold/amber/rose/emerald gradient pairs used for the
@@ -262,23 +258,17 @@ const AVATAR_GRADIENTS = [
   'from-orange-400 to-red-600',
   'from-teal-400 to-emerald-600',
   'from-amber-500 to-rose-500',
-]
+];
 
 function pickAvatarGradient(name: string): string {
-  let h = 0
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0
-  return AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length]
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
 }
 
-function ReviewAvatar({
-  name,
-  avatarUrl,
-}: {
-  name: string
-  avatarUrl?: string
-}) {
-  const grad = pickAvatarGradient(name)
-  const initial = name.trim().slice(0, 1).toUpperCase() || '؟'
+function ReviewAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+  const grad = pickAvatarGradient(name);
+  const initial = name.trim().slice(0, 1).toUpperCase() || '؟';
   if (avatarUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- external user avatar (e.g. Google OAuth); next/image would need remotePatterns in next.config.ts which is owned by another agent. unoptimized <Image> would also work but adds no value here.
@@ -290,7 +280,7 @@ function ReviewAvatar({
         loading="lazy"
         decoding="async"
       />
-    )
+    );
   }
   return (
     <div
@@ -302,7 +292,7 @@ function ReviewAvatar({
     >
       {initial}
     </div>
-  )
+  );
 }
 
 /**
@@ -312,17 +302,13 @@ function ReviewAvatar({
  * The bars animate from 0% → final width on mount (framer-motion).
  * Each star bucket has a count + percentage label.
  */
-export function RatingDistribution({
-  reviews,
-}: {
-  reviews: ReviewWithVote[]
-}) {
-  const total = reviews.length
+export function RatingDistribution({ reviews }: { reviews: ReviewWithVote[] }) {
+  const total = reviews.length;
   const buckets = [5, 4, 3, 2, 1].map((star) => {
-    const count = reviews.filter((r) => r.rating === star).length
-    const pct = total > 0 ? Math.round((count / total) * 100) : 0
-    return { star, count, pct }
-  })
+    const count = reviews.filter((r) => r.rating === star).length;
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    return { star, count, pct };
+  });
 
   return (
     <div className="space-y-2" aria-label="توزیع امتیازها">
@@ -349,7 +335,7 @@ export function RatingDistribution({
         </div>
       ))}
     </div>
-  )
+  );
 }
 
 /**
@@ -358,39 +344,35 @@ export function RatingDistribution({
  * review (set by ReviewFormWrapper), highlights it with a badge, and scrolls
  * it into view.
  */
-export function ReviewsSection({
-  reviews,
-}: {
-  reviews: ReviewWithVote[]
-}) {
-  const [sort, setSort] = useState<SortKey>('helpful')
-  const [newReviewId, setNewReviewId] = useState<string | null>(null)
+export function ReviewsSection({ reviews }: { reviews: ReviewWithVote[] }) {
+  const [sort, setSort] = useState<SortKey>('helpful');
+  const [newReviewId, setNewReviewId] = useState<string | null>(null);
 
   useEffect(() => {
-    let t: number | undefined
+    let t: number | undefined;
     try {
-      const id = sessionStorage.getItem(NEW_REVIEW_KEY)
+      const id = sessionStorage.getItem(NEW_REVIEW_KEY);
       if (id) {
-        sessionStorage.removeItem(NEW_REVIEW_KEY)
-        setNewReviewId(id)
+        sessionStorage.removeItem(NEW_REVIEW_KEY);
+        setNewReviewId(id);
         // Scroll the section into view (the new review is at the top after sort)
-        const el = document.getElementById('ky-reviews-anchor')
+        const el = document.getElementById('ky-reviews-anchor');
         if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         // Clear the badge after 12 seconds so it doesn't linger forever.
-        t = window.setTimeout(() => setNewReviewId(null), 12000)
+        t = window.setTimeout(() => setNewReviewId(null), 12000);
       }
     } catch {
       /* sessionStorage may be unavailable */
     }
     return () => {
-      if (t !== undefined) window.clearTimeout(t)
-    }
-  }, [])
+      if (t !== undefined) window.clearTimeout(t);
+    };
+  }, []);
 
   if (reviews.length === 0) {
-    return null
+    return null;
   }
 
   return (
@@ -410,10 +392,7 @@ export function ReviewsSection({
           >
             مرتب‌سازی
           </label>
-          <Select
-            value={sort}
-            onValueChange={(v) => setSort(v as SortKey)}
-          >
+          <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
             <SelectTrigger
               id="ky-review-sort"
               size="sm"
@@ -433,11 +412,7 @@ export function ReviewsSection({
         </div>
       </div>
 
-      <ReviewsList
-        reviews={reviews}
-        sort={sort}
-        newReviewId={newReviewId}
-      />
+      <ReviewsList reviews={reviews} sort={sort} newReviewId={newReviewId} />
     </div>
-  )
+  );
 }

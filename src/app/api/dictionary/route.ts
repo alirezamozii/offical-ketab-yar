@@ -3,9 +3,16 @@ import { z } from 'zod';
 import { aiDictionary, type DifficultyLevel, type FrequencyBand } from '@/lib/ai';
 import { aiRateLimit } from '@/lib/rate-limit';
 import { parseBody } from '@/lib/api-validate';
-import { db } from '@/lib/db';
-import fs from 'node:fs';
-import path from 'node:path';
+import {
+  autoCacheDictionaryEntry,
+  lookupGoogleTranslate,
+  lookupLocalDict,
+  lookupMyMemory,
+  normalizeLookupWord,
+  type PersianMeaningGroup,
+} from '@/lib/dictionary/free-lookup';
+
+export type { PersianMeaningGroup };
 
 /**
  * POST /api/dictionary
@@ -55,25 +62,6 @@ function memSet(key: string, payload: Record<string, unknown>) {
   memCache.set(key, { at: Date.now(), payload });
 }
 
-let localEnFaDict: Record<string, string> | null = null;
-
-function getLocalPersianMeaning(word: string): string | null {
-  if (!localEnFaDict) {
-    try {
-      const p = path.join(process.cwd(), 'src', 'lib', 'dictionary', 'en-fa.json');
-      if (fs.existsSync(p)) {
-        const raw = fs.readFileSync(p, 'utf-8');
-        localEnFaDict = JSON.parse(raw);
-      }
-    } catch (err) {
-      console.error('[/api/dictionary] Failed to load en-fa.json:', err);
-    }
-  }
-  if (!localEnFaDict) return null;
-  const w = word.toLowerCase().trim();
-  return localEnFaDict[w] || null;
-}
-
 const DICT_CACHE_CONTROL = 'public, max-age=86400, s-maxage=604800';
 
 const MAX_WORD_CHARS = 200;
@@ -92,134 +80,6 @@ const DictionarySchema = z.object({
     .optional()
     .or(z.literal('')),
 });
-
-// ── Tier 1: Local DB & local 50k dictionary ────────────────────────────────
-interface LocalResult {
-  word: string;
-  persian: string;
-  pos: string;
-  phonetic: string;
-}
-
-async function lookupLocal(word: string): Promise<LocalResult | null> {
-  const wordLower = word.toLowerCase().trim();
-  const staticMeaning = getLocalPersianMeaning(wordLower);
-  if (staticMeaning) {
-    return { word, persian: staticMeaning, pos: '', phonetic: '' };
-  }
-  try {
-    return await db.dictionaryEntry.findUnique({
-      where: { wordLower },
-      select: { word: true, persian: true, pos: true, phonetic: true },
-    });
-  } catch {
-    return null;
-  }
-}
-
-// ── Tier 2: Google Dictionary endpoint (multi-meaning en→fa by POS) ────────
-export interface PersianMeaningGroup {
-  partOfSpeech: string;
-  translations: Array<{
-    persian: string;
-    backTranslations: string[];
-  }>;
-}
-
-interface GoogleDictResult {
-  primaryTranslation: string;
-  persianMeaningsByPos: PersianMeaningGroup[];
-  relatedWords: string[];
-  romanization: string;
-}
-
-interface GoogleDictEntry {
-  word?: string;
-  reverse_translation?: string[];
-}
-interface GoogleDictPos {
-  pos?: string;
-  entry?: GoogleDictEntry[];
-  terms?: string[];
-}
-
-async function lookupGoogleDict(word: string): Promise<GoogleDictResult | null> {
-  const clean = word.trim();
-  if (!clean) return null;
-  try {
-    // dt=t  → sentence translation (works for words AND phrases)
-    // dt=bd → the dictionary block: meanings grouped by POS + reverse translations
-    // dt=rm → romanization / IPA-ish transliteration
-    const url =
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fa&hl=en` +
-      `&dt=t&dt=bd&dt=rm&dj=1&q=${encodeURIComponent(clean)}`;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(2500),
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-        Accept: 'application/json',
-      },
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (!data || typeof data !== 'object') return null;
-
-    let primaryTranslation = '';
-    if (Array.isArray(data.sentences)) {
-      primaryTranslation = data.sentences
-        .map((s: { trans?: string }) => s.trans || '')
-        .join('')
-        .trim();
-    }
-
-    // Romanization lives in a trailing sentence object (src_translit)
-    let romanization = '';
-    if (Array.isArray(data.sentences)) {
-      for (const s of data.sentences as Array<{ src_translit?: string }>) {
-        if (s.src_translit) {
-          romanization = s.src_translit.trim();
-          break;
-        }
-      }
-    }
-
-    const persianMeaningsByPos: PersianMeaningGroup[] = [];
-    if (Array.isArray(data.dict)) {
-      const seenPersian = new Set<string>();
-      for (const d of data.dict as unknown as GoogleDictPos[]) {
-        const entries = (d.entry || []).filter((e) => e.word && e.word.trim());
-        if (!entries.length) continue;
-        const translations = entries.slice(0, 6).flatMap((e) => {
-          const persian = e.word!.trim();
-          const key = `${d.pos || ''}:${persian}`;
-          if (seenPersian.has(key)) return [];
-          seenPersian.add(key);
-          return [
-            {
-              persian,
-              backTranslations: (e.reverse_translation || []).slice(0, 3),
-            },
-          ];
-        });
-        if (translations.length) {
-          persianMeaningsByPos.push({
-            partOfSpeech: d.pos || '',
-            translations,
-          });
-        }
-      }
-    }
-
-    const relatedWords: string[] = Array.isArray(data.related)
-      ? (data.related as string[]).filter((w) => typeof w === 'string' && w.trim()).slice(0, 6)
-      : [];
-
-    return { primaryTranslation, persianMeaningsByPos, relatedWords, romanization };
-  } catch {
-    return null;
-  }
-}
 
 // ── Tier 3: Free Dictionary API (dictionaryapi.dev) ────────────────────────
 interface FreeDictMeaning {
@@ -454,30 +314,6 @@ async function lookupWiktionary(word: string): Promise<WiktionaryResult | null> 
   }
 }
 
-// ── Tier 6: MyMemory (Persian fallback when Google fails) ──────────────────
-async function lookupMyMemory(word: string): Promise<string> {
-  try {
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(word.trim())}&langpair=en|fa`,
-      { signal: AbortSignal.timeout(2500), headers: { Accept: 'application/json' } },
-    );
-    if (!res.ok) return '';
-    const data = await res.json();
-    const text = data?.responseData?.translatedText;
-    if (
-      typeof text === 'string' &&
-      text.trim() &&
-      !/^[A-Z\s]+$/i.test(text.trim()) && // MyMemory returns ALL-CAPS errors like "QUERY LENGTH LIMIT"
-      text.trim().toLowerCase() !== word.trim().toLowerCase()
-    ) {
-      return text.trim();
-    }
-    return '';
-  } catch {
-    return '';
-  }
-}
-
 // ── Helpers: CEFR & frequency ──────────────────────────────────────────────
 function determineDifficultyLevel(
   word: string,
@@ -531,39 +367,6 @@ function deduplicateMeanings(
   return meanings;
 }
 
-/**
- * Persist resolved word to the DictionaryEntry table so future lookups of
- * cold words resolve from the local DB without any network call.
- */
-async function autoCacheDictionaryEntry(
-  word: string,
-  persian: string,
-  pos: string,
-  phonetic: string,
-) {
-  if (!word || !persian) return;
-  const wordLower = word.toLowerCase().trim();
-  try {
-    await db.dictionaryEntry.upsert({
-      where: { wordLower },
-      update: {
-        persian,
-        pos: pos || undefined,
-        phonetic: phonetic || undefined,
-      },
-      create: {
-        word: word.trim(),
-        wordLower,
-        persian,
-        pos: pos || '',
-        phonetic: phonetic || '',
-      },
-    });
-  } catch {
-    // Cache persistence is best-effort
-  }
-}
-
 // ── Main handler ───────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
   const blocked = await aiRateLimit(req, { anonLimit: 60, authLimit: 200, name: 'dictionary' });
@@ -573,8 +376,11 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return parsed.response;
 
   const { word, context } = parsed.data;
-  const cleanWord = word.trim();
-  const cacheKey = cleanWord.toLowerCase();
+  const cleanWord = normalizeLookupWord(word) || word.trim();
+  const cleanContext = (context || '').trim();
+  const hasDistinctContext =
+    cleanContext.length > 0 && cleanContext.toLowerCase() !== cleanWord.toLowerCase();
+  const cacheKey = `${cleanWord.toLowerCase()}::${hasDistinctContext ? cleanContext.slice(0, 100).toLowerCase() : ''}`;
 
   // Tier 0: hot in-memory cache
   const cached = memGet(cacheKey);
@@ -582,25 +388,34 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(cached, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
   }
 
-  // Tier 1 + Tiers 2-5 all launched together: local DB lookup races the
-  // network sources; nothing waits for anything it doesn't need.
-  const [localRes, googleRes, freeApiRes, datamuseRes, wiktionaryRes] = await Promise.allSettled([
-    lookupLocal(cleanWord),
-    lookupGoogleDict(cleanWord),
-    lookupFreeDictionaryApi(cleanWord),
-    lookupDatamuse(cleanWord),
-    lookupWiktionary(cleanWord),
-  ]);
+  // Tier 1 + Tiers 2-5 + optional Google context sentence translation all run in parallel
+  const [localRes, googleRes, freeApiRes, datamuseRes, wiktionaryRes, contextRes] =
+    await Promise.allSettled([
+      lookupLocalDict(cleanWord),
+      lookupGoogleTranslate(cleanWord, 'en', 'fa'),
+      lookupFreeDictionaryApi(cleanWord),
+      lookupDatamuse(cleanWord),
+      lookupWiktionary(cleanWord),
+      hasDistinctContext
+        ? lookupGoogleTranslate(cleanContext.slice(0, 350), 'en', 'fa')
+        : Promise.resolve(null),
+    ]);
 
   const local = localRes.status === 'fulfilled' ? localRes.value : null;
   const google = googleRes.status === 'fulfilled' ? googleRes.value : null;
   const freeApi = freeApiRes.status === 'fulfilled' ? freeApiRes.value : null;
   const datamuse = datamuseRes.status === 'fulfilled' ? datamuseRes.value : null;
   const wiktionary = wiktionaryRes.status === 'fulfilled' ? wiktionaryRes.value : null;
+  const contextGoogle = contextRes.status === 'fulfilled' ? contextRes.value : null;
+  const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
 
-  // Persian translation priority: Google dict (clean, structured) →
+  // Persian translation priority: Google Translate/dict (clean, structured) →
   // local 50k/DB → MyMemory fallback (only when both above are empty).
-  let translation = google?.primaryTranslation || local?.persian || '';
+  let translation =
+    google?.primaryTranslation ||
+    google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian ||
+    local?.persian ||
+    '';
   if (!translation) {
     translation = await lookupMyMemory(cleanWord);
   }
@@ -652,18 +467,21 @@ export async function POST(req: NextRequest) {
       datamuse?.primaryDef ||
       '';
 
-    // Only cache responses that carry real structure; a bare translation
-    // from a degraded network state should be retried on the next request.
+    // Only cache responses that include a real Google Translate / structured
+    // result so transient timeouts never pin stale local abbreviations.
+    const hasGoogle = Boolean(google?.primaryTranslation || google?.persianMeaningsByPos?.length);
     const isRich =
-      persianMeaningsByPos.length > 0 ||
-      meanings.length > 0 ||
-      synonyms.length > 0 ||
-      antonyms.length > 0 ||
-      Boolean(definition);
+      hasGoogle &&
+      (persianMeaningsByPos.length > 0 ||
+        meanings.length > 0 ||
+        synonyms.length > 0 ||
+        antonyms.length > 0 ||
+        Boolean(definition));
     const payload: Record<string, unknown> = {
       word: cleanWord,
       translation,
       persian: translation, // backwards-compat alias
+      ...(contextTranslation ? { contextTranslation } : {}),
       persianMeaningsByPos: google?.persianMeaningsByPos || [],
       partOfSpeech,
       pos: partOfSpeech, // backwards-compat alias
@@ -681,7 +499,11 @@ export async function POST(req: NextRequest) {
       source:
         [
           local ? 'local' : null,
-          google?.persianMeaningsByPos?.length ? 'google-dict' : null,
+          google?.persianMeaningsByPos?.length
+            ? 'google-dict'
+            : google?.primaryTranslation || contextTranslation
+              ? 'google-translate'
+              : null,
           freeApi ? 'api' : null,
           datamuse ? 'datamuse' : null,
           wiktionary ? 'wiktionary' : null,

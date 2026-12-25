@@ -1,17 +1,17 @@
-'use client'
+'use client';
 
 /**
  * /auth/signin — Bookzi sign-in page (premium edition)
  */
 
-import { signIn } from 'next-auth/react'
-import { useSearchParams } from 'next/navigation'
-import { useState, useEffect, Suspense, useSyncExternalStore } from 'react'
-import { GoogleIcon } from '@/components/icons/google-icon'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { useMounted } from '@/hooks/use-mounted'
+import { signIn } from 'next-auth/react';
+import { useSearchParams } from 'next/navigation';
+import { useState, useEffect, Suspense, useSyncExternalStore } from 'react';
+import { GoogleIcon } from '@/components/icons/google-icon';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useMounted } from '@/hooks/use-mounted';
 import {
   BookOpen,
   Loader2,
@@ -23,10 +23,10 @@ import {
   ChevronLeft,
   Sun,
   Moon,
-} from 'lucide-react'
-import { motion, useReducedMotion, AnimatePresence } from 'framer-motion'
-import Link from 'next/link'
-import { executeThemeTransition } from '@/lib/theme-transition'
+} from 'lucide-react';
+import { motion, useReducedMotion, AnimatePresence } from 'framer-motion';
+import Link from 'next/link';
+import { executeThemeTransition, getActiveWaveTargetIsDark } from '@/lib/theme-transition';
 
 // Brand palette (warm sepia/bronze) — light mode
 const BRAND_LIGHT = {
@@ -47,7 +47,7 @@ const BRAND_LIGHT = {
   creamDark: '#ebe4d9',
   codeBg: '#ebe4d9',
   shadowColor: 'rgba(109, 82, 58, 0.2)',
-}
+};
 
 // Brand palette — dark mode (warm dark brown, NOT pure black)
 const BRAND_DARK = {
@@ -68,9 +68,15 @@ const BRAND_DARK = {
   creamDark: '#1a1410',
   codeBg: '#1a1410',
   shadowColor: 'rgba(0, 0, 0, 0.5)',
-}
+};
 
-function SignInBackground({ reduceMotion, B }: { reduceMotion: boolean | null; B: typeof BRAND_LIGHT }) {
+function SignInBackground({
+  reduceMotion,
+  B,
+}: {
+  reduceMotion: boolean | null;
+  B: typeof BRAND_LIGHT;
+}) {
   return (
     <>
       <div
@@ -147,10 +153,18 @@ function SignInBackground({ reduceMotion, B }: { reduceMotion: boolean | null; B
         aria-hidden="true"
       />
     </>
-  )
+  );
 }
 
-function SignInBrandBlock({ reduceMotion, B, itemVariants }: { reduceMotion: boolean | null; B: typeof BRAND_LIGHT; itemVariants: any }) {
+function SignInBrandBlock({
+  reduceMotion,
+  B,
+  itemVariants,
+}: {
+  reduceMotion: boolean | null;
+  B: typeof BRAND_LIGHT;
+  itemVariants: any;
+}) {
   return (
     <motion.div variants={itemVariants} className="text-center">
       <motion.div
@@ -177,10 +191,7 @@ function SignInBrandBlock({ reduceMotion, B, itemVariants }: { reduceMotion: boo
         }}
       >
         <BookOpen className="w-10 h-10" strokeWidth={1.5} />
-        <motion.div
-          className="absolute inset-0 rounded-3xl overflow-hidden"
-          aria-hidden="true"
-        >
+        <motion.div className="absolute inset-0 rounded-3xl overflow-hidden" aria-hidden="true">
           <motion.div
             className="absolute -inset-y-4 -left-1/2 w-1/2 opacity-30"
             style={{
@@ -210,30 +221,20 @@ function SignInBrandBlock({ reduceMotion, B, itemVariants }: { reduceMotion: boo
         زیست‌بومِ کتاب‌های دوزبانه
       </p>
     </motion.div>
-  )
+  );
 }
 
 function GoogleSetupInstructions({ B }: { B: typeof BRAND_LIGHT }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ delay: 0.3 }}
-    >
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}>
       <Alert
         style={{
           background: B.creamLight,
           borderColor: B.bronze,
         }}
       >
-        <AlertCircle
-          className="w-4 h-4 flex-shrink-0"
-          style={{ color: B.bronzeDark }}
-        />
-        <AlertDescription
-          className="text-xs space-y-3"
-          style={{ color: B.brownDark }}
-        >
+        <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: B.bronzeDark }} />
+        <AlertDescription className="text-xs space-y-3" style={{ color: B.brownDark }}>
           <div>
             <strong className="block text-sm mb-1" style={{ color: B.ink }}>
               ⚙️ ورود با گوگل هنوز فعال نیست
@@ -265,9 +266,7 @@ function GoogleSetupInstructions({ B }: { B: typeof BRAND_LIGHT }) {
                 }}
                 dir="ltr"
               >
-                {typeof window !== 'undefined'
-                  ? window.location.origin
-                  : 'https://yourdomain.com'}
+                {typeof window !== 'undefined' ? window.location.origin : 'https://yourdomain.com'}
                 /api/auth/callback/google
               </code>{' '}
               تنظیم کنید
@@ -301,21 +300,26 @@ function GoogleSetupInstructions({ B }: { B: typeof BRAND_LIGHT }) {
         </AlertDescription>
       </Alert>
     </motion.div>
-  )
+  );
 }
 
-function SignInTrustStats({ reduceMotion, B, itemVariants }: { reduceMotion: boolean | null; B: typeof BRAND_LIGHT; itemVariants: any }) {
+function SignInTrustStats({
+  reduceMotion,
+  B,
+  itemVariants,
+}: {
+  reduceMotion: boolean | null;
+  B: typeof BRAND_LIGHT;
+  itemVariants: any;
+}) {
   return (
-    <motion.div
-      variants={itemVariants}
-      className="grid grid-cols-3 gap-2.5"
-    >
+    <motion.div variants={itemVariants} className="grid grid-cols-3 gap-2.5">
       {[
         { icon: Library, label: 'کتابخانه دوزبانه' },
         { icon: Sparkles, label: 'هوش مصنوعی' },
         { icon: Globe, label: 'ترجمه فارسی' },
       ].map((item, i) => {
-        const Icon = item.icon
+        const Icon = item.icon;
         return (
           <motion.div
             key={i}
@@ -332,79 +336,82 @@ function SignInTrustStats({ reduceMotion, B, itemVariants }: { reduceMotion: boo
               style={{ color: B.goldDark }}
               strokeWidth={1.5}
             />
-            <div
-              className="text-[11px] font-medium"
-              style={{ color: B.brownDark }}
-            >
+            <div className="text-[11px] font-medium" style={{ color: B.brownDark }}>
               {item.label}
             </div>
           </motion.div>
-        )
+        );
       })}
     </motion.div>
-  )
+  );
 }
 
 function sanitizeCallbackUrl(raw: string | null): string {
-  if (!raw) return '/'
-  const trimmed = raw.trim()
+  if (!raw) return '/';
+  const trimmed = raw.trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
-    return '/'
+    return '/';
   }
-  return trimmed
+  return trimmed;
 }
 
 function SignInForm() {
-  const params = useSearchParams()
-  const callbackUrl = sanitizeCallbackUrl(params.get('callbackUrl'))
-  const error = params.get('error')
-  const reduceMotion = useReducedMotion()
+  const params = useSearchParams();
+  const callbackUrl = sanitizeCallbackUrl(params.get('callbackUrl'));
+  const error = params.get('error');
+  const reduceMotion = useReducedMotion();
 
-  const [loading, setLoading] = useState(false)
-  const [hovered, setHovered] = useState(false)
+  const [loading, setLoading] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const storedTheme = useSyncExternalStore(
     () => () => {},
     () => {
-      const stored = localStorage.getItem('ky-signin-theme')
-      if (stored === 'dark' || stored === 'light') return stored
-      if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark'
-      return 'light'
+      const stored = localStorage.getItem('ky-signin-theme');
+      if (stored === 'dark' || stored === 'light') return stored;
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches
+      )
+        return 'dark';
+      return 'light';
     },
     () => 'light' as 'light' | 'dark',
-  )
-  const [overrideTheme, setOverrideTheme] = useState<'light' | 'dark' | null>(null)
-  const theme = overrideTheme ?? storedTheme
-  const mounted = useMounted()
-  const [googleReady, setGoogleReady] = useState(false)
+  );
+  const [overrideTheme, setOverrideTheme] = useState<'light' | 'dark' | null>(null);
+  const theme = overrideTheme ?? storedTheme;
+  const mounted = useMounted();
+  const [googleReady, setGoogleReady] = useState(false);
 
   useEffect(() => {
-    let active = true
+    let active = true;
     fetch('/api/auth/providers')
       .then((r) => r.json())
       .then((d) => {
-        if (active) setGoogleReady(!!d.google)
+        if (active) setGoogleReady(!!d.google);
       })
       .catch(() => {
-        if (active) setGoogleReady(false)
-      })
+        if (active) setGoogleReady(false);
+      });
     return () => {
-      active = false
-    }
-  }, [])
+      active = false;
+    };
+  }, []);
 
   function toggleTheme(e?: React.MouseEvent) {
-    const next = theme === 'light' ? 'dark' : 'light'
+    const activeTarget = getActiveWaveTargetIsDark();
+    const currentIsDark = activeTarget !== null ? activeTarget : theme === 'dark';
+    const next = currentIsDark ? 'light' : 'dark';
     executeThemeTransition({
       theme: next,
       setTheme: (t) => {
-        setOverrideTheme(t as 'light' | 'dark')
-        localStorage.setItem('ky-signin-theme', t)
+        setOverrideTheme(t as 'light' | 'dark');
+        localStorage.setItem('ky-signin-theme', t);
       },
       event: e,
-    })
+    });
   }
 
-  const B = theme === 'dark' ? BRAND_DARK : BRAND_LIGHT
+  const B = theme === 'dark' ? BRAND_DARK : BRAND_LIGHT;
 
   const errorMessages: Record<string, string> = {
     OAuthSignin: 'اتصال به گوگل ناموفق بود. دوباره تلاش کنید.',
@@ -414,12 +421,12 @@ function SignInForm() {
     AccessDenied: 'دسترسی رد شد — ممکن است حساب شما مسدود باشد.',
     Configuration: 'تنظیمات احراز هویت ناقص است. GOOGLE_CLIENT_ID را در .env تنظیم کنید.',
     default: 'خطایی رخ داد. دوباره تلاش کنید.',
-  }
-  const errMsg = error ? errorMessages[error] || errorMessages.default : ''
+  };
+  const errMsg = error ? errorMessages[error] || errorMessages.default : '';
 
   async function handleGoogle() {
-    setLoading(true)
-    await signIn('google', { callbackUrl })
+    setLoading(true);
+    await signIn('google', { callbackUrl });
   }
 
   const containerVariants = {
@@ -431,7 +438,7 @@ function SignInForm() {
         delayChildren: 0.1,
       },
     },
-  }
+  };
 
   const itemVariants = {
     hidden: { opacity: 0, y: reduceMotion ? 0 : 20 },
@@ -440,7 +447,7 @@ function SignInForm() {
       y: 0,
       transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] as const },
     },
-  }
+  };
 
   return (
     <div
@@ -541,10 +548,7 @@ function SignInForm() {
                 {googleReady ? (
                   <>
                     <div className="text-center space-y-1 mb-2">
-                      <h2
-                        className="text-xl font-bold"
-                        style={{ color: B.ink }}
-                      >
+                      <h2 className="text-xl font-bold" style={{ color: B.ink }}>
                         ورود به حساب
                       </h2>
                       <p className="text-xs" style={{ color: B.bronzeDark }}>
@@ -596,10 +600,7 @@ function SignInForm() {
                       className="flex items-center justify-center gap-2 text-xs pt-1"
                       style={{ color: B.goldDark }}
                     >
-                      <div
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: '#22c55e' }}
-                      />
+                      <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#22c55e' }} />
                       <span>ورود امن از طریق Google OAuth</span>
                     </div>
                   </>
@@ -633,27 +634,24 @@ function SignInForm() {
         </motion.div>
       </div>
     </div>
-  )
+  );
 }
 
 export default function SignInPage() {
   return (
     <div data-fullscreen-route="auth">
       <Suspense
-      fallback={
-        <div
-          className="min-h-screen flex items-center justify-center"
-          style={{ background: BRAND_LIGHT.creamLight }}
-        >
-          <Loader2
-            className="w-6 h-6 animate-spin"
-            style={{ color: BRAND_LIGHT.bronzeDark }}
-          />
-        </div>
-      }
-    >
-      <SignInForm />
+        fallback={
+          <div
+            className="min-h-screen flex items-center justify-center"
+            style={{ background: BRAND_LIGHT.creamLight }}
+          >
+            <Loader2 className="w-6 h-6 animate-spin" style={{ color: BRAND_LIGHT.bronzeDark }} />
+          </div>
+        }
+      >
+        <SignInForm />
       </Suspense>
     </div>
-  )
+  );
 }

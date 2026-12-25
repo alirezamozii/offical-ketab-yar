@@ -34,6 +34,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReaderSettingsStore } from '@/lib/store/reader-settings-store';
+import { getOfflineTtsAudio, saveOfflineTtsAudio } from '@/lib/offline-cache';
 import { toast } from 'sonner';
 
 export type TTSLang = 'en' | 'fa';
@@ -92,6 +93,14 @@ const MAX_CHUNK_CHARS = 480;
 
 function cacheKey(text: string, lang: TTSLang, voice: string, speed: number) {
   return `${lang}|${voice}|${speed}|${text}`;
+}
+
+function resolveVoiceForLang(lang: TTSLang): string {
+  const { enVoiceId, faVoiceId, voiceId } = useReaderSettingsStore.getState();
+  if (lang === 'fa') {
+    return faVoiceId || (voiceId.startsWith('fa') ? voiceId : 'fa-IR-DilaraNeural');
+  }
+  return enVoiceId || (voiceId.startsWith('en') ? voiceId : 'en-US-AvaMultilingualNeural');
 }
 
 interface CachedAudio {
@@ -365,7 +374,30 @@ export function useTTS(): UseTTSReturn {
       // High-precision word boundary checking in animation frame
       const bounds = boundariesRef.current;
       if (bounds && bounds.length > 0) {
-        const foundIndex = bounds.findIndex((w) => currentMs >= w.start && currentMs <= w.end);
+        // Acoustic compensation of 60ms matches hardware audio buffer delay and MP3 decoder delay
+        const adjustedMs = currentMs + 60;
+        const lastIdx = bounds.length - 1;
+        let foundIndex = -1;
+
+        // If audio has reached or passed the start of the final word, lock onto the final word until ended
+        if (adjustedMs >= bounds[lastIdx].start) {
+          foundIndex = lastIdx;
+        } else {
+          foundIndex = bounds.findIndex((w) => adjustedMs >= w.start && adjustedMs <= w.end);
+          if (foundIndex === -1) {
+            // During short pause between words (e.g. punctuation or hyphen < 450ms),
+            // smoothly hold the preceding word so the highlight doesn't drop prematurely
+            const nextIdx = bounds.findIndex((w) => adjustedMs < w.start);
+            if (nextIdx > 0) {
+              const prev = bounds[nextIdx - 1];
+              const gap = bounds[nextIdx].start - prev.end;
+              if (gap <= 450 || adjustedMs - prev.end <= 200) {
+                foundIndex = nextIdx - 1;
+              }
+            }
+          }
+        }
+
         if (foundIndex !== -1 && foundIndex !== activeWordIndexRef.current) {
           activeWordIndexRef.current = foundIndex;
           setActiveWordIndex(foundIndex);
@@ -469,12 +501,7 @@ export function useTTS(): UseTTSReturn {
       effectiveSpeed: number,
       signal: AbortSignal,
     ): Promise<CachedAudio | null> => {
-      const { voiceId } = useReaderSettingsStore.getState();
-      const selectedVoice = voiceId.startsWith(lang)
-        ? voiceId
-        : lang === 'fa'
-          ? 'fa-IR-DilaraNeural'
-          : 'en-US-AvaMultilingualNeural';
+      const selectedVoice = resolveVoiceForLang(lang);
       const key = cacheKey(chunkText, lang, selectedVoice, effectiveSpeed);
 
       const existing = getCachedAudio(key);
@@ -485,6 +512,15 @@ export function useTTS(): UseTTSReturn {
 
       const promise = (async () => {
         try {
+          const idbHit = await getOfflineTtsAudio(key);
+          if (idbHit && !signal.aborted) {
+            const cachedItem: CachedAudio = {
+              blob: idbHit.blob,
+              wordBoundaries: idbHit.wordBoundaries,
+            };
+            setCachedAudio(key, cachedItem);
+            return cachedItem;
+          }
           const res = await fetch('/api/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -505,6 +541,7 @@ export function useTTS(): UseTTSReturn {
           if (!blob || blob.size === 0 || signal.aborted) return null;
           const cachedItem: CachedAudio = { blob, wordBoundaries: boundaries };
           setCachedAudio(key, cachedItem);
+          void saveOfflineTtsAudio(key, blob, boundaries);
           return cachedItem;
         } catch {
           return null;
@@ -545,18 +582,13 @@ export function useTTS(): UseTTSReturn {
       speedOverride: number | undefined,
       expectedPlaybackId: number,
     ): Promise<boolean> => {
-      const isStale = () =>
-        unmountedRef.current || playbackIdRef.current !== expectedPlaybackId;
+      const isStale = () => unmountedRef.current || playbackIdRef.current !== expectedPlaybackId;
       if (isStale()) return false;
 
       const el = getAudio();
-      const { voiceId, audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
+      const { audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
       const effectiveSpeed = speedOverride ?? queueSpeedRef.current ?? storeSpeed;
-      const selectedVoice = voiceId.startsWith(lang)
-        ? voiceId
-        : lang === 'fa'
-          ? 'fa-IR-DilaraNeural'
-          : 'en-US-AvaMultilingualNeural';
+      const selectedVoice = resolveVoiceForLang(lang);
       const key = cacheKey(text, lang, selectedVoice, effectiveSpeed);
 
       let cached = getCachedAudio(key);
@@ -569,6 +601,15 @@ export function useTTS(): UseTTSReturn {
 
       let blob: Blob | undefined = cached?.blob;
       let boundaries: WordBoundary[] = cached?.wordBoundaries || [];
+
+      if (!blob) {
+        const idbHit = await getOfflineTtsAudio(key);
+        if (idbHit && !isStale()) {
+          blob = idbHit.blob;
+          boundaries = idbHit.wordBoundaries || [];
+          setCachedAudio(key, { blob, wordBoundaries: boundaries });
+        }
+      }
 
       if (!blob) {
         // Persistent retry loop: Try up to 3 times to fetch authentic Edge TTS audio.
@@ -622,6 +663,7 @@ export function useTTS(): UseTTSReturn {
             if (isStale()) return false;
             if (blob && blob.size > 0) {
               setCachedAudio(key, { blob, wordBoundaries: boundaries });
+              void saveOfflineTtsAudio(key, blob, boundaries);
               success = true;
               break;
             }
@@ -734,14 +776,10 @@ export function useTTS(): UseTTSReturn {
       const chunks = splitIntoChunks(clean, MAX_CHUNK_CHARS);
       if (chunks.length === 0) return;
 
-      const { voiceId, audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
+      const { audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
       const effectiveSpeed =
         speedOverride && Number.isFinite(speedOverride) ? speedOverride : storeSpeed;
-      const selectedVoice = voiceId.startsWith(lang)
-        ? voiceId
-        : lang === 'fa'
-          ? 'fa-IR-DilaraNeural'
-          : 'en-US-AvaMultilingualNeural';
+      const selectedVoice = resolveVoiceForLang(lang);
 
       // If the same single-chunk text is already playing, do nothing.
       if (
@@ -817,7 +855,7 @@ export function useTTS(): UseTTSReturn {
       setIsLoading(false);
       try {
         try {
-          el.playbackRate = effectiveSpeed;
+          el.playbackRate = 1.0;
         } catch {}
         await el.play();
         if (isStale()) return;
@@ -877,8 +915,7 @@ export function useTTS(): UseTTSReturn {
       setIsPlaying(false);
       setIsPaused(true);
       setProgress(1);
-      const d =
-        el && Number.isFinite(el.duration) ? el.duration : durationSecRef.current || 0;
+      const d = el && Number.isFinite(el.duration) ? el.duration : durationSecRef.current || 0;
       setElapsedSec(d);
       boundariesRef.current = [];
       activeWordIndexRef.current = -1;

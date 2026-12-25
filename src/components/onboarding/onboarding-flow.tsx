@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * src/components/onboarding/onboarding-flow.tsx
@@ -23,24 +23,14 @@
  * ---------------------------------------------------------------
  */
 
-import * as React from 'react'
-import { useRouter } from 'next/navigation'
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import { BookCover } from '@/components/books/book-cover'
-import {
-  motion,
-  AnimatePresence,
-  useReducedMotion,
-  type Variants,
-} from 'framer-motion'
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { BookCover } from '@/components/books/book-cover';
+import { motion, AnimatePresence, useReducedMotion, type Variants } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,38 +54,34 @@ import {
   X,
   Zap,
   type LucideIcon,
-} from 'lucide-react'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import {
-  completeOnboarding,
-  skipOnboarding,
-  type OnboardingState,
-} from '@/lib/onboarding'
-import { cefrToDifficulty } from '@/lib/gamification'
-import type { BookListItem } from '@/lib/data'
-import { cn } from '@/lib/utils'
+} from 'lucide-react';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { completeOnboarding, skipOnboarding, type OnboardingState } from '@/lib/onboarding';
+import { cefrToDifficulty } from '@/lib/gamification';
+import type { BookListItem } from '@/lib/data';
+import { cn } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
 // Static step + level config
 // ---------------------------------------------------------------------------
 
-const TOTAL_STEPS = 5 // 0..4
+const TOTAL_STEPS = 5; // 0..4
 
 interface LevelOption {
-  id: 'beginner' | 'intermediate' | 'advanced'
-  title: string
-  range: string
-  description: string
-  icon: LucideIcon
+  id: 'beginner' | 'intermediate' | 'advanced';
+  title: string;
+  range: string;
+  description: string;
+  icon: LucideIcon;
   /** Tailwind gradient + ring classes for this option. */
   accent: {
-    glow: string
-    iconBg: string
-    selectedBorder: string
-    selectedGlow: string
-  }
+    glow: string;
+    iconBg: string;
+    selectedBorder: string;
+    selectedGlow: string;
+  };
   /** CEFR levels that should match this option when filtering books. */
-  levels: string[]
+  levels: string[];
 }
 
 const LEVEL_OPTIONS: LevelOption[] = [
@@ -144,21 +130,26 @@ const LEVEL_OPTIONS: LevelOption[] = [
     },
     levels: ['C1', 'C2'],
   },
-]
+];
 
 interface GenreOption {
   /** English tag stored in books' genres JSON. */
-  tag: string
+  tag: string;
   /** Persian label shown in the chip. */
-  label: string
-  icon: LucideIcon
+  label: string;
+  icon: LucideIcon;
   /** Subtle Tailwind tint applied to the chip icon. */
-  tint: string
+  tint: string;
 }
 
 const GENRE_OPTIONS: GenreOption[] = [
   { tag: 'Classic', label: 'کلاسیک', icon: ScrollText, tint: 'text-gold-600 dark:text-gold-400' },
-  { tag: 'Adventure', label: 'ماجراجویی', icon: Swords, tint: 'text-amber-600 dark:text-amber-400' },
+  {
+    tag: 'Adventure',
+    label: 'ماجراجویی',
+    icon: Swords,
+    tint: 'text-amber-600 dark:text-amber-400',
+  },
   { tag: 'Fantasy', label: 'فانتزی', icon: Wand2, tint: 'text-rose-500 dark:text-rose-400' },
   { tag: 'Children', label: 'کودکانه', icon: Star, tint: 'text-teal-600 dark:text-teal-400' },
   { tag: 'Romance', label: 'عاشقانه', icon: Heart, tint: 'text-rose-600 dark:text-rose-400' },
@@ -167,88 +158,49 @@ const GENRE_OPTIONS: GenreOption[] = [
   { tag: 'Nature', label: 'طبیعت', icon: Leaf, tint: 'text-emerald-600 dark:text-emerald-400' },
   { tag: 'Comedy', label: 'طنز', icon: Laugh, tint: 'text-amber-500 dark:text-amber-400' },
   { tag: 'Mystery', label: 'معمایی', icon: Compass, tint: 'text-teal-600 dark:text-teal-400' },
-  { tag: 'Science Fiction', label: 'علمی-تخیلی', icon: Rocket, tint: 'text-emerald-600 dark:text-emerald-400' },
+  {
+    tag: 'Science Fiction',
+    label: 'علمی-تخیلی',
+    icon: Rocket,
+    tint: 'text-emerald-600 dark:text-emerald-400',
+  },
   { tag: 'Fiction', label: 'داستانی', icon: BookOpen, tint: 'text-gold-600 dark:text-gold-400' },
-  { tag: 'Historical', label: 'تاریخی', icon: ScrollText, tint: 'text-stone-600 dark:text-stone-300' },
-  { tag: 'Young Adult', label: 'نوجوانانه', icon: TreePalm, tint: 'text-amber-600 dark:text-amber-400' },
+  {
+    tag: 'Historical',
+    label: 'تاریخی',
+    icon: ScrollText,
+    tint: 'text-stone-600 dark:text-stone-300',
+  },
+  {
+    tag: 'Young Adult',
+    label: 'نوجوانانه',
+    icon: TreePalm,
+    tint: 'text-amber-600 dark:text-amber-400',
+  },
   { tag: 'Coming of Age', label: 'بلوغ', icon: Mountain, tint: 'text-rose-500 dark:text-rose-400' },
   { tag: 'Literary', label: 'ادبی', icon: ScrollText, tint: 'text-gold-700 dark:text-gold-400' },
-]
+];
 
-const MAX_GENRES = 5
+const MAX_GENRES = 5;
 
 // ---------------------------------------------------------------------------
-// Confetti — pure framer-motion, no external dependency.
-// 40 gold/amber/emerald/rose/teal particles falling from the top of the dialog.
+// Confetti — calm warm golden halo ring
 // ---------------------------------------------------------------------------
-
-const CONFETTI_COLORS = [
-  'bg-gold-400',
-  'bg-amber-400',
-  'bg-emerald-400',
-  'bg-rose-400',
-  'bg-teal-400',
-]
-
-// Tiny seeded RNG (mulberry32) — keeps the confetti layout stable between
-// renders so React doesn't re-mount the particles on every state change.
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0
-  return function () {
-    a |= 0
-    a = (a + 0x6d2b79f5) | 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 function Confetti({ run }: { run: boolean }) {
-  const reduceMotion = useReducedMotion()
-  // Deterministic particle set — generated once per mount so the layout
-  // doesn't reshuffle on re-render. Stable enough to keep React happy.
-  const particles = React.useMemo(() => {
-    const rng = mulberry32(20240117)
-    return Array.from({ length: 40 }).map((_, i) => ({
-      id: i,
-      x: rng() * 100, // % across the width
-      delay: rng() * 0.6, // s
-      duration: 1.4 + rng() * 1.6, // s
-      rotate: (rng() - 0.5) * 720, // deg
-      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-      size: 6 + Math.floor(rng() * 6), // px
-    }))
-  }, [])
-
-  if (reduceMotion || !run) return null
-
+  const reduceMotion = useReducedMotion();
+  if (reduceMotion || !run) return null;
+  // Replaced laggy 40-piece rainbow confetti with a calm warm golden halo ring
   return (
-    <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-      aria-hidden="true"
-    >
-      {particles.map((p) => (
-        <motion.span
-          key={p.id}
-          className={cn('absolute top-0 rounded-[2px]', p.color)}
-          style={{
-            left: `${p.x}%`,
-            width: p.size,
-            height: p.size * 0.6,
-          }}
-          initial={{ y: -20, opacity: 0, rotate: 0 }}
-          animate={{ y: '120%', opacity: [0, 1, 1, 0], rotate: p.rotate }}
-          transition={{
-            duration: p.duration,
-            delay: p.delay,
-            ease: 'easeIn',
-            repeat: 0,
-          }}
-        />
-      ))}
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <motion.div
+        initial={{ scale: 0.7, opacity: 0 }}
+        animate={{ scale: [0.8, 1.15, 1], opacity: [0, 0.45, 0.2] }}
+        transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
+        className="absolute left-1/2 top-1/3 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(245,196,95,0.4)_0%,transparent_70%)] blur-2xl"
+      />
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -256,8 +208,8 @@ function Confetti({ run }: { run: boolean }) {
 // ---------------------------------------------------------------------------
 
 function XpPop({ run }: { run: boolean }) {
-  const reduceMotion = useReducedMotion()
-  if (reduceMotion || !run) return null
+  const reduceMotion = useReducedMotion();
+  if (reduceMotion || !run) return null;
   return (
     <motion.div
       className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 select-none"
@@ -271,7 +223,7 @@ function XpPop({ run }: { run: boolean }) {
         +۵۰ XP
       </div>
     </motion.div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -279,8 +231,8 @@ function XpPop({ run }: { run: boolean }) {
 // ---------------------------------------------------------------------------
 
 function StepProgress({ step }: { step: number }) {
-  const reduceMotion = useReducedMotion()
-  const { toPersianDigits } = usePersianLocale()
+  const reduceMotion = useReducedMotion();
+  const { toPersianDigits } = usePersianLocale();
   return (
     <div className="flex items-center gap-3" aria-hidden="true">
       <div className="flex flex-1 items-center gap-1.5">
@@ -289,9 +241,7 @@ function StepProgress({ step }: { step: number }) {
             key={i}
             className={cn(
               'h-1.5 flex-1 rounded-full transition-colors',
-              i <= step
-                ? 'bg-gradient-to-r from-gold-500 to-amber-500'
-                : 'bg-border/70',
+              i <= step ? 'bg-gradient-to-r from-gold-500 to-amber-500' : 'bg-border/70',
             )}
             initial={reduceMotion ? false : { scaleX: 0.6, opacity: 0 }}
             animate={{ scaleX: 1, opacity: 1 }}
@@ -304,7 +254,7 @@ function StepProgress({ step }: { step: number }) {
         {toPersianDigits(step + 1)} از {toPersianDigits(TOTAL_STEPS)}
       </span>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -312,7 +262,7 @@ function StepProgress({ step }: { step: number }) {
 // ---------------------------------------------------------------------------
 
 function useStepVariants() {
-  const reduceMotion = useReducedMotion()
+  const reduceMotion = useReducedMotion();
   return React.useMemo<Variants>(
     () =>
       reduceMotion
@@ -323,7 +273,7 @@ function useStepVariants() {
             exit: (dir: number) => ({ opacity: 0, x: dir > 0 ? -40 : 40 }),
           },
     [reduceMotion],
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -331,78 +281,40 @@ function useStepVariants() {
 // ---------------------------------------------------------------------------
 
 function WelcomeStep({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
-  const reduceMotion = useReducedMotion()
+  const reduceMotion = useReducedMotion();
   return (
-    <div className="relative flex flex-col items-center justify-center gap-7 py-6 text-center sm:py-10 overflow-x-hidden">
-      {/* Floating decorative book icons — subtle, behind content */}
-      {!reduceMotion && (
-        <div className="pointer-events-none absolute inset-0 -z-10 opacity-[0.15]" aria-hidden="true">
-          {[
-            { Icon: BookOpen, x: '8%', y: '14%', s: 28, d: 0 },
-            { Icon: Sparkles, x: '82%', y: '18%', s: 22, d: 0.4 },
-            { Icon: Star, x: '14%', y: '78%', s: 20, d: 0.8 },
-            { Icon: BookOpen, x: '88%', y: '72%', s: 26, d: 1.2 },
-            { Icon: Heart, x: '50%', y: '8%', s: 18, d: 1.6 },
-          ].map(({ Icon, x, y, s, d }, i) => (
-            <motion.div
-              key={i}
-              className="absolute text-gold-500"
-              style={{ left: x, top: y }}
-              animate={{ y: [0, -10, 0], rotate: [0, 6, 0] }}
-              transition={{ duration: 4 + i, repeat: Infinity, ease: 'easeInOut', delay: d }}
-            >
-              <Icon style={{ width: s, height: s }} />
-            </motion.div>
-          ))}
-        </div>
-      )}
-
-      {/* Animated gold book logo with sparkles */}
+    <div className="relative flex flex-col items-center justify-center gap-5 py-3 text-center sm:gap-6 sm:py-5 overflow-hidden">
+      {/* Brand mascot icon with warm halo */}
       <motion.div
         className="relative"
-        initial={reduceMotion ? false : { scale: 0.8, opacity: 0 }}
+        initial={reduceMotion ? false : { scale: 0.85, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
       >
-        {/* Soft gold halo behind the book */}
         <div
-          className="pointer-events-none absolute -inset-6 rounded-full bg-gold-500/25 blur-2xl"
+          className="pointer-events-none absolute -inset-5 rounded-full bg-gold-500/25 blur-2xl"
           aria-hidden="true"
         />
         <motion.div
-          className="relative flex h-28 w-28 items-center justify-center rounded-3xl bg-gradient-to-br from-gold-400 via-gold-500 to-gold-700 text-white shadow-2xl shadow-gold-500/40 ring-4 ring-gold-500/20 sm:h-32 sm:w-32"
-          animate={reduceMotion ? undefined : { y: [0, -6, 0] }}
+          className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full shadow-2xl shadow-gold-500/35 ring-4 ring-gold-400/35 sm:h-28 sm:w-28"
+          animate={reduceMotion ? undefined : { y: [0, -5, 0] }}
           transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <BookOpen className="h-14 w-14 sm:h-16 sm:w-16" strokeWidth={1.5} />
-          {/* Twinkle sparkles */}
-          {!reduceMotion && (
-            <>
-              <motion.span
-                className="absolute -right-2 -top-2 text-amber-200"
-                animate={{ scale: [0, 1, 0], opacity: [0, 1, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, delay: 0.3 }}
-              >
-                <Sparkles className="h-5 w-5" />
-              </motion.span>
-              <motion.span
-                className="absolute -bottom-1 -left-3 text-amber-200"
-                animate={{ scale: [0, 1, 0], opacity: [0, 1, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, delay: 1 }}
-              >
-                <Sparkles className="h-4 w-4" />
-              </motion.span>
-            </>
-          )}
+          {/* eslint-disable-next-line @next/next/no-img-element -- brand mascot icon */}
+          <img
+            src="/icons/icon-192.png?v=2"
+            alt="ماسکات بوکزی"
+            className="h-full w-full object-cover"
+          />
         </motion.div>
       </motion.div>
 
-      <div className="space-y-3 max-w-lg mx-auto">
+      <div className="mx-auto max-w-lg space-y-2">
         <motion.h2
-          className="text-2xl font-black tracking-tight text-gold-950 dark:text-gold-100 sm:text-3xl"
+          className="text-2xl font-black tracking-tight text-foreground sm:text-3xl"
           initial={reduceMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
+          transition={{ delay: 0.12 }}
         >
           به بوکزی خوش آمدید!
         </motion.h2>
@@ -410,33 +322,38 @@ function WelcomeStep({ onStart, onSkip }: { onStart: () => void; onSkip: () => v
           className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base"
           initial={reduceMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
+          transition={{ delay: 0.2 }}
         >
-          بیایید با هم سفر مطالعه شما را شروع کنیم. فقط چند پرسش کوتاه تا پیشنهاد کتاب اول شما.
+          فقط چند انتخاب کوتاه تا پیشنهاد کتاب هم‌سطح شما و شروع مطالعه دوزبانه.
         </motion.p>
       </div>
 
       <motion.div
-        className="flex flex-col items-center gap-3 sm:flex-row sm:gap-4 w-full max-w-xs sm:max-w-none justify-center"
+        className="flex w-full max-w-xs flex-col items-center justify-center gap-2.5 sm:max-w-none sm:flex-row sm:gap-3"
         initial={reduceMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.35 }}
+        transition={{ delay: 0.28 }}
       >
-        <Button size="xl" variant="glow" className="w-full sm:w-auto gap-2 px-8 font-bold shadow-lg shadow-gold-500/25 active:scale-[0.98]" onClick={onStart}>
+        <Button
+          size="xl"
+          variant="glow"
+          className="w-full gap-2 px-8 font-bold shadow-lg shadow-gold-500/25 active:scale-[0.98] sm:w-auto"
+          onClick={onStart}
+        >
           <Sparkles className="h-5 w-5" />
           شروع
         </Button>
         <Button
           variant="ghost"
           size="lg"
-          className="w-full sm:w-auto text-muted-foreground hover:text-foreground"
+          className="w-full text-muted-foreground hover:text-foreground sm:w-auto"
           onClick={onSkip}
         >
           رد کردن
         </Button>
       </motion.div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -447,15 +364,15 @@ function LevelStep({
   value,
   onChange,
 }: {
-  value?: string
-  onChange: (id: 'beginner' | 'intermediate' | 'advanced') => void
+  value?: string;
+  onChange: (id: 'beginner' | 'intermediate' | 'advanced') => void;
 }) {
-  const reduceMotion = useReducedMotion()
-  const [showPlacementNotice, setShowPlacementNotice] = React.useState(false)
+  const reduceMotion = useReducedMotion();
+  const [showPlacementNotice, setShowPlacementNotice] = React.useState(false);
 
   function handleSelectRecommended() {
-    onChange('intermediate')
-    setShowPlacementNotice(true)
+    onChange('intermediate');
+    setShowPlacementNotice(true);
   }
 
   return (
@@ -474,8 +391,10 @@ function LevelStep({
         initial={reduceMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         className={cn(
-          "relative rounded-2xl border-2 p-4 transition-all duration-300 bg-gradient-to-r from-amber-500/10 via-gold-500/10 to-emerald-500/10 border-gold-500/40 dark:border-gold-500/30",
-          value === 'intermediate' && showPlacementNotice && "ring-2 ring-gold-500 shadow-glow-gold"
+          'relative rounded-2xl border-2 p-4 transition-all duration-300 bg-gradient-to-r from-amber-500/10 via-gold-500/10 to-emerald-500/10 border-gold-500/40 dark:border-gold-500/30',
+          value === 'intermediate' &&
+            showPlacementNotice &&
+            'ring-2 ring-gold-500 shadow-glow-gold',
         )}
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -493,7 +412,8 @@ function LevelStep({
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                اگر مطمئن نیستید، سطح متوسط (B1 — B2) انتخاب و آزمون سنجش واژگان برای شما فعال می‌شود.
+                اگر مطمئن نیستید، سطح متوسط (B1 — B2) انتخاب و آزمون سنجش واژگان برای شما فعال
+                می‌شود.
               </p>
             </div>
           </div>
@@ -513,7 +433,8 @@ function LevelStep({
             animate={{ opacity: 1, height: 'auto' }}
             className="mt-3 text-xs text-emerald-700 dark:text-emerald-300 font-medium bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20 text-right"
           >
-            ✓ سطح پیشنهادی متوسط (B1-B2) با موفقیت انتخاب شد. آزمون دقیق تعیین سطح آنلاین به بخش پروفایل شما اضافه گردید.
+            ✓ سطح پیشنهادی متوسط (B1-B2) با موفقیت انتخاب شد. آزمون دقیق تعیین سطح آنلاین به بخش
+            پروفایل شما اضافه گردید.
           </motion.div>
         )}
       </motion.div>
@@ -521,15 +442,15 @@ function LevelStep({
       {/* Manual CEFR level selection grid */}
       <div className="grid gap-3 sm:grid-cols-3">
         {LEVEL_OPTIONS.map((opt, i) => {
-          const Icon = opt.icon
-          const selected = value === opt.id
+          const Icon = opt.icon;
+          const selected = value === opt.id;
           return (
             <motion.button
               key={opt.id}
               type="button"
               onClick={() => {
-                setShowPlacementNotice(false)
-                onChange(opt.id)
+                setShowPlacementNotice(false);
+                onChange(opt.id);
               }}
               initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
@@ -579,38 +500,30 @@ function LevelStep({
                     {opt.range}
                   </Badge>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {opt.description}
-                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{opt.description}</p>
               </div>
             </motion.button>
-          )
+          );
         })}
       </div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Step 2 — Favorite Genres
 // ---------------------------------------------------------------------------
 
-function GenresStep({
-  value,
-  onChange,
-}: {
-  value: string[]
-  onChange: (next: string[]) => void
-}) {
-  const reduceMotion = useReducedMotion()
-  const { toPersianDigits } = usePersianLocale()
-  const atMax = value.length >= MAX_GENRES
+function GenresStep({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+  const reduceMotion = useReducedMotion();
+  const { toPersianDigits } = usePersianLocale();
+  const atMax = value.length >= MAX_GENRES;
 
   function toggle(tag: string) {
     if (value.includes(tag)) {
-      onChange(value.filter((t) => t !== tag))
+      onChange(value.filter((t) => t !== tag));
     } else if (value.length < MAX_GENRES) {
-      onChange([...value, tag])
+      onChange([...value, tag]);
     }
   }
 
@@ -621,9 +534,7 @@ function GenresStep({
           <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl">
             ژانرهای موردعلاقه خود را انتخاب کنید
           </h2>
-          <p className="text-sm text-muted-foreground">
-            حداقل یک ژانر — حداکثر پنج ژانر.
-          </p>
+          <p className="text-sm text-muted-foreground">حداقل یک ژانر — حداکثر پنج ژانر.</p>
         </div>
         <Badge
           variant="secondary"
@@ -639,9 +550,9 @@ function GenresStep({
       </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
         {GENRE_OPTIONS.map((g, i) => {
-          const Icon = g.icon
-          const selected = value.includes(g.tag)
-          const disabled = !selected && atMax
+          const Icon = g.icon;
+          const selected = value.includes(g.tag);
+          const disabled = !selected && atMax;
           return (
             <motion.button
               key={g.tag}
@@ -674,11 +585,11 @@ function GenresStep({
               <Icon className={cn('h-4 w-4 shrink-0', g.tint)} />
               <span className="text-sm font-semibold">{g.label}</span>
             </motion.button>
-          )
+          );
         })}
       </div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -691,65 +602,63 @@ function FirstBookStep({
   onSelect,
   onSkip,
 }: {
-  levelId: string
-  genres: string[]
-  onSelect: (slug: string) => void
-  onSkip: () => void
+  levelId: string;
+  genres: string[];
+  onSelect: (slug: string) => void;
+  onSkip: () => void;
 }) {
-  const reduceMotion = useReducedMotion()
-  const { toPersianDigits } = usePersianLocale()
-  const [books, setBooks] = React.useState<BookListItem[]>([])
-  const [loading, setLoading] = React.useState(true)
+  const reduceMotion = useReducedMotion();
+  const { toPersianDigits } = usePersianLocale();
+  const [books, setBooks] = React.useState<BookListItem[]>([]);
+  const [loading, setLoading] = React.useState(true);
 
   // Map the chosen level bucket (beginner/intermediate/advanced) to the
   // concrete CEFR strings stored on Book.level. Falls back to all books
   // if the user skipped step 1.
   const levelCEFRs = React.useMemo(() => {
-    const opt = LEVEL_OPTIONS.find((o) => o.id === levelId)
-    return opt?.levels ?? []
-  }, [levelId])
+    const opt = LEVEL_OPTIONS.find((o) => o.id === levelId);
+    return opt?.levels ?? [];
+  }, [levelId]);
 
   React.useEffect(() => {
-    let alive = true
+    let alive = true;
     fetch('/api/books?sort=rating&limit=100')
       .then((r) => (r.ok ? r.json() : []))
       .then((all: BookListItem[]) => {
-        if (!alive) return
+        if (!alive) return;
         // Score every book by:
         //   +3 for matching CEFR level (exact)
         //   +2 for sharing the level bucket (cefrToDifficulty)
         //   +1 per matching favorite genre
         // Then take top 6.
-        const targetBucket = levelId
-          ? cefrToDifficulty(levelCEFRs[0] || 'B1')
-          : null
+        const targetBucket = levelId ? cefrToDifficulty(levelCEFRs[0] || 'B1') : null;
         const scored = all
           .map((b) => {
-            let score = 0
-            if (levelCEFRs.includes(b.level)) score += 3
-            if (targetBucket && cefrToDifficulty(b.level) === targetBucket) score += 2
+            let score = 0;
+            if (levelCEFRs.includes(b.level)) score += 3;
+            if (targetBucket && cefrToDifficulty(b.level) === targetBucket) score += 2;
             if (genres.length > 0) {
               for (const g of b.genres) {
-                if (genres.includes(g)) score += 1
+                if (genres.includes(g)) score += 1;
               }
             }
             // Tiny rating tiebreaker so a 4.8★ pips a 4.6★ on equal score.
-            score += Math.min(0.99, b.rating / 5)
-            return { b, score }
+            score += Math.min(0.99, b.rating / 5);
+            return { b, score };
           })
           .sort((a, z) => z.score - a.score)
           .slice(0, 6)
-          .map((s) => s.b)
-        setBooks(scored)
-        setLoading(false)
+          .map((s) => s.b);
+        setBooks(scored);
+        setLoading(false);
       })
       .catch(() => {
-        if (alive) setLoading(false)
-      })
+        if (alive) setLoading(false);
+      });
     return () => {
-      alive = false
-    }
-  }, [levelCEFRs, levelId, genres])
+      alive = false;
+    };
+  }, [levelCEFRs, levelId, genres]);
 
   return (
     <div className="space-y-5 py-2">
@@ -775,8 +684,8 @@ function FirstBookStep({
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {books.map((b, i) => {
-            const levelOpt = LEVEL_OPTIONS.find((o) => o.levels.includes(b.level))
-            const Icon = levelOpt?.icon ?? BookOpen
+            const levelOpt = LEVEL_OPTIONS.find((o) => o.levels.includes(b.level));
+            const Icon = levelOpt?.icon ?? BookOpen;
             return (
               <motion.div
                 key={b.id}
@@ -801,10 +710,7 @@ function FirstBookStep({
                 {/* Meta */}
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge
-                      variant="secondary"
-                      className={cn('gap-1', levelOpt?.accent.glow)}
-                    >
+                    <Badge variant="secondary" className={cn('gap-1', levelOpt?.accent.glow)}>
                       <Icon className="h-3 w-3" />
                       {b.level}
                     </Badge>
@@ -849,22 +755,18 @@ function FirstBookStep({
                   </div>
                 </div>
               </motion.div>
-            )
+            );
           })}
         </div>
       )}
 
       <div className="text-center">
-        <Button
-          variant="link"
-          className="text-muted-foreground"
-          onClick={onSkip}
-        >
+        <Button variant="link" className="text-muted-foreground" onClick={onSkip}>
           بعداً انتخاب می‌کنم
         </Button>
       </div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -876,23 +778,21 @@ function ReadyStep({
   onGoToDashboard,
 }: {
   state: {
-    readingLevel?: string
-    favoriteGenres?: string[]
-    firstBookSlug?: string
-  }
-  onGoToDashboard: () => void
+    readingLevel?: string;
+    favoriteGenres?: string[];
+    firstBookSlug?: string;
+  };
+  onGoToDashboard: () => void;
 }) {
-  const reduceMotion = useReducedMotion()
-  const levelOpt = LEVEL_OPTIONS.find((o) => o.id === state.readingLevel)
-  const levelLabel = levelOpt?.title ?? 'متوسط'
+  const reduceMotion = useReducedMotion();
+  const levelOpt = LEVEL_OPTIONS.find((o) => o.id === state.readingLevel);
+  const levelLabel = levelOpt?.title ?? 'متوسط';
   const genresLabel =
     state.favoriteGenres && state.favoriteGenres.length > 0
       ? state.favoriteGenres
-          .map(
-            (g) => GENRE_OPTIONS.find((x) => x.tag === g)?.label ?? g,
-          )
+          .map((g) => GENRE_OPTIONS.find((x) => x.tag === g)?.label ?? g)
           .join('، ')
-      : 'بدون انتخاب'
+      : 'بدون انتخاب';
 
   return (
     <div className="relative flex flex-col items-center justify-center gap-6 py-6 text-center sm:py-10">
@@ -952,11 +852,7 @@ function ReadyStep({
           <div className="flex items-start justify-between gap-3">
             <dt className="text-muted-foreground">کتاب اول</dt>
             <dd className="font-semibold">
-              {state.firstBookSlug ? (
-                <span dir="ltr">{state.firstBookSlug}</span>
-              ) : (
-                'بدون انتخاب'
-              )}
+              {state.firstBookSlug ? <span dir="ltr">{state.firstBookSlug}</span> : 'بدون انتخاب'}
             </dd>
           </div>
         </dl>
@@ -973,7 +869,7 @@ function ReadyStep({
         </Button>
       </motion.div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -982,98 +878,88 @@ function ReadyStep({
 
 export interface OnboardingFlowProps {
   /** Called when the wizard closes (either completed or skipped). */
-  onClose?: () => void
+  onClose?: () => void;
 }
 
 export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
-  const router = useRouter()
-  const reduceMotion = useReducedMotion()
-  const stepVariants = useStepVariants()
+  const router = useRouter();
+  const stepVariants = useStepVariants();
 
-  const [step, setStep] = React.useState(0)
-  const [direction, setDirection] = React.useState(1)
+  const [step, setStep] = React.useState(0);
+  const [direction, setDirection] = React.useState(1);
   const [readingLevel, setReadingLevel] = React.useState<
     'beginner' | 'intermediate' | 'advanced' | undefined
-  >(undefined)
-  const [favoriteGenres, setFavoriteGenres] = React.useState<string[]>([])
-  const [firstBookSlug, setFirstBookSlug] = React.useState<string | undefined>(
-    undefined,
-  )
-  const [open, setOpen] = React.useState(true)
+  >(undefined);
+  const [favoriteGenres, setFavoriteGenres] = React.useState<string[]>([]);
+  const [firstBookSlug, setFirstBookSlug] = React.useState<string | undefined>(undefined);
+  const [open, setOpen] = React.useState(true);
 
-  // Prevent body scroll while the wizard is open. Radix Dialog normally
-  // handles this, but our DialogContent is custom-styled so we add an
-  // extra guard. Tied to `open` so closing unlocks scrolling immediately.
+  // Prevent body scroll AND notify celebration modals to wait politely until
+  // onboarding closes so modals never overlap on screen.
   React.useEffect(() => {
-    if (!open || typeof document === 'undefined') return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    if (!open || typeof document === 'undefined') return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.body.dataset.onboardingOpen = 'true';
+    window.dispatchEvent(new CustomEvent('bookzi:onboarding-opened'));
     return () => {
-      document.body.style.overflow = prev
-    }
-  }, [open])
+      document.body.style.overflow = prev;
+      delete document.body.dataset.onboardingOpen;
+      window.dispatchEvent(new CustomEvent('bookzi:onboarding-closed'));
+    };
+  }, [open]);
 
   function go(next: number) {
-    const clamped = Math.max(0, Math.min(TOTAL_STEPS - 1, next))
-    setDirection(clamped > step ? 1 : -1)
-    setStep(clamped)
+    const clamped = Math.max(0, Math.min(TOTAL_STEPS - 1, next));
+    setDirection(clamped > step ? 1 : -1);
+    setStep(clamped);
   }
 
   function handleSkip() {
-    skipOnboarding()
-    setOpen(false)
-    onClose?.()
+    skipOnboarding();
+    setOpen(false);
+    onClose?.();
   }
 
   async function handleSelectBook(slug: string) {
-    setFirstBookSlug(slug)
+    setFirstBookSlug(slug);
     await completeOnboarding({
       readingLevel: readingLevel ?? 'intermediate',
       favoriteGenres,
       firstBookSlug: slug,
-    })
-    setOpen(false)
-    onClose?.()
+    });
+    setOpen(false);
+    onClose?.();
     // Navigate to the reader for the chosen book.
-    router.push(`/books/${slug}`)
+    router.push(`/books/${slug}`);
   }
 
   async function handleSkipToReady() {
     // Skip from a middle step → jump to the final step with defaults.
-    if (!readingLevel) setReadingLevel('intermediate')
+    if (!readingLevel) setReadingLevel('intermediate');
     await completeOnboarding({
       readingLevel: readingLevel ?? 'intermediate',
       favoriteGenres,
       firstBookSlug,
-    })
-    go(TOTAL_STEPS - 1)
+    });
+    go(TOTAL_STEPS - 1);
   }
 
   function handleGoToDashboard() {
-    setOpen(false)
-    onClose?.()
-    router.push('/dashboard')
+    setOpen(false);
+    onClose?.();
+    router.push('/dashboard');
   }
 
   // Step content renderer
   function renderStep() {
     switch (step) {
       case 0:
-        return <WelcomeStep onStart={() => go(1)} onSkip={handleSkip} />
+        return <WelcomeStep onStart={() => go(1)} onSkip={handleSkip} />;
       case 1:
-        return (
-          <LevelStep
-            value={readingLevel}
-            onChange={(id) => setReadingLevel(id)}
-          />
-        )
+        return <LevelStep value={readingLevel} onChange={(id) => setReadingLevel(id)} />;
       case 2:
-        return (
-          <GenresStep
-            value={favoriteGenres}
-            onChange={setFavoriteGenres}
-          />
-        )
+        return <GenresStep value={favoriteGenres} onChange={setFavoriteGenres} />;
       case 3:
         return (
           <FirstBookStep
@@ -1082,42 +968,37 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
             onSelect={handleSelectBook}
             onSkip={handleSkipToReady}
           />
-        )
+        );
       case 4:
         return (
           <ReadyStep
             state={{ readingLevel, favoriteGenres, firstBookSlug }}
             onGoToDashboard={handleGoToDashboard}
           />
-        )
+        );
       default:
-        return null
+        return null;
     }
   }
 
   // Navigation footer — hidden on welcome (step 0) and ready (step 4) which
   // have their own CTAs.
-  const showFooter = step > 0 && step < TOTAL_STEPS - 1
+  const showFooter = step > 0 && step < TOTAL_STEPS - 1;
   const canAdvance =
-    step === 1
-      ? Boolean(readingLevel)
-      : step === 2
-        ? favoriteGenres.length > 0
-        : true
+    step === 1 ? Boolean(readingLevel) : step === 2 ? favoriteGenres.length > 0 : true;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) handleSkip()
-        else setOpen(o)
+        if (!o) handleSkip();
+        else setOpen(o);
       }}
     >
       <DialogContent
         showCloseButton={false}
-        // Full-screen on mobile, centered modal on desktop. We override the
-        // default DialogContent positioning entirely.
-        className="fixed inset-0 top-auto left-auto z-50 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto rounded-none border-0 bg-background p-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[92vh] sm:w-[min(720px,92vw)] sm:max-w-[720px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border-2 sm:border-gold-500/30 sm:shadow-glow-gold"
+        // Full-screen on mobile, crisp centered modal on desktop with ZERO horizontal scrollbar.
+        className="fixed inset-0 top-auto left-auto z-[180] flex h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-background p-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[88dvh] sm:w-[min(740px,94vw)] sm:max-w-[740px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border sm:border-gold-500/35 sm:shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
         aria-describedby={undefined}
       >
         {/* Hidden a11y title/description — Radix requires a DialogTitle. */}
@@ -1126,28 +1007,15 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
           راهنمای چندمرحله‌ای شروع کار با بوکزی.
         </DialogDescription>
 
-        {/* Animated gradient background — gold/amber mesh, very subtle */}
+        {/* Clipped ambient gradient wrapper — stops blurred halos from causing horizontal scrollbars */}
         <div
-          className="pointer-events-none absolute inset-0 -z-10 bg-mesh-gold opacity-70"
           aria-hidden="true"
-        />
-        {/* Ambient gold halos that drift between steps */}
-        {!reduceMotion && (
-          <>
-            <motion.div
-              className="pointer-events-none absolute -left-20 top-0 h-60 w-60 rounded-full bg-gold-500/10 blur-3xl"
-              animate={{ x: [0, 20, 0], y: [0, 30, 0] }}
-              transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
-              aria-hidden="true"
-            />
-            <motion.div
-              className="pointer-events-none absolute -right-20 bottom-0 h-72 w-72 rounded-full bg-amber-600/10 blur-3xl"
-              animate={{ x: [0, -25, 0], y: [0, -20, 0] }}
-              transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-              aria-hidden="true"
-            />
-          </>
-        )}
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]"
+        >
+          <div className="absolute inset-0 bg-mesh-gold opacity-60" />
+          <div className="absolute -left-20 top-0 h-56 w-56 rounded-full bg-gold-500/12 blur-3xl" />
+          <div className="absolute -right-20 bottom-0 h-64 w-64 rounded-full bg-amber-600/12 blur-3xl" />
+        </div>
 
         {/* Top bar — progress + skip */}
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-border/40 bg-background/80 px-4 py-3 backdrop-blur-md sm:px-6">
@@ -1178,9 +1046,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
               <X className="h-3.5 w-3.5" />
             </Button>
           )}
-          {step === TOTAL_STEPS - 1 && (
-            <div className="w-9 shrink-0" aria-hidden="true" />
-          )}
+          {step === TOTAL_STEPS - 1 && <div className="w-9 shrink-0" aria-hidden="true" />}
         </header>
 
         {/* Step body — animated transitions */}
@@ -1229,11 +1095,11 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Convenience export — the OnboardingState type re-exported for callers.
 // ---------------------------------------------------------------------------
 
-export type { OnboardingState }
+export type { OnboardingState };

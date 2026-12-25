@@ -1,7 +1,7 @@
-'use client'
+'use client';
 
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,13 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+} from '@/components/ui/alert-dialog';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import {
   Copy,
   Download,
@@ -29,53 +24,56 @@ import {
   Search,
   Trash2,
   X,
-} from 'lucide-react'
-import { useMemo, useState } from 'react'
-import type { Highlight, ReaderTheme } from '@/lib/reader/types'
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  isPersianText,
+  normalizeBilingualQuote,
+  readerBookToListItem,
+  resolveBilingualCounterpart,
+  resolveBookTitle,
+} from '@/lib/reader/bilingual-pair';
+import type { Highlight, ReaderBook, ReaderTheme } from '@/lib/reader/types';
+import { cn } from '@/lib/utils';
 import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_LABELS,
   THEME_STYLES,
   toPersianDigits,
-} from '@/lib/reader/types'
-import { QuoteStudioModal } from '@/components/quotes/quote-studio-modal'
+} from '@/lib/reader/types';
+import { QuoteStudioModal } from '@/components/quotes/quote-studio-modal';
 
 interface HighlightsPanelProps {
-  highlights: Highlight[]
-  currentPage: number
-  theme: ReaderTheme
-  bookTitle?: string
-  bookAuthor?: string
-  bookSlug?: string
+  highlights: Highlight[];
+  currentPage: number;
+  theme: ReaderTheme;
+  book?: ReaderBook;
+  bookTitle?: string;
+  bookAuthor?: string;
+  bookSlug?: string;
   /** ID of the highlight whose inline note editor is open (or null). */
-  editingHighlightId: string | null
+  editingHighlightId: string | null;
   /** Open the inline note editor for a highlight. */
-  onEditNote: (id: string | null) => void
+  onEditNote: (id: string | null) => void;
   /** Persist a (possibly empty) note on a highlight. */
-  onSaveNote: (id: string, note: string) => void
-  open: boolean
-  onClose: () => void
-  onDelete: (id: string) => void
-  onClearAll: () => void
-  onCopy: (text: string) => void
-  onJumpToPage: (page: number, highlightId?: string) => void
+  onSaveNote: (id: string, note: string) => void;
+  open: boolean;
+  onClose: () => void;
+  onDelete: (id: string) => void;
+  onClearAll: () => void;
+  onCopy: (text: string) => void;
+  onJumpToPage: (page: number, highlightId?: string) => void;
   /** Real printed page number per paragraph index (DB pageNumber). */
-  pageNumbers?: number[]
+  pageNumbers?: number[];
 }
 
-const COLOR_FILTERS: Highlight['color'][] = [
-  'yellow',
-  'orange',
-  'gold',
-  'green',
-  'pink',
-  'blue',
-]
+const COLOR_FILTERS: Highlight['color'][] = ['yellow', 'orange', 'gold', 'green', 'pink', 'blue'];
 
 export function HighlightsPanel({
   highlights,
   currentPage,
   theme,
+  book,
   bookTitle,
   bookAuthor,
   bookSlug,
@@ -90,66 +88,69 @@ export function HighlightsPanel({
   onJumpToPage,
   pageNumbers,
 }: HighlightsPanelProps) {
-  const s = THEME_STYLES[theme]
+  const s = THEME_STYLES[theme];
   // Highlight `page` is a paragraph (array) index; the printed page number
   // comes from the book's pages so it matches the reader + DB (pageNumber
   // can start above 1).
-  const realPageOf = (idx: number) => pageNumbers?.[idx] ?? idx + 1
-  const [query, setQuery] = useState('')
-  const [activeColor, setActiveColor] = useState<Highlight['color'] | null>(
-    null,
-  )
-  const [draftNote, setDraftNote] = useState('')
-  const [studioOpen, setStudioOpen] = useState(false)
-  const [selectedHighlight, setSelectedHighlight] = useState<Highlight | null>(null)
+  const realPageOf = (idx: number) => pageNumbers?.[idx] ?? idx + 1;
+  const [query, setQuery] = useState('');
+  const [activeColor, setActiveColor] = useState<Highlight['color'] | null>(null);
+  const [draftNote, setDraftNote] = useState('');
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [selectedHighlight, setSelectedHighlight] = useState<Highlight | null>(null);
 
   const sorted = useMemo(
     () => [...highlights].sort((a, b) => b.timestamp - a.timestamp),
     [highlights],
-  )
+  );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = query.trim().toLowerCase();
     return sorted.filter((h) => {
-      if (activeColor && h.color !== activeColor) return false
-      if (!q) return true
+      if (activeColor && h.color !== activeColor) return false;
+      if (!q) return true;
       return (
         h.text.toLowerCase().includes(q) ||
         (h.mirrorText ?? '').toLowerCase().includes(q) ||
         (h.note ?? '').toLowerCase().includes(q)
-      )
-    })
-  }, [sorted, query, activeColor])
+      );
+    });
+  }, [sorted, query, activeColor]);
 
   const handleExport = (format: 'text' | 'json') => {
-    if (highlights.length === 0) return
-    let blob: Blob
-    let filename: string
+    if (highlights.length === 0) return;
+    let blob: Blob;
+    let filename: string;
     if (format === 'json') {
       blob = new Blob([JSON.stringify(highlights, null, 2)], {
         type: 'application/json',
-      })
-      filename = 'highlights.json'
+      });
+      filename = 'highlights.json';
     } else {
       const lines = highlights.map(
         (h) =>
           `• [${HIGHLIGHT_LABELS[h.color]}] صفحه ${realPageOf(h.page)}\n  ${h.text}${
             h.mirrorText ? `\n  ${h.mirrorText}` : ''
           }${h.note ? `\n  یادداشت: ${h.note}` : ''}`,
-      )
-      blob = new Blob([lines.join('\n\n')], { type: 'text/plain' })
-      filename = 'highlights.txt'
+      );
+      blob = new Blob([lines.join('\n\n')], { type: 'text/plain' });
+      filename = 'highlights.txt';
     }
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
       <SheetContent
         side="left"
         showCloseButton={false}
@@ -168,7 +169,9 @@ export function HighlightsPanel({
         >
           <div className="flex items-center gap-2">
             <Highlighter className="h-5 w-5" style={{ color: s.accent }} />
-            <h2 className="text-lg font-bold" aria-hidden>هایلایت‌ها</h2>
+            <h2 className="text-lg font-bold" aria-hidden>
+              هایلایت‌ها
+            </h2>
             <span
               className="rounded-full px-2 py-0.5 text-xs font-bold"
               style={{ background: s.accent + '22', color: s.accent }}
@@ -199,12 +202,7 @@ export function HighlightsPanel({
             >
               <Download className="h-4 w-4" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              aria-label="بستن"
-            >
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="بستن">
               <X className="h-5 w-5" />
             </Button>
           </div>
@@ -250,8 +248,7 @@ export function HighlightsPanel({
                 onClick={() => setActiveColor((prev) => (prev === c ? null : c))}
                 className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-transform hover:scale-105 tap-target"
                 style={{
-                  background:
-                    activeColor === c ? HIGHLIGHT_COLORS[c] : 'transparent',
+                  background: activeColor === c ? HIGHLIGHT_COLORS[c] : 'transparent',
                   border: `1px solid ${HIGHLIGHT_COLORS[c]}`,
                 }}
                 aria-pressed={activeColor === c}
@@ -275,9 +272,7 @@ export function HighlightsPanel({
             <div className="py-12 text-center opacity-60">
               <Highlighter className="mx-auto mb-3 h-10 w-10 opacity-50" />
               <p className="text-sm">
-                {highlights.length === 0
-                  ? 'هنوز هایلایتی ثبت نشده.'
-                  : 'نتیجه‌ای یافت نشد.'}
+                {highlights.length === 0 ? 'هنوز هایلایتی ثبت نشده.' : 'نتیجه‌ای یافت نشد.'}
               </p>
               <p className="mt-1 text-xs opacity-70">
                 {highlights.length === 0
@@ -288,15 +283,14 @@ export function HighlightsPanel({
           )}
 
           {filtered.map((h) => {
-            const isEditing = editingHighlightId === h.id
+            const isEditing = editingHighlightId === h.id;
             return (
               <div
                 key={h.id}
                 className="rounded-xl border p-3 shadow-sm transition-colors"
                 style={{
                   borderColor: s.border,
-                  background:
-                    h.page === currentPage ? s.accent + '12' : 'transparent',
+                  background: h.page === currentPage ? s.accent + '12' : 'transparent',
                 }}
               >
                 <div className="mb-2 flex items-center justify-between">
@@ -314,16 +308,14 @@ export function HighlightsPanel({
                       className="h-11 w-11"
                       onClick={() => {
                         if (isEditing) {
-                          onSaveNote(h.id, draftNote)
-                          onEditNote(null)
+                          onSaveNote(h.id, draftNote);
+                          onEditNote(null);
                         } else {
-                          setDraftNote(h.note ?? '')
-                          onEditNote(h.id)
+                          setDraftNote(h.note ?? '');
+                          onEditNote(h.id);
                         }
                       }}
-                      aria-label={
-                        isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'
-                      }
+                      aria-label={isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'}
                       title={isEditing ? 'ذخیره یادداشت' : 'یادداشت'}
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -333,8 +325,8 @@ export function HighlightsPanel({
                       size="icon"
                       className="h-11 w-11 text-gold-600 hover:text-gold-700 dark:text-gold-400"
                       onClick={() => {
-                        setSelectedHighlight(h)
-                        setStudioOpen(true)
+                        setSelectedHighlight(h);
+                        setStudioOpen(true);
                       }}
                       aria-label="ساخت کارت کاغذی استوری"
                       title="ساخت کارت کاغذی استوری"
@@ -363,17 +355,26 @@ export function HighlightsPanel({
                 </div>
                 <button
                   onClick={() => onJumpToPage(h.page, h.id)}
-                  className="block w-full text-end"
+                  className="block w-full"
                   aria-label="پرش به این هایلایت در متن"
                 >
-                  <span className="line-clamp-3 block text-sm leading-relaxed transition-opacity hover:opacity-80" dir="auto">
+                  <span
+                    className={cn(
+                      'line-clamp-3 block text-sm leading-relaxed transition-opacity hover:opacity-80',
+                      isPersianText(h.text) ? 'text-right' : 'text-left',
+                    )}
+                    dir={isPersianText(h.text) ? 'rtl' : 'ltr'}
+                  >
                     {h.text}
                   </span>
                   {/* Counterpart sentence(s) in the other language */}
                   {h.mirrorText && (
                     <span
-                      className="mt-1.5 line-clamp-2 block rounded-md px-2 py-1 text-xs leading-relaxed transition-opacity hover:opacity-80"
-                      dir="auto"
+                      className={cn(
+                        'mt-1.5 line-clamp-2 block rounded-md px-2 py-1 text-xs leading-relaxed transition-opacity hover:opacity-80',
+                        isPersianText(h.mirrorText) ? 'text-right' : 'text-left',
+                      )}
+                      dir={isPersianText(h.mirrorText) ? 'rtl' : 'ltr'}
                       style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
                     >
                       {h.mirrorText}
@@ -391,20 +392,14 @@ export function HighlightsPanel({
                     }}
                     dir="auto"
                   >
-                    <span
-                      className="mb-0.5 block text-[10px] font-bold opacity-60"
-                    >
-                      یادداشت
-                    </span>
+                    <span className="mb-0.5 block text-[10px] font-bold opacity-60">یادداشت</span>
                     {h.note}
                   </div>
                 )}
 
                 {/* ---- Inline note editor ---- */}
                 {isEditing && (
-                  <div
-                    className="overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200"
-                  >
+                  <div className="overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200">
                     <textarea
                       value={draftNote}
                       onChange={(e) => setDraftNote(e.target.value)}
@@ -421,7 +416,7 @@ export function HighlightsPanel({
                         variant="ghost"
                         className="h-9 px-2 text-xs"
                         onClick={() => {
-                          onEditNote(null)
+                          onEditNote(null);
                         }}
                       >
                         لغو
@@ -434,8 +429,8 @@ export function HighlightsPanel({
                           color: '#fff',
                         }}
                         onClick={() => {
-                          onSaveNote(h.id, draftNote)
-                          onEditNote(null)
+                          onSaveNote(h.id, draftNote);
+                          onEditNote(null);
                         }}
                       >
                         ذخیره
@@ -444,7 +439,7 @@ export function HighlightsPanel({
                   </div>
                 )}
               </div>
-            )
+            );
           })}
         </div>
 
@@ -472,8 +467,7 @@ export function HighlightsPanel({
                 <AlertDialogHeader>
                   <AlertDialogTitle>حذف همه هایلایت‌ها؟</AlertDialogTitle>
                   <AlertDialogDescription>
-                    این عمل قابل بازگشت نیست. همهٔ هایلایت‌ها و یادداشت‌های این
-                    کتاب پاک خواهد شد.
+                    این عمل قابل بازگشت نیست. همهٔ هایلایت‌ها و یادداشت‌های این کتاب پاک خواهد شد.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -494,30 +488,45 @@ export function HighlightsPanel({
         <QuoteStudioModal
           open={studioOpen}
           onOpenChange={setStudioOpen}
+          book={book ? readerBookToListItem(book) : undefined}
           quote={
             selectedHighlight
               ? (() => {
-                  const hl = selectedHighlight
-                  // Normalize so `text` always carries English and `textFa`
-                  // the Persian counterpart, whichever the user selected.
-                  const selIsFa = /[\u0600-\u06FF]/.test(hl.text)
-                  const en = selIsFa ? (hl.mirrorText ?? hl.note ?? hl.text) : hl.text
-                  const fa = selIsFa ? hl.text : (hl.mirrorText ?? hl.note)
+                  const hl = selectedHighlight;
+                  const selIsFa = isPersianText(hl.text);
+                  const resolvedMirror =
+                    hl.mirrorText ||
+                    (book
+                      ? resolveBilingualCounterpart({
+                          book,
+                          pageIndex: hl.page,
+                          selectedText: hl.text,
+                          primaryLang: selIsFa ? 'farsi' : 'english',
+                          itemIndex: hl.itemIndex,
+                          pairIds: hl.pairIds,
+                        })
+                      : undefined);
+                  const { text, textFa } = normalizeBilingualQuote({
+                    text: hl.text,
+                    mirrorText: resolvedMirror,
+                    note: hl.note,
+                  });
+                  const slug = bookSlug || book?.slug;
                   return {
                     id: hl.id,
-                    text: en,
-                    textFa: fa,
-                    bookSlug: bookSlug,
-                    bookTitle: bookTitle,
-                    bookAuthor: bookAuthor,
-                    pageNumber: realPageOf(hl.page),
+                    text,
+                    textFa,
+                    bookSlug: slug,
+                    bookTitle: resolveBookTitle(bookTitle ?? hl.bookTitle, slug, book),
+                    bookAuthor: bookAuthor || hl.bookAuthor || book?.author || '',
+                    pageNumber: hl.pageNumber ?? realPageOf(hl.page),
                     highlightColor: hl.color,
-                  }
+                  };
                 })()
               : null
           }
         />
       </SheetContent>
     </Sheet>
-  )
+  );
 }

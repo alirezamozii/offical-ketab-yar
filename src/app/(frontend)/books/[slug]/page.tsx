@@ -1,19 +1,19 @@
-import { BookCover } from '@/components/books/book-cover'
-import { safeJsonLd } from '@/lib/json-ld'
-import { CefrLevelIndicator } from '@/components/books/cefr-level-indicator'
-import { ReadingInsights } from '@/components/books/reading-insights'
-import { BookToc } from '@/components/books/book-toc'
-import { BookDetailActions } from '@/components/books/book-detail-actions'
-import { AddToCollectionButton } from '@/components/books/add-to-collection-button'
-import { FavoriteButton } from '@/components/books/favorite-button'
-import { DownloadBookButton } from '@/components/books/download-book-button'
+import { BookCover } from '@/components/books/book-cover';
+import { safeJsonLd } from '@/lib/json-ld';
+import { CefrLevelIndicator } from '@/components/books/cefr-level-indicator';
+import { ReadingInsights } from '@/components/books/reading-insights';
+import { BookToc } from '@/components/books/book-toc';
+import { BookDetailActions } from '@/components/books/book-detail-actions';
+import { AddToCollectionButton } from '@/components/books/add-to-collection-button';
+import { FavoriteButton } from '@/components/books/favorite-button';
+import { DownloadBookButton } from '@/components/books/download-book-button';
 import {
   LazyReviewsSection,
   LazyReviewFormWrapper,
   LazyBookCarousel,
-} from '@/components/books/book-lazy-sections'
-import { ShareButton } from '@/components/books/share-button'
-import { Badge } from '@/components/ui/badge'
+} from '@/components/books/book-lazy-sections';
+import { ShareButton } from '@/components/books/share-button';
+import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -21,14 +21,10 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
-import { Separator } from '@/components/ui/separator'
-import {
-  getBookBySlug,
-  getHighestRatedBooks,
-  getRelatedBooks,
-} from '@/lib/data'
-import { toPersianDigits } from '@/lib/typography'
+} from '@/components/ui/breadcrumb';
+import { Separator } from '@/components/ui/separator';
+import { getBookBySlug, getHighestRatedBooks, getRelatedBooks } from '@/lib/data';
+import { toPersianDigits } from '@/lib/typography';
 import {
   BookOpen,
   Calendar,
@@ -42,42 +38,40 @@ import {
   MessageSquare,
   Quote,
   Star,
-} from 'lucide-react'
-import type { Metadata } from 'next'
-import Link from 'next/link'
-import { notFound } from 'next/navigation'
-import type { BookListItem } from '@/lib/data'
-import { SITE } from '@/lib/site'
+} from 'lucide-react';
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import type { BookListItem } from '@/lib/data';
+import { SITE } from '@/lib/site';
 
 interface PageProps {
-  params: Promise<{ slug: string }>
+  params: Promise<{ slug: string }>;
 }
 
-const SITE_URL = SITE.url
+const SITE_URL = SITE.url;
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 0; // always fresh — new CMS content must appear on the next click
 
 export async function generateStaticParams() {
-  const books = await getHighestRatedBooks(10)
-  return books.map((b) => ({ slug: b.slug }))
+  const books = await getHighestRatedBooks(10);
+  return books.map((b) => ({ slug: b.slug }));
 }
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
-  const { slug } = await params
-  const book = await getBookBySlug(slug)
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const book = await getBookBySlug(slug);
   if (!book) {
     return {
       title: 'کتاب یافت نشد',
       robots: { index: false, follow: false },
-    }
+    };
   }
-  const canonical = `${SITE_URL}/books/${book.slug}`
-  const ogImage = `/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`
+  const canonical = `${SITE_URL}/books/${book.slug}`;
+  const ogImage = `/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`;
   return {
     title: `${book.title} — ${book.author}`,
-    description: `${book.description} — خلاصه، ترجمه فارسی و مطالعه رایگان دوزبانه در بوکزی.`,
+    description: `${book.description} — خلاصه، ترجمه فارسی و مطالعه دوزبانه در بوکزی.`,
     keywords: [
       book.title,
       book.author,
@@ -86,7 +80,7 @@ export async function generateMetadata({
       'کتاب انگلیسی',
       'مطالعه دوزبانه',
       'ترجمه فارسی',
-      'کتاب رایگان',
+      ...(book.isPremium ? ['اشتراک بوکزی پرو'] : ['کتاب رایگان']),
       'دانلود کتاب انگلیسی',
       'یادگیری زبان انگلیسی',
       'دیکشنری هوشمند',
@@ -128,7 +122,7 @@ export async function generateMetadata({
         'max-snippet': -1,
       },
     },
-  }
+  };
 }
 
 /**
@@ -138,24 +132,21 @@ export async function generateMetadata({
  * already-included slugs. The carousel layout shows 4–6 nicely across
  * breakpoints, so we always pad to at least 4.
  */
-async function ensureRelated(
-  slug: string,
-  genres: string[],
-): Promise<BookListItem[]> {
-  const related = await getRelatedBooks(slug, genres, 6)
-  if (related.length >= 6) return related.slice(0, 6)
+async function ensureRelated(slug: string, genres: string[]): Promise<BookListItem[]> {
+  const related = await getRelatedBooks(slug, genres, 6);
+  if (related.length >= 6) return related.slice(0, 6);
 
-  const have = new Set(related.map((b) => b.slug))
-  have.add(slug)
-  const fill = await getHighestRatedBooks(10)
+  const have = new Set(related.map((b) => b.slug));
+  have.add(slug);
+  const fill = await getHighestRatedBooks(10);
   for (const b of fill) {
-    if (related.length >= 6) break
+    if (related.length >= 6) break;
     if (!have.has(b.slug)) {
-      related.push(b)
-      have.add(b.slug)
+      related.push(b);
+      have.add(b.slug);
     }
   }
-  return related.slice(0, 6)
+  return related.slice(0, 6);
 }
 
 /**
@@ -167,46 +158,46 @@ async function ensureRelated(
  * Pure server-side helper — uses the typography lib's toPersianDigits.
  */
 function readingTimeEstimate(pageCount: number): string {
-  const minutes = Math.max(1, Math.round(pageCount * 3))
+  const minutes = Math.max(1, Math.round(pageCount * 3));
   if (minutes < 60) {
-    return `حدود ${toPersianDigits(minutes)} دقیقه`
+    return `حدود ${toPersianDigits(minutes)} دقیقه`;
   }
-  const hours = Math.floor(minutes / 60)
-  const rem = minutes % 60
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
   if (rem === 0) {
-    return `حدود ${toPersianDigits(hours)} ساعت`
+    return `حدود ${toPersianDigits(hours)} ساعت`;
   }
-  return `حدود ${toPersianDigits(hours)} ساعت و ${toPersianDigits(rem)} دقیقه`
+  return `حدود ${toPersianDigits(hours)} ساعت و ${toPersianDigits(rem)} دقیقه`;
 }
 
 /** A pure number→Persian-digit helper for inline use in JSX. */
 function fa(n: number): string {
-  return toPersianDigits(n)
+  return toPersianDigits(n);
 }
 
 export default async function BookDetailPage({ params }: PageProps) {
-  const { slug } = await params
-  const book = await getBookBySlug(slug)
-  if (!book) notFound()
+  const { slug } = await params;
+  const book = await getBookBySlug(slug);
+  if (!book) notFound();
 
-  const related = await ensureRelated(slug, book.genres)
+  const related = await ensureRelated(slug, book.genres);
 
   const avg =
     book.reviews.length > 0
       ? book.reviews.reduce((s, r) => s + r.rating, 0) / book.reviews.length
-      : book.rating
+      : book.rating;
 
-  const canonical = `${SITE_URL}/books/${book.slug}`
+  const canonical = `${SITE_URL}/books/${book.slug}`;
 
   // Preview teaser — first ~280 chars of the description, shown when there's
   // enough text to be a meaningful teaser.
-  const showPreview = book.description.trim().length >= 120
-  const previewText = book.description.trim()
+  const showPreview = book.description.trim().length >= 120;
+  const previewText = book.description.trim();
 
   // Rating distribution buckets — used inline in the hero. The full
   // interactive distribution lives in ReviewsSection; this is just the
   // quick-glance summary in the hero meta card.
-  const totalReviews = Math.max(book.reviewCount, book.reviews.length)
+  const totalReviews = Math.max(book.reviewCount, book.reviews.length);
 
   // --- Structured data: Book -------------------------------------------------
   const reviewsLd = book.reviews.slice(0, 5).map((r) => ({
@@ -220,11 +211,11 @@ export default async function BookDetailPage({ params }: PageProps) {
       bestRating: 5,
       worstRating: 1,
     },
-  }))
+  }));
 
   const bookImage =
     book.coverImageUrl ||
-    `${SITE_URL}/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`
+    `${SITE_URL}/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`;
 
   const bookLd = {
     '@context': 'https://schema.org',
@@ -269,7 +260,7 @@ export default async function BookDetailPage({ params }: PageProps) {
     isAccessibleForFree: true,
     teaches: 'English language',
     educationalLevel: book.level,
-  }
+  };
 
   // --- Structured data: Article (wraps the book description) -----------------
   const articleLd = {
@@ -293,7 +284,7 @@ export default async function BookDetailPage({ params }: PageProps) {
     about: { '@id': `${canonical}#book` },
     articleSection: book.genres,
     image: bookImage,
-  }
+  };
 
   // --- Structured data: BreadcrumbList --------------------------------------
   const breadcrumbLd = {
@@ -320,19 +311,16 @@ export default async function BookDetailPage({ params }: PageProps) {
         item: canonical,
       },
     ],
-  }
+  };
 
   // Reading-time estimate for the hero.
-  const readingTime = readingTimeEstimate(book.pageCount)
+  const readingTime = readingTimeEstimate(book.pageCount);
   // Quick rating distribution for the hero summary card.
   const ratingBuckets = [5, 4, 3, 2, 1].map((star) => {
-    const count = book.reviews.filter((r) => r.rating === star).length
-    const pct =
-      book.reviews.length > 0
-        ? Math.round((count / book.reviews.length) * 100)
-        : 0
-    return { star, count, pct }
-  })
+    const count = book.reviews.filter((r) => r.rating === star).length;
+    const pct = book.reviews.length > 0 ? Math.round((count / book.reviews.length) * 100) : 0;
+    return { star, count, pct };
+  });
 
   return (
     <>
@@ -433,11 +421,10 @@ export default async function BookDetailPage({ params }: PageProps) {
             </BreadcrumbList>
           </Breadcrumb>
 
-
           {/* Hero grid */}
           <div className="grid gap-8 md:grid-cols-[280px_1fr] lg:gap-12">
-            {/* Cover (in RTL, the first grid cell lands on the right) */}
-            <div className="order-2 mx-auto w-full max-w-[280px] md:order-none">
+            {/* Cover (top on mobile; in RTL desktop, first grid cell lands on the right) */}
+            <div className="mx-auto w-full max-w-[220px] sm:max-w-[260px] md:max-w-[280px]">
               <div className="aspect-[2/3] overflow-hidden rounded-2xl shadow-2xl shadow-gold-500/20 ring-1 ring-border transition-transform duration-500 ease-out-expo hover:-translate-y-1 hover:rotate-1">
                 <BookCover
                   title={book.title}
@@ -453,7 +440,7 @@ export default async function BookDetailPage({ params }: PageProps) {
             </div>
 
             {/* Meta */}
-            <div className="order-1 space-y-5 md:order-none">
+            <div className="min-w-0 space-y-5">
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
                   {book.genres.map((g) => (
@@ -527,7 +514,10 @@ export default async function BookDetailPage({ params }: PageProps) {
                   <FileText className="h-4 w-4" />
                   معرفی کتاب
                 </h2>
-                <p className="leading-relaxed text-foreground/90">
+                <p
+                  dir={/[\u0600-\u06FF]/.test(book.description) ? 'rtl' : 'ltr'}
+                  className="text-start leading-relaxed text-foreground/90"
+                >
                   {book.description}
                 </p>
               </div>
@@ -581,11 +571,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                 label="تعداد صفحات"
                 value={`${fa(book.pageCount)} صفحه`}
               />
-              <SpecRow
-                icon={<Globe className="h-4 w-4" />}
-                label="زبان"
-                value="انگلیسی · فارسی"
-              />
+              <SpecRow icon={<Globe className="h-4 w-4" />} label="زبان" value="انگلیسی · فارسی" />
               <SpecRow
                 icon={<Calendar className="h-4 w-4" />}
                 label="سال نشر"
@@ -610,9 +596,7 @@ export default async function BookDetailPage({ params }: PageProps) {
             </div>
             {book.genres.length > 0 && (
               <div className="mt-4 border-t border-border/50 pt-4">
-                <p className="mb-2 text-xs font-medium text-muted-foreground">
-                  ژانرها
-                </p>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">ژانرها</p>
                 <div className="flex flex-wrap gap-1.5">
                   {book.genres.map((g) => (
                     <Link
@@ -705,9 +689,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                 <Quote className="h-4 w-4" />
                 پیش‌نمایش کتاب
               </h2>
-              <p className="leading-relaxed text-foreground/90">
-                {previewText}
-              </p>
+              <p className="leading-relaxed text-foreground/90">{previewText}</p>
               <Link
                 href={`/books/read/${book.slug}`}
                 className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-gold-700 hover:underline dark:text-gold-400"
@@ -772,9 +754,8 @@ export default async function BookDetailPage({ params }: PageProps) {
           </section>
         )}
       </article>
-
     </>
-  )
+  );
 }
 
 function Stat({
@@ -782,9 +763,9 @@ function Stat({
   value,
   label,
 }: {
-  icon: React.ReactNode
-  value: React.ReactNode
-  label: string
+  icon: React.ReactNode;
+  value: React.ReactNode;
+  label: string;
 }) {
   return (
     <div className="flex items-center gap-2">
@@ -796,7 +777,7 @@ function Stat({
         <div className="text-xs text-muted-foreground">{label}</div>
       </div>
     </div>
-  )
+  );
 }
 
 function SpecRow({
@@ -804,9 +785,9 @@ function SpecRow({
   label,
   value,
 }: {
-  icon: React.ReactNode
-  label: string
-  value: React.ReactNode
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border/40 pb-2 last:border-b-0">
@@ -818,10 +799,10 @@ function SpecRow({
       </dt>
       <dd className="font-semibold">{value}</dd>
     </div>
-  )
+  );
 }
 
 function formatN(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
-  return String(n)
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
 }

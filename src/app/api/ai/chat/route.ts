@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
-import { aiChat, SYSTEM_PROMPTS, type ChatMessage } from '@/lib/ai'
-import { aiRateLimit } from '@/lib/rate-limit'
-import { parseBody } from '@/lib/api-validate'
-import { apiError } from '@/lib/api-error'
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { aiChat, SYSTEM_PROMPTS, type ChatMessage } from '@/lib/ai';
+import { consumeDailyAiQuota } from '@/lib/ai/quota';
+import { aiRateLimit } from '@/lib/rate-limit';
+import { parseBody } from '@/lib/api-validate';
+import { apiError } from '@/lib/api-error';
 
 // ── Input validation ─────────────────────────────────────────────────────────
 //
@@ -17,10 +18,10 @@ import { apiError } from '@/lib/api-error'
 //   • selectedText ≤ 1 000 chars — the original code silently truncated to 500
 //     chars anyway; we cap at 1 000 to give the user a little headroom while
 //     still preventing multi-KB dumps.
-const MAX_MESSAGES = 50
-const MAX_MESSAGE_CONTENT = 4_000
-const MAX_BOOK_CONTEXT = 4_000
-const MAX_SELECTED_TEXT = 1_000
+const MAX_MESSAGES = 50;
+const MAX_MESSAGE_CONTENT = 4_000;
+const MAX_BOOK_CONTEXT = 4_000;
+const MAX_SELECTED_TEXT = 1_000;
 
 const MessageSchema = z.object({
   // System instructions are server-owned; accepting them from clients would
@@ -31,7 +32,7 @@ const MessageSchema = z.object({
     .trim()
     .min(1, 'پیام خالی است.')
     .max(MAX_MESSAGE_CONTENT, `هر پیام نمی‌تواند بیشتر از ${MAX_MESSAGE_CONTENT} کاراکتر باشد.`),
-})
+});
 
 const ChatSchema = z.object({
   messages: z
@@ -50,43 +51,60 @@ const ChatSchema = z.object({
     .max(MAX_SELECTED_TEXT, `متن انتخاب‌شده نمی‌تواند بیشتر از ${MAX_SELECTED_TEXT} کاراکتر باشد.`)
     .optional()
     .or(z.literal('')),
-})
+});
 
 export async function POST(req: NextRequest) {
   // ⏱ Rate limit — anonymous 20/min, authenticated 60/min.
-  const blocked = await aiRateLimit(req, { anonLimit: 20, authLimit: 60, name: 'ai-chat' })
-  if (blocked) return blocked
+  const blocked = await aiRateLimit(req, { anonLimit: 20, authLimit: 60, name: 'ai-chat' });
+  if (blocked) return blocked;
 
-  const parsed = await parseBody(req, ChatSchema)
-  if (!parsed.ok) return parsed.response
+  // 📊 Daily fair-use quota
+  const quota = await consumeDailyAiQuota(req, 'chat');
+  if (!quota.allowed) {
+    return NextResponse.json(
+      {
+        error: 'سهمیه روزانه دستیار هوش مصنوعی شما تمام شده است. فردا دوباره تلاش کنید.',
+        quota,
+      },
+      {
+        status: 429,
+        headers: {
+          'X-AI-Quota-Limit': String(quota.limit),
+          'X-AI-Quota-Remaining': '0',
+          'X-AI-Quota-Reset': quota.resetAt,
+        },
+      },
+    );
+  }
+
+  const parsed = await parseBody(req, ChatSchema);
+  if (!parsed.ok) return parsed.response;
 
   const messages: ChatMessage[] = parsed.data.messages.map((m) => ({
     role: m.role,
     content: m.content,
-  }))
-  const bookContext = parsed.data.bookContext?.trim() ?? ''
-  const selectedText = parsed.data.selectedText?.trim() ?? ''
+  }));
+  const bookContext = parsed.data.bookContext?.trim() ?? '';
+  const selectedText = parsed.data.selectedText?.trim() ?? '';
 
   try {
-    const systemMessages: ChatMessage[] = [
-      { role: 'system', content: SYSTEM_PROMPTS.CHAT },
-    ]
+    const systemMessages: ChatMessage[] = [{ role: 'system', content: SYSTEM_PROMPTS.CHAT }];
     if (bookContext) {
       systemMessages.push({
         role: 'system',
         content: `متن صفحه‌ی فعلی کتاب (برای پاسخ به پرسش‌های مربوط به متن از همین استفاده کن):\n"""\n${bookContext.slice(0, MAX_BOOK_CONTEXT)}\n"""`,
-      })
+      });
     }
     if (selectedText) {
       systemMessages.push({
         role: 'system',
         content: `کاربر این متن را انتخاب کرده است (اگر درباره‌ی آن پرسید، روی همین متن تمرکز کن): «${selectedText.slice(0, 500)}»`,
-      })
+      });
     }
 
     const answer = await aiChat([...systemMessages, ...messages], {
       temperature: 0.55,
-    })
+    });
 
     if (!answer) {
       return NextResponse.json(
@@ -95,12 +113,20 @@ export async function POST(req: NextRequest) {
             'متأسفم، الان نمی‌توانم پاسخ دهم. لطفاً چند ثانیه بعد دوباره تلاش کن یا سؤال را ساده‌تر کن.',
         },
         { status: 200 },
-      )
+      );
     }
 
-    return NextResponse.json({ content: answer })
+    return NextResponse.json(
+      { content: answer },
+      {
+        headers: {
+          'X-AI-Quota-Limit': String(quota.limit),
+          'X-AI-Quota-Remaining': String(quota.remaining),
+        },
+      },
+    );
   } catch (err) {
-    console.error('[/api/ai/chat] POST failed:', err)
-    return apiError('پاسخ‌گویی ناموفق بود. لطفاً دوباره تلاش کنید.', 500)
+    console.error('[/api/ai/chat] POST failed:', err);
+    return apiError('پاسخ‌گویی ناموفق بود. لطفاً دوباره تلاش کنید.', 500);
   }
 }

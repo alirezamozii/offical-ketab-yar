@@ -27,6 +27,7 @@ import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { useSrs } from '@/hooks/reader/use-srs';
 import { GameResult } from '@/components/vocabulary/game-result';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { getOfflineVocab, mergeVocabLists } from '@/lib/offline-vocab';
 import { recordVocabReview } from '@/components/vocabulary/use-vocab-activity';
 
 interface VocabWord {
@@ -335,13 +336,14 @@ export function PracticeClient() {
   // Fetch vocabulary once on mount (never re-fetch when SRS reviews update).
   useEffect(() => {
     let cancelled = false;
+    const localWords = getOfflineVocab() as unknown as VocabWord[];
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
       .then((d: VocabWord[]) => {
-        if (!cancelled) setWords(d);
+        if (!cancelled) setWords(mergeVocabLists(Array.isArray(d) ? d : [], localWords));
       })
       .catch(() => {
-        if (!cancelled) setWords([]);
+        if (!cancelled) setWords(localWords);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

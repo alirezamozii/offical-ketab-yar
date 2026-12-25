@@ -1,67 +1,11 @@
-'use client'
+'use client';
 
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Sparkles, X, Zap } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useAchievements } from '@/hooks/reader/use-achievements'
-import { toPersianNumber } from '@/lib/gamification'
-
-interface ConfettiPiece {
-  id: number
-  x: number
-  y: number
-  rotation: number
-  color: string
-  delay: number
-  size: number
-  shape: 'square' | 'circle' | 'star' | 'gold-bar'
-  duration: number
-  distance?: number
-}
-
-const COLORS = [
-  '#f59e0b',
-  '#f97316',
-  '#ef4444',
-  '#ec4899',
-  '#b8956a', // gold-500 — replaces violet (#8b5cf6) per color-discipline audit
-  '#6d523a', // gold-800 — replaces blue (#3b82f6) per color-discipline audit
-  '#10b981',
-  '#fde047',
-]
-
-const GOLD_TONES = ['#fde047', '#facc15', '#eab308', '#f59e0b', '#fbbf24', '#fcd34d']
-
-function rng(min: number, max: number) {
-  return min + Math.random() * (max - min)
-}
-
-function generateConfetti(count: number): ConfettiPiece[] {
-  return Array.from({ length: count }, (_, i) => {
-    const isGold = i % 3 === 0 // 1/3 are gold-tone
-    const palette = isGold ? GOLD_TONES : COLORS
-    const shapeRoll = Math.random()
-    const shape: ConfettiPiece['shape'] =
-      isGold && shapeRoll < 0.4
-        ? 'gold-bar'
-        : shapeRoll < 0.55
-          ? 'star'
-          : shapeRoll < 0.8
-            ? 'square'
-            : 'circle'
-    return {
-      id: i,
-      x: rng(0, 100),
-      y: -10 - Math.random() * 25,
-      rotation: Math.random() * 360,
-      color: palette[i % palette.length],
-      delay: Math.random() * 0.4,
-      size: 6 + Math.random() * (isGold ? 14 : 8),
-      shape,
-      duration: 3 + Math.random() * 1.8,
-    }
-  })
-}
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Sparkles, X, Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useAchievements } from '@/hooks/reader/use-achievements';
+import { toPersianNumber } from '@/lib/gamification';
 
 /** Estimated XP gained from unlocking an achievement. Tied to achievement id. */
 const ACHIEVEMENT_XP: Record<string, number> = {
@@ -77,297 +21,189 @@ const ACHIEVEMENT_XP: Record<string, number> = {
   'games-5': 200,
   'streak-30-cur': 600,
   'books-10-start': 300,
+};
+
+function isOnboardingOpen(): boolean {
+  return typeof document !== 'undefined' && document.body.dataset.onboardingOpen === 'true';
 }
 
 export function AchievementCelebration() {
-  const reduceMotion = useReducedMotion()
-  const { achievements, newlyUnlocked } = useAchievements()
-  const [show, setShow] = useState(false)
-  const [confetti, setConfetti] = useState<ConfettiPiece[]>([])
-  const [current, setCurrent] = useState<string | null>(null)
-  const [goldBurst, setGoldBurst] = useState<ConfettiPiece[]>([])
-  // Queue of achievement ids still waiting for their one-time popup. Each
-  // newly unlocked achievement is celebrated exactly once, sequentially.
-  const [queue, setQueue] = useState<string[]>([])
-  const achievementsRef = useRef(achievements)
+  const reduceMotion = useReducedMotion();
+  const { achievements, newlyUnlocked } = useAchievements();
+  const [mounted, setMounted] = useState(false);
+  const [show, setShow] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [queue, setQueue] = useState<string[]>([]);
+  const [blockedByOnboarding, setBlockedByOnboarding] = useState(false);
+  const achievementsRef = useRef(achievements);
+
   useEffect(() => {
-    achievementsRef.current = achievements
-  }, [achievements])
+    setMounted(true);
+    setBlockedByOnboarding(isOnboardingOpen());
+    const onOnboardingChange = () => setBlockedByOnboarding(isOnboardingOpen());
+    window.addEventListener('bookzi:onboarding-opened', onOnboardingChange);
+    window.addEventListener('bookzi:onboarding-closed', onOnboardingChange);
+    return () => {
+      window.removeEventListener('bookzi:onboarding-opened', onOnboardingChange);
+      window.removeEventListener('bookzi:onboarding-closed', onOnboardingChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    achievementsRef.current = achievements;
+  }, [achievements]);
 
   const close = () => {
-    setShow(false)
-    setCurrent(null)
-    setQueue((q) => q.slice(1))
-  }
+    setShow(false);
+    setCurrent(null);
+    setQueue((q) => q.slice(1));
+  };
 
-  // Enqueue newly unlocked achievements (never duplicate / re-show).
   useEffect(() => {
-    if (newlyUnlocked.length === 0) return
+    if (newlyUnlocked.length === 0) return;
     setQueue((prev) => {
-      const add = newlyUnlocked.filter((id) => !prev.includes(id))
-      return add.length ? [...prev, ...add] : prev
-    })
-  }, [newlyUnlocked])
+      const add = newlyUnlocked.filter((id) => !prev.includes(id));
+      return add.length ? [...prev, ...add] : prev;
+    });
+  }, [newlyUnlocked]);
 
-  // Fire the celebration for the head of the queue once the previous card
-  // (if any) has exited. Confetti/gold-burst are regenerated per card.
+  // Track active celebration flag so LevelUpCelebration queues politely
   useEffect(() => {
-    if (show || queue.length === 0) return
-    const id = queue[0]
+    if (typeof document === 'undefined') return;
+    if (show) {
+      document.body.dataset.achievementOpen = 'true';
+    } else {
+      delete document.body.dataset.achievementOpen;
+      window.dispatchEvent(new CustomEvent('bookzi:achievement-closed'));
+    }
+    return () => {
+      delete document.body.dataset.achievementOpen;
+    };
+  }, [show]);
+
+  // Wait until onboarding is closed before showing queued achievements
+  useEffect(() => {
+    if (show || blockedByOnboarding || queue.length === 0) return;
+    const id = queue[0];
     const t = setTimeout(() => {
+      if (isOnboardingOpen()) {
+        setBlockedByOnboarding(true);
+        return;
+      }
       if (!achievementsRef.current.some((a) => a.id === id)) {
-        setQueue((q) => q.slice(1))
-        return
+        setQueue((q) => q.slice(1));
+        return;
       }
-      setCurrent(id)
-      if (reduceMotion) {
-        setConfetti([])
-        setGoldBurst([])
-      } else {
-        // Bigger confetti count + dedicated gold burst for a "spectacular" feel.
-        setConfetti(generateConfetti(90))
-        setGoldBurst(
-          Array.from({ length: 36 }, (_, i) => ({
-            id: 10_000 + i,
-            x: 50 + (Math.random() - 0.5) * 12,
-            y: 35 + (Math.random() - 0.5) * 10,
-            rotation: Math.random() * 360,
-            color: GOLD_TONES[i % GOLD_TONES.length],
-            delay: Math.random() * 0.2,
-            size: 8 + Math.random() * 14,
-            shape: Math.random() < 0.5 ? ('star' as const) : ('gold-bar' as const),
-            duration: 1.8 + Math.random() * 1.2,
-            distance: 30 + Math.random() * 20,
-          })),
-        )
-      }
-      setShow(true)
-    }, 400)
-    return () => clearTimeout(t)
-  }, [show, queue, reduceMotion])
+      setCurrent(id);
+      setShow(true);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [show, blockedByOnboarding, queue]);
 
-  // Auto-advance to the next queued achievement.
+  // Auto-advance after 5.2s
   useEffect(() => {
-    if (!show) return
+    if (!show) return;
     const t = setTimeout(() => {
-      setShow(false)
-      setCurrent(null)
-      setQueue((q) => q.slice(1))
-    }, 5500)
-    return () => clearTimeout(t)
-  }, [show])
+      setShow(false);
+      setCurrent(null);
+      setQueue((q) => q.slice(1));
+    }, 5200);
+    return () => clearTimeout(t);
+  }, [show]);
 
-  const ach = current ? achievements.find((a) => a.id === current) : null
-  const xpGained = current ? ACHIEVEMENT_XP[current] ?? 100 : 0
+  if (!mounted) return null;
 
-  return (
+  const ach = current ? achievements.find((a) => a.id === current) : null;
+  const xpGained = current ? (ACHIEVEMENT_XP[current] ?? 100) : 0;
+
+  // Rendered in document.body portal so fixed inset-0 ALWAYS covers 100dvh edge-to-edge
+  // (never clipped by PageTransition / transformed parent containers).
+  return createPortal(
     <AnimatePresence>
       {show && ach && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4"
+          transition={{ duration: 0.22 }}
+          className="fixed inset-0 z-[220] flex h-[100dvh] w-screen items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`دستاورد جدید: ${ach.title}`}
         >
-          {/* Backdrop */}
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+          {/* Full-screen frosted backdrop */}
+          <div className="absolute inset-0 bg-[#0d0a07]/75 backdrop-blur-md" onClick={close} />
 
-          {/* Radial gold glow behind the card */}
-          <div className="pointer-events-none absolute inset-0">
+          {/* Subtle single warm golden glow — replaces laggy 126-node rainbow confetti */}
+          {!reduceMotion && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: 0.5, scale: 1.2 }}
-              transition={{ duration: 0.7 }}
-              className="absolute left-1/2 top-1/2 h-[140%] w-[140%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gold-500/25 blur-3xl"
+              aria-hidden="true"
+              initial={{ scale: 0.65, opacity: 0 }}
+              animate={{ scale: [0.85, 1.15, 1], opacity: [0, 0.55, 0.28] }}
+              transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(245,196,95,0.45)_0%,rgba(184,149,106,0.18)_45%,transparent_72%)] blur-2xl"
             />
-          </div>
-
-          {/* Confetti rain */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {confetti.map((c) => (
-              <motion.div
-                key={c.id}
-                initial={{
-                  x: `${c.x}vw`,
-                  y: `${c.y}vh`,
-                  rotate: c.rotation,
-                  opacity: 1,
-                }}
-                animate={{
-                  y: '110vh',
-                  rotate: c.rotation + 720,
-                  opacity: [1, 1, 0.85, 0],
-                }}
-                transition={{
-                  duration: c.duration,
-                  delay: c.delay,
-                  ease: 'easeOut',
-                }}
-                className="absolute"
-                style={{
-                  width: `${c.size}px`,
-                  height: `${c.size}px`,
-                  background: c.shape === 'star' ? 'transparent' : c.color,
-                  borderRadius: c.shape === 'circle' ? '9999px' : '2px',
-                  boxShadow: c.shape === 'gold-bar' ? `0 0 10px ${c.color}` : undefined,
-                }}
-              >
-                {c.shape === 'star' && (
-                  <svg viewBox="0 0 24 24" fill={c.color} className="h-full w-full drop-shadow-[0_0_6px_currentColor]">
-                    <path d="M12 2l2.39 7.36H22l-6.18 4.49L18.21 22 12 17.27 5.79 22l2.39-8.15L2 9.36h7.61z" />
-                  </svg>
-                )}
-              </motion.div>
-            ))}
-          </div>
-
-          {/* Gold burst from center (fireworks-style) */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {goldBurst.map((c) => {
-              const angle = (c.id % 36) * 10 // 0..350 in 10-deg steps
-              const rad = (angle * Math.PI) / 180
-              const distance = c.distance ?? 40 // vw distance
-              const targetX = 50 + Math.cos(rad) * distance
-              const targetY = 35 + Math.sin(rad) * distance
-              return (
-                <motion.div
-                  key={c.id}
-                  initial={{
-                    x: `${c.x}vw`,
-                    y: `${c.y}vh`,
-                    scale: 0.4,
-                    opacity: 1,
-                    rotate: 0,
-                  }}
-                  animate={{
-                    x: `${targetX}vw`,
-                    y: `${targetY}vh`,
-                    scale: [0.4, 1.4, 1, 0.6],
-                    opacity: [1, 1, 0.9, 0],
-                    rotate: 540,
-                  }}
-                  transition={{
-                    duration: c.duration,
-                    delay: c.delay,
-                    ease: 'easeOut',
-                  }}
-                  className="absolute"
-                  style={{
-                    width: `${c.size}px`,
-                    height: `${c.size}px`,
-                    background: c.shape === 'star' ? 'transparent' : c.color,
-                    borderRadius: c.shape === 'circle' ? '9999px' : '2px',
-                    boxShadow: `0 0 12px ${c.color}, 0 0 24px ${c.color}`,
-                  }}
-                >
-                  {c.shape === 'star' && (
-                    <svg viewBox="0 0 24 24" fill={c.color} className="h-full w-full drop-shadow-[0_0_8px_currentColor]">
-                      <path d="M12 2l2.39 7.36H22l-6.18 4.49L18.21 22 12 17.27 5.79 22l2.39-8.15L2 9.36h7.61z" />
-                    </svg>
-                  )}
-                </motion.div>
-              )
-            })}
-          </div>
+          )}
 
           {/* Card */}
           <motion.div
-            initial={{ scale: 0.5, y: 40, opacity: 0 }}
+            initial={reduceMotion ? false : { scale: 0.88, y: 24, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.5, y: 40, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 250, damping: 20 }}
-            className="relative z-10 w-full max-w-sm overflow-hidden rounded-3xl border-2 border-gold-400 bg-gradient-to-br from-gold-500/15 via-card to-card p-8 text-center shadow-2xl shadow-gold-500/30"
+            exit={reduceMotion ? { opacity: 0 } : { scale: 0.92, y: 16, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+            className="relative z-10 w-full max-w-sm overflow-hidden rounded-3xl border border-gold-400/50 bg-gradient-to-br from-[#fffaf0] via-[#fbf6ec] to-[#f4ead8] p-7 text-center shadow-[0_24px_70px_rgba(0,0,0,0.45)] dark:from-[#2b2218] dark:via-[#211a14] dark:to-[#19140f] dark:shadow-[0_24px_70px_rgba(0,0,0,0.65)] sm:p-8"
           >
-            {/* Rotating sparkle ring behind icon */}
-            <motion.div
-              aria-hidden
-              className="pointer-events-none absolute left-1/2 top-12 h-32 w-32 -translate-x-1/2 -translate-y-1/2"
-              initial={{ rotate: 0, opacity: 0 }}
-              animate={{ rotate: 360, opacity: 0.5 }}
-              transition={{ rotate: { duration: 6, repeat: Infinity, ease: 'linear' }, opacity: { duration: 0.5 } }}
-            >
-              {Array.from({ length: 8 }).map((_, i) => (
-                <span
-                  key={i}
-                  className="absolute left-1/2 top-1/2 text-xs"
-                  style={{
-                    transform: `rotate(${i * 45}deg) translateY(-58px)`,
-                    transformOrigin: '0 0',
-                  }}
-                >
-                  ✨
-                </span>
-              ))}
-            </motion.div>
+            {/* Expanding golden ring pulse */}
+            {!reduceMotion && (
+              <motion.span
+                aria-hidden="true"
+                initial={{ scale: 0.8, opacity: 0.7 }}
+                animate={{ scale: 1.9, opacity: 0 }}
+                transition={{ duration: 1.4, ease: 'easeOut', repeat: Infinity, repeatDelay: 1.2 }}
+                className="pointer-events-none absolute left-1/2 top-[72px] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-gold-400/60"
+              />
+            )}
 
             <button
+              type="button"
               onClick={close}
-              className="absolute end-4 top-4 text-muted-foreground hover:text-foreground"
+              className="absolute end-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
               aria-label="بستن"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4.5 w-4.5" />
             </button>
 
             <motion.div
-              initial={{ scale: 0, rotate: -30 }}
+              initial={reduceMotion ? false : { scale: 0.6, rotate: -14 }}
               animate={{ scale: 1, rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 200, delay: 0.15 }}
-              className={`relative mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br ${ach.color} text-5xl shadow-lg`}
+              transition={{ type: 'spring', stiffness: 260, damping: 18, delay: 0.08 }}
+              className={`relative mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br ${ach.color} text-5xl shadow-xl ring-4 ring-gold-400/25`}
             >
-              <motion.span
-                animate={{ rotate: [0, -8, 8, 0] }}
-                transition={{ duration: 1.4, repeat: Infinity, repeatDelay: 0.6 }}
-              >
-                {ach.icon}
-              </motion.span>
+              <span>{ach.icon}</span>
             </motion.div>
 
-            <motion.p
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="mb-1 flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest text-gold-600 dark:text-gold-400"
-            >
+            <p className="mb-1 flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-gold-700 dark:text-gold-400">
               <Sparkles className="h-3.5 w-3.5" />
               دستاورد جدید!
-            </motion.p>
-            <motion.h3
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 }}
-              className="mb-2 text-2xl font-extrabold"
-            >
-              {ach.title}
-            </motion.h3>
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.5 }}
-              className="text-sm text-muted-foreground"
-            >
-              {ach.description}
-            </motion.p>
+            </p>
+            <h3 className="mb-1.5 text-2xl font-black text-foreground">{ach.title}</h3>
+            <p className="text-sm leading-relaxed text-muted-foreground">{ach.description}</p>
 
-            {/* XP-gained badge */}
-            <motion.div
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ delay: 0.65, type: 'spring', stiffness: 200 }}
-              className="mx-auto mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-gold-400 to-gold-600 px-4 py-1.5 text-sm font-bold text-white shadow-lg shadow-gold-500/40"
-            >
-              <Zap className="h-4 w-4" />
-              +{toPersianNumber(xpGained)} XP
-            </motion.div>
+            <div className="mx-auto mt-5 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f0c66c] to-[#d0953b] px-4 py-1.5 text-sm font-extrabold text-[#2b1a07] shadow-lg shadow-gold-500/30">
+              <Zap className="h-4 w-4" />+{toPersianNumber(xpGained)} XP
+            </div>
 
-            <motion.div
-              initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1 }}
-              transition={{ delay: 0.75 }}
-              className="mx-auto mt-5 h-1 w-16 origin-center rounded-full bg-gradient-to-r from-gold-400 to-gold-600"
-            />
+            <button
+              type="button"
+              onClick={close}
+              className="mt-5 block w-full rounded-xl border border-gold-500/35 bg-gold-500/15 py-2.5 text-xs font-bold text-gold-800 transition-colors hover:bg-gold-500/25 dark:border-gold-400/30 dark:text-gold-200"
+            >
+              ادامه مطالعه
+            </button>
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
-  )
+    </AnimatePresence>,
+    document.body,
+  );
 }

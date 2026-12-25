@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="جکو شوکه‌شده">
+  <rect width="512" height="512" fill="#06b6d4"/>
+  
+    <path d="M-10 175 L40 96 Q118 28 192 92 Q256 146 320 92 Q394 28 472 96 L522 175 L522 288 Q380 326 256 292 Q132 326 -10 288 Z" fill="#0e7490" opacity="0.45"/>
+    <path d="M54 198 C54 96 218 82 222 204 L222 254 C222 308 54 312 54 202 Z" fill="#67e8f9"/>
+    <path d="M458 198 C458 96 294 82 290 204 L290 254 C290 308 458 312 458 202 Z" fill="#67e8f9"/>
+  
+        <circle cx="142" cy="196" r="82" fill="#ffffff"/>
+        <circle cx="370" cy="196" r="82" fill="#ffffff"/>
+        <circle cx="142" cy="198" r="16" fill="#1f1b18"/>
+        <circle cx="370" cy="198" r="16" fill="#1f1b18"/>
+    <ellipse cx="232" cy="300" rx="6" ry="13" transform="rotate(-24 232 300)" fill="#0e7490"/>
+    <ellipse cx="280" cy="300" rx="6" ry="13" transform="rotate(24 280 300)" fill="#0e7490"/>
+  <ellipse cx="256" cy="390" rx="28" ry="22" fill="#083344" stroke="#155e75" stroke-width="10"/><path d="M448 86 Q476 130 448 150 Q420 130 448 86 Z" fill="#38bdf8"/>
+</svg>

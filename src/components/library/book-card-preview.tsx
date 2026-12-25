@@ -1,84 +1,81 @@
-'use client'
+'use client';
 
-import dynamic from 'next/dynamic'
-import { BookCard } from '@/components/books/book-card'
-import { useEffect, useRef, useState } from 'react'
-import type { BookListItem } from '@/lib/data'
+import dynamic from 'next/dynamic';
+import { BookCard } from '@/components/books/book-card';
+import { useEffect, useRef, useState } from 'react';
+import type { BookListItem } from '@/lib/data';
 
 const DesktopHoverPreview = dynamic(
   () => import('./desktop-hover-preview').then((m) => m.DesktopHoverPreview),
   { ssr: false },
-)
+);
 
-const snippetCache = new Map<string, string>()
-const snippetInFlight = new Map<string, Promise<string>>()
+const snippetCache = new Map<string, string>();
+const snippetInFlight = new Map<string, Promise<string>>();
 
 async function fetchSnippet(slug: string): Promise<string> {
-  if (snippetCache.has(slug)) return snippetCache.get(slug) as string
-  if (snippetInFlight.has(slug)) return snippetInFlight.get(slug)!
+  if (snippetCache.has(slug)) return snippetCache.get(slug) as string;
+  if (snippetInFlight.has(slug)) return snippetInFlight.get(slug)!;
   const p = fetch(`/api/books/${encodeURIComponent(slug)}/snippet`)
     .then((r) => (r.ok ? r.json() : null))
     .then((data: { snippet?: string } | null) => {
-      const s = data?.snippet ?? ''
-      snippetCache.set(slug, s)
-      snippetInFlight.delete(slug)
-      return s
+      const s = data?.snippet ?? '';
+      snippetCache.set(slug, s);
+      snippetInFlight.delete(slug);
+      return s;
     })
     .catch(() => {
-      snippetInFlight.delete(slug)
-      return ''
-    })
-  snippetInFlight.set(slug, p)
-  return p
+      snippetInFlight.delete(slug);
+      return '';
+    });
+  snippetInFlight.set(slug, p);
+  return p;
 }
 
-export function BookCardWithPreview({
-  book,
-  progress,
-}: {
-  book: BookListItem
-  progress?: number
-}) {
-  const [snippet, setSnippet] = useState<string>('')
-  const [snippetLoaded, setSnippetLoaded] = useState(false)
-  const fetchStartedRef = useRef(false)
-  const aliveRef = useRef(true)
-  const [isDesktop, setIsDesktop] = useState(false)
+export function BookCardWithPreview({ book, progress }: { book: BookListItem; progress?: number }) {
+  const [snippet, setSnippet] = useState<string>('');
+  const [snippetLoaded, setSnippetLoaded] = useState(false);
+  const fetchStartedRef = useRef(false);
+  const aliveRef = useRef(true);
+  const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => {
-    aliveRef.current = true
-    if (typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-      setIsDesktop(true)
+    aliveRef.current = true;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    ) {
+      setIsDesktop(true);
     }
     return () => {
-      aliveRef.current = false
-    }
-  }, [])
+      aliveRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
-    if (fetchStartedRef.current) return
+    if (fetchStartedRef.current) return;
     if (snippetCache.has(book.slug)) {
-      setSnippet(snippetCache.get(book.slug)!)
-      setSnippetLoaded(true)
+      setSnippet(snippetCache.get(book.slug)!);
+      setSnippetLoaded(true);
     }
-  }, [book.slug])
+  }, [book.slug]);
 
   const onHoverStart = () => {
-    if (fetchStartedRef.current || snippetLoaded) return
-    fetchStartedRef.current = true
+    if (fetchStartedRef.current || snippetLoaded) return;
+    fetchStartedRef.current = true;
     fetchSnippet(book.slug).then((s) => {
-      if (!aliveRef.current) return
-      setSnippet(s)
-      setSnippetLoaded(true)
-    })
-  }
+      if (!aliveRef.current) return;
+      setSnippet(s);
+      setSnippetLoaded(true);
+    });
+  };
 
   if (!isDesktop) {
     return (
-      <div className="block h-full">
+      <div className="block h-full min-w-0">
         <BookCard book={book} progress={progress} />
       </div>
-    )
+    );
   }
 
   return (
@@ -91,5 +88,5 @@ export function BookCardWithPreview({
     >
       <BookCard book={book} progress={progress} />
     </DesktopHoverPreview>
-  )
+  );
 }

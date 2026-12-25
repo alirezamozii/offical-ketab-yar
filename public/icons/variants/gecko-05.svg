@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="استریک آتشین">
+  <rect width="512" height="512" fill="#ea580c"/>
+  <g fill="#c2410c" opacity="0.55">
+         <path d="M256 18 L292 66 L256 96 L220 66 Z"/>
+         <path d="M178 14 L204 52 L176 76 L154 44 Z" opacity="0.65"/>
+         <path d="M334 14 L308 52 L336 76 L358 44 Z" opacity="0.65"/>
+       </g>
+    <path d="M-10 175 L40 96 Q118 28 192 92 Q256 146 320 92 Q394 28 472 96 L522 175 L522 288 Q380 326 256 292 Q132 326 -10 288 Z" fill="#9a3412" opacity="0.45"/>
+    <path d="M54 198 C54 96 218 82 222 204 L222 254 C222 308 54 312 54 202 Z" fill="#fb923c"/>
+    <path d="M458 198 C458 96 294 82 290 204 L290 254 C290 308 458 312 458 202 Z" fill="#fb923c"/>
+  
+        <ellipse cx="142" cy="206" rx="74" ry="74" fill="#ffffff"/>
+        <ellipse cx="370" cy="206" rx="74" ry="74" fill="#ffffff"/>
+        <circle cx="152" cy="214" r="33" fill="#1f1b18"/>
+        <circle cx="360" cy="214" r="33" fill="#1f1b18"/>
+        <circle cx="138" cy="200" r="11" fill="#ffffff"/>
+        <circle cx="348" cy="200" r="11" fill="#ffffff"/>
+        <path d="M56 122 L236 184 L236 106 L56 106 Z" fill="#fb923c"/>
+        <path d="M456 122 L276 184 L276 106 L456 106 Z" fill="#fb923c"/>
+        <line x1="68" y1="128" x2="224" y2="178" stroke="#9a3412" stroke-width="18" stroke-linecap="round"/>
+        <line x1="444" y1="128" x2="288" y2="178" stroke="#9a3412" stroke-width="18" stroke-linecap="round"/>
+    <ellipse cx="232" cy="300" rx="6" ry="13" transform="rotate(-24 232 300)" fill="#9a3412"/>
+    <ellipse cx="280" cy="300" rx="6" ry="13" transform="rotate(24 280 300)" fill="#9a3412"/>
+  
+        <path d="M104 356 Q256 378 408 356 Q390 462 256 466 Q122 462 104 356 Z" fill="#431407"/>
+        <path d="M174 446 Q256 404 338 446 Q256 474 174 446 Z" fill="#ff5c77"/>
+        <path d="M126 362 L386 362 L374 388 Q256 396 138 388 Z" fill="#ffffff"/>
+        <path d="M98 356 Q256 384 414 356" stroke="#7c2d12" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M256 4 C290 42 320 62 308 102 C298 128 214 128 204 102 C192 68 228 48 256 4 Z" fill="#ff922b"/>
+</svg>

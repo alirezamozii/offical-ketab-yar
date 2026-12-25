@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { BookOpen, Bookmark, BookmarkCheck, Check, List, X } from 'lucide-react';
+import { BookOpen, Bookmark, BookmarkCheck, Check, ChevronDown, List, X } from 'lucide-react';
 import type { ReaderBook, ReaderBookmark, ReaderTheme } from '@/lib/reader/types';
 import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
 import { chapterSegments } from '@/components/reader/chapter-utils';
@@ -54,6 +54,25 @@ export function ChaptersPanel({
     totalPages: book.pages.length,
   });
 
+  // Chapters start collapsed every time the drawer opens so long books don't dump 100+ rows at once.
+  const [expandedChapters, setExpandedChapters] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setExpandedChapters((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [open, book.slug]);
+
+  const toggleChapter = (chapterKey: string) => {
+    setExpandedChapters((prev) => {
+      const next = new Set(prev);
+      if (next.has(chapterKey)) {
+        next.delete(chapterKey);
+      } else {
+        next.add(chapterKey);
+      }
+      return next;
+    });
+  };
+
   /** One row per printed page — used both in the flat list and inside chapters. */
   const renderPageRow = (i: number) => {
     const page = book.pages[i];
@@ -72,6 +91,7 @@ export function ChaptersPanel({
         style={active ? { borderColor: s.accent, background: s.accent + '14' } : undefined}
       >
         <button
+          type="button"
           onClick={() => onJumpToPage(i)}
           className="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-start"
           aria-current={active ? 'page' : undefined}
@@ -106,6 +126,7 @@ export function ChaptersPanel({
         </button>
         {onToggleBookmark && (
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="size-11 shrink-0"
@@ -148,11 +169,12 @@ export function ChaptersPanel({
             sighted users. */}
         <SheetTitle className="sr-only">فهرست صفحه‌ها</SheetTitle>
         <SheetDescription className="sr-only">
-          فهرست همهٔ صفحه‌های این کتاب — برای پرش به صفحه دلخواه روی آن کلیک کنید.
+          فهرست فصل‌ها و صفحه‌های این کتاب — برای باز کردن فصل و پرش به صفحه دلخواه روی آن کلیک کنید.
         </SheetDescription>
 
         {/* Header — visible title + close button */}
         <div
+          dir="rtl"
           className="flex shrink-0 items-center justify-between border-b px-5 py-4"
           style={{ borderColor: s.border }}
         >
@@ -168,86 +190,159 @@ export function ChaptersPanel({
               {toPersianDigits(book.pages.length)}
             </span>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="بستن">
+          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="بستن">
             <X className="h-5 w-5" />
           </Button>
         </div>
 
-        {/* Chapter list — grouped under chapter headers when the book
+        {/* Chapter list — collapsible chapter accordions when the book
             defines chapters; otherwise the flat per-page list. */}
         <div
+          dir="rtl"
           className="flex-1 space-y-1.5 overflow-y-auto scroll-warm px-3 py-3 pb-safe"
           style={{ maxHeight: 'calc(100dvh - 8rem)' }}
         >
           {(() => {
             if (!chapters.length) return book.pages.map((_, i) => renderPageRow(i));
-            // Group page indexes into chapter segments: [start, nextStart)
-            return chapters.map((ch, ci) => {
-              const end = ci + 1 < chapters.length ? chapters[ci + 1].pageIndex : book.pages.length;
-              const chapterActive = currentPage >= ch.pageIndex && currentPage < end;
-              return (
-                <div key={ch.id} className="space-y-1.5">
-                  {/* Chapter header — EN + FA titles, jump to chapter start */}
-                  <button
-                    onClick={() => onJumpToPage(ch.pageIndex)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-start transition-colors',
-                      chapterActive
-                        ? 'shadow-sm'
-                        : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5',
-                    )}
-                    style={
-                      chapterActive
-                        ? { borderColor: s.accent, background: s.accent + '14' }
-                        : { background: s.accent + '0d' }
-                    }
-                    aria-current={chapterActive ? 'true' : undefined}
-                    aria-label={`فصل ${toPersianDigits(ci + 1)}: ${ch.title}`}
-                  >
-                    <span
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                      style={{
-                        background: chapterActive ? s.accent : s.accent + '1a',
-                        color: chapterActive ? '#fff' : s.accent,
-                      }}
-                    >
-                      {toPersianDigits(ci + 1)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className="block truncate text-sm font-bold"
-                        dir="ltr"
-                        lang="en"
-                        style={{ color: chapterActive ? s.accent : s.text }}
-                      >
-                        {ch.title}
-                      </span>
-                      {ch.titleFa && (
-                        <span
-                          className="block truncate text-[11px] font-medium"
-                          dir="rtl"
-                          lang="fa"
-                          style={{ color: s.muted }}
-                        >
-                          {ch.titleFa}
-                        </span>
-                      )}
-                    </span>
-                    <span
-                      className="shrink-0 text-[10px] font-bold opacity-60 tabular-nums"
-                      dir="rtl"
-                    >
-                      ص{toPersianDigits(ch.startPage)}
-                    </span>
-                  </button>
 
-                  {/* Pages inside this chapter */}
-                  {book.pages
-                    .slice(ch.pageIndex, end)
-                    .map((_, k) => renderPageRow(ch.pageIndex + k))}
-                </div>
-              );
-            });
+            const leadingPages =
+              chapters[0].pageIndex > 0
+                ? book.pages.slice(0, chapters[0].pageIndex).map((_, i) => renderPageRow(i))
+                : null;
+
+            // Group page indexes into chapter segments: [start, nextStart)
+            return (
+              <>
+                {leadingPages}
+                {chapters.map((ch, ci) => {
+                  const chapterKey = ch.id || `${ch.slug}-${ci}`;
+                  const end =
+                    ci + 1 < chapters.length ? chapters[ci + 1].pageIndex : book.pages.length;
+                  const pageCount = Math.max(0, end - ch.pageIndex);
+                  const chapterActive = currentPage >= ch.pageIndex && currentPage < end;
+                  const isExpanded = expandedChapters.has(chapterKey);
+                  const firstPageNum = book.pages[ch.pageIndex]?.pageNumber ?? ch.startPage;
+                  const lastPageNum =
+                    pageCount > 0
+                      ? (book.pages[end - 1]?.pageNumber ?? firstPageNum)
+                      : firstPageNum;
+                  const pageRangeLabel =
+                    pageCount > 1 && lastPageNum !== firstPageNum
+                      ? `ص ${toPersianDigits(firstPageNum)}–${toPersianDigits(lastPageNum)}`
+                      : `ص ${toPersianDigits(firstPageNum)}`;
+
+                  let chapterHasBookmark = false;
+                  for (let idx = ch.pageIndex; idx < end; idx++) {
+                    if (bookmarkedPages.has(idx)) {
+                      chapterHasBookmark = true;
+                      break;
+                    }
+                  }
+
+                  const headerId = `chapter-header-${chapterKey}`;
+                  const panelId = `chapter-pages-${chapterKey}`;
+
+                  return (
+                    <div key={chapterKey} className="space-y-1.5">
+                      {/* Chapter accordion header — EN + FA titles, page range/count, expand/collapse */}
+                      <button
+                        type="button"
+                        id={headerId}
+                        onClick={() => toggleChapter(chapterKey)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-start transition-colors',
+                          chapterActive || isExpanded
+                            ? 'shadow-sm'
+                            : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5',
+                        )}
+                        style={
+                          chapterActive
+                            ? { borderColor: s.accent, background: s.accent + '14' }
+                            : isExpanded
+                              ? { borderColor: s.border, background: s.accent + '12' }
+                              : { background: s.accent + '0d' }
+                        }
+                        aria-expanded={isExpanded}
+                        aria-controls={isExpanded && pageCount > 0 ? panelId : undefined}
+                        aria-current={chapterActive ? 'true' : undefined}
+                        aria-label={`فصل ${toPersianDigits(ci + 1)}: ${ch.title}${ch.titleFa ? ` — ${ch.titleFa}` : ''}`}
+                      >
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
+                          style={{
+                            background: chapterActive ? s.accent : s.accent + '1a',
+                            color: chapterActive ? '#fff' : s.accent,
+                          }}
+                        >
+                          {toPersianDigits(ci + 1)}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className="block truncate text-sm font-bold"
+                            dir="ltr"
+                            lang="en"
+                            style={{ color: chapterActive ? s.accent : s.text }}
+                          >
+                            {ch.title}
+                          </span>
+                          {ch.titleFa && (
+                            <span
+                              className="block truncate text-[11px] font-medium"
+                              dir="rtl"
+                              lang="fa"
+                              style={{ color: s.muted }}
+                            >
+                              {ch.titleFa}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          {chapterHasBookmark && (
+                            <BookmarkCheck
+                              className="h-3.5 w-3.5 shrink-0"
+                              fill="currentColor"
+                              style={{ color: s.accent }}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span
+                            className="flex flex-col items-end text-[10px] leading-tight tabular-nums"
+                            style={{ color: s.muted }}
+                            dir="rtl"
+                          >
+                            <span className="font-bold opacity-80">{pageRangeLabel}</span>
+                            <span className="opacity-70">{toPersianDigits(pageCount)} صفحه</span>
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              'h-4 w-4 shrink-0 transition-transform duration-200',
+                              isExpanded && 'rotate-180',
+                            )}
+                            style={{ color: chapterActive ? s.accent : s.muted }}
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </button>
+
+                      {/* Collapsible dropdown of pages inside this chapter */}
+                      {isExpanded && pageCount > 0 && (
+                        <div
+                          id={panelId}
+                          role="region"
+                          aria-labelledby={headerId}
+                          className="ms-3 space-y-1 border-s-2 ps-2.5 pt-0.5"
+                          style={{ borderColor: chapterActive ? s.accent + '55' : s.border }}
+                        >
+                          {book.pages
+                            .slice(ch.pageIndex, end)
+                            .map((_, k) => renderPageRow(ch.pageIndex + k))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
+            );
           })()}
         </div>
 
@@ -255,8 +350,7 @@ export function ChaptersPanel({
           className="border-t px-5 py-3 text-center text-xs opacity-60"
           style={{ borderColor: s.border }}
         >
-          {toPersianDigits(book.pages.length)} صفحه —{' '}
-          {toPersianDigits(readingPercent)}٪ مطالعه شده
+          {toPersianDigits(book.pages.length)} صفحه — {toPersianDigits(readingPercent)}٪ مطالعه شده
         </div>
       </SheetContent>
     </Sheet>

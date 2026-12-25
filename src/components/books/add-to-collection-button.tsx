@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * AddToCollectionButton — dropdown that lets the user add/remove the current
@@ -19,7 +19,7 @@
  * Color discipline: gold/amber/emerald/rose/stone/teal — zero indigo/blue.
  */
 
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -27,7 +27,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,8 +35,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import {
   COLLECTION_COLORS,
   COLLECTION_COLOR_LIST,
@@ -46,21 +46,21 @@ import {
   useCollections,
   type CollectionColor,
   type CollectionIconName,
-} from '@/lib/collections-client'
-import { cn } from '@/lib/utils'
-import { Check, Library, Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+} from '@/lib/collections-client';
+import { cn } from '@/lib/utils';
+import { Check, Library, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 interface AddToCollectionButtonProps {
-  bookSlug: string
+  bookSlug: string;
   /** Optional — shown in toast feedback ("X به پلی‌لیست Y اضافه شد"). */
-  bookTitle?: string
+  bookTitle?: string;
   /** Visual variant — `icon` (default, for cards) or `compact` (text + icon, for detail page). */
-  variant?: 'icon' | 'compact'
-  className?: string
+  variant?: 'icon' | 'compact';
+  className?: string;
   /** Disable stop-propagation (when used outside a Link wrapper). */
-  bare?: boolean
+  bare?: boolean;
 }
 
 export function AddToCollectionButton({
@@ -70,37 +70,34 @@ export function AddToCollectionButton({
   className,
   bare = false,
 }: AddToCollectionButtonProps) {
-  const { collections, loaded, addBook, removeBook, isBookIn, create } =
-    useCollections()
-  const [createOpen, setCreateOpen] = useState(false)
-  const [open, setOpen] = useState(false)
+  const { collections, loaded, addBook, removeBook, isBookIn, create } = useCollections();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       if (!bare) {
-        e.stopPropagation()
+        e.stopPropagation();
       }
     },
     [bare],
-  )
+  );
 
   const handleToggle = useCallback(
     (collectionId: string, name: string) => {
-      const inCollection = isBookIn(collectionId, bookSlug)
+      const inCollection = isBookIn(collectionId, bookSlug);
       if (inCollection) {
-        removeBook(collectionId, bookSlug)
-        toast.success(`از پلی‌لیست «${name}» حذف شد.`)
+        removeBook(collectionId, bookSlug);
+        toast.success(`از پلی‌لیست «${name}» حذف شد.`);
       } else {
-        addBook(collectionId, bookSlug)
-        toast.success(`به پلی‌لیست «${name}» اضافه شد.`)
+        addBook(collectionId, bookSlug);
+        toast.success(`به پلی‌لیست «${name}» اضافه شد.`);
       }
     },
     [addBook, removeBook, isBookIn, bookSlug],
-  )
+  );
 
-  const memberCount = collections.filter((c) =>
-    c.bookSlugs.includes(bookSlug),
-  ).length
+  const memberCount = collections.filter((c) => c.bookSlugs.includes(bookSlug)).length;
 
   return (
     <>
@@ -114,7 +111,7 @@ export function AddToCollectionButton({
               aria-haspopup="menu"
               aria-expanded={open}
               className={cn(
-                'relative flex items-center justify-center rounded-full border border-white/20 bg-white/95 text-gold-700 shadow-lg backdrop-blur-md transition-colors hover:bg-white dark:bg-gray-900/95 dark:text-gold-400',
+                'relative flex items-center justify-center rounded-full border border-white/20 bg-white/95 text-gold-700 shadow-lg backdrop-blur-md transition-colors hover:bg-white dark:border-gold-400/25 dark:bg-[#231c15]/95 dark:text-gold-300 dark:hover:bg-[#2e251c]',
                 'h-11 w-11',
                 className,
               )}
@@ -149,11 +146,7 @@ export function AddToCollectionButton({
             </Button>
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          sideOffset={6}
-          className="w-64 max-w-[85vw] p-1.5"
-        >
+        <DropdownMenuContent align="start" sideOffset={6} className="w-64 max-w-[85vw] p-1.5">
           <DropdownMenuLabel className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground">
             <span>افزودن به پلی‌لیست</span>
             {bookTitle && (
@@ -174,14 +167,14 @@ export function AddToCollectionButton({
           ) : (
             <div role="group" aria-label="پلی‌لیست‌ها" className="max-h-60 overflow-y-auto">
               {collections.map((c) => {
-                const tokens = COLLECTION_COLORS[c.color]
-                const inCollection = c.bookSlugs.includes(bookSlug)
+                const tokens = COLLECTION_COLORS[c.color];
+                const inCollection = c.bookSlugs.includes(bookSlug);
                 return (
                   <DropdownMenuItem
                     key={c.id}
                     onSelect={(e) => {
-                      e.preventDefault()
-                      handleToggle(c.id, c.name)
+                      e.preventDefault();
+                      handleToggle(c.id, c.name);
                     }}
                     className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-accent"
                     aria-pressed={inCollection}
@@ -213,18 +206,18 @@ export function AddToCollectionButton({
                       </div>
                     </div>
                   </DropdownMenuItem>
-                )
+                );
               })}
             </div>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={(e) => {
-              e.preventDefault()
-              setOpen(false)
+              e.preventDefault();
+              setOpen(false);
               setTimeout(() => {
-                setCreateOpen(true)
-              }, 80)
+                setCreateOpen(true);
+              }, 80);
             }}
             className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 font-medium text-primary hover:bg-primary/10 focus:text-primary"
           >
@@ -240,19 +233,19 @@ export function AddToCollectionButton({
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={(name, _description, color, icon) => {
-          const c = create(name, _description, color, icon)
+          const c = create(name, _description, color, icon);
           if (c) {
             // Auto-add the current book to the freshly-created collection.
-            addBook(c.id, bookSlug)
-            toast.success(`پلی‌لیست «${c.name}» ایجاد شد و کتاب به آن اضافه شد.`)
-            setCreateOpen(false)
+            addBook(c.id, bookSlug);
+            toast.success(`پلی‌لیست «${c.name}» ایجاد شد و کتاب به آن اضافه شد.`);
+            setCreateOpen(false);
           } else {
-            toast.error('ایجاد پلی‌لیست ناموفق بود.')
+            toast.error('ایجاد پلی‌لیست ناموفق بود.');
           }
         }}
       />
     </>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -265,63 +258,66 @@ function CreateInlineDialog({
   onOpenChange,
   onCreate,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onCreate: (
     name: string,
     description: string,
     color: CollectionColor,
     icon: CollectionIconName,
-  ) => void
+  ) => void;
 }) {
-  const [name, setName] = useState('')
-  const [color, setColor] = useState<CollectionColor>('gold')
-  const [icon, setIcon] = useState<CollectionIconName>('Bookmark')
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [name, setName] = useState('');
+  const [color, setColor] = useState<CollectionColor>('gold');
+  const [icon, setIcon] = useState<CollectionIconName>('Bookmark');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    let t: number | undefined
+    let t: number | undefined;
     if (!open) {
       t = window.setTimeout(() => {
-        setName('')
-        setColor('gold')
-        setIcon('Bookmark')
-        setError(null)
-        setSubmitting(false)
-      }, 200)
+        setName('');
+        setColor('gold');
+        setIcon('Bookmark');
+        setError(null);
+        setSubmitting(false);
+      }, 200);
     }
     return () => {
-      if (t !== undefined) window.clearTimeout(t)
-    }
-  }, [open])
+      if (t !== undefined) window.clearTimeout(t);
+    };
+  }, [open]);
 
-  const tokens = COLLECTION_COLORS[color]
+  const tokens = COLLECTION_COLORS[color];
 
   const submit = () => {
-    setError(null)
-    const trimmed = name.trim()
+    setError(null);
+    const trimmed = name.trim();
     if (!trimmed) {
-      setError('نام پلی‌لیست نمی‌تواند خالی باشد.')
-      return
+      setError('نام پلی‌لیست نمی‌تواند خالی باشد.');
+      return;
     }
     if (trimmed.length > 60) {
-      setError('نام پلی‌لیست نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.')
-      return
+      setError('نام پلی‌لیست نمی‌تواند بیشتر از ۶۰ کاراکتر باشد.');
+      return;
     }
-    setSubmitting(true)
+    setSubmitting(true);
     try {
-      onCreate(trimmed, '', color, icon)
+      onCreate(trimmed, '', color, icon);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'ایجاد پلی‌لیست ناموفق بود.')
+      setError(err instanceof Error ? err.message : 'ایجاد پلی‌لیست ناموفق بود.');
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="max-w-md gap-0 p-0 overflow-hidden rounded-3xl border shadow-2xl">
+      <DialogContent
+        showCloseButton={false}
+        className="max-w-md gap-0 p-0 overflow-hidden rounded-3xl border shadow-2xl"
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>پلی‌لیست جدید</DialogTitle>
           <DialogDescription>ایجاد یک پلی‌لیست جدید برای کتاب‌ها</DialogDescription>
@@ -374,7 +370,7 @@ function CreateInlineDialog({
               autoFocus
               className="rounded-xl"
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !submitting) submit()
+                if (e.key === 'Enter' && !submitting) submit();
               }}
             />
           </div>
@@ -383,8 +379,8 @@ function CreateInlineDialog({
             <label className="text-xs font-bold text-foreground/90">رنگ اختصاصی</label>
             <div className="flex flex-wrap gap-2.5">
               {COLLECTION_COLOR_LIST.map((c) => {
-                const t = COLLECTION_COLORS[c]
-                const selected = c === color
+                const t = COLLECTION_COLORS[c];
+                const selected = c === color;
                 return (
                   <button
                     key={c}
@@ -405,7 +401,7 @@ function CreateInlineDialog({
                       <Check className="absolute inset-0 m-auto h-4 w-4 text-white drop-shadow-md stroke-[3]" />
                     )}
                   </button>
-                )
+                );
               })}
             </div>
           </div>
@@ -414,7 +410,7 @@ function CreateInlineDialog({
             <label className="text-xs font-bold text-foreground/90">نماد پلی‌لیست</label>
             <div className="grid grid-cols-8 gap-2">
               {COLLECTION_ICON_LIST.map((name) => {
-                const selected = name === icon
+                const selected = name === icon;
                 return (
                   <button
                     key={name}
@@ -426,13 +422,16 @@ function CreateInlineDialog({
                     className={cn(
                       'flex aspect-square items-center justify-center rounded-xl border transition-all active:scale-90',
                       selected
-                        ? cn('border-transparent bg-gradient-to-br text-white shadow-sm ring-2 ring-primary/40', tokens.gradient)
+                        ? cn(
+                            'border-transparent bg-gradient-to-br text-white shadow-sm ring-2 ring-primary/40',
+                            tokens.gradient,
+                          )
                         : 'border-border/60 bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-muted/70',
                     )}
                   >
                     <CollectionIconComp name={name} className="h-4 w-4" />
                   </button>
-                )
+                );
               })}
             </div>
           </div>
@@ -445,7 +444,12 @@ function CreateInlineDialog({
         </div>
 
         <DialogFooter className="border-t border-border/60 bg-muted/20 px-5 py-3.5 gap-2 sm:gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting} className="rounded-xl">
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={submitting}
+            className="rounded-xl"
+          >
             انصراف
           </Button>
           <Button
@@ -469,5 +473,5 @@ function CreateInlineDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

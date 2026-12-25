@@ -153,19 +153,75 @@ function extractJSON(text: string): unknown | null {
 }
 
 /**
- * General chat completion. Returns the assistant text.
- * Falls back to '' if the AI service is unavailable or errors out.
+ * Provider-agnostic chat completion.
+ *
+ * Priority:
+ *   1. OpenAI-compatible HTTP endpoint when `AI_API_KEY` (or `OPENAI_API_KEY`)
+ *      and `AI_BASE_URL` (or `OPENAI_BASE_URL`) are configured — works directly
+ *      with Liara AI, AvalAI, DeepSeek, Qwen, OpenAI, vLLM, Ollama, etc.
+ *   2. Fallback to `z-ai-web-dev-sdk` when no OpenAI-compatible key is set.
+ *
+ * Falls back to '' if all configured providers fail.
  */
+async function callOpenAiCompatible(
+  messages: ChatMessage[],
+  opts: { temperature?: number } = {},
+): Promise<string | null> {
+  const provider = (process.env.AI_PROVIDER || 'auto').toLowerCase().trim();
+  if (provider === 'z-ai') return null;
+
+  const apiKey = (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || '').trim();
+  const baseUrl = (
+    process.env.AI_BASE_URL ||
+    process.env.OPENAI_BASE_URL ||
+    'https://api.openai.com/v1'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const model = (process.env.AI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
+
+  if (!apiKey) return null;
+
+  const timeoutMs = Number(process.env.AI_TIMEOUT_MS || 25_000);
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: opts.temperature ?? 0.6,
+      stream: false,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`OpenAI-compatible AI request failed with status ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string }; delta?: { content?: string } }>;
+  };
+  const text = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.delta?.content ?? '';
+  return typeof text === 'string' ? text.trim() : '';
+}
+
 export async function aiChat(
   messages: ChatMessage[],
   opts: { temperature?: number } = {},
 ): Promise<string> {
   try {
+    const openAiText = await callOpenAiCompatible(messages, opts);
+    if (openAiText !== null) return openAiText;
+  } catch (err) {
+    console.error('[ai] OpenAI-compatible provider failed, falling back:', err);
+  }
+
+  try {
     const client = await getClient();
-    // The z-ai SDK's CreateChatCompletionBody accepts arbitrary additional
-    // keys (its index signature is `[key: string]: any`), so `temperature`
-    // is accepted at runtime. We cast through the inferred param type so the
-    // `messages` field still gets type-checked.
     const res = await client.chat.completions.create({
       messages,
       temperature: opts.temperature ?? 0.6,

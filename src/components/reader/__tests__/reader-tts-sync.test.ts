@@ -96,6 +96,10 @@ describe('getActiveWordInParagraph', () => {
     const selection = 'willows fresh and green with every spring';
     // "willows" is spoken word 30 in the paragraph (0..29 are before the dash)
     expect(getActiveWordInParagraph(sentence, selection, 0)).toBe(30);
+
+    // Test em-dashes attached to words
+    const emDashSentence = 'The trees—willows fresh and green.';
+    expect(countSpokenWords(emDashSentence)).toBe(6);
   });
 });
 

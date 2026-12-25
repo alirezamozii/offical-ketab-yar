@@ -1,8 +1,8 @@
-'use client'
+'use client';
 
-import * as React from 'react'
-import { toPng, toBlob } from 'html-to-image'
-import { toast } from 'sonner'
+import * as React from 'react';
+import { toPng, toBlob } from 'html-to-image';
+import { toast } from 'sonner';
 import {
   Check,
   Copy,
@@ -16,7 +16,7 @@ import {
   Share2,
   Sparkles,
   X,
-} from 'lucide-react'
+} from 'lucide-react';
 
 import {
   Dialog,
@@ -24,11 +24,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { BookListItem } from '@/lib/data'
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { BookListItem } from '@/lib/data';
 import {
   type PaperStyle,
   type AspectRatio,
@@ -36,25 +36,26 @@ import {
   PAPER_STYLES,
   ASPECT_RATIOS,
   HIGHLIGHT_MARKERS,
-} from '@/lib/quotes'
-import { toPersianDigits } from '@/lib/typography'
-import { cn } from '@/lib/utils'
-import { PaperQuoteCard } from './paper-quote-card'
+} from '@/lib/quotes';
+import { resolveBookTitle } from '@/lib/reader/bilingual-pair';
+import { toPersianDigits } from '@/lib/typography';
+import { cn } from '@/lib/utils';
+import { PaperQuoteCard } from './paper-quote-card';
 
 export interface QuoteStudioModalProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   quote: {
-    id: string
-    text: string
-    textFa?: string
-    pageNumber?: number
-    bookSlug?: string
-    bookTitle?: string
-    bookAuthor?: string
-    highlightColor?: string
-  } | null
-  book?: BookListItem
+    id: string;
+    text: string;
+    textFa?: string;
+    pageNumber?: number;
+    bookSlug?: string;
+    bookTitle?: string;
+    bookAuthor?: string;
+    highlightColor?: string;
+  } | null;
+  book?: BookListItem;
 }
 
 const AVAILABLE_PAPERS: PaperStyle[] = [
@@ -64,236 +65,239 @@ const AVAILABLE_PAPERS: PaperStyle[] = [
   'sepia',
   'obsidian',
   'minimal',
-]
+];
 
-export function QuoteStudioModal({
-  open,
-  onOpenChange,
-  quote,
-  book,
-}: QuoteStudioModalProps) {
+export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudioModalProps) {
   // Determine initial highlight marker from quote metadata if available
   const initialMarker: HighlightMarker = React.useMemo(() => {
-    if (!quote?.highlightColor) return 'amber'
-    const color = quote.highlightColor.toLowerCase()
-    if (color.includes('emerald') || color.includes('green')) return 'emerald'
-    if (color.includes('rose') || color.includes('pink') || color.includes('red')) return 'rose'
-    if (color.includes('sky') || color.includes('blue')) return 'sky'
-    if (color.includes('purple') || color.includes('violet')) return 'purple'
-    return 'amber'
-  }, [quote?.highlightColor])
+    if (!quote?.highlightColor) return 'amber';
+    const color = quote.highlightColor.toLowerCase();
+    if (color.includes('emerald') || color.includes('green')) return 'emerald';
+    if (color.includes('rose') || color.includes('pink') || color.includes('red')) return 'rose';
+    if (color.includes('sky') || color.includes('blue')) return 'sky';
+    if (color.includes('purple') || color.includes('violet')) return 'purple';
+    return 'amber';
+  }, [quote?.highlightColor]);
 
-  const [paperStyle, setPaperStyle] = React.useState<PaperStyle>('kraft')
-  const [aspectRatio, setAspectRatio] = React.useState<AspectRatio>('story')
-  const [highlightMarker, setHighlightMarker] = React.useState<HighlightMarker>(initialMarker)
-  const [languageMode, setLanguageMode] = React.useState<'bilingual' | 'en' | 'fa'>('bilingual')
-  const [fontSizeScale, setFontSizeScale] = React.useState<number>(1)
-  const showWatermark = true
-  const [isExporting, setIsExporting] = React.useState<boolean>(false)
-  const [copied, setCopied] = React.useState<boolean>(false)
-  const [mobileTab, setMobileTab] = React.useState<'ratio' | 'paper' | 'color' | 'text'>('ratio')
+  const [paperStyle, setPaperStyle] = React.useState<PaperStyle>('kraft');
+  const [aspectRatio, setAspectRatio] = React.useState<AspectRatio>('story');
+  const [highlightMarker, setHighlightMarker] = React.useState<HighlightMarker>(initialMarker);
+  const [languageMode, setLanguageMode] = React.useState<'bilingual' | 'en' | 'fa'>('bilingual');
+  const [fontSizeScale, setFontSizeScale] = React.useState<number>(1);
+  const showWatermark = true;
+  const [isExporting, setIsExporting] = React.useState<boolean>(false);
+  const [copied, setCopied] = React.useState<boolean>(false);
+  const [mobileTab, setMobileTab] = React.useState<'ratio' | 'paper' | 'color' | 'text'>('ratio');
 
-  const cardRef = React.useRef<HTMLDivElement>(null)
-  const stageRef = React.useRef<HTMLDivElement>(null)
-  const copiedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cardRef = React.useRef<HTMLDivElement>(null);
+  const stageRef = React.useRef<HTMLDivElement>(null);
+  const copiedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stageDimensions, setStageDimensions] = React.useState<{ width: number; height: number }>({
     width: 600,
     height: 600,
-  })
+  });
 
   React.useEffect(() => {
     return () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
-    }
-  }, [])
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   // Measure preview stage to dynamically fit card without squeezing internal layout
   React.useEffect(() => {
-    if (!stageRef.current) return
-    let rafId = 0
+    if (!stageRef.current) return;
+    let rafId = 0;
     const updateDimensions = () => {
       if (stageRef.current) {
-        const { clientWidth, clientHeight } = stageRef.current
+        const { clientWidth, clientHeight } = stageRef.current;
         if (clientWidth > 0 && clientHeight > 0) {
-          if (rafId) cancelAnimationFrame(rafId)
+          if (rafId) cancelAnimationFrame(rafId);
           rafId = requestAnimationFrame(() => {
             setStageDimensions((prev) => {
-              if (prev.width === clientWidth && prev.height === clientHeight) return prev
-              return { width: clientWidth, height: clientHeight }
-            })
-          })
+              if (prev.width === clientWidth && prev.height === clientHeight) return prev;
+              return { width: clientWidth, height: clientHeight };
+            });
+          });
         }
       }
-    }
-    updateDimensions()
-    const observer = new ResizeObserver(updateDimensions)
-    observer.observe(stageRef.current)
+    };
+    updateDimensions();
+    const observer = new ResizeObserver(updateDimensions);
+    observer.observe(stageRef.current);
     return () => {
-      if (rafId) cancelAnimationFrame(rafId)
-      observer.disconnect()
-    }
-  }, [open])
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [open]);
 
-  const targetWidth = aspectRatio === 'banner' ? 580 : aspectRatio === 'story' ? 380 : 440
-  const targetHeight = aspectRatio === 'banner' ? 326 : aspectRatio === 'story' ? 675 : 440
+  const targetWidth = aspectRatio === 'banner' ? 580 : aspectRatio === 'story' ? 380 : 440;
+  const targetHeight = aspectRatio === 'banner' ? 326 : aspectRatio === 'story' ? 675 : 440;
 
-  const paddingOffset = 24
-  const availableW = Math.max(100, stageDimensions.width - paddingOffset)
-  const availableH = Math.max(100, stageDimensions.height - paddingOffset)
+  const paddingOffset = 24;
+  const availableW = Math.max(100, stageDimensions.width - paddingOffset);
+  const availableH = Math.max(100, stageDimensions.height - paddingOffset);
 
-  const previewScale = Math.min(1, availableW / targetWidth, availableH / targetHeight)
+  const previewScale = Math.min(1, availableW / targetWidth, availableH / targetHeight);
 
   // Sync initial marker when quote changes
   React.useEffect(() => {
     if (quote?.highlightColor) {
-      setHighlightMarker(initialMarker)
+      setHighlightMarker(initialMarker);
     }
-  }, [quote, initialMarker])
+  }, [quote, initialMarker]);
 
-  if (!quote) return null
+  if (!quote) return null;
 
   // ---------------------------------------------------------------------------
   // Export Handlers
   // ---------------------------------------------------------------------------
 
   const getExportFilename = () => {
-    const slug = quote.bookSlug || 'quote'
-    const date = new Date().toISOString().slice(0, 10)
-    return `bookzi-${slug}-${date}.png`
-  }
+    const slug = quote.bookSlug || 'quote';
+    const date = new Date().toISOString().slice(0, 10);
+    return `bookzi-${slug}-${date}.png`;
+  };
 
   const handleDownload = async () => {
-    if (!cardRef.current || isExporting) return
-    setIsExporting(true)
-    const toastId = toast.loading('در حال پردازش و ساخت عکس با کیفیت بالا...')
+    if (!cardRef.current || isExporting) return;
+    setIsExporting(true);
+    const toastId = toast.loading('در حال پردازش و ساخت عکس با کیفیت بالا...');
 
     try {
       if (typeof document !== 'undefined' && document.fonts) {
-        await document.fonts.ready
+        await document.fonts.ready;
       }
-      await new Promise((r) => setTimeout(r, 150))
+      await new Promise((r) => setTimeout(r, 150));
 
       const dataUrl = await toPng(cardRef.current, {
         cacheBust: true,
         pixelRatio: 2.5,
         quality: 0.98,
-      })
+      });
 
-      const link = document.createElement('a')
-      link.download = getExportFilename()
-      link.href = dataUrl
-      link.click()
+      const link = document.createElement('a');
+      link.download = getExportFilename();
+      link.href = dataUrl;
+      link.click();
 
-      toast.success('تصویر کوت با کیفیت بالا دانلود شد', { id: toastId })
+      toast.success('تصویر کوت با کیفیت بالا دانلود شد', { id: toastId });
     } catch (err) {
-      console.error('Export error:', err)
-      toast.error('خطا در ذخیره تصویر. لطفاً مجدداً تلاش فرمایید.', { id: toastId })
+      console.error('Export error:', err);
+      toast.error('خطا در ذخیره تصویر. لطفاً مجدداً تلاش فرمایید.', { id: toastId });
     } finally {
-      setIsExporting(false)
+      setIsExporting(false);
     }
-  }
+  };
 
   const handleCopyImage = async () => {
-    if (!cardRef.current || isExporting) return
-    setIsExporting(true)
-    const toastId = toast.loading('در حال آماده‌سازی تصویر برای کپی...')
+    if (!cardRef.current || isExporting) return;
+    setIsExporting(true);
+    const toastId = toast.loading('در حال آماده‌سازی تصویر برای کپی...');
 
     try {
       if (typeof document !== 'undefined' && document.fonts) {
-        await document.fonts.ready
+        await document.fonts.ready;
       }
-      await new Promise((r) => setTimeout(r, 150))
+      await new Promise((r) => setTimeout(r, 150));
       const blob = await toBlob(cardRef.current, {
         cacheBust: true,
         pixelRatio: 2.5,
-      })
+      });
 
       if (blob && typeof ClipboardItem !== 'undefined') {
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': blob }),
-        ])
-        setCopied(true)
-        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
-        copiedTimerRef.current = setTimeout(() => setCopied(false), 2000)
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopied(true);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
         toast.success('تصویر در کلیپ‌بورد کپی شد (آماده پیست در تلگرام و چت)', {
           id: toastId,
-        })
+        });
       } else {
-        throw new Error('ClipboardItem not supported')
+        throw new Error('ClipboardItem not supported');
       }
     } catch {
-      toast.error('امکان کپی خودکار تصویر در این مرورگر وجود ندارد، از دکمه دانلود استفاده فرمایید.', {
-        id: toastId,
-      })
+      toast.error(
+        'امکان کپی خودکار تصویر در این مرورگر وجود ندارد، از دکمه دانلود استفاده فرمایید.',
+        {
+          id: toastId,
+        },
+      );
     } finally {
-      setIsExporting(false)
+      setIsExporting(false);
     }
-  }
+  };
+
+  const buildShareText = () => {
+    const resolvedTitle = resolveBookTitle(quote.bookTitle, quote.bookSlug, book);
+    const resolvedAuthor = quote.bookAuthor || book?.author || '';
+    return `${quote.text ? `“${quote.text}”\n\n` : ''}${quote.textFa ? `${quote.textFa}\n\n` : ''}📚 ${resolvedTitle}${resolvedAuthor ? ` — ${resolvedAuthor}` : ''}\n\n📖 مطالعه در بوکزی (Bookzi)`;
+  };
 
   const handleShare = async () => {
-    if (!cardRef.current || isExporting) return
+    if (!cardRef.current || isExporting) return;
 
-    const shareText = `“${quote.text}”\n\n${quote.textFa ? `${quote.textFa}\n\n` : ''}📚 ${quote.bookTitle || ''} ${quote.bookAuthor ? `— ${quote.bookAuthor}` : ''}\n\n📖 مطالعه در بوکزی (Bookzi)`
+    const resolvedTitle = resolveBookTitle(quote.bookTitle, quote.bookSlug, book);
+    const shareText = buildShareText();
 
     if (typeof navigator !== 'undefined' && navigator.canShare) {
-      setIsExporting(true)
-      const toastId = toast.loading('در حال ایجاد تصویر جهت اشتراک‌گذاری...')
+      setIsExporting(true);
+      const toastId = toast.loading('در حال ایجاد تصویر جهت اشتراک‌گذاری...');
       try {
         if (typeof document !== 'undefined' && document.fonts) {
-          await document.fonts.ready
+          await document.fonts.ready;
         }
         const blob = await toBlob(cardRef.current, {
           cacheBust: true,
           pixelRatio: 2,
-        })
+        });
         if (blob) {
-          const file = new File([blob], getExportFilename(), { type: 'image/png' })
+          const file = new File([blob], getExportFilename(), { type: 'image/png' });
           if (navigator.canShare({ files: [file] })) {
             await navigator.share({
-              title: `کوت از کتاب ${quote.bookTitle || ''}`,
+              title: `کوت از کتاب ${resolvedTitle}`,
               text: shareText,
               files: [file],
-            })
-            return
+            });
+            return;
           }
         }
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return
+        if ((err as Error)?.name === 'AbortError') return;
       } finally {
-        toast.dismiss(toastId)
-        setIsExporting(false)
+        toast.dismiss(toastId);
+        setIsExporting(false);
       }
     }
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: `کوت از کتاب ${quote.bookTitle || ''}`,
+          title: `کوت از کتاب ${resolvedTitle}`,
           text: shareText,
-        })
-        return
+        });
+        return;
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return
+        if ((err as Error)?.name === 'AbortError') return;
       }
     }
 
     try {
-      await navigator.clipboard.writeText(shareText)
-      toast.success('متن کوت با موفقیت کپی شد')
+      await navigator.clipboard.writeText(shareText);
+      toast.success('متن کوت با موفقیت کپی شد');
     } catch {
-      toast.error('خطا در کپی متن')
+      toast.error('خطا در کپی متن');
     }
-  }
+  };
 
   const handleCopyText = async () => {
-    const shareText = `“${quote.text}”\n\n${quote.textFa ? `${quote.textFa}\n\n` : ''}📚 ${quote.bookTitle || ''} ${quote.bookAuthor ? `— ${quote.bookAuthor}` : ''}\n\n📖 بوکزی (Bookzi)`
+    const shareText = buildShareText();
     try {
-      await navigator.clipboard.writeText(shareText)
-      toast.success('متن کوت کپی شد')
+      await navigator.clipboard.writeText(shareText);
+      toast.success('متن کوت کپی شد');
     } catch {
-      toast.error('خطا در کپی متن')
+      toast.error('خطا در کپی متن');
     }
-  }
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -360,7 +364,8 @@ export function QuoteStudioModal({
               aria-hidden="true"
               className="absolute inset-0 pointer-events-none opacity-25"
               style={{
-                backgroundImage: 'radial-gradient(circle at 2px 2px, rgba(255,255,255,0.2) 1.2px, transparent 0)',
+                backgroundImage:
+                  'radial-gradient(circle at 2px 2px, rgba(255,255,255,0.2) 1.2px, transparent 0)',
                 backgroundSize: '24px 24px',
               }}
             />
@@ -454,10 +459,12 @@ export function QuoteStudioModal({
             <div className="lg:hidden flex-1 p-4 overflow-y-auto">
               {mobileTab === 'ratio' && (
                 <div className="space-y-2 animate-in fade-in-50 duration-200">
-                  <label className="text-xs font-bold text-muted-foreground">انتخاب قالب و ابعاد تصویر</label>
+                  <label className="text-xs font-bold text-muted-foreground">
+                    انتخاب قالب و ابعاد تصویر
+                  </label>
                   <div className="grid grid-cols-2 gap-2">
                     {ASPECT_RATIOS.map((ar) => {
-                      const selected = ar.id === aspectRatio
+                      const selected = ar.id === aspectRatio;
                       return (
                         <button
                           key={ar.id}
@@ -471,8 +478,12 @@ export function QuoteStudioModal({
                           )}
                         >
                           <div className="min-w-0">
-                            <span className="text-xs font-bold block leading-tight">{ar.label}</span>
-                            <span className="text-[10px] opacity-70 truncate block mt-0.5">{ar.iconDesc}</span>
+                            <span className="text-xs font-bold block leading-tight">
+                              {ar.label}
+                            </span>
+                            <span className="text-[10px] opacity-70 truncate block mt-0.5">
+                              {ar.iconDesc}
+                            </span>
                           </div>
                           <Badge
                             variant="outline"
@@ -486,7 +497,7 @@ export function QuoteStudioModal({
                             {ar.ratioText}
                           </Badge>
                         </button>
-                      )
+                      );
                     })}
                   </div>
                 </div>
@@ -494,11 +505,13 @@ export function QuoteStudioModal({
 
               {mobileTab === 'paper' && (
                 <div className="space-y-2 animate-in fade-in-50 duration-200">
-                  <label className="text-xs font-bold text-muted-foreground">انتخاب سبک و بافت کاغذ</label>
+                  <label className="text-xs font-bold text-muted-foreground">
+                    انتخاب سبک و بافت کاغذ
+                  </label>
                   <div className="grid grid-cols-3 gap-2">
                     {AVAILABLE_PAPERS.map((key) => {
-                      const p = PAPER_STYLES[key]
-                      const selected = p.id === paperStyle
+                      const p = PAPER_STYLES[key];
+                      const selected = p.id === paperStyle;
                       return (
                         <button
                           key={p.id}
@@ -515,13 +528,14 @@ export function QuoteStudioModal({
                           <div
                             className={cn(
                               'h-6 w-full rounded-md shadow-xs border border-black/10 transition-all',
-                              selected && 'ring-2 ring-gold-500/60 ring-offset-1 ring-offset-background',
+                              selected &&
+                                'ring-2 ring-gold-500/60 ring-offset-1 ring-offset-background',
                             )}
                             style={{ backgroundColor: p.previewColor }}
                           />
                           <span className="text-[11px] leading-tight line-clamp-1">{p.label}</span>
                         </button>
-                      )
+                      );
                     })}
                   </div>
                 </div>
@@ -529,10 +543,12 @@ export function QuoteStudioModal({
 
               {mobileTab === 'color' && (
                 <div className="space-y-2 animate-in fade-in-50 duration-200">
-                  <label className="text-xs font-bold text-muted-foreground">رنگ ماژیک هایلایت متن</label>
+                  <label className="text-xs font-bold text-muted-foreground">
+                    رنگ ماژیک هایلایت متن
+                  </label>
                   <div className="flex items-center justify-center gap-3.5 py-2">
                     {HIGHLIGHT_MARKERS.map((m) => {
-                      const selected = m.id === highlightMarker
+                      const selected = m.id === highlightMarker;
                       return (
                         <button
                           key={m.id}
@@ -557,7 +573,7 @@ export function QuoteStudioModal({
                             <X className="h-4 w-4 text-muted-foreground" />
                           )}
                         </button>
-                      )
+                      );
                     })}
                   </div>
                 </div>
@@ -566,22 +582,32 @@ export function QuoteStudioModal({
               {mobileTab === 'text' && (
                 <div className="space-y-3 animate-in fade-in-50 duration-200">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground">زبان‌های نمایش متن</label>
+                    <label className="text-xs font-bold text-muted-foreground">
+                      زبان‌های نمایش متن
+                    </label>
                     <Tabs
                       value={languageMode}
                       onValueChange={(v) => setLanguageMode(v as 'bilingual' | 'en' | 'fa')}
                       className="w-full"
                     >
                       <TabsList className="grid grid-cols-3 h-9 p-1 rounded-xl w-full">
-                        <TabsTrigger value="bilingual" className="text-xs">دوزبانه</TabsTrigger>
-                        <TabsTrigger value="en" className="text-xs">انگلیسی</TabsTrigger>
-                        <TabsTrigger value="fa" className="text-xs">فارسی</TabsTrigger>
+                        <TabsTrigger value="bilingual" className="text-xs">
+                          دوزبانه
+                        </TabsTrigger>
+                        <TabsTrigger value="en" className="text-xs">
+                          انگلیسی
+                        </TabsTrigger>
+                        <TabsTrigger value="fa" className="text-xs">
+                          فارسی
+                        </TabsTrigger>
                       </TabsList>
                     </Tabs>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground">بزرگ‌نمایی اندازه قلم</label>
+                    <label className="text-xs font-bold text-muted-foreground">
+                      بزرگ‌نمایی اندازه قلم
+                    </label>
                     <div className="flex items-center justify-between border bg-muted/20 rounded-xl h-10 px-3">
                       <button
                         type="button"
@@ -618,7 +644,7 @@ export function QuoteStudioModal({
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {ASPECT_RATIOS.map((ar) => {
-                    const selected = ar.id === aspectRatio
+                    const selected = ar.id === aspectRatio;
                     return (
                       <button
                         key={ar.id}
@@ -649,7 +675,7 @@ export function QuoteStudioModal({
                           {ar.ratioText}
                         </Badge>
                       </button>
-                    )
+                    );
                   })}
                 </div>
               </div>
@@ -662,8 +688,8 @@ export function QuoteStudioModal({
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {AVAILABLE_PAPERS.map((key) => {
-                    const p = PAPER_STYLES[key]
-                    const selected = p.id === paperStyle
+                    const p = PAPER_STYLES[key];
+                    const selected = p.id === paperStyle;
                     return (
                       <button
                         key={p.id}
@@ -680,7 +706,8 @@ export function QuoteStudioModal({
                         <div
                           className={cn(
                             'h-5 w-full rounded-md shadow-xs border border-black/10 transition-all',
-                            selected && 'ring-2 ring-gold-500/60 ring-offset-1 ring-offset-background',
+                            selected &&
+                              'ring-2 ring-gold-500/60 ring-offset-1 ring-offset-background',
                           )}
                           style={{ backgroundColor: p.previewColor }}
                         />
@@ -693,7 +720,7 @@ export function QuoteStudioModal({
                           {p.label}
                         </span>
                       </button>
-                    )
+                    );
                   })}
                 </div>
               </div>
@@ -706,7 +733,7 @@ export function QuoteStudioModal({
                 </label>
                 <div className="flex items-center gap-2">
                   {HIGHLIGHT_MARKERS.map((m) => {
-                    const selected = m.id === highlightMarker
+                    const selected = m.id === highlightMarker;
                     return (
                       <button
                         key={m.id}
@@ -731,7 +758,7 @@ export function QuoteStudioModal({
                           <X className="h-3.5 w-3.5 text-muted-foreground" />
                         )}
                       </button>
-                    )
+                    );
                   })}
                 </div>
               </div>
@@ -861,5 +888,5 @@ export function QuoteStudioModal({
         </div>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

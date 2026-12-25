@@ -156,9 +156,9 @@ const nodeOptions = [
   .filter(Boolean)
   .join(' ')
 
-const devProcess = spawn('npx', ['next', 'dev', '-H', '0.0.0.0', '-p', process.env.PORT || '3000'], {
+const nextBin = path.resolve('node_modules', 'next', 'dist', 'bin', 'next')
+const devProcess = spawn(process.execPath, [nextBin, 'dev', '-H', '0.0.0.0', '-p', process.env.PORT || '3000'], {
   stdio: ['ignore', 'inherit', 'inherit'],
-  shell: true,
   env: {
     ...process.env,
     // Tell Drizzle to auto-accept schema changes without interactive prompts

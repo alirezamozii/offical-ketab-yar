@@ -1,93 +1,118 @@
-'use client'
+'use client';
 
-import { useCallback, useEffect, useState } from 'react'
+import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  executeThemeTransition,
-  isThemeTransitionActive,
-  type ThemeTransitionOptions,
-} from '@/lib/theme-transition'
+  THEME_CHANGE_EVENT,
+  THEME_STORAGE_KEY,
+  applyRootDarkClass,
+  getActiveWaveTargetIsDark,
+  resolveThemeIsDark,
+  startOrReverseThemeWave,
+  syncWaveBaseTheme,
+} from '@/lib/theme-transition';
 
-export type ThemeToggleEvent = ThemeTransitionOptions['event']
+export type ThemeToggleEvent =
+  | React.MouseEvent
+  | MouseEvent
+  | TouchEvent
+  | { clientX: number; clientY: number; currentTarget?: EventTarget | null }
+  | null;
+
+function readStoredTheme(): 'light' | 'dark' | 'system' {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === 'light' || stored === 'dark' ? stored : 'system';
+  } catch {
+    return 'system';
+  }
+}
 
 export function useThemeToggle() {
-  const [theme, setThemeState] = useState('system')
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light')
+  const [theme, setThemeState] = useState<'light' | 'dark' | 'system'>('system');
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
 
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const sync = () => {
-      const currentStored = localStorage.getItem('theme')
-      const currentSelected =
-        currentStored === 'light' || currentStored === 'dark' ? currentStored : 'system'
-      const resolved =
-        currentSelected === 'system' ? (media.matches ? 'dark' : 'light') : currentSelected
-      document.documentElement.classList.toggle('dark', resolved === 'dark')
-      setThemeState(currentSelected)
-      setResolvedTheme(resolved)
-    }
-    sync()
-    media.addEventListener('change', sync)
-    return () => media.removeEventListener('change', sync)
-  }, [])
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const syncFromStorage = (suppressTransitions: boolean) => {
+      const activeTarget = getActiveWaveTargetIsDark();
+      if (activeTarget !== null) {
+        setThemeState(readStoredTheme());
+        setResolvedTheme(activeTarget ? 'dark' : 'light');
+        return;
+      }
+      const currentSelected = readStoredTheme();
+      const resolvedIsDark = resolveThemeIsDark(currentSelected);
+      applyRootDarkClass(resolvedIsDark, suppressTransitions);
+      syncWaveBaseTheme(resolvedIsDark);
+      setThemeState(currentSelected);
+      setResolvedTheme(resolvedIsDark ? 'dark' : 'light');
+    };
+
+    syncFromStorage(false);
+
+    const onMediaChange = () => syncFromStorage(true);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY || event.key === null) {
+        syncFromStorage(true);
+      }
+    };
+    const onThemeChange = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ theme: 'light' | 'dark' | 'system'; resolved: 'light' | 'dark' }>
+      ).detail;
+      if (!detail) return;
+      setThemeState(detail.theme);
+      setResolvedTheme(detail.resolved);
+    };
+
+    media.addEventListener('change', onMediaChange);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    return () => {
+      media.removeEventListener('change', onMediaChange);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    };
+  }, []);
 
   const setTheme = useCallback((nextTheme: string) => {
-    const selected = nextTheme === 'light' || nextTheme === 'dark' ? nextTheme : 'system'
-    if (selected === 'system') localStorage.removeItem('theme')
-    else localStorage.setItem('theme', selected)
-    const resolved =
-      selected === 'system'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches
-          ? 'dark'
-          : 'light'
-        : selected
-    document.documentElement.classList.toggle('dark', resolved === 'dark')
-    setThemeState(selected)
-    setResolvedTheme(resolved)
-  }, [])
+    const selected: 'light' | 'dark' | 'system' =
+      nextTheme === 'light' || nextTheme === 'dark' ? nextTheme : 'system';
+    const resolvedIsDark = resolveThemeIsDark(selected);
+
+    setThemeState(selected);
+    setResolvedTheme(resolvedIsDark ? 'dark' : 'light');
+    startOrReverseThemeWave(selected, resolvedIsDark);
+  }, []);
 
   const toggleTheme = useCallback(
-    (
-      targetThemeOrEvent?: string | ThemeToggleEvent,
-      eventArg?: ThemeToggleEvent
-    ) => {
-      // 1. Immediately drop calls while a transition is already running
-      if (isThemeTransitionActive()) {
-        return
-      }
+    (targetThemeOrEvent?: string | ThemeToggleEvent, _eventArg?: ThemeToggleEvent) => {
+      const targetTheme = typeof targetThemeOrEvent === 'string' ? targetThemeOrEvent : undefined;
+      const activeTarget = getActiveWaveTargetIsDark();
+      const currentIsDark =
+        activeTarget !== null
+          ? activeTarget
+          : typeof document !== 'undefined'
+            ? document.documentElement.classList.contains('dark')
+            : resolvedTheme === 'dark';
+      const current: 'light' | 'dark' = currentIsDark ? 'dark' : 'light';
+      const nextTheme = targetTheme ?? (current === 'dark' ? 'light' : 'dark');
 
-      let targetTheme: string | undefined
-      let event: ThemeToggleEvent | undefined
-
-      if (typeof targetThemeOrEvent === 'string') {
-        targetTheme = targetThemeOrEvent
-        event = eventArg
-      } else {
-        event = targetThemeOrEvent
-      }
-
-      const isDomDark =
-        typeof document !== 'undefined'
-          ? document.documentElement.classList.contains('dark')
-          : resolvedTheme === 'dark'
-      const current = isDomDark ? 'dark' : 'light'
-      const nextTheme = targetTheme ?? (current === 'dark' ? 'light' : 'dark')
-
-      // Avoid redundant transitions if target is identical to current
       if (
         targetTheme &&
-        (targetTheme === current || (targetTheme === 'system' && theme === 'system'))
+        targetTheme === theme &&
+        activeTarget === null &&
+        (targetTheme !== 'system' || resolvedTheme === current)
       ) {
-        return
+        return;
       }
 
-      executeThemeTransition({
-        theme: nextTheme,
-        setTheme,
-        event,
-      })
+      setTheme(nextTheme);
     },
-    [resolvedTheme, theme, setTheme]
-  )
+    [resolvedTheme, theme, setTheme],
+  );
 
   return {
     theme,
@@ -96,6 +121,6 @@ export function useThemeToggle() {
     setTheme,
     toggleTheme,
     isDark: resolvedTheme === 'dark',
-    isTransitioning: isThemeTransitionActive(),
-  }
+    isTransitioning: false,
+  };
 }

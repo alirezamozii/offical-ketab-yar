@@ -69,7 +69,7 @@ const HARDCODED_PRECACHE: PrecacheEntry[] = [
 // ---------------------------------------------------------------------------
 const STATIC_ASSETS_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
   // Next.js fingerprinted build assets — immutable URLs, safe to cache
-  // essentially forever (with a 60-entry cap to bound disk usage).
+  // essentially forever (with a generous cap to prevent eviction).
   if (url.origin !== self.location.origin) return false;
   if (url.pathname.startsWith('/_next/static/')) return true;
   // PWA icons, favicons, apple-touch-icon — versioned by `revision` in
@@ -79,7 +79,15 @@ const STATIC_ASSETS_MATCHER = ({ url, request }: { url: URL; request: Request })
   // and would already match above; the destination check catches any
   // edge-case fonts loaded from elsewhere.
   if (request.destination === 'font') return true;
+  return false;
+};
+
+const IMAGES_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
+  if (url.origin !== self.location.origin) return false;
   if (request.destination === 'image') return true;
+  if (url.pathname.startsWith('/_next/image')) return true;
+  if (url.pathname.startsWith('/uploads/')) return true;
+  if (/^\/api\/books\/[^/]+\/cover/.test(url.pathname)) return true;
   return false;
 };
 
@@ -124,6 +132,7 @@ const PUBLIC_API_PREFIXES = [
   '/api/blog',
   '/api/reviews',
   '/api/recommendations',
+  '/api/challenges',
 ];
 
 const PUBLIC_API_MATCHER = ({ url }: { url: URL }) => {
@@ -200,8 +209,8 @@ const serwist = new Serwist({
             networkTimeoutSeconds: 3,
             plugins: [
               new ExpirationPlugin({
-                maxEntries: 80,
-                maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
               }),
             ],
           })
@@ -209,11 +218,26 @@ const serwist = new Serwist({
             cacheName: 'bookzi-static',
             plugins: [
               new ExpirationPlugin({
-                maxEntries: 80,
-                maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
               }),
             ],
           }),
+    },
+    // ─── CacheFirst: dedicated image cache (covers, author photos, blog) ─
+    // Kept separate from `bookzi-static` so images never evict JS/CSS bundles.
+    {
+      matcher: IMAGES_MATCHER,
+      method: 'GET',
+      handler: new CacheFirst({
+        cacheName: 'bookzi-images',
+        plugins: [
+          new ExpirationPlugin({
+            maxEntries: 500,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
+          }),
+        ],
+      }),
     },
     // ─── StaleWhileRevalidate: book content (offline reading) ───────────
     {
@@ -223,8 +247,8 @@ const serwist = new Serwist({
         cacheName: 'bookzi-book-content',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 200,
-            maxAgeSeconds: 60 * 60 * 24 * 90, // 90 days
+            maxEntries: 500,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -238,8 +262,8 @@ const serwist = new Serwist({
         plugins: [
           dictionaryCacheKeyPlugin,
           new ExpirationPlugin({
-            maxEntries: 500,
-            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+            maxEntries: 2000,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -252,8 +276,8 @@ const serwist = new Serwist({
         cacheName: 'bookzi-tts-audio',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 300,
-            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+            maxEntries: 600,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -266,8 +290,8 @@ const serwist = new Serwist({
         cacheName: 'bookzi-og',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 50,
-            maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
+            maxEntries: 200,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -280,11 +304,11 @@ const serwist = new Serwist({
       method: 'GET',
       handler: new NetworkFirst({
         cacheName: 'bookzi-nav',
-        networkTimeoutSeconds: 3,
+        networkTimeoutSeconds: 2,
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+            maxEntries: 250,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -295,11 +319,11 @@ const serwist = new Serwist({
       method: 'GET',
       handler: new NetworkFirst({
         cacheName: 'bookzi-rsc',
-        networkTimeoutSeconds: 3,
+        networkTimeoutSeconds: 2,
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 120,
-            maxAgeSeconds: 60 * 60 * 24 * 14, // 14 days
+            maxEntries: 250,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -312,8 +336,8 @@ const serwist = new Serwist({
         cacheName: 'bookzi-public-api',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 200,
-            maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
+            maxEntries: 400,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
@@ -326,11 +350,11 @@ const serwist = new Serwist({
       matcher: ({ request }) => request.mode === 'navigate',
       handler: new NetworkFirst({
         cacheName: 'bookzi-nav',
-        networkTimeoutSeconds: 3,
+        networkTimeoutSeconds: 2,
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+            maxEntries: 250,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),

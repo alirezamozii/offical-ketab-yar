@@ -1,12 +1,13 @@
-'use client'
+'use client';
 
-import { BookCover } from '@/components/books/book-cover'
-import { FavoriteButton } from '@/components/books/favorite-button'
-import { Badge } from '@/components/ui/badge'
-import { BookOpen, Calendar, Star } from 'lucide-react'
-import Link from 'next/link'
-import type { BookListItem } from '@/lib/data'
-import { toPersianDigits } from '@/lib/typography'
+import { BookCover } from '@/components/books/book-cover';
+import { FavoriteButton } from '@/components/books/favorite-button';
+import { Badge } from '@/components/ui/badge';
+import { BookOpen, Calendar, Star } from 'lucide-react';
+import Link from 'next/link';
+import type { BookListItem } from '@/lib/data';
+import { getGenreLabelFa } from '@/lib/genres';
+import { toPersianDigits } from '@/lib/typography';
 
 /**
  * List-view row variant of a book. Shows the cover at a small size alongside
@@ -18,9 +19,9 @@ export function BookListItemRow({
   progress,
   index: _index = 0,
 }: {
-  book: BookListItem
-  progress?: number
-  index?: number
+  book: BookListItem;
+  progress?: number;
+  index?: number;
 }) {
   return (
     <div className="">
@@ -65,10 +66,7 @@ export function BookListItemRow({
               <p className="text-xs text-muted-foreground">{book.author}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <Badge
-                variant="secondary"
-                className="bg-primary/10 text-primary"
-              >
+              <Badge variant="secondary" className="bg-primary/10 text-primary">
                 {book.level}
               </Badge>
               {book.rating > 0 && (
@@ -86,12 +84,8 @@ export function BookListItemRow({
 
           <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
             {book.genres.slice(0, 3).map((g) => (
-              <Badge
-                key={g}
-                variant="secondary"
-                className="bg-muted text-muted-foreground"
-              >
-                {g}
+              <Badge key={g} variant="secondary" className="bg-muted text-muted-foreground">
+                {getGenreLabelFa(g)}
               </Badge>
             ))}
             <span className="ms-auto flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -119,17 +113,12 @@ export function BookListItemRow({
             }}
             size="sm"
           />
-          <span
-            className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-gold-600 via-gold-500 to-gold-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md"
-          >
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-gold-600 via-gold-500 to-gold-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md">
             <BookOpen className="h-3.5 w-3.5" />
-            {progress !== undefined && progress > 0 && progress < 100
-              ? 'ادامه'
-              : 'مطالعه'}
+            {progress !== undefined && progress > 0 && progress < 100 ? 'ادامه' : 'مطالعه'}
           </span>
         </div>
       </Link>
     </div>
-  )
+  );
 }
-

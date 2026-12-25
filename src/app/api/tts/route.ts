@@ -224,11 +224,13 @@ async def run():
         if chunk["type"] == "audio":
             chunks.append(chunk["data"])
         elif chunk["type"] == "WordBoundary":
-            bounds.append({
-                "part": chunk.get("text", ""),
-                "start": int(chunk.get("offset", 0) / 10000),
-                "end": int((chunk.get("offset", 0) + chunk.get("duration", 0)) / 10000),
-            })
+            txt = chunk.get("text", "")
+            if any(c.isalnum() for c in txt):
+                bounds.append({
+                    "part": txt,
+                    "start": int(chunk.get("offset", 0) / 10000),
+                    "end": int((chunk.get("offset", 0) + chunk.get("duration", 0)) / 10000),
+                })
     audio = b"".join(chunks)
     meta = json.dumps(bounds).encode("utf-8")
     sys.stdout.buffer.write(len(meta).to_bytes(4, "big"))
@@ -243,9 +245,13 @@ except Exception:
     const pythonExe = process.env.PYTHON_PATH || 'python';
     let proc: ReturnType<typeof spawn> | null = null;
     try {
-      proc = spawn(pythonExe, ['-c', pyCode, text, voice, speed.toString()], {
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
+      proc = spawn(
+        /*turbopackIgnore: true*/ pythonExe,
+        ['-c', pyCode, text, voice, speed.toString()],
+        {
+          stdio: ['ignore', 'pipe', 'ignore'],
+        },
+      );
     } catch {
       resolve(null);
       return;
@@ -428,11 +434,14 @@ async function generateWithEdgeTTS(
               if (parsed.Metadata) {
                 for (const item of parsed.Metadata) {
                   if (item.Type === 'WordBoundary') {
-                    wordBoundaries.push({
-                      part: item.Data.text.Text,
-                      start: Math.round(item.Data.Offset / 10000),
-                      end: Math.round((item.Data.Offset + item.Data.Duration) / 10000),
-                    });
+                    const part = item.Data?.text?.Text || '';
+                    if (/[\p{L}\p{N}]/u.test(part)) {
+                      wordBoundaries.push({
+                        part,
+                        start: Math.round(item.Data.Offset / 10000),
+                        end: Math.round((item.Data.Offset + item.Data.Duration) / 10000),
+                      });
+                    }
                   }
                 }
               }

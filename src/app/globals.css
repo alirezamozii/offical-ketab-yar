@@ -1207,31 +1207,20 @@ body:has([data-fullscreen-route]) .site-shell-main {
 }
 
 /* ============================================================
-   VIEW TRANSITIONS (CIRCULAR THEME TOGGLE)
-   Overrides default Chromium cross-fade animations so the circular
-   clip-path reveals cleanly without blending or layer artifacts.
+   INSTANT THEME SWITCHING
+   Suppress cascading CSS color/shadow/border transitions across the DOM
+   during the single paint frame of a theme change so light <-> dark
+   swaps instantaneously at 60fps without repaint storms.
    ============================================================ */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
 }
 
-::view-transition-old(root) {
-  z-index: 1;
-}
-
-::view-transition-new(root) {
-  z-index: 9999;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(root),
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
-    animation: none !important;
-  }
-}
+/* Theme switching uses a crash-proof pure-DOM translate3d wave curtain
+   in src/hooks/use-theme-toggle.ts (zero ViewTransition GPU snapshots). */
 
 /* ============================================================
    SMART GPU ANIMATION ENGINE & KEYFRAMES

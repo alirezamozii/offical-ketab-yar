@@ -1,19 +1,17 @@
-'use client'
+'use client';
 
 /**
  * src/components/settings/settings-page-client.tsx
  * ---------------------------------------------------------------
  * /settings — centralized user-preferences hub.
  *
- * Layout: left sidebar (desktop) / top tabs (mobile) of 8 sections:
+ * Layout: right sidebar (desktop) / top tabs (mobile) of 6 sections:
  *   1. خواندن            (Reading)        — BookOpen
  *   2. ظاهر              (Appearance)     — Palette
  *   3. اعلان‌ها           (Notifications)  — Bell
  *   4. دسترسی‌پذیری       (Accessibility)  — Accessibility
  *   5. حریم خصوصی        (Privacy)        — Shield
- *   6. زبان              (Language)       — Languages
- *   7. داده‌ها            (Data)           — Database
- *   8. درباره            (About)          — Info
+ *   6. داده‌ها            (Data)           — Database
  *
  * All settings persist to `STORAGE_KEYS.settings` (`ky_settings`) on
  * every change. A toast "ذخیره شد" announces each save. Animations
@@ -22,12 +20,12 @@
  * ---------------------------------------------------------------
  */
 
-import * as React from 'react'
-import { errorMessage } from '@/lib/error'
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
-import Link from 'next/link'
-import { useThemeToggle } from '@/hooks/use-theme-toggle'
-import { toast } from 'sonner'
+import * as React from 'react';
+import { errorMessage } from '@/lib/error';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import Link from 'next/link';
+import { useThemeToggle } from '@/hooks/use-theme-toggle';
+import { toast } from 'sonner';
 import {
   Accessibility,
   Bell,
@@ -39,39 +37,31 @@ import {
   Database,
   Download,
   Flame,
-  Info,
   Monitor,
   Moon,
   Palette,
   RotateCcw,
   Settings as SettingsIcon,
   Shield,
-  Sparkles,
   Sun,
   Trash2,
   Upload,
-  Heart,
   PartyPopper,
   XCircle,
   AlertTriangle,
   UserX,
   type LucideIcon,
-} from 'lucide-react'
+} from 'lucide-react';
 
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
-import { Slider } from '@/components/ui/slider'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { Slider } from '@/components/ui/slider';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
 
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,8 +72,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
-import { signOut, useSession } from 'next-auth/react'
+} from '@/components/ui/alert-dialog';
+import { signOut, useSession } from 'next-auth/react';
 import {
   Dialog,
   DialogContent,
@@ -91,16 +81,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { STORAGE_KEYS, clearAllKyStorage } from '@/lib/storage-keys'
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { STORAGE_KEYS, clearAllKyStorage } from '@/lib/storage-keys';
 import {
   useReaderSettingsStore,
   type ReaderFontFamily as ReaderStoreFontFamily,
   type ReaderTheme as ReaderStoreTheme,
-} from '@/lib/store/reader-settings-store'
+} from '@/lib/store/reader-settings-store';
 import {
   type ReadingLanguage,
   type ReadingFontFamily,
@@ -109,9 +99,9 @@ import {
   type ReadingTheme,
   DEFAULT_SETTINGS,
   useSettings,
-} from '@/lib/settings'
-import { SITE } from '@/lib/site'
-import { resetOnboarding } from '@/lib/onboarding'
+} from '@/lib/settings';
+import { SITE } from '@/lib/site';
+import { resetOnboarding } from '@/lib/onboarding';
 import {
   getNotificationPermission,
   notificationsSupported,
@@ -119,7 +109,7 @@ import {
   sendTestNotification,
   setNotifBannerDismissed,
   type NotificationPermissionState,
-} from '@/lib/notifications'
+} from '@/lib/notifications';
 
 // ---------------------------------------------------------------------------
 // Section registry
@@ -131,70 +121,78 @@ function TimePicker24({
   onChange,
   ariaLabel = 'زمان',
 }: {
-  id?: string
-  value: string
-  onChange: (v: string) => void
-  ariaLabel?: string
+  id?: string;
+  value: string;
+  onChange: (v: string) => void;
+  ariaLabel?: string;
 }) {
-  const [h = '20', m = '00'] = (value || '20:00').split(':')
+  const [h = '20', m = '00'] = (value || '20:00').split(':');
   return (
-    <div className="flex h-9 w-32 items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring" style={{ direction: 'ltr' }}>
+    <div
+      className="flex h-9 w-32 items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring"
+      style={{ direction: 'ltr' }}
+    >
       <div className="flex items-center gap-0.5 tabular-nums">
         <select
           id={id}
           value={h}
-          onChange={e => onChange(`${e.target.value}:${m}`)}
+          onChange={(e) => onChange(`${e.target.value}:${m}`)}
           className="appearance-none bg-transparent outline-none cursor-pointer hover:text-gold-500 transition-colors"
           aria-label={`${ariaLabel} ساعت`}
         >
-          {Array.from({length: 24}).map((_, i) => {
-            const val = i.toString().padStart(2, '0')
-            return <option key={val} value={val} className="bg-background text-foreground">{val}</option>
+          {Array.from({ length: 24 }).map((_, i) => {
+            const val = i.toString().padStart(2, '0');
+            return (
+              <option key={val} value={val} className="bg-background text-foreground">
+                {val}
+              </option>
+            );
           })}
         </select>
         <span className="text-muted-foreground pb-0.5">:</span>
         <select
           value={m}
-          onChange={e => onChange(`${h}:${e.target.value}`)}
+          onChange={(e) => onChange(`${h}:${e.target.value}`)}
           className="appearance-none bg-transparent outline-none cursor-pointer hover:text-gold-500 transition-colors"
           aria-label={`${ariaLabel} دقیقه`}
         >
-          {Array.from({length: 60}).map((_, i) => {
-            const val = i.toString().padStart(2, '0')
-            return <option key={val} value={val} className="bg-background text-foreground">{val}</option>
+          {Array.from({ length: 60 }).map((_, i) => {
+            const val = i.toString().padStart(2, '0');
+            return (
+              <option key={val} value={val} className="bg-background text-foreground">
+                {val}
+              </option>
+            );
           })}
         </select>
       </div>
       <Clock className="h-4 w-4 text-muted-foreground" />
     </div>
-  )
+  );
 }
 
-type SectionId =
-  | 'reading'
-  | 'appearance'
-  | 'notifications'
-  | 'accessibility'
-  | 'privacy'
-  | 'data'
-  | 'about'
+type SectionId = 'reading' | 'appearance' | 'notifications' | 'accessibility' | 'privacy' | 'data';
 
 interface SectionMeta {
-  id: SectionId
-  label: string
-  icon: LucideIcon
-  description: string
+  id: SectionId;
+  label: string;
+  icon: LucideIcon;
+  description: string;
 }
 
 const SECTIONS: SectionMeta[] = [
   { id: 'reading', label: 'خواندن', icon: BookOpen, description: 'فونت، سایز، چیدمان و تم مطالعه' },
   { id: 'appearance', label: 'ظاهر', icon: Palette, description: 'تم برنامه و رنگ تاکیدی' },
   { id: 'notifications', label: 'اعلان‌ها', icon: Bell, description: 'یادآوری روزانه و هشدارها' },
-  { id: 'accessibility', label: 'دسترسی‌پذیری', icon: Accessibility, description: 'حرکت، کنتراست و فوکوس' },
+  {
+    id: 'accessibility',
+    label: 'دسترسی‌پذیری',
+    icon: Accessibility,
+    description: 'حرکت، کنتراست و فوکوس',
+  },
   { id: 'privacy', label: 'حریم خصوصی', icon: Shield, description: 'اشتراک‌گذاری آمار و پروفایل' },
   { id: 'data', label: 'داده‌ها', icon: Database, description: 'خروجی، ورود و پاک‌سازی داده' },
-  { id: 'about', label: 'درباره', icon: Info, description: 'نسخه، اعتبارها و پیوندها' },
-]
+];
 
 // ---------------------------------------------------------------------------
 // Theme preview swatches for the Reading section
@@ -208,19 +206,19 @@ const READING_THEME_PREVIEW: Record<
   night: { label: 'شب', bg: '#1a1814', text: '#e8e4dc', accent: '#cdb89a' },
   sepia: { label: 'سپیا', bg: '#f4ecd8', text: '#5f4b32', accent: '#8a6a4b' },
   'high-contrast': { label: 'کنتراست بالا', bg: '#000000', text: '#ffffff', accent: '#ffd54a' },
-}
+};
 
 const FONT_FAMILIES: { id: ReadingFontFamily; label: string; stack: string }[] = [
-  { id: 'vazirmatn', label: 'وزیرمتن', stack: "Vazirmatn, system-ui, sans-serif" },
+  { id: 'vazirmatn', label: 'وزیرمتن', stack: 'Vazirmatn, system-ui, sans-serif' },
   { id: 'serif', label: 'سریف', stack: "Georgia, 'Times New Roman', serif" },
-  { id: 'sans', label: 'سنس', stack: "system-ui, -apple-system, sans-serif" },
-]
+  { id: 'sans', label: 'سنس', stack: 'system-ui, -apple-system, sans-serif' },
+];
 
 const MARGIN_WIDTHS: { id: ReadingMarginWidth; label: string; bar: string }[] = [
   { id: 'narrow', label: 'باریک', bar: 'max-w-[60%]' },
   { id: 'medium', label: 'متوسط', bar: 'max-w-[80%]' },
   { id: 'wide', label: 'پهن', bar: 'max-w-[100%]' },
-]
+];
 
 // ---------------------------------------------------------------------------
 // Reusable row primitive — switch on the right, label + description on the left
@@ -233,11 +231,11 @@ function SwitchRow({
   onChange,
   ariaLabel,
 }: {
-  title: string
-  description: string
-  checked: boolean
-  onChange: (next: boolean) => void
-  ariaLabel: string
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
 }) {
   return (
     <div className="flex items-center gap-4 rounded-xl border border-border/50 bg-card/50 p-4 transition-colors hover:bg-card/80">
@@ -252,7 +250,7 @@ function SwitchRow({
         <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
       </div>
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -264,11 +262,11 @@ function SectionHeader({
   title,
   description,
 }: {
-  icon: LucideIcon
-  title: string
-  description: string
+  icon: LucideIcon;
+  title: string;
+  description: string;
 }) {
-  const reduceMotion = useReducedMotion()
+  const reduceMotion = useReducedMotion();
   return (
     <motion.div
       initial={reduceMotion ? undefined : { opacity: 0, y: -8 }}
@@ -284,7 +282,7 @@ function SectionHeader({
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
     </motion.div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -297,10 +295,10 @@ function SettingCard({
   children,
   action,
 }: {
-  title?: string
-  description?: string
-  children: React.ReactNode
-  action?: React.ReactNode
+  title?: string;
+  description?: string;
+  children: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   return (
     <Card className="overflow-hidden border-border/60 bg-card/60 shadow-sm backdrop-blur-sm">
@@ -310,16 +308,14 @@ function SettingCard({
           <div className="space-y-1">
             {title && <CardTitle className="text-base font-bold">{title}</CardTitle>}
             {description && (
-              <CardDescription className="text-xs leading-relaxed">
-                {description}
-              </CardDescription>
+              <CardDescription className="text-xs leading-relaxed">{description}</CardDescription>
             )}
           </div>
         </CardHeader>
       )}
       <CardContent className="pt-4">{children}</CardContent>
     </Card>
-  )
+  );
 }
 
 // ===========================================================================
@@ -327,34 +323,34 @@ function SettingCard({
 // ===========================================================================
 
 function ReadingSection() {
-  const { settings, updateSection } = useSettings()
-  const locale = usePersianLocale()
-  const reduceMotion = useReducedMotion()
-  const r = settings.reading
-  const readerStore = useReaderSettingsStore()
+  const { settings, updateSection } = useSettings();
+  const locale = usePersianLocale();
+  const reduceMotion = useReducedMotion();
+  const r = settings.reading;
+  const readerStore = useReaderSettingsStore();
 
   // 2-way sync: Update local settings AND Zustand reader store
   const setReading = <K extends keyof typeof r>(key: K, value: (typeof r)[K]) => {
-    updateSection('reading', key, value)
+    updateSection('reading', key, value);
 
     if (key === 'fontSize' && typeof value === 'number') {
-      readerStore.setFontSize(value)
+      readerStore.setFontSize(value);
     } else if (key === 'lineHeight' && typeof value === 'number') {
-      readerStore.setLineHeight(value)
+      readerStore.setLineHeight(value);
     } else if (key === 'letterSpacing' && typeof value === 'number') {
-      readerStore.setLetterSpacing(value)
+      readerStore.setLetterSpacing(value);
     } else if (key === 'fontFamily' && typeof value === 'string') {
-      readerStore.setFontFamily(value as ReaderStoreFontFamily)
+      readerStore.setFontFamily(value as ReaderStoreFontFamily);
     } else if (key === 'theme' && typeof value === 'string') {
       const themeMap: Record<string, ReaderStoreTheme> = {
         day: 'light',
         night: 'dark',
         sepia: 'sepia',
         'high-contrast': 'high-contrast',
-      }
-      readerStore.setTheme(themeMap[value] || 'sepia')
+      };
+      readerStore.setTheme(themeMap[value] || 'sepia');
     }
-  }
+  };
 
   const previewStyle: React.CSSProperties = {
     fontSize: `${r.fontSize}px`,
@@ -362,11 +358,11 @@ function ReadingSection() {
     letterSpacing: `${r.letterSpacing}em`,
     fontFamily:
       r.fontFamily === 'vazirmatn'
-        ? "Vazirmatn, system-ui, sans-serif"
+        ? 'Vazirmatn, system-ui, sans-serif'
         : r.fontFamily === 'serif'
           ? "Georgia, 'Times New Roman', serif"
-          : "system-ui, -apple-system, sans-serif",
-  }
+          : 'system-ui, -apple-system, sans-serif',
+  };
 
   return (
     <div className="space-y-5">
@@ -418,7 +414,8 @@ function ReadingSection() {
                 }}
                 className="transition-colors duration-300"
               >
-                In the quiet heart of the desert, the first beam of dawn fell upon the golden sands...
+                In the quiet heart of the desert, the first beam of dawn fell upon the golden
+                sands...
               </p>
             </div>
           </div>
@@ -505,7 +502,7 @@ function ReadingSection() {
       <SettingCard title="نوع قلم" description="خانواده فونت متن مطالعه.">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {FONT_FAMILIES.map((f) => {
-            const active = r.fontFamily === f.id
+            const active = r.fontFamily === f.id;
             return (
               <button
                 key={f.id}
@@ -524,7 +521,7 @@ function ReadingSection() {
                   بوکزی — Abc
                 </span>
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
@@ -533,7 +530,7 @@ function ReadingSection() {
       <SettingCard title="پهنای حاشیه" description="عرض ستون متن مطالعه.">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {MARGIN_WIDTHS.map((m) => {
-            const active = r.marginWidth === m.id
+            const active = r.marginWidth === m.id;
             return (
               <button
                 key={m.id}
@@ -557,7 +554,7 @@ function ReadingSection() {
                 </div>
                 <span className="text-xs font-semibold text-foreground">{m.label}</span>
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
@@ -566,8 +563,8 @@ function ReadingSection() {
       <SettingCard title="تم مطالعه" description="رنگ پس‌زمینه و متن صفحات کتاب.">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(Object.keys(READING_THEME_PREVIEW) as ReadingTheme[]).map((t) => {
-            const p = READING_THEME_PREVIEW[t]
-            const active = r.theme === t
+            const p = READING_THEME_PREVIEW[t];
+            const active = r.theme === t;
             return (
               <button
                 key={t}
@@ -588,8 +585,14 @@ function ReadingSection() {
                 >
                   <div className="space-y-1">
                     <div className="h-1 w-3/4 rounded-full" style={{ background: p.accent }} />
-                    <div className="h-1 w-full rounded-full opacity-60" style={{ background: p.text }} />
-                    <div className="h-1 w-2/3 rounded-full opacity-40" style={{ background: p.text }} />
+                    <div
+                      className="h-1 w-full rounded-full opacity-60"
+                      style={{ background: p.text }}
+                    />
+                    <div
+                      className="h-1 w-2/3 rounded-full opacity-40"
+                      style={{ background: p.text }}
+                    />
                   </div>
                 </div>
                 <span className="text-xs font-semibold text-foreground">{p.label}</span>
@@ -601,21 +604,26 @@ function ReadingSection() {
                   />
                 )}
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
 
       {/* Reading language */}
-      <SettingCard title="زبان مطالعه و زیرنویس" description="زبان متن کتاب و زیرنویس را انتخاب کنید.">
+      <SettingCard
+        title="زبان مطالعه و زیرنویس"
+        description="زبان متن کتاب و زیرنویس را انتخاب کنید."
+      >
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {([
-            { id: 'fa', label: 'فارسی', sub: 'متن اصلی فارسی' },
-            { id: 'en', label: 'انگلیسی', sub: 'متن اصلی انگلیسی' },
-            { id: 'fa-en', label: 'فارسی با زیرنویس انگلیسی', sub: 'متن فارسی، زیرنویس انگلیسی' },
-            { id: 'en-fa', label: 'انگلیسی با زیرنویس فارسی', sub: 'متن انگلیسی، زیرنویس فارسی' },
-          ] as { id: ReadingLanguage; label: string; sub: string }[]).map((l) => {
-            const active = r.language === l.id
+          {(
+            [
+              { id: 'fa', label: 'فارسی', sub: 'متن اصلی فارسی' },
+              { id: 'en', label: 'انگلیسی', sub: 'متن اصلی انگلیسی' },
+              { id: 'fa-en', label: 'فارسی با زیرنویس انگلیسی', sub: 'متن فارسی، زیرنویس انگلیسی' },
+              { id: 'en-fa', label: 'انگلیسی با زیرنویس فارسی', sub: 'متن انگلیسی، زیرنویس فارسی' },
+            ] as { id: ReadingLanguage; label: string; sub: string }[]
+          ).map((l) => {
+            const active = r.language === l.id;
             return (
               <button
                 key={l.id}
@@ -632,7 +640,7 @@ function ReadingSection() {
                 <span className="text-sm font-semibold text-foreground">{l.label}</span>
                 <span className="text-[11px] text-muted-foreground">{l.sub}</span>
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
@@ -640,11 +648,13 @@ function ReadingSection() {
       {/* Layout toggle */}
       <SettingCard title="نوع چیدمان" description="نحوه نمایش صفحات کتاب.">
         <div className="grid grid-cols-2 gap-2">
-          {([
-            { id: 'paginated', label: 'صفحه‌به‌صفحه', hint: 'ورق زدن کلاسیک' },
-            { id: 'continuous', label: 'پیمایش پیوسته', hint: 'اسکرول یکپارچه' },
-          ] as { id: ReadingLayout; label: string; hint: string }[]).map((l) => {
-            const active = r.layout === l.id
+          {(
+            [
+              { id: 'paginated', label: 'صفحه‌به‌صفحه', hint: 'ورق زدن کلاسیک' },
+              { id: 'continuous', label: 'پیمایش پیوسته', hint: 'اسکرول یکپارچه' },
+            ] as { id: ReadingLayout; label: string; hint: string }[]
+          ).map((l) => {
+            const active = r.layout === l.id;
             return (
               <button
                 key={l.id}
@@ -661,7 +671,7 @@ function ReadingSection() {
                 <span className="text-sm font-semibold text-foreground">{l.label}</span>
                 <span className="text-[11px] text-muted-foreground">{l.hint}</span>
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
@@ -673,16 +683,16 @@ function ReadingSection() {
           size="sm"
           className="gap-1.5"
           onClick={() => {
-            updateSection('reading', 'fontSize', DEFAULT_SETTINGS.reading.fontSize)
-            updateSection('reading', 'lineHeight', DEFAULT_SETTINGS.reading.lineHeight)
-            updateSection('reading', 'letterSpacing', DEFAULT_SETTINGS.reading.letterSpacing)
-            updateSection('reading', 'fontFamily', DEFAULT_SETTINGS.reading.fontFamily)
-            updateSection('reading', 'marginWidth', DEFAULT_SETTINGS.reading.marginWidth)
-            updateSection('reading', 'theme', DEFAULT_SETTINGS.reading.theme)
-            updateSection('reading', 'layout', DEFAULT_SETTINGS.reading.layout)
-            updateSection('reading', 'dropCaps', DEFAULT_SETTINGS.reading.dropCaps)
-            updateSection('reading', 'paragraphNumbers', DEFAULT_SETTINGS.reading.paragraphNumbers)
-            toast.success('تنظیمات مطالعه بازنشانی شد')
+            updateSection('reading', 'fontSize', DEFAULT_SETTINGS.reading.fontSize);
+            updateSection('reading', 'lineHeight', DEFAULT_SETTINGS.reading.lineHeight);
+            updateSection('reading', 'letterSpacing', DEFAULT_SETTINGS.reading.letterSpacing);
+            updateSection('reading', 'fontFamily', DEFAULT_SETTINGS.reading.fontFamily);
+            updateSection('reading', 'marginWidth', DEFAULT_SETTINGS.reading.marginWidth);
+            updateSection('reading', 'theme', DEFAULT_SETTINGS.reading.theme);
+            updateSection('reading', 'layout', DEFAULT_SETTINGS.reading.layout);
+            updateSection('reading', 'dropCaps', DEFAULT_SETTINGS.reading.dropCaps);
+            updateSection('reading', 'paragraphNumbers', DEFAULT_SETTINGS.reading.paragraphNumbers);
+            toast.success('تنظیمات مطالعه بازنشانی شد');
           }}
         >
           <RotateCcw className="h-4 w-4" />
@@ -690,7 +700,7 @@ function ReadingSection() {
         </Button>
       </div>
     </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -698,23 +708,29 @@ function ReadingSection() {
 // ===========================================================================
 
 function AppearanceSection() {
-  const { resolvedTheme, theme, toggleTheme } = useThemeToggle()
-  const [mounted, setMounted] = React.useState(false)
-  React.useEffect(() => setMounted(true), [])
+  const { resolvedTheme, theme, toggleTheme } = useThemeToggle();
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
 
   const themes: {
-    id: 'light' | 'dark' | 'system'
-    label: string
-    icon: LucideIcon
-    bg: string
-    text: string
+    id: 'light' | 'dark' | 'system';
+    label: string;
+    icon: LucideIcon;
+    bg: string;
+    text: string;
   }[] = [
     { id: 'light', label: 'روشن', icon: Sun, bg: '#faf8f3', text: '#5f4b32' },
     { id: 'dark', label: 'تاریک', icon: Moon, bg: '#1a1814', text: '#e8e4dc' },
-    { id: 'system', label: 'سیستم', icon: Monitor, bg: 'linear-gradient(135deg, #faf8f3 50%, #1a1814 50%)', text: '#a67f56' },
-  ]
+    {
+      id: 'system',
+      label: 'سیستم',
+      icon: Monitor,
+      bg: 'linear-gradient(135deg, #faf8f3 50%, #1a1814 50%)',
+      text: '#a67f56',
+    },
+  ];
 
-  const active = mounted ? (theme === 'system' ? 'system' : resolvedTheme) : 'light'
+  const active = mounted ? (theme === 'system' ? 'system' : resolvedTheme) : 'light';
 
   return (
     <div className="space-y-5">
@@ -727,8 +743,8 @@ function AppearanceSection() {
       <SettingCard title="تم برنامه" description="بین حالت روشن، تاریک یا سیستم جابه‌جا شوید.">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {themes.map((t) => {
-            const isActive = active === t.id
-            const Icon = t.icon
+            const isActive = active === t.id;
+            const Icon = t.icon;
             return (
               <button
                 key={t.id}
@@ -751,7 +767,7 @@ function AppearanceSection() {
                 </div>
                 <span className="text-sm font-semibold text-foreground">{t.label}</span>
               </button>
-            )
+            );
           })}
         </div>
       </SettingCard>
@@ -762,8 +778,8 @@ function AppearanceSection() {
           size="sm"
           className="gap-1.5"
           onClick={(e) => {
-            toggleTheme('light', e)
-            toast.success('تنظیمات ظاهر بازنشانی شد')
+            toggleTheme('light', e);
+            toast.success('تنظیمات ظاهر بازنشانی شد');
           }}
         >
           <RotateCcw className="h-4 w-4" />
@@ -771,7 +787,7 @@ function AppearanceSection() {
         </Button>
       </div>
     </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -779,79 +795,79 @@ function AppearanceSection() {
 // ===========================================================================
 
 function NotificationsSection() {
-  const { settings, updateSection } = useSettings()
-  const n = settings.notifications
+  const { settings, updateSection } = useSettings();
+  const n = settings.notifications;
 
   const setN = <K extends keyof typeof n>(key: K, value: (typeof n)[K]) => {
-    updateSection('notifications', key, value)
+    updateSection('notifications', key, value);
     // When the user changes any notification setting, reset the banner-
     // dismissal so the permission banner can reappear if permission is
     // still 'default' (lets them re-trigger the request flow).
-    setNotifBannerDismissed(false)
-  }
+    setNotifBannerDismissed(false);
+  };
 
   // Permission state. Hydrated on mount (client-only) to avoid SSR/CSR
   // mismatch. 'unsupported' if the browser lacks the Notifications API.
-  const [permission, setPermission] = React.useState<NotificationPermissionState>('default')
-  const [permissionLoaded, setPermissionLoaded] = React.useState(false)
-  const [requesting, setRequesting] = React.useState(false)
+  const [permission, setPermission] = React.useState<NotificationPermissionState>('default');
+  const [permissionLoaded, setPermissionLoaded] = React.useState(false);
+  const [requesting, setRequesting] = React.useState(false);
 
   React.useEffect(() => {
-    setPermission(getNotificationPermission())
-    setPermissionLoaded(true)
-  }, [])
+    setPermission(getNotificationPermission());
+    setPermissionLoaded(true);
+  }, []);
 
   // Re-read permission when the window regains focus — the user may
   // have changed the site permission in browser settings.
   React.useEffect(() => {
-    const onFocus = () => setPermission(getNotificationPermission())
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [])
+    const onFocus = () => setPermission(getNotificationPermission());
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
 
   const handleRequestPermission = async () => {
-    setRequesting(true)
+    setRequesting(true);
     try {
-      const result = await requestNotificationPermission()
-      setPermission(result)
+      const result = await requestNotificationPermission();
+      setPermission(result);
       if (result === 'granted') {
         toast.success('اعلان‌ها فعال شدند', {
           description: 'از این پس یادآوری‌های مطالعه را دریافت خواهید کرد.',
-        })
+        });
       } else if (result === 'denied') {
         toast.error('اعلان‌ها مسدود شدند', {
           description: 'برای فعال‌سازی، تنظیمات اعلان‌های مرورگر را بررسی کنید.',
-        })
+        });
       }
     } finally {
-      setRequesting(false)
+      setRequesting(false);
     }
-  }
+  };
 
   const handleTestNotification = () => {
     if (!notificationsSupported()) {
       toast.error('مرورگر شما از اعلان‌ها پشتیبانی نمی‌کند', {
         description: 'از مرورگر دیگری استفاده کنید یا نسخه را به‌روز کنید.',
-      })
-      return
+      });
+      return;
     }
     if (permission !== 'granted') {
       toast.info('ابتدا مجوز اعلان‌ها را فعال کنید', {
         description: 'روی «درخواست مجوز اعلان‌ها» بزنید.',
-      })
-      return
+      });
+      return;
     }
-    const sent = sendTestNotification()
+    const sent = sendTestNotification();
     if (sent) {
       toast.success('اعلان آزمایشی ارسال شد', {
         description: 'اگر اعلان را ندید، تنظیمات سیستم را بررسی کنید.',
-      })
+      });
     } else {
       toast.error('ارسال اعلان ناموفق بود', {
         description: 'ممکن است مرورگر اعلان‌های غیرپایدار را محدود کند.',
-      })
+      });
     }
-  }
+  };
 
   // Permission status badge — color + label depends on state.
   const permissionMeta = (() => {
@@ -861,7 +877,7 @@ function NotificationsSection() {
         icon: XCircle,
         badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 ring-1 ring-rose-500/30',
         hint: 'این مرورگر از اعلان‌های وب پشتیبانی نمی‌کند.',
-      }
+      };
     }
     if (permission === 'granted') {
       return {
@@ -870,26 +886,24 @@ function NotificationsSection() {
         badgeClass:
           'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 ring-1 ring-emerald-500/30',
         hint: 'اعلان‌ها مجوز دارند و ارسال می‌شوند.',
-      }
+      };
     }
     if (permission === 'denied') {
       return {
         label: 'مسدود',
         icon: XCircle,
-        badgeClass:
-          'bg-rose-500/15 text-rose-700 dark:text-rose-400 ring-1 ring-rose-500/30',
+        badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 ring-1 ring-rose-500/30',
         hint: 'اعلان‌ها مسدود شده‌اند. در تنظیمات مرورگر، مجوز این سایت را تغییر دهید.',
-      }
+      };
     }
     return {
       label: 'هنوز پرسیده نشده',
       icon: BellRing,
-      badgeClass:
-        'bg-amber-500/15 text-amber-700 dark:text-amber-400 ring-1 ring-amber-500/30',
+      badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 ring-1 ring-amber-500/30',
       hint: 'برای دریافت یادآوری‌ها، ابتدا مجوز اعلان‌ها را فعال کنید.',
-    }
-  })()
-  const PermissionIcon = permissionMeta.icon
+    };
+  })();
+  const PermissionIcon = permissionMeta.icon;
 
   return (
     <div className="space-y-5">
@@ -1012,8 +1026,8 @@ function NotificationsSection() {
           <div className="flex items-start gap-2 rounded-lg bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-400">
             <Flame className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              این هشدار فقط در صورتی ارسال می‌شود که امروز هنوز مطالعه نکرده باشی — تا
-              پیش از نیمه‌شب فرصت داری زنجیره را حفظ کنی.
+              این هشدار فقط در صورتی ارسال می‌شود که امروز هنوز مطالعه نکرده باشی — تا پیش از نیمه‌شب
+              فرصت داری زنجیره را حفظ کنی.
             </span>
           </div>
         </div>
@@ -1073,7 +1087,7 @@ function NotificationsSection() {
         </Button>
       </div>
     </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -1081,11 +1095,11 @@ function NotificationsSection() {
 // ===========================================================================
 
 function AccessibilitySection() {
-  const { settings, updateSection } = useSettings()
-  const a = settings.accessibility
+  const { settings, updateSection } = useSettings();
+  const a = settings.accessibility;
 
   const setA = <K extends keyof typeof a>(key: K, value: (typeof a)[K]) =>
-    updateSection('accessibility', key, value)
+    updateSection('accessibility', key, value);
 
   return (
     <div className="space-y-5">
@@ -1139,10 +1153,8 @@ function AccessibilitySection() {
           />
         </div>
       </SettingCard>
-
-
     </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -1150,11 +1162,11 @@ function AccessibilitySection() {
 // ===========================================================================
 
 function PrivacySection() {
-  const { settings, updateSection } = useSettings()
-  const p = settings.privacy
+  const { settings, updateSection } = useSettings();
+  const p = settings.privacy;
 
   const setP = <K extends keyof typeof p>(key: K, value: (typeof p)[K]) =>
-    updateSection('privacy', key, value)
+    updateSection('privacy', key, value);
 
   return (
     <div className="space-y-5">
@@ -1201,216 +1213,225 @@ function PrivacySection() {
           />
         </div>
       </SettingCard>
-
-
     </div>
-  )
+  );
 }
-
 
 // ===========================================================================
 // 7. DATA SECTION
 // ===========================================================================
 
 function DataSection() {
-  const locale = usePersianLocale()
-  const { status } = useSession()
-  const isAuthed = status === 'authenticated'
-  const [storageBytes, setStorageBytes] = React.useState(0)
-  const [clearAllOpen, setClearAllOpen] = React.useState(false)
-  const [confirmText, setConfirmText] = React.useState('')
-  const [importOpen, setImportOpen] = React.useState(false)
-  const [importJson, setImportJson] = React.useState('')
-  const [serverExporting, setServerExporting] = React.useState(false)
-  const [deleteAccountOpen, setDeleteAccountOpen] = React.useState(false)
-  const [deleteConfirm, setDeleteConfirm] = React.useState('')
-  const [deleting, setDeleting] = React.useState(false)
-  const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const locale = usePersianLocale();
+  const { status } = useSession();
+  const isAuthed = status === 'authenticated';
+  const [storageBytes, setStorageBytes] = React.useState(0);
+  const [clearAllOpen, setClearAllOpen] = React.useState(false);
+  const [confirmText, setConfirmText] = React.useState('');
+  const [importOpen, setImportOpen] = React.useState(false);
+  const [importJson, setImportJson] = React.useState('');
+  const [serverExporting, setServerExporting] = React.useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = React.useState(false);
+  const [deleteConfirm, setDeleteConfirm] = React.useState('');
+  const [deleting, setDeleting] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const refreshStorage = React.useCallback(async () => {
-    if (typeof window === 'undefined') return
-    let total = 0
-    
+    if (typeof window === 'undefined') return;
+    let total = 0;
+
     // 1. Calculate localStorage size
     for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (!k || !k.startsWith('ky_')) continue
-      const v = localStorage.getItem(k) ?? ''
-      total += k.length + v.length
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('ky_')) continue;
+      const v = localStorage.getItem(k) ?? '';
+      total += k.length + v.length;
     }
-    
+
     // 2. Calculate IndexedDB size
     try {
-      const { entries } = await import('idb-keyval')
-      const idbEntries = await entries()
+      const { entries } = await import('idb-keyval');
+      const idbEntries = await entries();
       for (const [k, v] of idbEntries) {
         if (typeof k === 'string' && k.startsWith('ky_')) {
-          total += k.length
-          const serialized = typeof v === 'string' ? v : JSON.stringify(v)
-          total += serialized.length
+          total += k.length;
+          const serialized = typeof v === 'string' ? v : JSON.stringify(v);
+          total += serialized.length;
         }
       }
     } catch {
       // Ignore idb errors silently
     }
-    
-    setStorageBytes(total)
-  }, [])
+
+    setStorageBytes(total);
+  }, []);
 
   React.useEffect(() => {
-    refreshStorage()
-  }, [refreshStorage])
+    refreshStorage();
+  }, [refreshStorage]);
 
-  const mb = storageBytes / (1024 * 1024)
-  const kb = storageBytes / 1024
-  const sizeLabel = mb >= 1 
-    ? locale.toPersianDigits(mb.toFixed(2)) + ' مگابایت' 
-    : kb < 1 
-      ? locale.toPersianDigits(storageBytes.toString()) + ' بایت' 
-      : locale.toPersianDigits(kb.toFixed(1)) + ' کیلوبایت'
+  const mb = storageBytes / (1024 * 1024);
+  const kb = storageBytes / 1024;
+  const sizeLabel =
+    mb >= 1
+      ? locale.toPersianDigits(mb.toFixed(2)) + ' مگابایت'
+      : kb < 1
+        ? locale.toPersianDigits(storageBytes.toString()) + ' بایت'
+        : locale.toPersianDigits(kb.toFixed(1)) + ' کیلوبایت';
 
   async function handleExport() {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined') return;
     try {
-      const dump: Record<string, unknown> = { _exportedAt: new Date().toISOString(), _app: SITE.nameEn }
-      
+      const dump: Record<string, unknown> = {
+        _exportedAt: new Date().toISOString(),
+        _app: SITE.nameEn,
+      };
+
       // 1. Get localStorage keys
       for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i)
-        if (!k || !k.startsWith('ky_')) continue
-        const raw = localStorage.getItem(k)
-        if (!raw) continue
-        try { dump[k] = JSON.parse(raw) } catch { dump[k] = raw }
-      }
-
-      // 2. Get IndexedDB keys
-      const idbEntries = await import('idb-keyval').then(m => m.entries())
-      for (const [k, v] of idbEntries) {
-        if (typeof k === 'string' && k.startsWith('ky_')) {
-          try { dump[k] = typeof v === 'string' ? JSON.parse(v) : v } catch { dump[k] = v }
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('ky_')) continue;
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        try {
+          dump[k] = JSON.parse(raw);
+        } catch {
+          dump[k] = raw;
         }
       }
 
-      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const date = new Date().toISOString().slice(0, 10)
-      a.href = url
-      a.download = `bookzi-backup-${date}.json`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      toast.success('داده‌ها در فایل JSON ذخیره شد')
+      // 2. Get IndexedDB keys
+      const idbEntries = await import('idb-keyval').then((m) => m.entries());
+      for (const [k, v] of idbEntries) {
+        if (typeof k === 'string' && k.startsWith('ky_')) {
+          try {
+            dump[k] = typeof v === 'string' ? JSON.parse(v) : v;
+          } catch {
+            dump[k] = v;
+          }
+        }
+      }
+
+      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const date = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `bookzi-backup-${date}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success('داده‌ها در فایل JSON ذخیره شد');
     } catch {
-      toast.error('خطا در پشتیبان‌گیری')
+      toast.error('خطا در پشتیبان‌گیری');
     }
   }
 
   function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result ?? '')
-      setImportJson(text)
-      setImportOpen(true)
-    }
-    reader.readAsText(file)
-    if (fileInputRef.current) fileInputRef.current.value = ''
+      const text = String(reader.result ?? '');
+      setImportJson(text);
+      setImportOpen(true);
+    };
+    reader.readAsText(file);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
   async function applyImport() {
     try {
-      const parsed = JSON.parse(importJson) as Record<string, unknown>
-      let count = 0
-      const { set } = await import('idb-keyval')
-      
+      const parsed = JSON.parse(importJson) as Record<string, unknown>;
+      let count = 0;
+      const { set } = await import('idb-keyval');
+
       for (const [k, v] of Object.entries(parsed)) {
-        if (!k.startsWith('ky_')) continue
-        const serialized = typeof v === 'string' ? v : JSON.stringify(v)
+        if (!k.startsWith('ky_')) continue;
+        const serialized = typeof v === 'string' ? v : JSON.stringify(v);
         // Store in both to be safe during migration
-        localStorage.setItem(k, serialized)
-        await set(k, serialized)
-        count++
+        localStorage.setItem(k, serialized);
+        await set(k, serialized);
+        count++;
       }
-      refreshStorage()
-      setImportOpen(false)
-      setImportJson('')
-      toast.success(`${locale.toPersianDigits(count)} کلید بازیابی شد`)
-      setTimeout(() => window.location.reload(), 800)
+      refreshStorage();
+      setImportOpen(false);
+      setImportJson('');
+      toast.success(`${locale.toPersianDigits(count)} کلید بازیابی شد`);
+      setTimeout(() => window.location.reload(), 800);
     } catch {
-      toast.error('فایل JSON معتبر نیست')
+      toast.error('فایل JSON معتبر نیست');
     }
   }
 
   async function clearProgress() {
     try {
-      localStorage.removeItem(STORAGE_KEYS.progress)
-      localStorage.removeItem(STORAGE_KEYS.readingHistory)
-      localStorage.removeItem(STORAGE_KEYS.readerSessionHistory)
-      
-      const { del } = await import('idb-keyval')
-      await del(STORAGE_KEYS.progress)
-      await del(STORAGE_KEYS.readingHistory)
-      await del(STORAGE_KEYS.readerSessionHistory)
+      localStorage.removeItem(STORAGE_KEYS.progress);
+      localStorage.removeItem(STORAGE_KEYS.readingHistory);
+      localStorage.removeItem(STORAGE_KEYS.readerSessionHistory);
+
+      const { del } = await import('idb-keyval');
+      await del(STORAGE_KEYS.progress);
+      await del(STORAGE_KEYS.readingHistory);
+      await del(STORAGE_KEYS.readerSessionHistory);
 
       if (isAuthed) {
-        await fetch('/api/reading/progress/clear', { method: 'DELETE' })
+        await fetch('/api/reading/progress/clear', { method: 'DELETE' });
       }
 
-      refreshStorage()
-      toast.success('پیشرفت مطالعه پاک شد')
+      refreshStorage();
+      toast.success('پیشرفت مطالعه پاک شد');
     } catch {
-      toast.error('خطا در پاک‌سازی')
+      toast.error('خطا در پاک‌سازی');
     }
   }
 
   async function clearVocab() {
     try {
-      localStorage.removeItem(STORAGE_KEYS.srs)
-      localStorage.removeItem(STORAGE_KEYS.vocabCategories)
-      localStorage.removeItem(STORAGE_KEYS.vocabWordMeta)
-      localStorage.removeItem(STORAGE_KEYS.vocabActivity)
-      localStorage.removeItem(STORAGE_KEYS.vocabDailyWordsDate)
-      localStorage.removeItem(STORAGE_KEYS.practiceStats)
+      localStorage.removeItem(STORAGE_KEYS.srs);
+      localStorage.removeItem(STORAGE_KEYS.vocabCategories);
+      localStorage.removeItem(STORAGE_KEYS.vocabWordMeta);
+      localStorage.removeItem(STORAGE_KEYS.vocabActivity);
+      localStorage.removeItem(STORAGE_KEYS.vocabDailyWordsDate);
+      localStorage.removeItem(STORAGE_KEYS.practiceStats);
 
-      const { del } = await import('idb-keyval')
-      await del(STORAGE_KEYS.srs)
-      await del(STORAGE_KEYS.vocabCategories)
-      await del(STORAGE_KEYS.vocabWordMeta)
-      await del(STORAGE_KEYS.vocabActivity)
-      await del(STORAGE_KEYS.vocabDailyWordsDate)
-      await del(STORAGE_KEYS.practiceStats)
+      const { del } = await import('idb-keyval');
+      await del(STORAGE_KEYS.srs);
+      await del(STORAGE_KEYS.vocabCategories);
+      await del(STORAGE_KEYS.vocabWordMeta);
+      await del(STORAGE_KEYS.vocabActivity);
+      await del(STORAGE_KEYS.vocabDailyWordsDate);
+      await del(STORAGE_KEYS.practiceStats);
 
       if (isAuthed) {
-        await fetch('/api/vocabulary/clear', { method: 'DELETE' })
+        await fetch('/api/vocabulary/clear', { method: 'DELETE' });
       }
 
-      refreshStorage()
-      toast.success('واژگان پاک شد')
+      refreshStorage();
+      toast.success('واژگان پاک شد');
     } catch {
-      toast.error('خطا در پاک‌سازی')
+      toast.error('خطا در پاک‌سازی');
     }
   }
 
   async function clearAll() {
     try {
-      clearAllKyStorage()
-      
-      const { clear } = await import('idb-keyval')
-      await clear()
+      clearAllKyStorage();
+
+      const { clear } = await import('idb-keyval');
+      await clear();
 
       if (isAuthed) {
-        await fetch('/api/reading/progress/clear', { method: 'DELETE' })
-        await fetch('/api/vocabulary/clear', { method: 'DELETE' })
+        await fetch('/api/reading/progress/clear', { method: 'DELETE' });
+        await fetch('/api/vocabulary/clear', { method: 'DELETE' });
       }
 
-      refreshStorage()
-      setClearAllOpen(false)
-      setConfirmText('')
-      toast.success('تمام داده‌های محلی و سرور پاک شد')
-      setTimeout(() => window.location.reload(), 800)
+      refreshStorage();
+      setClearAllOpen(false);
+      setConfirmText('');
+      toast.success('تمام داده‌های محلی و سرور پاک شد');
+      setTimeout(() => window.location.reload(), 800);
     } catch {
-      toast.error('خطا در پاک‌سازی')
+      toast.error('خطا در پاک‌سازی');
     }
   }
 
@@ -1424,31 +1445,31 @@ function DataSection() {
    */
   async function handleServerExport() {
     if (!isAuthed) {
-      toast.error('برای خروجی داده‌های سرور، ابتدا وارد شوید.')
-      return
+      toast.error('برای خروجی داده‌های سرور، ابتدا وارد شوید.');
+      return;
     }
-    setServerExporting(true)
+    setServerExporting(true);
     try {
-      const res = await fetch('/api/account/export', { credentials: 'include' })
+      const res = await fetch('/api/account/export', { credentials: 'include' });
       if (!res.ok) {
-        const j = await res.json().catch(() => ({}))
-        throw new Error(j?.error || 'خروجی ناموفق بود')
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j?.error || 'خروجی ناموفق بود');
       }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const date = new Date().toISOString().slice(0, 10)
-      a.href = url
-      a.download = `bookzi-data-${date}.json`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      toast.success('داده‌های سرور دانلود شد')
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const date = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `bookzi-data-${date}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success('داده‌های سرور دانلود شد');
     } catch (e: unknown) {
-      toast.error(errorMessage(e, 'خروجی داده‌های سرور ناموفق بود'))
+      toast.error(errorMessage(e, 'خروجی داده‌های سرور ناموفق بود'));
     } finally {
-      setServerExporting(false)
+      setServerExporting(false);
     }
   }
 
@@ -1458,21 +1479,21 @@ function DataSection() {
    * `next-auth/react`'s `signOut()` helper, then redirects home.
    */
   async function handleDeleteAccount() {
-    setDeleting(true)
+    setDeleting(true);
     try {
       const res = await fetch('/api/account/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: deleteConfirm }),
         credentials: 'include',
-      })
-      const j = await res.json().catch(() => ({}))
+      });
+      const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.ok) {
-        throw new Error(j?.error || 'حذف حساب ناموفق بود')
+        throw new Error(j?.error || 'حذف حساب ناموفق بود');
       }
-      toast.success('حساب شما حذف شد. خدانگهدار.')
-      setDeleteAccountOpen(false)
-      setDeleteConfirm('')
+      toast.success('حساب شما حذف شد. خدانگهدار.');
+      setDeleteAccountOpen(false);
+      setDeleteConfirm('');
       // Sign out + redirect home. The server session is already invalid
       // (the user row was deleted), but we still clear client caches and call
       // signOut to clear the client-side session cookie + redirect cleanly.
@@ -1480,13 +1501,13 @@ function DataSection() {
         void import('@/lib/client-logout')
           .then(({ clearPrivateClientCaches }) => clearPrivateClientCaches())
           .finally(() => {
-            void signOut({ callbackUrl: '/' })
-          })
-      }, 600)
+            void signOut({ callbackUrl: '/' });
+          });
+      }, 600);
     } catch (e: unknown) {
-      toast.error(errorMessage(e, 'حذف حساب ناموفق بود'))
+      toast.error(errorMessage(e, 'حذف حساب ناموفق بود'));
     } finally {
-      setDeleting(false)
+      setDeleting(false);
     }
   }
 
@@ -1522,19 +1543,11 @@ function DataSection() {
         description="نسخه پشتیبان از داده‌های محلی این مرورگر، یا خروجی کامل داده‌های سرور (GDPR)."
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Button
-            variant="outline"
-            className="gap-2"
-            onClick={handleExport}
-          >
+          <Button variant="outline" className="gap-2" onClick={handleExport}>
             <Download className="h-4 w-4" />
             خروجی داده‌های محلی
           </Button>
-          <Button
-            variant="outline"
-            className="gap-2"
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <Button variant="outline" className="gap-2" onClick={() => fileInputRef.current?.click()}>
             <Upload className="h-4 w-4" />
             ورود داده‌ها
           </Button>
@@ -1565,9 +1578,8 @@ function DataSection() {
               دانلود داده‌های من (GDPR)
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              خروجی کامل از داده‌های سمت سرور شما — پروفایل، نقد‌ها، پیشرفت مطالعه،
-              جلسات خواندن، آمار، واژگان و تصاویر بارگذاری‌شده. مطابق با حق قابلیت
-              انتقال داده (GDPR Art. 20).
+              خروجی کامل از داده‌های سمت سرور شما — پروفایل، نقد‌ها، پیشرفت مطالعه، جلسات خواندن،
+              آمار، واژگان و تصاویر بارگذاری‌شده. مطابق با حق قابلیت انتقال داده (GDPR Art. 20).
             </p>
             {!isAuthed && (
               <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
@@ -1578,13 +1590,25 @@ function DataSection() {
         </div>
       </SettingCard>
 
+      {/* Reset onboarding */}
+      <SettingCard
+        title="بازنشانی معرفی"
+        description="اجرای دوباره راهنمای شروع کار برای انتخاب دوباره سطح، ژانرها و کتاب اول."
+      >
+        <ResetOnboardingRow />
+      </SettingCard>
+
       {/* Danger zone */}
       <SettingCard title="منطقه خطر">
         <div className="space-y-3">
           <div className="flex flex-col gap-3 rounded-xl border border-border/40 bg-card/40 p-4 sm:flex-row sm:items-center">
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+                >
                   <Trash2 className="h-4 w-4" />
                   پاک‌سازی
                 </Button>
@@ -1593,7 +1617,8 @@ function DataSection() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>پاک کردن پیشرفت مطالعه؟</AlertDialogTitle>
                   <AlertDialogDescription>
-                    تمام پیشرفت مطالعه، تاریخچه روزانه و جلسات خواندن پاک می‌شود. این عمل قابل بازگشت نیست.
+                    تمام پیشرفت مطالعه، تاریخچه روزانه و جلسات خواندن پاک می‌شود. این عمل قابل بازگشت
+                    نیست.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1618,7 +1643,11 @@ function DataSection() {
           <div className="flex flex-col gap-3 rounded-xl border border-border/40 bg-card/40 p-4 sm:flex-row sm:items-center">
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
+                >
                   <Trash2 className="h-4 w-4" />
                   پاک‌سازی
                 </Button>
@@ -1627,7 +1656,8 @@ function DataSection() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>پاک کردن واژگان؟</AlertDialogTitle>
                   <AlertDialogDescription>
-                    تمام واژگان ذخیره‌شده، دسته‌بندی‌ها، آمار تمرین و فعالیت روزانه پاک می‌شود. این عمل قابل بازگشت نیست.
+                    تمام واژگان ذخیره‌شده، دسته‌بندی‌ها، آمار تمرین و فعالیت روزانه پاک می‌شود. این عمل
+                    قابل بازگشت نیست.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1685,9 +1715,9 @@ function DataSection() {
                 حذف حساب کاربری
               </p>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                حساب کاربری شما به‌همراه تمام داده‌های سمت سرور (نقد‌ها، پیشرفت، آمار،
-                جلسات خواندن و تصاویر بارگذاری‌شده) برای همیشه حذف می‌شود. این عمل
-                قابل بازگشت نیست. مطابق با حق فراموشی (GDPR Art. 17).
+                حساب کاربری شما به‌همراه تمام داده‌های سمت سرور (نقد‌ها، پیشرفت، آمار، جلسات خواندن و
+                تصاویر بارگذاری‌شده) برای همیشه حذف می‌شود. این عمل قابل بازگشت نیست. مطابق با حق
+                فراموشی (GDPR Art. 17).
               </p>
               {!isAuthed && (
                 <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
@@ -1703,8 +1733,8 @@ function DataSection() {
       <Dialog
         open={deleteAccountOpen}
         onOpenChange={(o) => {
-          setDeleteAccountOpen(o)
-          if (!o) setDeleteConfirm('')
+          setDeleteAccountOpen(o);
+          if (!o) setDeleteConfirm('');
         }}
       >
         <DialogContent>
@@ -1714,10 +1744,9 @@ function DataSection() {
               حذف دائمی حساب کاربری؟
             </DialogTitle>
             <DialogDescription>
-              این عمل تمام داده‌های سمت سرور شما — پروفایل، نقد‌ها، پیشرفت مطالعه،
-              آمار، جلسات خواندن و تصاویر بارگذاری‌شده — را برای همیشه پاک می‌کند.
-              نقد‌های شما روی کتاب‌ها باقی می‌مانند اما نام کاربری شما از آن‌ها
-              جدا می‌شود. برای تایید، لطفاً
+              این عمل تمام داده‌های سمت سرور شما — پروفایل، نقد‌ها، پیشرفت مطالعه، آمار، جلسات خواندن
+              و تصاویر بارگذاری‌شده — را برای همیشه پاک می‌کند. نقد‌های شما روی کتاب‌ها باقی می‌مانند اما
+              نام کاربری شما از آن‌ها جدا می‌شود. برای تایید، لطفاً
               <strong className="px-1 text-destructive">حذف حساب</strong>
               را در کادر زیر وارد کنید.
             </DialogDescription>
@@ -1783,13 +1812,19 @@ function DataSection() {
       </Dialog>
 
       {/* Clear-all confirmation dialog (type-to-confirm) */}
-      <Dialog open={clearAllOpen} onOpenChange={(o) => { setClearAllOpen(o); if (!o) setConfirmText('') }}>
+      <Dialog
+        open={clearAllOpen}
+        onOpenChange={(o) => {
+          setClearAllOpen(o);
+          if (!o) setConfirmText('');
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>پاک کردن همه داده‌ها؟</DialogTitle>
             <DialogDescription>
-              این عمل تمام داده‌های محلی شما — پیشرفت، واژگان، دستاوردها، تنظیمات و
-              علاقه‌مندی‌ها — را به‌طور دائمی پاک می‌کند. برای تایید، لطفاً
+              این عمل تمام داده‌های محلی شما — پیشرفت، واژگان، دستاوردها، تنظیمات و علاقه‌مندی‌ها — را
+              به‌طور دائمی پاک می‌کند. برای تایید، لطفاً
               <strong className="px-1 text-destructive">حذف</strong>
               را در کادر زیر وارد کنید.
             </DialogDescription>
@@ -1818,7 +1853,7 @@ function DataSection() {
         </DialogContent>
       </Dialog>
     </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -1832,37 +1867,31 @@ function DataSection() {
  * user's saved level/genre/first-book choices (they'll re-pick them).
  */
 function ResetOnboardingRow() {
-  const [open, setOpen] = React.useState(false)
-  const reduceMotion = useReducedMotion()
+  const [open, setOpen] = React.useState(false);
+  const reduceMotion = useReducedMotion();
 
   function onConfirm() {
-    resetOnboarding()
-    toast.success('راهنمای معرفی بازنشانی شد. به‌زودی دوباره نمایش داده می‌شود.')
+    resetOnboarding();
+    toast.success('راهنمای معرفی بازنشانی شد. به‌زودی دوباره نمایش داده می‌شود.');
     // Slight delay so the toast is visible before the reload navigates
     // away from the page.
     setTimeout(() => {
-      window.location.reload()
-    }, 600)
+      window.location.reload();
+    }, 600);
   }
 
   return (
     <>
       <div className="flex flex-col items-start gap-3 rounded-xl border border-border/50 bg-card/50 p-4 sm:flex-row sm:items-center">
-        <Button
-          variant="outline"
-          className="gap-2 shrink-0"
-          onClick={() => setOpen(true)}
-        >
+        <Button variant="outline" className="gap-2 shrink-0" onClick={() => setOpen(true)}>
           <PartyPopper className="h-4 w-4" />
           بازنشانی معرفی
         </Button>
         <div className="space-y-1">
-          <p className="text-sm font-semibold text-foreground">
-            اجرای دوباره راهنمای شروع
-          </p>
+          <p className="text-sm font-semibold text-foreground">اجرای دوباره راهنمای شروع</p>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            انتخاب‌های قبلی شما (سطح، ژانرها، کتاب اول) پاک می‌شود و راهنما
-            دوباره از ابتدا نمایش داده می‌شود.
+            انتخاب‌های قبلی شما (سطح، ژانرها، کتاب اول) پاک می‌شود و راهنما دوباره از ابتدا نمایش داده
+            می‌شود.
           </p>
         </div>
       </div>
@@ -1872,8 +1901,8 @@ function ResetOnboardingRow() {
           <AlertDialogHeader>
             <AlertDialogTitle>بازنشانی راهنمای معرفی؟</AlertDialogTitle>
             <AlertDialogDescription>
-              انتخاب‌های قبلی شما در راهنمای شروع (سطح زبان، ژانرهای موردعلاقه
-              و کتاب اول) پاک می‌شود. این عمل قابل بازگشت نیست.
+              انتخاب‌های قبلی شما در راهنمای شروع (سطح زبان، ژانرهای موردعلاقه و کتاب اول) پاک می‌شود.
+              این عمل قابل بازگشت نیست.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1891,91 +1920,7 @@ function ResetOnboardingRow() {
         </AlertDialogContent>
       </AlertDialog>
     </>
-  )
-}
-
-function AboutSection() {
-  const locale = usePersianLocale()
-
-  return (
-    <div className="space-y-5">
-      <SectionHeader
-        icon={Info}
-        title="درباره بوکزی"
-        description="اطلاعات نسخه، اعتبارها و پیوندهای مفید."
-      />
-
-      <SettingCard>
-        <div className="flex flex-col items-center gap-4 py-4 text-center sm:flex-row sm:text-right">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-500 to-gold-700 text-white shadow-lg shadow-gold-500/30">
-            <BookOpen className="h-8 w-8" />
-          </div>
-          <div className="flex-1 space-y-1">
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-              <h3 className="text-xl font-extrabold tracking-tight">{SITE.name}</h3>
-              <Badge variant="secondary" className="tabular-nums">
-                نسخه {locale.toPersianDigits('1.0.0')}
-              </Badge>
-            </div>
-            <p className="text-sm text-muted-foreground">{SITE.description}</p>
-          </div>
-        </div>
-      </SettingCard>
-
-      <SettingCard title="پیوندها">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Button asChild variant="outline" className="justify-start gap-2">
-            <Link href="/about">
-              <Info className="h-4 w-4" />
-              درباره ما
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="justify-start gap-2">
-            <Link href="/help">
-              <BookOpen className="h-4 w-4" />
-              راهنما
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="justify-start gap-2">
-            <Link href="/support">
-              <Heart className="h-4 w-4" />
-              پشتیبانی
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="justify-start gap-2">
-            <a href={`mailto:${SITE.email}`}>
-              <Sparkles className="h-4 w-4" />
-              تماس با ما
-            </a>
-          </Button>
-        </div>
-      </SettingCard>
-
-      <SettingCard
-        title="بازنشانی معرفی"
-        description="اجرای دوباره راهنمای شروع کار برای انتخاب دوباره سطح، ژانرها و کتاب اول."
-      >
-        <ResetOnboardingRow />
-      </SettingCard>
-
-      <SettingCard title="اعتبارها">
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          بوکزی با عشق و باور به قدرت خواندن ساخته شده است. متون دوزبانه این
-          پلتفرم از منابع آزاد گردآوری شده و برای تجربه‌ای روان بهینه شده‌اند.
-        </p>
-        <Separator className="my-3" />
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-gold-600" aria-hidden="true" />
-          ساخته‌شده برای عاشقان کتاب
-        </div>
-      </SettingCard>
-
-      <p className="text-center text-xs text-muted-foreground">
-        © {locale.toPersianDigits(new Date().getFullYear())} {SITE.name} —
-        تمامی حقوق محفوظ است.
-      </p>
-    </div>
-  )
+  );
 }
 
 // ===========================================================================
@@ -1983,8 +1928,8 @@ function AboutSection() {
 // ===========================================================================
 
 export function SettingsPageClient() {
-  const reduceMotion = useReducedMotion()
-  const [activeSection, setActiveSection] = React.useState<SectionId>('reading')
+  const reduceMotion = useReducedMotion();
+  const [activeSection, setActiveSection] = React.useState<SectionId>('reading');
 
   // Toast on every settings change is handled inside each setter; here we
   // expose a single "saved" feedback for tab switches (none for now).
@@ -2010,9 +1955,7 @@ export function SettingsPageClient() {
             <SettingsIcon className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              تنظیمات
-            </h1>
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">تنظیمات</h1>
             <p className="text-sm text-muted-foreground">
               همه ترجیحات برنامه بوکزی در یک جا — ظاهر، مطالعه، اعلان‌ها و داده.
             </p>
@@ -2021,6 +1964,7 @@ export function SettingsPageClient() {
       </motion.header>
 
       <Tabs
+        dir="rtl"
         value={activeSection}
         onValueChange={(v) => setActiveSection(v as SectionId)}
         className="grid gap-6 lg:grid-cols-[220px_1fr]"
@@ -2032,7 +1976,7 @@ export function SettingsPageClient() {
             className="flex h-auto w-full flex-col items-stretch gap-1 bg-card/60 p-2"
           >
             {SECTIONS.map((s) => {
-              const Icon = s.icon
+              const Icon = s.icon;
               return (
                 <TabsTrigger
                   key={s.id}
@@ -2044,7 +1988,7 @@ export function SettingsPageClient() {
                     <span className="text-sm font-semibold">{s.label}</span>
                   </span>
                 </TabsTrigger>
-              )
+              );
             })}
           </TabsList>
         </aside>
@@ -2056,7 +2000,7 @@ export function SettingsPageClient() {
             className="flex h-auto w-full flex-wrap gap-1 bg-card/60 p-1.5"
           >
             {SECTIONS.map((s) => {
-              const Icon = s.icon
+              const Icon = s.icon;
               return (
                 <TabsTrigger
                   key={s.id}
@@ -2066,7 +2010,7 @@ export function SettingsPageClient() {
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   {s.label}
                 </TabsTrigger>
-              )
+              );
             })}
           </TabsList>
         </div>
@@ -2099,13 +2043,10 @@ export function SettingsPageClient() {
               <TabsContent value="data" className="mt-0 focus-visible:outline-none">
                 <DataSection />
               </TabsContent>
-              <TabsContent value="about" className="mt-0 focus-visible:outline-none">
-                <AboutSection />
-              </TabsContent>
             </motion.div>
           </AnimatePresence>
         </div>
       </Tabs>
     </div>
-  )
+  );
 }

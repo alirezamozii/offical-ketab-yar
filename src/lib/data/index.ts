@@ -1,6 +1,7 @@
 import { cache } from 'react';
-import { db, safeQuery } from '@/lib/db';
+import { db, isDbOffline, safeQuery } from '@/lib/db';
 import { parseGenres } from '@/lib/books-query';
+import { aggregateGenresFromBooks, type GenreInfo } from '@/lib/genres';
 import { slugify } from '@/lib/utils';
 import { SEED_BOOKS, SEED_REVIEWS, type SeedBook } from './seed-data';
 
@@ -219,6 +220,7 @@ export const getBooks = cache(async function getBooks(): Promise<BookListItem[]>
       2500,
     );
     if (books.length > 0) return books.map(toListItem);
+    if (!isDbOffline()) return [];
     return SEED_BOOKS.map(seedToListItem);
   } catch {
     console.warn('[getBooks] DB offline, using seed catalog.');
@@ -242,6 +244,7 @@ export const getRecentlyAddedBooks = cache(async function getRecentlyAddedBooks(
       2500,
     );
     if (books.length > 0) return books.map(toListItem);
+    if (!isDbOffline()) return [];
     return SEED_BOOKS.slice(0, limit).map(seedToListItem);
   } catch {
     console.warn('[getRecentlyAddedBooks] DB offline, using seed catalog.');
@@ -265,6 +268,7 @@ export const getHighestRatedBooks = cache(async function getHighestRatedBooks(
       2500,
     );
     if (books.length > 0) return books.map(toListItem);
+    if (!isDbOffline()) return [];
     return [...SEED_BOOKS]
       .sort((a, b) => b.rating - a.rating)
       .slice(0, limit)
@@ -294,6 +298,7 @@ export const getMostReadBooks = cache(async function getMostReadBooks(
       2500,
     );
     if (books.length > 0) return books.map(toListItem);
+    if (!isDbOffline()) return [];
     return [...SEED_BOOKS]
       .sort((a, b) => b.viewCount - a.viewCount)
       .slice(0, limit)
@@ -519,14 +524,57 @@ export async function getRelatedBooks(
   }
 }
 
+export async function getPublishedGenres(sort: 'count' | 'views' = 'count'): Promise<GenreInfo[]> {
+  try {
+    let books = await safeQuery(
+      () =>
+        db.book.findMany({
+          where: { isPublished: true },
+          select: { genres: true, viewCount: true },
+        }),
+      [],
+      2500,
+    );
+
+    if (!isDbOffline() && books.length === 0) {
+      try {
+        const { getPayloadClient } = await import('@/lib/payload');
+        const payload = await getPayloadClient();
+        const payloadBooks = await payload.find({
+          collection: 'books',
+          where: { isPublished: { equals: true } },
+          limit: 500,
+        });
+        if (payloadBooks?.docs?.length > 0) {
+          books = payloadBooks.docs.map((doc) => {
+            const b = doc as Record<string, unknown>;
+            return {
+              genres: JSON.stringify(parseGenres(b.genres)),
+              viewCount: Number(b.viewCount) || 0,
+            };
+          });
+        }
+      } catch {
+        // payload fallback optional
+      }
+    }
+
+    if (books.length > 0) {
+      return aggregateGenresFromBooks(books, sort);
+    }
+    if (!isDbOffline()) {
+      return [];
+    }
+    return aggregateGenresFromBooks(SEED_BOOKS, sort);
+  } catch {
+    return isDbOffline() ? aggregateGenresFromBooks(SEED_BOOKS, sort) : [];
+  }
+}
+
 export async function getAllGenres(): Promise<string[]> {
   try {
-    const books = await getBooks();
-    const set = new Set<string>();
-    for (const b of books) {
-      for (const g of b.genres) set.add(g);
-    }
-    return Array.from(set).sort();
+    const genres = await getPublishedGenres('count');
+    return genres.map((g) => g.name);
   } catch {
     return [];
   }
@@ -600,6 +648,9 @@ export async function getBooksByGenre(
         hasMore,
       };
     }
+    if (!isDbOffline()) {
+      return { items: [], nextCursor: null, hasMore: false };
+    }
   } catch (err) {
     console.error('[getBooksByGenre] DB error:', err);
   }
@@ -654,7 +705,7 @@ export const getCatalogStats = cache(async function getCatalogStats(): Promise<C
 export async function getBooksCount(): Promise<number> {
   try {
     const count = await safeQuery(() => db.book.count({ where: { isPublished: true } }), 0, 2500);
-    if (count > 0) return count;
+    if (count > 0 || !isDbOffline()) return count;
   } catch {
     // fallback
   }

@@ -102,12 +102,13 @@ function freqColor(band: string): string {
 // ── Client-side dictionary cache (localStorage, stale-while-revalidate) ────
 type DictPayload = DictionaryResult & {
   persian?: string;
+  contextTranslation?: string;
   pos?: string;
   audioUrl?: string | null;
   source?: string;
 };
 
-const CACHE_KEY = 'bz-dict-cache-v1';
+const CACHE_KEY = 'bz-dict-cache-v2';
 const CACHE_MAX = 400;
 const FRESH_MS = 1000 * 60 * 60 * 24; // 1 day — older entries refresh in background
 
@@ -220,8 +221,10 @@ export function useWordPopupState(
       setError(null);
     }
 
+    const needsContextRefresh = Boolean(context?.trim()) && !cached?.payload.contextTranslation;
+
     // …then refresh in the background (skipped while the entry is fresh).
-    if (!cached || Date.now() - cached.at > FRESH_MS) {
+    if (!cached || Date.now() - cached.at > FRESH_MS || needsContextRefresh) {
       if (!cached) setLoading(true);
       fetch('/api/dictionary', {
         method: 'POST',
@@ -238,7 +241,9 @@ export function useWordPopupState(
         })
         .then((data) => {
           if (!active || id !== requestId.current) return;
-          cacheSet(clean, data);
+          if (data.source && /google|ai/.test(data.source)) {
+            cacheSet(clean, data);
+          }
           setResult(data);
         })
         .catch((err) => {
@@ -685,26 +690,39 @@ function DictionaryBody({
           >
             {/* Primary Persian translation hero */}
             {displayTranslation && (
-              <button
-                type="button"
-                onClick={copyTranslation}
-                className="group flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-start shadow-xs transition-transform active:scale-[0.99]"
-                style={{
-                  borderColor: s.accent + '55',
-                  background: s.accent + '10',
-                }}
-                title="کپی ترجمه"
-              >
-                <p className="text-lg font-bold leading-relaxed sm:text-xl" dir="rtl" lang="fa">
-                  {displayTranslation}
-                </p>
-                <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-50 transition-opacity group-hover:opacity-100"
-                  style={{ background: s.accent + '18', color: s.accent }}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={copyTranslation}
+                  className="group flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-start shadow-xs transition-transform active:scale-[0.99]"
+                  style={{
+                    borderColor: s.accent + '55',
+                    background: s.accent + '10',
+                  }}
+                  title="کپی ترجمه"
                 >
-                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-3.5 w-3.5" />}
-                </span>
-              </button>
+                  <p className="text-lg font-bold leading-relaxed sm:text-xl" dir="rtl" lang="fa">
+                    {displayTranslation}
+                  </p>
+                  <span
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-50 transition-opacity group-hover:opacity-100"
+                    style={{ background: s.accent + '18', color: s.accent }}
+                  >
+                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
+                {result.contextTranslation && (
+                  <div
+                    className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
+                    style={{ borderColor: s.border }}
+                    dir="rtl"
+                    lang="fa"
+                  >
+                    <span className="font-semibold opacity-65">ترجمه گوگل در جمله: </span>
+                    <span className="text-foreground/90">{result.contextTranslation}</span>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Persian multi-meanings grouped by POS (Google dict) */}
@@ -831,9 +849,23 @@ function DictionaryBody({
         style={{ borderColor: s.border, background: s.bg }}
       >
         <div className="flex items-center justify-between gap-3">
-          <span className="truncate text-[10px] opacity-50" title={result?.source}>
-            {result?.source ? `منابع: ${result.source}` : 'دیکشنری هوشمند بوکزی'}
-          </span>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-[10px] opacity-50" title={result?.source}>
+              {result?.source ? `منابع: ${result.source}` : 'دیکشنری هوشمند بوکزی'}
+            </span>
+            {word.trim() && (
+              <a
+                href={`https://translate.google.com/?sl=en&tl=fa&text=${encodeURIComponent(word.trim())}&op=translate`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 text-[10px] font-medium opacity-60 underline-offset-2 hover:opacity-100 hover:underline"
+                style={{ color: s.accent }}
+                dir="ltr"
+              >
+                Google Translate
+              </a>
+            )}
+          </div>
           <Button
             size="sm"
             onClick={addToVocab}

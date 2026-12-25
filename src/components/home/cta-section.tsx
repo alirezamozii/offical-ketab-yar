@@ -1,30 +1,28 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/button';
 import {
   ArrowLeft,
   BookOpen,
   Check,
-  Gift,
-  ImageIcon,
+  Crown,
+  Flame,
+  Gamepad2,
   Sparkles,
-} from 'lucide-react'
-import Link from 'next/link'
-import { Magnetic } from '@/components/home/magnetic'
+  Volume2,
+} from 'lucide-react';
+import Link from 'next/link';
+import { Magnetic } from '@/components/home/magnetic';
 
 const BENEFITS = [
-  'کتاب‌های جذاب انگلیسی — رایگان',
-  'ترجمه فارسی کنار هر پاراگراف',
-  'چت با هوش مصنوعی، برای وقت‌هایی که تنهایی',
-]
+  'هسته مطالعه دوزبانه، دیکشنری و ذخیره لغت با شروع رایگان',
+  'ترجمه فارسی اختیاری کنار هر پاراگراف + صوت طبیعی ۴ گوینده',
+  'هوش مصنوعی مسلط به همان صفحه، ۶ بازی لغت و حالت آفلاین',
+];
 
 export function CTASection() {
   return (
-    <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-      <div
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-gold-600 via-gold-500 to-gold-700 px-6 py-12 shadow-2xl shadow-gold-500/30 sm:px-10 sm:py-14"
-      >
-        {/* Texture — kept subtle */}
+    <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-gold-600 via-gold-500 to-gold-700 px-6 py-10 shadow-2xl shadow-gold-500/30 sm:px-10 sm:py-14">
         <div className="pointer-events-none absolute inset-0 bg-dot-pattern opacity-15" />
-        {/* Single soft radial glow — much calmer than 4 mesh spots */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-60"
@@ -34,9 +32,8 @@ export function CTASection() {
           }}
         />
 
-        {/* Two-column grid: text (right in RTL) + image placeholder (left) */}
         <div className="relative grid items-center gap-8 lg:grid-cols-2 lg:gap-12">
-          {/* ─── Copy + CTAs (right side on desktop RTL) ─── */}
+          {/* ─── Copy + CTAs ─── */}
           <div className="space-y-5 text-center lg:text-start">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/20 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
               <Sparkles className="h-3.5 w-3.5" />
@@ -47,11 +44,10 @@ export function CTASection() {
               یادگیری زبان با کتاب، هوش مصنوعی و بازی
             </h2>
             <p className="mx-auto max-w-xl text-base text-white/90 sm:text-lg lg:mx-0">
-              اولین کتاب انگلیسی‌ات را همین حالا باز کن — رایگان، بدون ثبت‌نام و
-              بدون محدودیت زمانی.
+              اولین کتاب انگلیسی‌ات را در ۲ ثانیه باز کن — بدون نصب اپلیکیشن و بدون ثبت‌نام اجباری. هر
+              وقت آماده بودی، با بوکزی پرو تمام محدودیت‌ها و تبلیغات را بردار.
             </p>
 
-            {/* Benefit bullets — right-aligned */}
             <ul className="mx-auto flex max-w-xl flex-col gap-2.5 lg:mx-0">
               {BENEFITS.map((b) => (
                 <li
@@ -66,7 +62,7 @@ export function CTASection() {
               ))}
             </ul>
 
-            <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row lg:justify-start">
+            <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row sm:flex-wrap lg:justify-start">
               <Magnetic strength={12} className="w-full sm:w-auto">
                 <Button
                   asChild
@@ -74,7 +70,6 @@ export function CTASection() {
                   className="group/cta relative w-full overflow-hidden bg-white text-gold-800 shadow-xl hover:bg-white/90 sm:w-auto"
                 >
                   <Link href="/library" prefetch={false} aria-label="ورود به کتابخانه">
-                    {/* Shimmer sweep on hover */}
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
@@ -91,59 +86,105 @@ export function CTASection() {
                 asChild
                 size="xl"
                 variant="outline"
-                className="border-white/70 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white"
+                className="w-full border-white/70 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white sm:w-auto"
               >
                 <Link href="/vocabulary/game" prefetch={false} aria-label="بازی واژگان">
-                  <Gift className="h-5 w-5" />
+                  <Gamepad2 className="h-5 w-5" />
                   بازی واژگان
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="xl"
+                variant="outline"
+                className="w-full border-white/50 bg-black/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white sm:w-auto"
+              >
+                <Link href="/pro" prefetch={false} aria-label="آشنایی با بوکزی پرو">
+                  <Crown className="h-5 w-5" />
+                  بوکزی پرو
                 </Link>
               </Button>
             </div>
 
-            {/* Trust row */}
-            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 pt-2 text-xs text-white/80 lg:justify-start">
-              <span>رایگان برای همیشه</span>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-xs text-white/85 lg:justify-start">
+              <span>شروع رایگان</span>
               <span aria-hidden="true">·</span>
-              <span>بدون پرداخت</span>
+              <span>بدون ثبت‌نام اجباری</span>
               <span aria-hidden="true">·</span>
-              <span>بدون ثبت‌نام</span>
+              <span>پشتیبانی آفلاین (PWA)</span>
             </div>
           </div>
 
-          {/* ─── Image placeholder (left side on desktop RTL) ─── */}
-          <div
-            className="relative hidden lg:block"
-            aria-label="محل نمایش تصویر برنامه (به‌زودی)"
-          >
-            <div className="relative aspect-[4/5] w-full max-w-sm overflow-hidden rounded-2xl border border-white/30 bg-white/10 shadow-2xl backdrop-blur-sm">
-              {/* Centered placeholder icon + label */}
-              <div className="relative flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-                <span className="relative flex h-20 w-20 items-center justify-center rounded-2xl bg-white/20 text-white">
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-2xl bg-white/15 blur-md"
-                  />
-                  <ImageIcon className="relative h-10 w-10" strokeWidth={1.5} />
-                </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-white/90">
-                    محل نمایش تصویر برنامه
-                  </p>
-                  <p className="text-xs text-white/70">
-                    اسکرین‌شات یا موکاپ در اینجا قرار می‌گیرد
-                  </p>
+          {/* ─── Crisp Live Product Preview Showcase (replaces old placeholder) ─── */}
+          <div className="relative mx-auto w-full max-w-md">
+            <div className="relative rounded-3xl border border-white/35 bg-[#fbf7ef] p-5 text-[#2d2015] shadow-2xl shadow-black/25 dark:bg-[#231c15] dark:text-[#f5ede0]">
+              {/* Top chrome */}
+              <div className="mb-4 flex items-center justify-between border-b border-black/10 pb-3 dark:border-white/10">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 overflow-hidden rounded-full ring-2 ring-gold-400/50">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- tiny brand preview */}
+                    <img
+                      src="/icons/icon-192.png?v=2"
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  </span>
+                  <div className="text-start">
+                    <p className="text-xs font-extrabold">محیط مطالعه بوکزی</p>
+                    <p className="text-[10px] opacity-65">فصل ۳ · زیرنویس فارسی فعال</p>
+                  </div>
                 </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  <Flame className="h-3 w-3" />
+                  ۱۴ روز
+                </span>
               </div>
-              {/* Decorative corner accents */}
-              <span className="pointer-events-none absolute left-4 top-4 h-6 w-6 rounded-tl-lg border-l-2 border-t-2 border-white/40" aria-hidden="true" />
-              <span className="pointer-events-none absolute right-4 top-4 h-6 w-6 rounded-tr-lg border-r-2 border-t-2 border-white/40" aria-hidden="true" />
-              <span className="pointer-events-none absolute bottom-4 left-4 h-6 w-6 rounded-bl-lg border-b-2 border-l-2 border-white/40" aria-hidden="true" />
-              <span className="pointer-events-none absolute bottom-4 right-4 h-6 w-6 rounded-br-lg border-b-2 border-r-2 border-white/40" aria-hidden="true" />
+
+              {/* Bilingual sample */}
+              <div className="space-y-3">
+                <p
+                  dir="ltr"
+                  className="rounded-2xl bg-black/[0.04] p-3.5 text-left text-sm leading-7 dark:bg-white/[0.05]"
+                >
+                  He looked out over the quiet valley with a{' '}
+                  <span className="rounded bg-[#fbd120]/50 px-1 py-0.5 font-bold text-stone-900 dark:bg-[#fbd120]/30 dark:text-amber-100">
+                    resilient
+                  </span>{' '}
+                  hope, ready to turn the page.
+                </p>
+                <p className="rounded-2xl border border-gold-500/25 bg-gold-500/10 p-3 text-xs leading-6">
+                  او با امیدی تاب‌آور به دره آرام چشم دوخت و آماده شد ورق را برگرداند.
+                </p>
+              </div>
+
+              {/* Instant dictionary popover preview */}
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-gold-500/35 bg-white p-3 shadow-md dark:bg-[#2d241b]">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2" dir="ltr">
+                    <span className="text-sm font-black">resilient</span>
+                    <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-800 dark:text-gold-200">
+                      B2
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-xs opacity-80">تاب‌آور، مقاوم و انعطاف‌پذیر</p>
+                </div>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300">
+                  <Volume2 className="h-4 w-4" />
+                </span>
+              </div>
+
+              {/* Subtle audio sync bar */}
+              <div className="mt-4 flex items-center gap-2.5 text-[11px] font-semibold opacity-75">
+                <span>گوینده طبیعی</span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                  <div className="h-full w-3/5 rounded-full bg-gradient-to-l from-gold-500 to-amber-400" />
+                </div>
+                <span dir="ltr">1.0×</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
-  )
+  );
 }
-

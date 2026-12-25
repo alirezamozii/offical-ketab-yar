@@ -1,5 +1,5 @@
-import { GenreCard } from '@/components/library/genre-card'
-import { Button } from '@/components/ui/button'
+import { GenreCard } from '@/components/library/genre-card';
+import { Button } from '@/components/ui/button';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -7,15 +7,14 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
-import { db, isDbOffline, safeQuery } from '@/lib/db'
-import { parseGenres } from '@/lib/books-query'
-import { SITE } from '@/lib/site'
+} from '@/components/ui/breadcrumb';
+import { getBooksCount, getPublishedGenres } from '@/lib/data';
+import { SITE } from '@/lib/site';
 
-export const dynamic = 'force-dynamic'
-import { BookOpen, Flame, Home } from 'lucide-react'
-import Link from 'next/link'
-import type { Metadata } from 'next'
+export const dynamic = 'force-dynamic';
+import { BookOpen, Flame, Home } from 'lucide-react';
+import Link from 'next/link';
+import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'ژانرها — مرور کتاب‌ها بر اساس موضوع',
@@ -40,8 +39,7 @@ export const metadata: Metadata = {
     locale: 'fa_IR',
     url: `${SITE.url}/library/genres`,
     title: 'ژانرهای بوکزی — مرور کتاب‌ها بر اساس موضوع',
-    description:
-      'کتاب‌های انگلیسی دوزبانه را بر اساس ژانر و موضوع مرور کنید.',
+    description: 'کتاب‌های انگلیسی دوزبانه را بر اساس ژانر و موضوع مرور کنید.',
     siteName: 'بوکزی',
     images: [
       {
@@ -68,73 +66,28 @@ export const metadata: Metadata = {
       'max-snippet': -1,
     },
   },
-}
+};
 
 const SORTS = [
   { value: 'views', label: 'محبوب‌ترین', icon: Flame },
   { value: 'count', label: 'بر اساس تعداد', icon: BookOpen },
-]
+];
 
 export default async function GenresPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sort?: string }>
+  searchParams: Promise<{ sort?: string }>;
 }) {
-  const sp = await searchParams
-  const requestedSort = sp.sort === 'count' ? 'count' : 'views'
+  const sp = await searchParams;
+  const requestedSort = sp.sort === 'count' ? 'count' : 'views';
 
-  let books = await safeQuery(
-    () =>
-      db.book.findMany({
-        where: { isPublished: true },
-        select: { genres: true, viewCount: true },
-      }),
-    [],
-    2500,
-  )
-
-  // Direct Payload CMS fallback if Prisma has no rows
-  if (!isDbOffline() && (!books || books.length === 0)) {
-    try {
-      const { getPayloadClient } = await import('@/lib/payload')
-      const payload = await getPayloadClient()
-      const payloadBooks = await payload.find({
-        collection: 'books',
-        where: { isPublished: { equals: true } },
-        limit: 100,
-      })
-      if (payloadBooks?.docs?.length > 0) {
-        books = payloadBooks.docs.map((b: any) => ({
-          genres: JSON.stringify(parseGenres(b.genres)),
-          viewCount: Number(b.viewCount) || 0,
-        }))
-      }
-    } catch {
-      // payload fallback optional
-    }
-  }
-
-  const map = new Map<string, { count: number; views: number }>()
-  for (const b of books) {
-    for (const g of parseGenres(b.genres)) {
-      const cur = map.get(g) || { count: 0, views: 0 }
-      cur.count += 1
-      cur.views += b.viewCount
-      map.set(g, cur)
-    }
-  }
-  const genres = Array.from(map.entries())
-    .map(([name, v]) => ({ name, ...v }))
-    .sort((a, b) =>
-      requestedSort === 'views'
-        ? b.views - a.views || b.count - a.count
-        : b.count - a.count || b.views - a.views,
-    )
-
-  const totalBooks = books.length
+  const [genres, totalBooks] = await Promise.all([
+    getPublishedGenres(requestedSort),
+    getBooksCount(),
+  ]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 py-8 sm:px-6">
       <Breadcrumb className="mb-6">
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -159,13 +112,10 @@ export default async function GenresPage({
       </Breadcrumb>
 
       <header className="mb-6 space-y-2">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          مرور بر اساس ژانر
-        </h1>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">مرور بر اساس ژانر</h1>
         <p className="max-w-2xl text-muted-foreground">
           {genres.length.toLocaleString('fa-IR')} موضوع — از میان{' '}
-          {totalBooks.toLocaleString('fa-IR')} کتاب، مطابق با سلیقه‌تان انتخاب
-          کنید.
+          {totalBooks.toLocaleString('fa-IR')} کتاب، مطابق با سلیقه‌تان انتخاب کنید.
         </p>
       </header>
 
@@ -173,8 +123,8 @@ export default async function GenresPage({
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">مرتب‌سازی:</span>
         {SORTS.map((s) => {
-          const Icon = s.icon
-          const active = s.value === requestedSort
+          const Icon = s.icon;
+          const active = s.value === requestedSort;
           return (
             <Link
               key={s.value}
@@ -188,7 +138,7 @@ export default async function GenresPage({
               <Icon className="h-3 w-3" />
               {s.label}
             </Link>
-          )
+          );
         })}
       </div>
 
@@ -204,5 +154,5 @@ export default async function GenresPage({
         </Button>
       </div>
     </div>
-  )
+  );
 }

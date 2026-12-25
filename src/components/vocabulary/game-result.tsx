@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * GameResult — shared end-of-game / end-of-session screen.
@@ -10,43 +10,43 @@
  * trophy).
  */
 
-import { Button } from '@/components/ui/button'
-import { RotateCw, Trophy } from 'lucide-react'
-import Link from 'next/link'
-import type { ReactNode } from 'react'
-import { cn } from '@/lib/utils'
-import { toPersianDigits } from '@/lib/typography'
+import { Button } from '@/components/ui/button';
+import { RotateCw, Trophy } from 'lucide-react';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { toPersianDigits } from '@/lib/typography';
 
-export type ResultStatHighlight = 'gold' | 'emerald' | undefined
+export type ResultStatHighlight = 'gold' | 'emerald' | undefined;
 
 export interface GameResultStat {
-  label: string
-  value: string
-  highlight?: ResultStatHighlight
+  label: string;
+  value: string;
+  highlight?: ResultStatHighlight;
 }
 
 export interface GameResultProps {
-  title: string
-  subtitle: string
-  stats: GameResultStat[]
+  title: string;
+  subtitle: string;
+  stats: GameResultStat[];
   /** Celebration line rendered below the stats. Pass undefined to hide. */
-  learnedContent?: ReactNode
+  learnedContent?: ReactNode;
   /** Best combo multiplier achieved during the game (e.g. 2.5). */
-  bestMultiplier?: number
-  onPlayAgain: () => void
-  playAgainLabel: string
-  backHref?: string
-  backLabel?: string
+  bestMultiplier?: number;
+  onPlayAgain: () => void;
+  playAgainLabel: string;
+  backHref?: string;
+  backLabel?: string;
   /** Trophy container shape. Defaults to rounded-3xl (games). */
-  trophyClassName?: string
+  trophyClassName?: string;
   /** Outer wrapper classes. Defaults to the games' max-w-2xl container. */
-  containerClassName?: string
+  containerClassName?: string;
   /**
    * Wrap title + subtitle in a <div> with a tight mt-1 on the subtitle
    * (practice's layout) instead of leaving them as flex siblings with
    * the parent's gap-5 (games' layout).
    */
-  wrapTitleSubtitle?: boolean
+  wrapTitleSubtitle?: boolean;
 }
 
 export function GameResult({
@@ -63,12 +63,10 @@ export function GameResult({
   containerClassName = 'mx-auto max-w-2xl px-4 py-12 sm:px-6',
   wrapTitleSubtitle = false,
 }: GameResultProps) {
-  const cols = stats.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'
+  const cols = stats.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4';
   return (
     <div className={containerClassName}>
-      <div
-        className="flex flex-col items-center gap-5 rounded-3xl border border-border/60 bg-card p-10 text-center shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 duration-300"
-      >
+      <div className="flex flex-col items-center gap-5 rounded-3xl border border-border/60 bg-card p-10 text-center shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 duration-300">
         <span
           className={cn(
             'flex h-20 w-20 items-center justify-center bg-gradient-to-br from-gold-400 to-gold-600 text-white shadow-lg shadow-gold-500/40 motion-safe:animate-trophy-enter',
@@ -113,9 +111,34 @@ export function GameResult({
             <Link href={backHref}>{backLabel}</Link>
           </Button>
         </div>
+
+        {/* Quick-hop bar to try another of the 6 games */}
+        <div className="w-full border-t border-border/50 pt-5">
+          <p className="mb-2.5 text-[11px] font-bold text-muted-foreground">
+            بازی بعدی را امتحان کن:
+          </p>
+          <div className="flex flex-wrap justify-center gap-1.5">
+            {[
+              { href: '/vocabulary/practice', label: 'مرور هوشمند' },
+              { href: '/vocabulary/game', label: 'کوئیز' },
+              { href: '/vocabulary/listen', label: 'شنیداری' },
+              { href: '/vocabulary/match', label: 'تطبیق' },
+              { href: '/vocabulary/sentence', label: 'جمله‌سازی' },
+              { href: '/vocabulary/spell', label: 'املا' },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="rounded-full border border-border/70 bg-background px-3 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-gold-500/50 hover:bg-gold-500/10"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
-  )
+  );
 }
 
 function ResultStat({ label, value, highlight }: GameResultStat) {
@@ -125,8 +148,7 @@ function ResultStat({ label, value, highlight }: GameResultStat) {
         className={cn(
           'text-2xl font-extrabold',
           highlight === 'gold' && 'text-gold-600 dark:text-gold-400',
-          highlight === 'emerald' &&
-            'text-emerald-600 dark:text-emerald-400',
+          highlight === 'emerald' && 'text-emerald-600 dark:text-emerald-400',
           !highlight && 'text-gold-600 dark:text-gold-400',
         )}
       >
@@ -134,5 +156,5 @@ function ResultStat({ label, value, highlight }: GameResultStat) {
       </div>
       <div className="text-xs text-muted-foreground">{label}</div>
     </div>
-  )
+  );
 }

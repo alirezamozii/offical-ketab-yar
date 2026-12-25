@@ -1,28 +1,24 @@
-'use client'
+'use client';
 
-import { SrsDots } from '@/components/vocabulary/srs-dots'
-import type { VocabWord } from '@/components/vocabulary/word-detail-dialog'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { SrsDots } from '@/components/vocabulary/srs-dots';
+import type { VocabWord } from '@/components/vocabulary/word-detail-dialog';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
-const WordDetailDialog = lazy(
-  () =>
-    import('@/components/vocabulary/word-detail-dialog').then(
-      (m) => ({ default: m.WordDetailDialog }),
-    ),
-)
+const WordDetailDialog = lazy(() =>
+  import('@/components/vocabulary/word-detail-dialog').then((m) => ({
+    default: m.WordDetailDialog,
+  })),
+);
 const VocabularyConfirmDialog = lazy(() =>
   import('@/components/vocabulary/vocabulary-confirm-dialog').then((m) => ({
     default: m.VocabularyConfirmDialog,
   })),
-)
-import { DailyWordsSection } from '@/components/vocabulary/daily-words-section'
-import {
-  useVocabMeta,
-  categoryColorClass,
-} from '@/components/vocabulary/use-vocab-meta'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+);
+import { DailyWordsSection } from '@/components/vocabulary/daily-words-section';
+import { useVocabMeta, categoryColorClass } from '@/components/vocabulary/use-vocab-meta';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,18 +28,15 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { masteryFor, masteryLabel, useSrs } from '@/hooks/reader/use-srs';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { useTTS } from '@/hooks/use-tts';
+import { AudioWaveBars } from '@/components/reader/audio-wave-bars';
 import {
-  masteryFor,
-  masteryLabel,
-  useSrs,
-} from '@/hooks/reader/use-srs'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { useTTS } from '@/hooks/use-tts'
-import { AudioWaveBars } from '@/components/reader/audio-wave-bars'
-import {
+  AlignLeft,
   ArrowDownAZ,
   ArrowUpAZ,
   BookOpen,
@@ -54,27 +47,32 @@ import {
   FolderPlus,
   Gamepad2,
   GraduationCap,
-  MousePointerClick,
   Layers,
-  Lightbulb,
   Loader2,
   Plus,
   RotateCw,
   Search,
   Sparkles,
   Square,
-  Target,
   Trash2,
   Volume2,
-} from 'lucide-react'
-import Link from 'next/link'
-import { fetchVocabulary } from '@/lib/api/queries'
-import { cn } from '@/lib/utils'
+  X,
+} from 'lucide-react';
+import Link from 'next/link';
+import { fetchVocabulary } from '@/lib/api/queries';
+import {
+  addOfflineVocab,
+  getOfflineVocab,
+  mergeVocabLists,
+  removeOfflineVocab,
+  seedSampleOfflineVocab,
+} from '@/lib/offline-vocab';
+import { cn } from '@/lib/utils';
 
-type Tab = 'all' | 'due' | 'learning' | 'familiar' | 'mastered' | 'new'
+type Tab = 'all' | 'due' | 'learning' | 'familiar' | 'mastered' | 'new';
 
 function notify(kind: 'success' | 'error', message: string) {
-  void import('sonner').then(({ toast }) => toast[kind](message))
+  void import('sonner').then(({ toast }) => toast[kind](message));
 }
 
 const TABS: { id: Tab; label: string }[] = [
@@ -84,9 +82,9 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'learning', label: 'در حال یادگیری' },
   { id: 'familiar', label: 'آشنا' },
   { id: 'mastered', label: 'تسلط یافته' },
-]
+];
 
-type SortKey = 'newest' | 'oldest' | 'alpha-asc' | 'alpha-desc' | 'mastery-asc' | 'mastery-desc'
+type SortKey = 'newest' | 'oldest' | 'alpha-asc' | 'alpha-desc' | 'mastery-asc' | 'mastery-desc';
 
 const SORT_OPTIONS: { id: SortKey; label: string; icon: React.ReactNode }[] = [
   { id: 'newest', label: 'جدیدترین', icon: <RotateCw className="h-3.5 w-3.5" /> },
@@ -95,211 +93,278 @@ const SORT_OPTIONS: { id: SortKey; label: string; icon: React.ReactNode }[] = [
   { id: 'alpha-desc', label: 'الفبایی (Z→A)', icon: <ArrowUpAZ className="h-3.5 w-3.5" /> },
   { id: 'mastery-desc', label: 'بیشترین تسلط', icon: <GraduationCap className="h-3.5 w-3.5" /> },
   { id: 'mastery-asc', label: 'کمترین تسلط', icon: <GraduationCap className="h-3.5 w-3.5" /> },
-]
+];
 
 export function VocabularyClient() {
-  const srs = useSrs()
-  const { toPersianDigits } = usePersianLocale()
-  const tts = useTTS()
-  const [words, setWords] = useState<VocabWord[]>([])
-  const meta = useVocabMeta(words)
-  const [loading, setLoading] = useState(true)
-  const [q, setQ] = useState('')
-  const [newWord, setNewWord] = useState('')
-  const [adding, setAdding] = useState(false)
-  const [tab, setTab] = useState<Tab>('all')
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null)
-  const [sort, setSort] = useState<SortKey>('newest')
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [detailWord, setDetailWord] = useState<VocabWord | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const srs = useSrs();
+  const { toPersianDigits } = usePersianLocale();
+  const tts = useTTS();
+  const [words, setWords] = useState<VocabWord[]>([]);
+  const meta = useVocabMeta(words);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState('');
+  const [newWord, setNewWord] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [tab, setTab] = useState<Tab>('all');
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortKey>('newest');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detailWord, setDetailWord] = useState<VocabWord | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   // Delete-confirmation state.
-  const [pendingDelete, setPendingDelete] = useState<VocabWord | null>(null)
-  const [pendingDeleteMany, setPendingDeleteMany] = useState<VocabWord[] | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<VocabWord | null>(null);
+  const [pendingDeleteMany, setPendingDeleteMany] = useState<VocabWord[] | null>(null);
   // New-category dialog state (inline).
-  const [newCategoryLabel, setNewCategoryLabel] = useState('')
-  
+  const [newCategoryLabel, setNewCategoryLabel] = useState('');
+  const [bookTitles, setBookTitles] = useState<Record<string, string>>({});
+
   const reloadVocabulary = useCallback(async () => {
-    setLoading(true)
+    setLoading(true);
+    const localWords = getOfflineVocab() as unknown as VocabWord[];
     try {
-      setWords((await fetchVocabulary()) as VocabWord[])
+      const apiWords = (await fetchVocabulary()) as VocabWord[];
+      setWords(mergeVocabLists(Array.isArray(apiWords) ? apiWords : [], localWords));
     } catch {
-      // Keep the current local view if the API is temporarily unavailable.
+      setWords(localWords);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
   useEffect(() => {
-    void reloadVocabulary()
-  }, [reloadVocabulary])
+    void reloadVocabulary();
+  }, [reloadVocabulary]);
+
+  // Resolve clean book titles once for any bookSlugs present in saved words.
+  useEffect(() => {
+    const missing = Array.from(
+      new Set(
+        words
+          .map((w) => w.bookSlug?.trim())
+          .filter((slug): slug is string => Boolean(slug) && !(slug in bookTitles)),
+      ),
+    );
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    fetch(`/api/books?slugs=${encodeURIComponent(missing.join(','))}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((books: Array<{ slug?: string; title?: string }>) => {
+        if (cancelled || !Array.isArray(books)) return;
+        setBookTitles((prev) => {
+          const next = { ...prev };
+          for (const slug of missing) {
+            if (!(slug in next)) next[slug] = '';
+          }
+          for (const b of books) {
+            if (b.slug && b.title) {
+              next[b.slug] = b.title;
+              meta.ensureBookCategory(b.slug, b.title);
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only fetch newly seen slugs; meta.ensureBookCategory is stable
+  }, [words]);
 
   async function addManual() {
-    const w = newWord.trim()
-    if (!w || adding) return
-    setAdding(true)
+    const w = newWord.trim();
+    if (!w || adding) return;
+    setAdding(true);
     try {
-      let definition = ''
-      let translation = ''
+      let definition = '';
+      let translation = '';
       try {
         const dictRes = await fetch('/api/dictionary', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ word: w, context: '' }),
-        })
+        });
         if (dictRes.ok) {
-          const dict = await dictRes.json()
-          definition = dict.definition || ''
-          translation = dict.translation || ''
+          const dict = await dictRes.json();
+          definition = dict.definition || '';
+          translation = dict.translation || '';
         }
       } catch {
         // dictionary fetch failed — save word without definition
       }
-      const res = await fetch('/api/vocabulary', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ word: w, definition, translation }),
-      })
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}))
-        const msg =
-          typeof errBody?.error === 'string' && errBody.error.trim()
-            ? errBody.error
-            : res.status === 429
-              ? 'تعداد درخواست‌های شما بیش از حد مجاز است. کمی صبر کنید.'
-              : 'خطا در افزودن واژه'
-        throw new Error(msg)
+      let savedRemotely = false;
+      try {
+        const res = await fetch('/api/vocabulary', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ word: w, definition, translation }),
+        });
+        if (res.ok) savedRemotely = true;
+      } catch {
+        savedRemotely = false;
       }
-      setNewWord('')
-      notify('success',
+      if (!savedRemotely) {
+        addOfflineVocab({
+          word: w,
+          definition,
+          translation: translation || w,
+          context: '',
+          bookSlug: '',
+        });
+      }
+      setNewWord('');
+      notify(
+        'success',
         translation
           ? `«${w}» با معنی «${translation}» اضافه شد`
-          : `«${w}» اضافه شد`,
-      )
-      await reloadVocabulary()
+          : `«${w}» اضافه شد${savedRemotely ? '' : ' (ذخیره محلی)'}`,
+      );
+      await reloadVocabulary();
     } catch (err) {
       notify(
         'error',
         err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
           ? err.message
           : 'خطا در افزودن واژه',
-      )
+      );
     } finally {
-      setAdding(false)
+      setAdding(false);
     }
   }
 
   function removeConfirmed(id: string) {
+    if (id.startsWith('local-')) {
+      removeOfflineVocab(id);
+      setWords((prev) => prev.filter((w) => w.id !== id));
+      srs.resetWord(id);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      notify('success', 'واژه حذف شد');
+      return;
+    }
     fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       .then(async (res) => {
         if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}))
+          const errBody = await res.json().catch(() => ({}));
           throw new Error(
             typeof errBody?.error === 'string' && errBody.error.trim()
               ? errBody.error
               : 'خطا در حذف واژه',
-          )
+          );
         }
-        setWords((prev) => prev.filter((w) => w.id !== id))
-        srs.resetWord(id)
+        setWords((prev) => prev.filter((w) => w.id !== id));
+        srs.resetWord(id);
         setSelected((prev) => {
-          const next = new Set(prev)
-          next.delete(id)
-          return next
-        })
-        notify('success', 'حذف شد')
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        notify('success', 'حذف شد');
       })
       .catch((err) =>
-        notify(
-          'error',
-          err instanceof Error && err.message ? err.message : 'خطا در حذف واژه',
-        ),
-      )
+        notify('error', err instanceof Error && err.message ? err.message : 'خطا در حذف واژه'),
+      );
   }
 
   function removeManyConfirmed(ids: string[]) {
-    if (ids.length === 0) return
+    if (ids.length === 0) return;
+    const localIds = ids.filter((id) => id.startsWith('local-'));
+    const remoteIds = ids.filter((id) => !id.startsWith('local-'));
+    for (const lid of localIds) removeOfflineVocab(lid);
+    if (remoteIds.length === 0) {
+      setWords((prev) => prev.filter((w) => !localIds.includes(w.id)));
+      for (const lid of localIds) srs.resetWord(lid);
+      setSelected(new Set());
+      notify('success', `${toPersianDigits(localIds.length)} واژه حذف شد`);
+      return;
+    }
     Promise.all(
-      ids.map((id) =>
-        fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).then(
-          (res) => ({ id, ok: res.ok }),
-        ),
+      remoteIds.map((id) =>
+        fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).then((res) => ({
+          id,
+          ok: res.ok,
+        })),
       ),
     )
       .then((results) => {
-        const deletedIds = results.filter((r) => r.ok).map((r) => r.id)
+        const deletedIds = results.filter((r) => r.ok).map((r) => r.id);
         if (deletedIds.length === 0) {
-          notify('error', 'خطا در حذف')
-          return
+          notify('error', 'خطا در حذف');
+          return;
         }
-        const deletedSet = new Set(deletedIds)
-        setWords((prev) => prev.filter((w) => !deletedSet.has(w.id)))
-        deletedIds.forEach((id) => srs.resetWord(id))
+        const deletedSet = new Set(deletedIds);
+        setWords((prev) => prev.filter((w) => !deletedSet.has(w.id)));
+        deletedIds.forEach((id) => srs.resetWord(id));
         setSelected((prev) => {
-          const next = new Set(prev)
-          deletedIds.forEach((id) => next.delete(id))
-          return next
-        })
+          const next = new Set(prev);
+          deletedIds.forEach((id) => next.delete(id));
+          return next;
+        });
         if (deletedIds.length < ids.length) {
-          notify('error', 'برخی واژگان حذف نشدند')
+          notify('error', 'برخی واژگان حذف نشدند');
         } else {
-          notify('success', `${toPersianDigits(deletedIds.length)} واژه حذف شد`)
+          notify('success', `${toPersianDigits(deletedIds.length)} واژه حذف شد`);
         }
       })
-      .catch(() => notify('error', 'خطا در حذف'))
+      .catch(() => notify('error', 'خطا در حذف'));
   }
 
   // High-quality TTS pronunciation via /api/tts (z-ai-web-dev-sdk).
   // The previous implementation used SpeechSynthesisUtterance directly;
   // we keep that as an internal fallback if the TTS service is unreachable.
   async function speak(w: string) {
-    if (!w) return
+    if (!w) return;
     // If the same word is currently playing, stop instead of replaying.
     if (tts.currentText === w && (tts.isPlaying || tts.isPaused)) {
-      tts.stop()
-      return
+      tts.stop();
+      return;
     }
     try {
-      window.speechSynthesis?.cancel()
+      window.speechSynthesis?.cancel();
     } catch {}
-    await tts.speak(w, 'en')
+    await tts.speak(w, 'en');
   }
 
   function openDetail(w: VocabWord) {
-    setDetailWord(w)
-    setDetailOpen(true)
+    setDetailWord(w);
+    setDetailOpen(true);
   }
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   function toggleSelectAll(list: VocabWord[]) {
     setSelected((prev) => {
-      const allSelected = list.every((w) => prev.has(w.id))
-      const next = new Set(prev)
+      const allSelected = list.every((w) => prev.has(w.id));
+      const next = new Set(prev);
       if (allSelected) {
-        list.forEach((w) => next.delete(w.id))
+        list.forEach((w) => next.delete(w.id));
       } else {
-        list.forEach((w) => next.add(w.id))
+        list.forEach((w) => next.add(w.id));
       }
-      return next
-    })
+      return next;
+    });
   }
 
   function exportWords(list: VocabWord[]) {
     if (list.length === 0) {
-      notify('error', 'واژه‌ای برای خروجی نیست')
-      return
+      notify('error', 'واژه‌ای برای خروجی نیست');
+      return;
     }
     const rows = list.map((w) => {
-      const m = meta.getMeta(w.id)
-      const status = srs.getStatus(w.id)
+      const m = meta.getMeta(w.id);
+      const status = srs.getStatus(w.id);
       return {
         word: w.word,
         translation: w.translation,
@@ -316,167 +381,247 @@ export function VocabularyClient() {
           .categoriesFor(w.id)
           .map((c) => c.label)
           .join(', '),
-      }
-    })
+      };
+    });
     // CSV — prepend BOM so Excel reads the Persian/UTF-8 correctly.
-    const headers = Object.keys(rows[0])
+    const headers = Object.keys(rows[0]);
     const csv = [
       headers.join(','),
       ...rows.map((r) =>
         headers
           .map((h) => {
-            const v = String((r as Record<string, unknown>)[h] ?? '')
-            return `"${v.replace(/"/g, '""')}"`
+            const v = String((r as Record<string, unknown>)[h] ?? '');
+            return `"${v.replace(/"/g, '""')}"`;
           })
           .join(','),
       ),
-    ].join('\n')
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `ketab-yar-vocabulary-${new Date().toISOString().slice(0, 10)}.csv`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    notify('success', `${toPersianDigits(list.length)} واژه خروجی گرفته شد`)
+    ].join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ketab-yar-vocabulary-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify('success', `${toPersianDigits(list.length)} واژه خروجی گرفته شد`);
   }
 
   /** Apply search + tab filter + category filter. */
   const baseFiltered = useMemo(() => {
-    const search = q.trim().toLowerCase()
+    const search = q.trim().toLowerCase();
     return words.filter((w) => {
       if (
         search &&
         !w.word.toLowerCase().includes(search) &&
         !(w.translation || '').toLowerCase().includes(search)
       ) {
-        return false
+        return false;
       }
       if (activeCategoryId) {
-        const m = meta.getMeta(w.id)
-        if (!(m.categoryIds ?? []).includes(activeCategoryId)) return false
+        const m = meta.getMeta(w.id);
+        if (!(m.categoryIds ?? []).includes(activeCategoryId)) return false;
       }
-      if (tab === 'all') return true
-      const status = srs.getStatus(w.id)
-      const due = srs.isDue(w.id)
-      const mastery = masteryFor(status.box)
-      if (tab === 'due') return due
-      if (tab === 'new') return srs.isNew(w.id) || mastery === 'new'
-      if (tab === 'learning') return mastery === 'learning' && !due
-      if (tab === 'familiar') return mastery === 'familiar' && !due
-      if (tab === 'mastered') return mastery === 'mastered'
-      return true
-    })
-  }, [words, q, tab, activeCategoryId, srs, meta])
+      if (tab === 'all') return true;
+      const status = srs.getStatus(w.id);
+      const due = srs.isDue(w.id);
+      const mastery = masteryFor(status.box);
+      if (tab === 'due') return due;
+      if (tab === 'new') return srs.isNew(w.id) || mastery === 'new';
+      if (tab === 'learning') return mastery === 'learning' && !due;
+      if (tab === 'familiar') return mastery === 'familiar' && !due;
+      if (tab === 'mastered') return mastery === 'mastered';
+      return true;
+    });
+  }, [words, q, tab, activeCategoryId, srs, meta]);
 
   /** Then sort. */
   const filtered = useMemo(() => {
-    const arr = [...baseFiltered]
+    const arr = [...baseFiltered];
     switch (sort) {
       case 'newest':
-        arr.sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        )
-        break
+        arr.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        break;
       case 'oldest':
-        arr.sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-        )
-        break
+        arr.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        break;
       case 'alpha-asc':
-        arr.sort((a, b) => a.word.localeCompare(b.word, 'en'))
-        break
+        arr.sort((a, b) => a.word.localeCompare(b.word, 'en'));
+        break;
       case 'alpha-desc':
-        arr.sort((a, b) => b.word.localeCompare(a.word, 'en'))
-        break
+        arr.sort((a, b) => b.word.localeCompare(a.word, 'en'));
+        break;
       case 'mastery-desc':
-        arr.sort(
-          (a, b) => srs.getStatus(b.id).box - srs.getStatus(a.id).box,
-        )
-        break
+        arr.sort((a, b) => srs.getStatus(b.id).box - srs.getStatus(a.id).box);
+        break;
       case 'mastery-asc':
-        arr.sort(
-          (a, b) => srs.getStatus(a.id).box - srs.getStatus(b.id).box,
-        )
-        break
+        arr.sort((a, b) => srs.getStatus(a.id).box - srs.getStatus(b.id).box);
+        break;
     }
-    return arr
-  }, [baseFiltered, sort, srs])
+    return arr;
+  }, [baseFiltered, sort, srs]);
 
-  const dueCount = useMemo(
-    () => srs.getDueWordIds(words.map((w) => w.id)).length,
-    [words, srs],
-  )
+  const dueCount = useMemo(() => srs.getDueWordIds(words.map((w) => w.id)).length, [words, srs]);
 
   /** Daily review queue — used by "مرور همه" bulk action. */
   const dailyQueue = useMemo(
     () => new Set(srs.getDailyReviewQueue(words.map((w) => w.id))),
     [words, srs],
-  )
+  );
 
-  const allFilteredSelected =
-    filtered.length > 0 && filtered.every((w) => selected.has(w.id))
+  const allFilteredSelected = filtered.length > 0 && filtered.every((w) => selected.has(w.id));
 
-  const selectedWords = filtered.filter((w) => selected.has(w.id))
+  const selectedWords = filtered.filter((w) => selected.has(w.id));
 
   return (
-    <div className="space-y-6">
-      {/* Daily words feature — 5 new words from the books each day */}
-      <DailyWordsSection savedWords={words} />
+    <div className="space-y-5 sm:space-y-6">
+      {/* 6-Game Interactive Arcade Hub (always 1 tap away, matches Bookzi deck!) */}
+      <section
+        aria-label="۶ بازی تعاملی واژگان"
+        className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6"
+      >
+        {[
+          {
+            href: '/vocabulary/practice',
+            title: 'مرور هوشمند',
+            sub: 'لایتنر ۷ جعبه',
+            icon: BookOpen,
+            accent:
+              'from-gold-500/20 to-amber-500/10 border-gold-500/35 text-gold-700 dark:text-gold-300',
+          },
+          {
+            href: '/vocabulary/game',
+            title: 'کوئیز سریع',
+            sub: '۴ گزینه‌ای',
+            icon: Gamepad2,
+            accent:
+              'from-amber-500/20 to-orange-500/10 border-amber-500/35 text-amber-700 dark:text-amber-300',
+          },
+          {
+            href: '/vocabulary/listen',
+            title: 'شنیداری',
+            sub: 'صوت طبیعی',
+            icon: Ear,
+            accent:
+              'from-emerald-500/20 to-teal-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300',
+          },
+          {
+            href: '/vocabulary/match',
+            title: 'تطبیق سریع',
+            sub: 'جفت‌سازی',
+            icon: Layers,
+            accent:
+              'from-orange-500/20 to-amber-500/10 border-orange-500/35 text-orange-700 dark:text-orange-300',
+          },
+          {
+            href: '/vocabulary/sentence',
+            title: 'جمله‌سازی',
+            sub: 'چینش در متن',
+            icon: AlignLeft,
+            accent:
+              'from-rose-500/20 to-amber-500/10 border-rose-500/35 text-rose-700 dark:text-rose-300',
+          },
+          {
+            href: '/vocabulary/spell',
+            title: 'بازی املا',
+            sub: 'حرف‌به‌حرف',
+            icon: Sparkles,
+            accent:
+              'from-teal-500/20 to-emerald-500/10 border-teal-500/35 text-teal-700 dark:text-teal-300',
+          },
+        ].map((g) => {
+          const Icon = g.icon;
+          return (
+            <Link
+              key={g.href}
+              href={g.href}
+              className={cn(
+                'group flex items-center gap-2.5 rounded-2xl border bg-gradient-to-br p-3 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md lg:flex-col lg:items-start lg:gap-1.5',
+                g.accent,
+              )}
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-background/80 shadow-xs transition-transform group-hover:scale-105">
+                <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-foreground sm:text-[13px]">
+                  {g.title}
+                </p>
+                <p className="truncate text-[10px] font-medium text-muted-foreground">{g.sub}</p>
+              </div>
+            </Link>
+          );
+        })}
+      </section>
 
-      {/* Add + search row */}
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="flex flex-1 gap-2">
+      {/* Unified daily words + daily review hub */}
+      <DailyWordsSection
+        savedWords={words}
+        dailyReviewCount={dailyQueue.size}
+        bookTitles={bookTitles}
+        loading={loading}
+        onSelectWord={(dw) => {
+          const found = words.find((item) => item.id === dw.id);
+          if (found) openDetail(found);
+        }}
+      />
+
+      {/* Combined Add Word + Search row */}
+      <div className="grid gap-2.5 sm:grid-cols-12">
+        <div className="flex gap-2 sm:col-span-7">
           <Input
             value={newWord}
             onChange={(e) => setNewWord(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && addManual()}
-            placeholder="افزودن کلمه جدید (معنی خودکار گرفته می‌شود)..."
-            dir="ltr"
+            placeholder="افزودن کلمه انگلیسی (معنی خودکار)..."
+            dir={/^[a-zA-Z]/.test(newWord.trim()) ? 'ltr' : 'rtl'}
             disabled={adding}
-            className="h-10"
+            className="h-10 min-w-0 flex-1"
             aria-label="افزودن کلمه جدید"
           />
           <Button
             onClick={addManual}
-            size="icon"
-            disabled={adding}
+            disabled={adding || !newWord.trim()}
             aria-label="افزودن"
-            className="size-10 shrink-0"
+            className="h-10 shrink-0 gap-1.5 px-3.5"
           >
-            {adding ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Plus className="h-4 w-4" />
-            )}
+            {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            <span>افزودن</span>
           </Button>
         </div>
-        <div className="relative sm:w-64">
-          <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="relative sm:col-span-5">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="جستجو در واژگان..."
-            className="h-10 ps-9"
+            dir={/^[a-zA-Z]/.test(q.trim()) ? 'ltr' : 'rtl'}
+            className="h-10 ps-9 pe-9"
             aria-label="جستجو در واژگان"
           />
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ('')}
+              aria-label="پاک کردن جستجو"
+              className="absolute end-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Per user feedback: removed the duplicate VocabStatsCard here.
-          These stats were duplicating what's already on the Dashboard
-          (streak, total words, etc.). The Vocabulary page should focus
-          on its core purpose: playing word games and learning words.
-          The stats now live ONLY on the dashboard. */}
-
-      {/* Tabs + action buttons row */}
+      {/* Status filter tabs + 2-row toolbar & practice controls */}
       {words.length > 0 && (
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="scroll-x-mobile flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-sm sm:flex-wrap sm:overflow-visible">
+        <div className="space-y-3">
+          {/* Status filter tabs — cleanly wrapped with comfortable mobile padding */}
+          <div
+            role="group"
+            aria-label="فیلتر وضعیت واژگان"
+            className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 shadow-xs"
+          >
             {TABS.map((t) => (
               <button
                 key={t.id}
@@ -484,15 +629,22 @@ export function VocabularyClient() {
                 onClick={() => setTab(t.id)}
                 aria-pressed={tab === t.id}
                 className={cn(
-                  'tap-feedback relative shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors sm:shrink',
+                  'tap-feedback inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm',
                   tab === t.id
-                    ? 'bg-primary text-primary-foreground shadow'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                 )}
               >
-                {t.label}
+                <span>{t.label}</span>
                 {t.id === 'due' && dueCount > 0 && (
-                  <span className="ms-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold-500 px-1 text-[10px] font-bold text-white">
+                  <span
+                    className={cn(
+                      'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold',
+                      tab === t.id
+                        ? 'bg-primary-foreground/20 text-primary-foreground'
+                        : 'bg-gold-500 text-white',
+                    )}
+                  >
                     {toPersianDigits(dueCount)}
                   </span>
                 )}
@@ -500,221 +652,150 @@ export function VocabularyClient() {
             ))}
           </div>
 
-          <div className="scroll-x-mobile flex flex-nowrap gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
-            {/* Sort dropdown */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="shrink-0 gap-1">
-                  <Layers className="h-4 w-4" />
-                  مرتب‌سازی
-                  <ChevronDown className="h-3 w-3 opacity-70" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuLabel>مرتب‌سازی بر اساس</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup
-                  value={sort}
-                  onValueChange={(v) => setSort(v as SortKey)}
-                >
-                  {SORT_OPTIONS.map((o) => (
-                    <DropdownMenuRadioItem key={o.id} value={o.id}>
-                      <span className="flex items-center gap-2">
-                        {o.icon}
-                        {o.label}
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Category filter dropdown */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant={activeCategoryId ? 'default' : 'outline'}
-                  size="sm"
-                  className="shrink-0 gap-1"
-                  aria-label="فیلتر بر اساس دسته"
-                >
-                  <FolderPlus className="h-4 w-4" />
-                  {activeCategoryId
-                    ? meta.allCategories.find((c) => c.id === activeCategoryId)
-                        ?.label ?? 'دسته'
-                    : 'دسته‌ها'}
-                  <ChevronDown className="h-3 w-3 opacity-70" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuLabel>فیلتر بر اساس دسته</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setActiveCategoryId(null)}>
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    همه دسته‌ها
-                  </span>
-                </DropdownMenuItem>
-                {meta.allCategories.length === 0 && (
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    هنوز دسته‌ای نساخته‌اید.
-                  </div>
-                )}
-                {meta.allCategories.map((c) => (
-                  <DropdownMenuItem
-                    key={c.id}
-                    onClick={() => setActiveCategoryId(c.id)}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          'h-2 w-2 rounded-full',
-                          c.color === 'rose' && 'bg-rose-500',
-                          c.color === 'amber' && 'bg-amber-500',
-                          c.color === 'gold' && 'bg-gold-500',
-                          c.color === 'emerald' && 'bg-emerald-500',
-                          c.color === 'sky' && 'bg-teal-500',
-                          !c.color && 'bg-muted-foreground/40',
-                        )}
-                      />
-                      {c.label}
-                      {c.system && (
-                        <span className="text-[10px] text-muted-foreground">
-                          (سیستمی)
+          {/* Row 1 (Toolbar): Sort, Categories, Export — wraps cleanly, zero horizontal clipping */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Sort dropdown */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-9 gap-1.5">
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>مرتب‌سازی</span>
+                    <ChevronDown className="h-3 w-3 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuLabel>مرتب‌سازی بر اساس</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)}>
+                    {SORT_OPTIONS.map((o) => (
+                      <DropdownMenuRadioItem key={o.id} value={o.id}>
+                        <span className="flex items-center gap-2">
+                          {o.icon}
+                          {o.label}
                         </span>
-                      )}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Category filter dropdown */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant={activeCategoryId ? 'default' : 'outline'}
+                    size="sm"
+                    className="h-9 max-w-48 gap-1.5"
+                    aria-label="فیلتر بر اساس دسته"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {activeCategoryId
+                        ? (meta.allCategories.find((c) => c.id === activeCategoryId)?.label ??
+                          'دسته')
+                        : 'دسته‌ها'}
+                    </span>
+                    <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel>فیلتر بر اساس دسته</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setActiveCategoryId(null)}>
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      همه دسته‌ها
                     </span>
                   </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator />
-                <div className="flex items-center gap-1 px-1 py-1">
-                  <Input
-                    value={newCategoryLabel}
-                    onChange={(e) => setNewCategoryLabel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newCategoryLabel.trim()) {
-                        e.preventDefault()
-                        const id = meta.createCategory(newCategoryLabel.trim())
-                        setNewCategoryLabel('')
-                        setActiveCategoryId(id)
-                        notify('success', 'دسته ساخته شد')
-                      }
-                    }}
-                    placeholder="دسته جدید..."
-                    className="h-8 text-xs"
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 shrink-0 px-2"
-                    onClick={() => {
-                      if (!newCategoryLabel.trim()) return
-                      const id = meta.createCategory(newCategoryLabel.trim())
-                      setNewCategoryLabel('')
-                      setActiveCategoryId(id)
-                      notify('success', 'دسته ساخته شد')
-                    }}
-                    disabled={!newCategoryLabel.trim()}
-                    aria-label="ساخت دسته جدید"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  {meta.allCategories.length === 0 && (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                      هنوز دسته‌ای نساخته‌اید.
+                    </div>
+                  )}
+                  {meta.allCategories.map((c) => (
+                    <DropdownMenuItem key={c.id} onClick={() => setActiveCategoryId(c.id)}>
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            'h-2 w-2 rounded-full',
+                            c.color === 'rose' && 'bg-rose-500',
+                            c.color === 'amber' && 'bg-amber-500',
+                            c.color === 'gold' && 'bg-gold-500',
+                            c.color === 'emerald' && 'bg-emerald-500',
+                            c.color === 'sky' && 'bg-teal-500',
+                            !c.color && 'bg-muted-foreground/40',
+                          )}
+                        />
+                        {c.label}
+                        {c.system && (
+                          <span className="text-[10px] text-muted-foreground">(سیستمی)</span>
+                        )}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <div className="flex items-center gap-1 px-1 py-1">
+                    <Input
+                      value={newCategoryLabel}
+                      onChange={(e) => setNewCategoryLabel(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newCategoryLabel.trim()) {
+                          e.preventDefault();
+                          const id = meta.createCategory(newCategoryLabel.trim());
+                          setNewCategoryLabel('');
+                          setActiveCategoryId(id);
+                          notify('success', 'دسته ساخته شد');
+                        }
+                      }}
+                      placeholder="دسته جدید..."
+                      className="h-8 text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 shrink-0 px-2"
+                      onClick={() => {
+                        if (!newCategoryLabel.trim()) return;
+                        const id = meta.createCategory(newCategoryLabel.trim());
+                        setNewCategoryLabel('');
+                        setActiveCategoryId(id);
+                        notify('success', 'دسته ساخته شد');
+                      }}
+                      disabled={!newCategoryLabel.trim()}
+                      aria-label="ساخت دسته جدید"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-            {/* Bulk actions when selection */}
-            {selected.size > 0 && (
+              {activeCategoryId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 gap-1 px-2.5 text-xs text-muted-foreground"
+                  onClick={() => setActiveCategoryId(null)}
+                  aria-label="حذف فیلتر دسته"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>پاک‌کردن فیلتر</span>
+                </Button>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"
-                className="shrink-0 gap-1"
-                onClick={() => exportWords(selectedWords)}
-                aria-label="خروجی گرفتن از انتخاب‌شده‌ها"
+                className="h-9 gap-1.5"
+                onClick={() => exportWords(filtered)}
+                disabled={filtered.length === 0}
+                aria-label="خروجی گرفتن از همه"
               >
-                <Download className="h-4 w-4" />
-                خروجی ({toPersianDigits(selected.size)})
+                <Download className="h-3.5 w-3.5" />
+                <span>خروجی</span>
               </Button>
-            )}
-            {selected.size > 0 && (
-              <Button
-                variant="destructive"
-                size="sm"
-                className="shrink-0 gap-1"
-                onClick={() => setPendingDeleteMany(selectedWords)}
-              >
-                <Trash2 className="h-4 w-4" />
-                حذف {toPersianDigits(selected.size)} واژه
-              </Button>
-            )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1"
-              onClick={() => exportWords(filtered)}
-              disabled={filtered.length === 0}
-              aria-label="خروجی گرفتن از همه"
-            >
-              <Download className="h-4 w-4" />
-              خروجی
-            </Button>
-            <Button asChild variant="outline" size="sm" className="shrink-0">
-              <Link href="/vocabulary/practice">
-                <BookOpen className="h-4 w-4" />
-                تمرین
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="shrink-0">
-              <Link href="/vocabulary/spell">
-                <Sparkles className="h-4 w-4" />
-                هجی‌کردن
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="shrink-0">
-              <Link href="/vocabulary/listen">
-                <Ear className="h-4 w-4" />
-                شنیداری
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="shrink-0">
-              <Link href="/vocabulary/match">
-                <Layers className="h-4 w-4" />
-                تطبیق
-              </Link>
-            </Button>
-            <Button asChild variant="glow" size="sm" className="shrink-0">
-              <Link href="/vocabulary/game">
-                <Gamepad2 className="h-4 w-4" />
-                بازی واژگان
-              </Link>
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Daily-review banner — surfaces the daily queue size + a one-click
-          "review all" CTA. */}
-      {!loading && dailyQueue.size > 0 && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-gold-400/40 bg-gradient-to-r from-gold-500/10 via-card to-gold-700/5 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold-500/20 text-gold-700 dark:text-gold-300">
-              <Target className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold">
-                بررسی روزانه: {toPersianDigits(dailyQueue.size)} واژه برای مرور
-              </p>
-              <p className="text-xs text-muted-foreground">
-                شامل واژگان سررسیدشده و کلمات جدید امروز
-              </p>
             </div>
           </div>
-          <Button asChild variant="glow" size="sm" className="shrink-0 gap-1">
-            <Link href="/vocabulary/practice">
-              <RotateCw className="h-4 w-4" />
-              مرور همه
-            </Link>
-          </Button>
         </div>
       )}
 
@@ -722,7 +803,7 @@ export function VocabularyClient() {
       {loading ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 w-full rounded-2xl" />
+            <Skeleton key={i} className="h-32 w-full rounded-2xl" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -731,217 +812,267 @@ export function VocabularyClient() {
           tab={tab}
           hasSearch={q.trim().length > 0}
           hasCategoryFilter={!!activeCategoryId}
+          onSeedSamples={() => {
+            seedSampleOfflineVocab();
+            notify('success', '۶ واژه نمونه برای تست بازی‌ها اضافه شد');
+            void reloadVocabulary();
+          }}
         />
       ) : (
         <>
-          {/* Bulk-select toggle */}
-          <div className="flex items-center justify-between text-sm">
-            <button
-              type="button"
-              onClick={() => toggleSelectAll(filtered)}
-              className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
-            >
-              {allFilteredSelected ? (
-                <Square className="h-4 w-4 fill-primary text-primary" />
-              ) : (
-                <CheckSquare className="h-4 w-4" />
-              )}
-              {allFilteredSelected ? 'لغو انتخاب همه' : 'انتخاب همه'}
-            </button>
-            <span className="text-xs text-muted-foreground">
-              {toPersianDigits(filtered.length)} واژه
-            </span>
+          {/* Bulk-select + contextual selection actions bar */}
+          <div
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-2 text-sm transition-colors',
+              selected.size > 0 && 'rounded-xl border border-primary/25 bg-primary/5 px-3 py-2',
+            )}
+          >
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => toggleSelectAll(filtered)}
+                className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:text-sm"
+              >
+                {allFilteredSelected ? (
+                  <Square className="h-4 w-4 fill-primary text-primary" />
+                ) : (
+                  <CheckSquare className="h-4 w-4" />
+                )}
+                {allFilteredSelected ? 'لغو انتخاب همه' : 'انتخاب همه'}
+              </button>
+              <span className="text-xs text-muted-foreground">
+                {selected.size > 0
+                  ? `${toPersianDigits(selected.size)} از ${toPersianDigits(filtered.length)} انتخاب‌شده`
+                  : `${toPersianDigits(filtered.length)} واژه`}
+              </span>
+            </div>
+
+            {selected.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => exportWords(selectedWords)}
+                  aria-label="خروجی گرفتن از انتخاب‌شده‌ها"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  خروجی ({toPersianDigits(selected.size)})
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => setPendingDeleteMany(selectedWords)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  حذف {toPersianDigits(selected.size)} واژه
+                </Button>
+              </div>
+            )}
           </div>
 
           <div className="stagger-in grid gap-3 sm:grid-cols-2">
             {filtered.map((w) => {
-              const status = srs.getStatus(w.id)
-              const isSelected = selected.has(w.id)
-              const due = srs.isDue(w.id)
-              const mastery = masteryFor(status.box)
-              const m = meta.getMeta(w.id)
-              const cats = meta.categoriesFor(w.id)
+              const status = srs.getStatus(w.id);
+              const isSelected = selected.has(w.id);
+              const due = srs.isDue(w.id);
+              const mastery = masteryFor(status.box);
+              const m = meta.getMeta(w.id);
+              const cats = meta.categoriesFor(w.id);
+              const bookTitle = w.bookSlug ? bookTitles[w.bookSlug] : '';
               return (
                 <div
                   key={w.id}
                   className={cn(
-                    'group relative cursor-pointer rounded-2xl border bg-card p-3 shadow-sm transition-[transform,opacity,colors,border-color,background-color] hover:shadow-md sm:p-4',
-                    isSelected
-                      ? 'border-primary ring-1 ring-primary/30'
-                      : 'border-border/60',
+                    'group flex cursor-pointer flex-col rounded-2xl border bg-card p-3.5 shadow-sm transition-[transform,box-shadow,border-color,background-color] hover:shadow-md sm:p-4',
+                    isSelected ? 'border-primary ring-1 ring-primary/30' : 'border-border/60',
                     due && !isSelected && 'border-gold-400/50',
                   )}
                   onClick={() => openDetail(w)}
                 >
-                  <div
-                    className="absolute end-3 top-3 z-10"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      toggleSelect(w.id)
-                    }}
-                  >
-                    <Checkbox checked={isSelected} aria-label="انتخاب" />
-                  </div>
-
-                  <div className="mb-2 flex items-start justify-between gap-2 pe-8">
-                    <div className="flex items-center gap-2">
+                  {/* Card header: checkbox + speak + word on start, SRS dots on end */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <div
+                        className="-m-1 shrink-0 p-1"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelect(w.id);
+                        }}
+                      >
+                        <Checkbox checked={isSelected} aria-label="انتخاب" />
+                      </div>
                       <button
                         type="button"
                         onClick={(e) => {
-                          e.stopPropagation()
-                          void speak(w.word)
+                          e.stopPropagation();
+                          void speak(w.word);
                         }}
                         className={cn(
-                          'tap-feedback relative flex h-9 w-9 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400',
+                          'tap-feedback relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-105 dark:text-gold-400',
                           tts.currentText === w.word &&
                             (tts.isPlaying || tts.isLoading) &&
                             'ring-2 ring-gold-400/50',
-                          // Mobile: always visible. Desktop: appear on hover.
-                          'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100',
                         )}
                         aria-label={
-                          tts.currentText === w.word && tts.isPlaying
-                            ? 'توقف تلفظ'
-                            : 'تلفظ کلمه'
+                          tts.currentText === w.word && tts.isPlaying ? 'توقف تلفظ' : 'تلفظ کلمه'
                         }
                         aria-pressed={tts.currentText === w.word && tts.isPlaying}
                       >
                         {tts.currentText === w.word && tts.isLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : tts.currentText === w.word && tts.isPlaying ? (
                           <>
-                            <Square className="h-3.5 w-3.5" />
+                            <Square className="h-3 w-3" />
                             <span className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2">
                               <AudioWaveBars count={3} className="h-2.5" />
                             </span>
                           </>
                         ) : (
-                          <Volume2 className="h-4 w-4" />
+                          <Volume2 className="h-3.5 w-3.5" />
                         )}
                       </button>
-                      <div>
-                        <h3 className="text-base font-bold leading-none sm:text-lg" dir="ltr">
-                          {w.word}
-                        </h3>
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <Badge
-                            variant="secondary"
-                            className={cn(
-                              'h-4 px-1.5 text-[10px] font-bold',
-                              mastery === 'mastered' &&
-                                'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-                              mastery === 'familiar' &&
-                                'bg-gold-500/15 text-gold-700 dark:text-gold-300',
-                              mastery === 'learning' &&
-                                'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                              mastery === 'new' &&
-                                'bg-muted text-muted-foreground',
-                            )}
-                          >
-                            {masteryLabel(mastery)}
-                          </Badge>
-                          {due && (
-                            <Badge
-                              variant="secondary"
-                              className="h-4 bg-gold-500/20 px-1.5 text-[10px] text-gold-700 dark:text-gold-300"
-                            >
-                              مرور امروز
-                            </Badge>
-                          )}
-                          {m.difficulty && (
-                            <Badge
-                              variant="secondary"
-                              className="h-4 bg-muted px-1.5 text-[10px] text-muted-foreground"
-                            >
-                              {m.difficulty}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
+                      <h3
+                        className="min-w-0 truncate text-base font-bold leading-tight sm:text-lg"
+                        dir="ltr"
+                      >
+                        {w.word}
+                      </h3>
                     </div>
-                    <SrsDots box={status.box} />
+
+                    <div className="shrink-0">
+                      <SrsDots box={status.box} />
+                    </div>
                   </div>
 
-                  {w.translation && (
-                    <p className="mb-1 text-sm font-medium leading-relaxed sm:text-base">
-                      {w.translation}
-                    </p>
-                  )}
-                  {w.definition && (
-                    <p
-                      className="line-clamp-2 text-xs text-muted-foreground sm:text-sm"
-                      dir="ltr"
-                    >
-                      {w.definition}
-                    </p>
-                  )}
-                  {w.context && (
-                    <p
-                      className="mt-2 border-s-2 ps-2 text-xs italic text-muted-foreground line-clamp-1"
-                      dir="ltr"
-                    >
-                      {w.context}
-                    </p>
-                  )}
-
-                  {/* Category chips */}
-                  {cats.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {cats.slice(0, 4).map((c) => (
-                        <span
-                          key={c.id}
-                          className={cn(
-                            'rounded px-1.5 py-0.5 text-[10px] font-medium',
-                            categoryColorClass(c.color),
-                          )}
-                        >
-                          {c.label}
-                        </span>
-                      ))}
-                      {cats.length > 4 && (
-                        <span className="px-1 text-[10px] text-muted-foreground">
-                          +{toPersianDigits(cats.length - 4)}
-                        </span>
+                  {/* Status & difficulty badges */}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant="secondary"
+                      className={cn(
+                        'h-5 px-2 text-[10px] font-bold',
+                        mastery === 'mastered' &&
+                          'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                        mastery === 'familiar' && 'bg-gold-500/15 text-gold-700 dark:text-gold-300',
+                        mastery === 'learning' &&
+                          'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                        mastery === 'new' && 'bg-muted text-muted-foreground',
                       )}
-                    </div>
-                  )}
+                    >
+                      {masteryLabel(mastery)}
+                    </Badge>
+                    {due && (
+                      <Badge
+                        variant="secondary"
+                        className="h-5 bg-gold-500/20 px-2 text-[10px] font-semibold text-gold-700 dark:text-gold-300"
+                      >
+                        مرور امروز
+                      </Badge>
+                    )}
+                    {m.difficulty && (
+                      <Badge
+                        variant="secondary"
+                        className="h-5 bg-muted px-2 text-[10px] text-muted-foreground"
+                      >
+                        {m.difficulty}
+                      </Badge>
+                    )}
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setPendingDelete(w)
-                    }}
-                    className="tap-feedback absolute bottom-3 end-3 flex h-8 w-8 items-center justify-center rounded-md text-red-500 opacity-100 transition-opacity hover:bg-red-500/10 sm:opacity-0 sm:group-hover:opacity-100"
-                    aria-label="حذف"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {/* Meaning & clean 1-line preview (click card for full definition & notes) */}
+                  <div className="mt-2.5 flex-1 space-y-1">
+                    {w.translation && (
+                      <p className="text-sm font-semibold leading-relaxed text-foreground sm:text-[15px]">
+                        {w.translation}
+                      </p>
+                    )}
+                    {w.definition && !w.translation && (
+                      <p
+                        className="line-clamp-1 text-xs leading-relaxed text-muted-foreground"
+                        dir="ltr"
+                      >
+                        {w.definition}
+                      </p>
+                    )}
+                    {w.context && (
+                      <p
+                        className="mt-1 border-s-2 border-gold-400/45 ps-2 text-[11px] italic text-muted-foreground line-clamp-1"
+                        dir="ltr"
+                      >
+                        {w.context}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Footer: category chips / book title + delete button (never overlaps text) */}
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/40 pt-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                      {cats.length > 0 ? (
+                        <>
+                          {cats.slice(0, 3).map((c) => (
+                            <span
+                              key={c.id}
+                              className={cn(
+                                'truncate rounded px-1.5 py-0.5 text-[10px] font-medium',
+                                categoryColorClass(c.color),
+                              )}
+                            >
+                              {c.label}
+                            </span>
+                          ))}
+                          {cats.length > 3 && (
+                            <span className="px-1 text-[10px] text-muted-foreground">
+                              +{toPersianDigits(cats.length - 3)}
+                            </span>
+                          )}
+                        </>
+                      ) : bookTitle ? (
+                        <span className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-muted-foreground">
+                          <BookOpen className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{bookTitle}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPendingDelete(w);
+                      }}
+                      className="tap-feedback flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-500/80 transition-colors hover:bg-red-500/10 hover:text-red-600"
+                      aria-label={`حذف ${w.word}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-              )
+              );
             })}
           </div>
         </>
       )}
 
-      {detailOpen && <Suspense fallback={null}><WordDetailDialog
-        word={detailWord}
-        open={detailOpen}
-        onOpenChange={setDetailOpen}
-        onReset={(id) => {
-          srs.resetWord(id)
-          setDetailOpen(false)
-          notify('success', 'سطح یادگیری بازنشانی شد')
-        }}
-        onSaved={(updated) => {
-          setWords((prev) =>
-            prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w)),
-          )
-          setDetailWord((prev) =>
-            prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
-          )
-        }}
-      /></Suspense>}
+      {detailOpen && (
+        <Suspense fallback={null}>
+          <WordDetailDialog
+            word={detailWord}
+            open={detailOpen}
+            onOpenChange={setDetailOpen}
+            onReset={(id) => {
+              srs.resetWord(id);
+              setDetailOpen(false);
+              notify('success', 'سطح یادگیری بازنشانی شد');
+            }}
+            onSaved={(updated) => {
+              setWords((prev) => prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w)));
+              setDetailWord((prev) =>
+                prev && prev.id === updated.id ? { ...prev, ...updated } : prev,
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
       {pendingDelete && (
         <Suspense fallback={null}>
@@ -952,8 +1083,8 @@ export function VocabularyClient() {
             confirmLabel="حذف کن"
             onOpenChange={(open) => !open && setPendingDelete(null)}
             onConfirm={() => {
-              removeConfirmed(pendingDelete.id)
-              setPendingDelete(null)
+              removeConfirmed(pendingDelete.id);
+              setPendingDelete(null);
             }}
           />
         </Suspense>
@@ -968,14 +1099,14 @@ export function VocabularyClient() {
             confirmLabel="حذف همه"
             onOpenChange={(open) => !open && setPendingDeleteMany(null)}
             onConfirm={() => {
-              removeManyConfirmed(pendingDeleteMany.map((word) => word.id))
-              setPendingDeleteMany(null)
+              removeManyConfirmed(pendingDeleteMany.map((word) => word.id));
+              setPendingDeleteMany(null);
             }}
           />
         </Suspense>
       )}
     </div>
-  )
+  );
 }
 
 function EmptyState({
@@ -983,40 +1114,40 @@ function EmptyState({
   tab,
   hasSearch,
   hasCategoryFilter,
+  onSeedSamples,
 }: {
-  wordsCount: number
-  tab: Tab
-  hasSearch: boolean
-  hasCategoryFilter: boolean
+  wordsCount: number;
+  tab: Tab;
+  hasSearch: boolean;
+  hasCategoryFilter: boolean;
+  onSeedSamples: () => void;
 }) {
-  const isTrulyEmpty = wordsCount === 0
-  let title = 'نتیجه‌ای یافت نشد'
-  let body = 'فیلتر یا جستجو را تغییر دهید.'
+  const isTrulyEmpty = wordsCount === 0;
+  let title = 'نتیجه‌ای یافت نشد';
+  let body = 'فیلتر یا جستجو را تغییر دهید.';
 
   if (isTrulyEmpty) {
-    title = 'هنوز واژه‌ای ذخیره نکرده‌اید'
-    body =
-      'کلمات جدید را هنگام مطالعه اضافه کنید — روی هر کلمه ناشناخته در کتاب بزنید تا به واژگان اضافه شود.'
+    title = 'هنوز واژه‌ای ذخیره نکرده‌اید';
+    body = 'واژه‌ای اضافه کنید یا با یک کلیک ۶ واژه نمونه بسازید و بازی‌ها را امتحان کنید.';
   } else if (tab === 'due') {
-    title = 'هیچ واژه‌ای برای مرور امروز نیست 🎉'
-    body = 'عالیه! بعداً کلمات بیشتری برای مرور اضافه می‌شوند.'
+    title = 'هیچ واژه‌ای برای مرور امروز نیست 🎉';
+    body = 'عالیه! بعداً کلمات بیشتری برای مرور اضافه می‌شوند.';
   } else if (tab === 'mastered') {
-    title = 'هنوز واژه‌ای به سطح «تسلط» نرسیده'
-    body = 'با تمرین منظم و پاسخ‌های درست، واژگان به مرور به تسلط می‌رسند.'
+    title = 'هنوز واژه‌ای به سطح «تسلط» نرسیده';
+    body = 'با تمرین منظم و پاسخ‌های درست، واژگان به مرور به تسلط می‌رسند.';
   } else if (tab === 'familiar') {
-    title = 'هنوز واژه‌ای به سطح «آشنا» نرسیده'
-    body = 'با پاسخ درست به مرورهای بعدی، واژگان به این سطح می‌رسند.'
+    title = 'هنوز واژه‌ای به سطح «آشنا» نرسیده';
+    body = 'با پاسخ درست به مرورهای بعدی، واژگان به این سطح می‌رسند.';
   } else if (hasSearch) {
-    title = 'نتیجه‌ای یافت نشد'
-    body = 'عبارت جستجو یا فیلتر را تغییر دهید.'
+    title = 'نتیجه‌ای یافت نشد';
+    body = 'عبارت جستجو یا فیلتر را تغییر دهید.';
   } else if (hasCategoryFilter) {
-    title = 'این دسته خالی است'
-    body = 'واژگان بیشتری را به این دسته اضافه کنید.'
+    title = 'این دسته خالی است';
+    body = 'واژگان بیشتری را به این دسته اضافه کنید.';
   }
 
   return (
-    <div className="relative flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-dashed border-border py-16 text-center">
-      {/* Soft gold halo */}
+    <div className="relative flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-dashed border-border py-14 text-center px-4">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-36 w-36 -translate-x-1/2 rounded-full bg-gold-500/10 blur-3xl"
@@ -1027,38 +1158,17 @@ function EmptyState({
       <p className="font-semibold">{title}</p>
       <p className="max-w-md text-sm text-muted-foreground">{body}</p>
 
-      {/* Helpful tip — only when truly empty (no words saved yet) */}
-      {isTrulyEmpty && (
-        <div className="mt-1 flex max-w-md items-start gap-2.5 rounded-xl border border-gold-500/25 bg-gold-500/5 p-3 text-right">
-          <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gold-500/15 text-gold-700 dark:text-gold-400">
-            <MousePointerClick className="h-4 w-4" />
-          </span>
-          <div className="space-y-0.5">
-            <p className="text-xs font-semibold leading-snug">
-              <Lightbulb className="me-1 inline h-3 w-3 text-gold-500" />
-              هنگام مطالعه کلمات جدید را با دابل‌کلیک ذخیره کنید
-            </p>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              در صفحه مطالعه، روی هر کلمه ناشناخته دابل‌کلیک (یا دوبار لمس) کنید تا
-              معنی آن را ببینید و با یک کلیک به واژگان خود اضافه کنید.
-            </p>
-          </div>
-        </div>
-      )}
-
       {isTrulyEmpty && (
         <div className="mt-2 flex flex-wrap justify-center gap-2">
-          <Button asChild variant="glow">
-            <Link href="/library">رفتن به کتابخانه</Link>
+          <Button variant="glow" onClick={onSeedSamples}>
+            <Sparkles className="h-4 w-4" />
+            افزودن ۶ واژه نمونه برای تست بازی‌ها
           </Button>
           <Button asChild variant="outline">
-            <Link href="/vocabulary/game">
-              <Gamepad2 className="h-4 w-4" />
-              بازی واژگان
-            </Link>
+            <Link href="/library">رفتن به کتابخانه</Link>
           </Button>
         </div>
       )}
     </div>
-  )
+  );
 }

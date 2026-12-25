@@ -1,10 +1,10 @@
-import { LibraryClient } from '@/components/library/library-client'
-import { TopTrending } from '@/components/library/top-trending'
-import { getBooks, getBooksCount, getMostReadBooks } from '@/lib/data'
-import type { Metadata } from 'next'
-import { SITE } from '@/lib/site'
+import { LibraryClient } from '@/components/library/library-client';
+import { TopTrending } from '@/components/library/top-trending';
+import { getBooks, getBooksCount, getMostReadBooks, getPublishedGenres } from '@/lib/data';
+import type { Metadata } from 'next';
+import { SITE } from '@/lib/site';
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 0; // always fresh — new CMS content must appear on the next click
 
 export const metadata: Metadata = {
   title: 'کتابخانه دوزبانه',
@@ -25,8 +25,7 @@ export const metadata: Metadata = {
     locale: 'fa_IR',
     url: `${SITE.url}/library`,
     title: 'کتابخانه دوزبانه بوکزی — هزاران صفحه کتاب انگلیسی و فارسی',
-    description:
-      'مرور کتاب‌های انگلیسی با ترجمه فارسی، قابل جستجو و فیلتر بر اساس ژانر و سطح.',
+    description: 'مرور کتاب‌های انگلیسی با ترجمه فارسی، قابل جستجو و فیلتر بر اساس ژانر و سطح.',
     siteName: 'بوکزی',
     images: [
       {
@@ -40,8 +39,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'کتابخانه دوزبانه بوکزی',
-    description:
-      'مرور کتاب‌های انگلیسی با ترجمه فارسی، قابل جستجو و فیلتر بر اساس ژانر و سطح.',
+    description: 'مرور کتاب‌های انگلیسی با ترجمه فارسی، قابل جستجو و فیلتر بر اساس ژانر و سطح.',
     images: ['/api/og?title=Library&subtitle=Bilingual%20book%20catalog'],
   },
   robots: {
@@ -54,16 +52,17 @@ export const metadata: Metadata = {
       'max-snippet': -1,
     },
   },
-}
+};
 
 export default async function LibraryPage() {
-  const [total, trending, initialBooks] = await Promise.all([
+  const [total, trending, initialBooks, initialGenres] = await Promise.all([
     getBooksCount(),
     getMostReadBooks(10),
     getBooks(),
-  ])
+    getPublishedGenres('count'),
+  ]);
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 py-8 sm:px-6">
       {/* Hero header — gilded top hairline + gold-tinted ambient halo +
           a small "catalog size" pill so the user can see at a glance how
           big the library is before they start filtering. */}
@@ -84,15 +83,12 @@ export default async function LibraryPage() {
           <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/30 bg-gold-500/10 px-3 py-1 text-xs font-semibold text-gold-700 dark:text-gold-300">
             کتابخانه
             <span className="text-muted-foreground">·</span>
-            <span className="tabular-nums">{total.toLocaleString('fa-IR')}</span>{' '}
-            کتاب دوزبانه
+            <span className="tabular-nums">{total.toLocaleString('fa-IR')}</span> کتاب دوزبانه
           </span>
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-            کتابخانه
-          </h1>
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">کتابخانه</h1>
           <p className="max-w-2xl text-muted-foreground">
-            مجموعه‌ای از کتاب‌های جذاب انگلیسی همراه با ترجمه فارسی. کتابی را
-            انتخاب کنید و در حالی که می‌خوانید، زبان یاد بگیرید.
+            مجموعه‌ای از کتاب‌های جذاب انگلیسی همراه با ترجمه فارسی. کتابی را انتخاب کنید و در حالی که
+            می‌خوانید، زبان یاد بگیرید.
           </p>
         </div>
       </header>
@@ -101,8 +97,7 @@ export default async function LibraryPage() {
           Dynamic ranking based on real viewCount, pastel palette. */}
       <TopTrending books={trending} />
 
-      <LibraryClient initial={initialBooks} />
+      <LibraryClient initial={initialBooks} initialGenres={initialGenres} />
     </div>
-  )
+  );
 }
-

@@ -9,6 +9,7 @@ import { ReaderToolbar } from '@/components/reader/reader-toolbar';
 import { useReaderState } from '@/hooks/reader/use-reader-state';
 import { TTSProvider } from '@/hooks/tts-provider';
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
+import { saveOfflineBookPages } from '@/lib/offline-cache';
 import { EMPTY_READER_COPY, toPersianDigits, type ReaderBook } from '@/lib/reader/types';
 import { ChevronRight, Sparkles } from 'lucide-react';
 import { useEffect } from 'react';
@@ -20,9 +21,13 @@ interface ReaderProps {
 export function ProfessionalReader({ book }: ReaderProps) {
   const state = useReaderState(book);
 
-  // Keep offline prefetching out of the critical rendering window and avoid
-  // spending bandwidth on constrained connections.
+  // Immediately persist the already-loaded pages to IndexedDB (zero extra bandwidth)
+  // and schedule full offline prefetching when online.
   useEffect(() => {
+    if (book.slug && book.pages.length > 0) {
+      void saveOfflineBookPages(book.slug, book.pages);
+    }
+
     const connection = (
       navigator as Navigator & {
         connection?: { saveData?: boolean; effectiveType?: string };
@@ -42,13 +47,13 @@ export function ProfessionalReader({ book }: ReaderProps) {
         void prefetchBook(book.slug, book.title, book.pageCount as number).catch(() => {
           // Background downloads can retry when the reader is opened again.
         });
-      }, 8000);
+      }, 2500);
     }
 
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [book.slug, book.title, book.pageCount]);
+  }, [book.slug, book.title, book.pageCount, book.pages]);
 
   if (!book.pages.length) {
     const { themeStyle } = state;

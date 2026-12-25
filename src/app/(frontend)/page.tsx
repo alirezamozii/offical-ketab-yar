@@ -1,36 +1,29 @@
-import { BookOfTheDay } from '@/components/home/book-of-the-day'
-import { safeJsonLd } from '@/lib/json-ld'
-import { getQuoteOfTheDayFromDB } from '@/lib/cms'
-import { CTASection } from '@/components/home/cta-section'
-import { FaqSection, type FaqItem } from '@/components/home/faq-section'
-import { GenresStrip } from '@/components/home/genres-strip'
-import { HeroSection } from '@/components/home/hero-section'
-import { QuoteOfTheDay } from '@/components/home/quote-of-the-day'
-import { SectionDivider } from '@/components/home/section-divider'
-import { StatsBar } from '@/components/home/stats-bar'
-import { TestimonialsSection } from '@/components/home/testimonials-section'
-import { SiteFooter } from '@/components/layout/site-footer'
-import { ContinueReadingLoader } from '@/components/home/continue-reading-loader'
-import dynamic from 'next/dynamic'
+import { BookOfTheDay } from '@/components/home/book-of-the-day';
+import { safeJsonLd } from '@/lib/json-ld';
+import { getQuoteOfTheDayFromDB } from '@/lib/cms';
+import { CTASection } from '@/components/home/cta-section';
+import { FaqSection, type FaqItem } from '@/components/home/faq-section';
+import { GenresStrip } from '@/components/home/genres-strip';
+import { HeroSection } from '@/components/home/hero-section';
+import { QuoteOfTheDay } from '@/components/home/quote-of-the-day';
+import { SectionDivider } from '@/components/home/section-divider';
+import { StatsBar } from '@/components/home/stats-bar';
+import { TestimonialsSection } from '@/components/home/testimonials-section';
+import { SiteFooter } from '@/components/layout/site-footer';
+import { ContinueReadingLoader } from '@/components/home/continue-reading-loader';
+import dynamic from 'next/dynamic';
 
-const HomePrefetcher = dynamic(
-  () => import('@/components/home/home-prefetcher').then((m) => m.HomePrefetcher),
-)
-import {
-  MostReadBooks,
-  RecentlyAddedBooks,
-} from '@/components/home/book-sections'
-import {
-  getCatalogStats,
-  getMostReadBooks,
-  getRecentlyAddedBooks,
-} from '@/lib/data'
-import type { Metadata } from 'next'
-import { SITE } from '@/lib/site'
+const HomePrefetcher = dynamic(() =>
+  import('@/components/home/home-prefetcher').then((m) => m.HomePrefetcher),
+);
+import { MostReadBooks, RecentlyAddedBooks } from '@/components/home/book-sections';
+import { getCatalogStats, getMostReadBooks, getRecentlyAddedBooks } from '@/lib/data';
+import type { Metadata } from 'next';
+import { SITE } from '@/lib/site';
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 0; // always fresh — new CMS content must appear on the next click
 
-const SITE_URL = SITE.url
+const SITE_URL = SITE.url;
 
 export const metadata: Metadata = {
   title: { absolute: 'بوکزی | زیست‌بومِ کتاب‌های دوزبانه' },
@@ -73,8 +66,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'بوکزی — زیست‌بومِ کتاب‌های دوزبانه',
-    description:
-      'مطالعه هوشمند رمان‌های انگلیسی با ترجمه موازی و هوش مصنوعی در بوکزی',
+    description: 'مطالعه هوشمند رمان‌های انگلیسی با ترجمه موازی و هوش مصنوعی در بوکزی',
     images: ['/api/og?title=Bookzi&subtitle=Bilingual%20English%20books%20ecosystem'],
   },
   robots: {
@@ -88,7 +80,7 @@ export const metadata: Metadata = {
       'max-video-preview': -1,
     },
   },
-}
+};
 
 export default async function HomePage() {
   const [recent, mostRead, stats, quoteOfTheDay] = await Promise.all([
@@ -96,19 +88,19 @@ export default async function HomePage() {
     getMostReadBooks(6),
     getCatalogStats(),
     getQuoteOfTheDayFromDB(),
-  ])
+  ]);
 
   const prefetchBooks = mostRead.slice(0, 3).map((b) => ({
     slug: b.slug,
     title: b.title,
     pageCount: b.pageCount,
-  }))
+  }));
 
   // Real catalog totals from cached database aggregate
-  const booksCount = stats.booksCount
-  const pagesCount = stats.pagesCount
-  const totalReads = stats.totalReads
-  const totalMinutes = stats.totalMinutes
+  const booksCount = stats.booksCount;
+  const pagesCount = stats.pagesCount;
+  const totalReads = stats.totalReads;
+  const totalMinutes = stats.totalMinutes;
 
   // --- Structured data: WebPage ----------------------------------------------
   const webPageLd = {
@@ -122,7 +114,7 @@ export default async function HomePage() {
     inLanguage: 'fa-IR',
     isPartOf: { '@id': `${SITE_URL}/#website` },
     about: { '@id': `${SITE_URL}/#organization` },
-  }
+  };
 
   // --- FAQ items (shared between JSON-LD + visible FaqSection) ---------------
   // Single source of truth so the SEO schema and the visible accordion
@@ -131,43 +123,44 @@ export default async function HomePage() {
     {
       question: 'آیا بوکزی رایگان است؟',
       answer:
-        'بله، مطالعه کتاب‌های انگلیسی دوزبانه، دیکشنری هوشمند، ذخیره واژگان و کوت‌ها در بوکزی کاملاً رایگان است. بخش اصلی تجربه کاربری بدون محدودیت در اختیار شماست.',
+        'در نسخه فعلی (فاز دمو)، دسترسی به کتابخانه نمونه، کتاب‌خوان دوزبانه، دیکشنری، ذخیره واژگان، بازی‌ها و کوت‌ها بدون پرداخت فعال است. در فاز تجاری، بوکزی مدل دوگانه خواهد داشت: نسخه رایگان (با تبلیغات غیرمزاحم فقط بین فصل‌ها) و اشتراک واحد بوکزی پرو (کاملاً بدون تبلیغ با دسترسی نامحدود به کل کتابخانه، صوت، آفلاین کامل و هوش مصنوعی صفحه).',
     },
     {
       question: 'چگونه با بوکزی زبان انگلیسی یاد بگیرم؟',
       answer:
-        'با مطالعه دوزبانه پاراگراف به پاراگراف، انتخاب کلمه برای دیدن معنی و تلفظ، ذخیره واژگان در واژگان‌ساز و تمرین منظم با سیستم تکرار با فاصله (SRS)، در همان حالی که کتاب می‌خوانید زبان یاد می‌گیرید.',
+        'با مطالعه دوزبانه پاراگراف‌به‌پاراگراف (با امکان خاموش/روشن‌کردن زیرنویس فارسی)، کلیک روی هر کلمه برای معنی و تلفظ، گوش‌دادن به ۴ گوینده طبیعی هماهنگ با متن، ذخیره در لایتنر ۷ جعبه مهربان و تمرین با ۶ بازی تعاملی لغت.',
     },
     {
-      question: 'آیا می‌توانم کتاب‌ها را دانلود کنم؟',
+      question: 'آیا می‌توانم از بوکزی به‌صورت آفلاین استفاده کنم؟',
       answer:
-        'بوکزی یک پلتفرم مطالعه آنلاین و وب‌اپلیکیشن تعاملی است. می‌توانید کتاب‌ها را به‌صورت دوزبانه در سایت مطالعه کنید و پیشرفت مطالعه‌تان به‌صورت خودکار ذخیره می‌شود تا ادامه کتاب را در هر دستگاهی از سر بگیرید.',
+        'بله! بوکزی یک وب‌اپلیکیشن پیشرو (PWA) است که هم با نصب روی گوشی/کامپیوتر و هم در مرورگر عادی، کاتالوگ کتابخانه، صفحات کتاب‌های بازشده و صوت‌های پخش‌شده را روی دستگاه کش می‌کند تا هنگام قطع اینترنت هم مطالعه بدون وقفه ادامه پیدا کند.',
     },
     {
       question: 'چه کتاب‌هایی در بوکزی موجود است و برای چه سطوحی مناسب است؟',
-      answer: `در حال حاضر ده‌ها کتاب انگلیسی در ژانرهای مختلف مانند آلیس در سرزمین عجایب، گتسبی بزرگ، داستان دو شهر و... با ترجمه فارسی، در سطوح مختلف از مبتدی تا پیشرفته موجود است و مرتباً کتاب‌های جدید اضافه می‌شود.`,
+      answer:
+        'نسخه فعلی با کتاب نمونه برای تست زنده امکانات فعال است و مطابق نقشه راه، پیش از آغاز جذب عمومی حداقل ۲۰ عنوان کامل (و در ادامه ۵۰ تا ۱۵۰ عنوان) در ژانرهای رمان، روانشناسی و کسب‌وکار در سطوح A1 تا C2 اضافه خواهد شد.',
     },
     {
       question: 'هوش مصنوعی در بوکزی چطور کار می‌کند؟',
       answer:
-        'ابزارهای هوشمند بوکزی شامل دیکشنری تعاملی با تلفظ صوتی، نمایش نقش کلمه، ترجمه دقیق متنی و استودیوی ساخت کارت کوت هستند.',
+        'دستیار هوش مصنوعی دقیقاً متن همان صفحه کتابی را که می‌خوانید می‌بیند؛ بدون نیاز به کپی‌کردن، گرامر و اصطلاحات همان جمله را به فارسی توضیح می‌دهد، صفحه را در ۲ تا ۳ جمله خلاصه می‌کند و ۵ لغت سخت صفحه را استخراج می‌کند.',
     },
     {
-      question: 'سطوح کتاب‌ها در بوکزی چیست؟',
+      question: 'اشتراک بوکزی پرو چقدر است؟',
       answer:
-        'کتاب‌ها بر اساس استاندارد CEFR در سطوح A1، A2، B1، B2 و C1 دسته‌بندی می‌شوند. در صفحه کتابخانه می‌توانید با فیلتر سطح، کتاب متناسب با توانایی زبانی خود را پیدا کنید.',
+        'تعرفه‌های فاز لانچ (قابل مشاهده در صفحه بوکزی پرو) شامل پلن ۷ روزه ۴۷,۰۰۰ تومان، ۱ ماهه ۱۰۷,۰۰۰ تومان، ۳ ماهه ۲۶۷,۰۰۰ تومان (معادل ۸۹,۰۰۰ تومان/ماه) و ۱ ساله ۷۷۷,۰۰۰ تومان (حدود ۶۴,۷۵۰ تومان/ماه) است.',
     },
     {
-      question: 'آیا می‌توانم از بوکزی روی گوشی استفاده کنم؟',
+      question: 'آیا می‌توانم از بوکزی روی گوشی بدون نصب اپ استفاده کنم؟',
       answer:
-        'بله، بوکزی کاملاً ریسپانسیو و PWA است و می‌توانید آن را مستقیماً روی گوشی آیفون یا اندروید نصب کرده و مثل یک اپلیکیشن بومی مطالعه کنید.',
+        'بله، بوکزی کاملاً تحت وب و ریسپانسیو است؛ بدون دانلود از مارکت‌ها و بدون ثبت‌نام اجباری روی آیفون، اندروید و دسکتاپ باز می‌شود و در صورت تمایل می‌توانید آن را روی صفحه اصلی نصب کنید.',
     },
     {
       question: 'استودیو کوت بوکزی چیست؟',
       answer:
-        'در بوکزی می‌توانید هر جمله یا هایلایت جذاب از کتاب‌ها را به کارت‌های کاغذی بسیار شیک (کاغذ کرافت، ابسیدین شب، برگه‌های خط‌دار دفتری و سپیا) در ابعاد استوری یا پست تبدیل کرده و دانلود کنید.',
+        'در بوکزی می‌توانید هر جمله یا هایلایت جذاب از کتاب‌ها را در ۲ کلیک به کارت‌های دوزبانه یا تک‌زبانه با ۶ طرح کاغذی، ۴ ابعاد آماده (استوری، پست، بنر تلگرام) و ۶ رنگ هایلایت تبدیل و دانلود کنید.',
     },
-  ]
+  ];
 
   // --- Structured data: FAQPage (derived from the shared faqItems array) ------
   const faqLd = {
@@ -182,7 +175,7 @@ export default async function HomePage() {
         text: item.answer,
       },
     })),
-  }
+  };
 
   // --- Structured data: ItemList (featured books on the page) -----------------
   const itemListLd = {
@@ -224,7 +217,7 @@ export default async function HomePage() {
         },
       },
     })),
-  }
+  };
 
   return (
     <>
@@ -288,5 +281,5 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(itemListLd) }}
       />
     </>
-  )
+  );
 }

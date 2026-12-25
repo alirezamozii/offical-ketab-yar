@@ -1,14 +1,9 @@
-'use client'
+'use client';
 
-import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
-import { Slider } from '@/components/ui/slider'
+import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Slider } from '@/components/ui/slider';
 import {
   AlignCenter,
   AlignJustify,
@@ -18,25 +13,18 @@ import {
   ScrollText,
   Sun,
   X,
-} from 'lucide-react'
-import { useReaderSettingsStore } from '@/lib/store/reader-settings-store'
-import { cn } from '@/lib/utils'
-import type {
-  ReaderFontFamily,
-  ReadingPreferences,
-  ReaderTheme,
-} from '@/lib/reader/types'
-import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types'
+} from 'lucide-react';
+import { useReaderSettingsStore } from '@/lib/store/reader-settings-store';
+import { cn } from '@/lib/utils';
+import type { ReaderFontFamily, ReadingPreferences, ReaderTheme } from '@/lib/reader/types';
+import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
 
 interface SettingsPanelProps {
-  prefs: ReadingPreferences
-  onChange: <K extends keyof ReadingPreferences>(
-    key: K,
-    value: ReadingPreferences[K],
-  ) => void
-  theme: ReaderTheme
-  open: boolean
-  onClose: () => void
+  prefs: ReadingPreferences;
+  onChange: <K extends keyof ReadingPreferences>(key: K, value: ReadingPreferences[K]) => void;
+  theme: ReaderTheme;
+  open: boolean;
+  onClose: () => void;
 }
 
 /**
@@ -46,19 +34,20 @@ interface SettingsPanelProps {
  * paragraph numbers, and auto-scroll speed. Every change flows through
  * `onChange` → `useReadingPreferences`, which persists to `STORAGE_KEYS.readerPrefs`.
  */
-export function SettingsPanel({
-  prefs,
-  onChange,
-  theme,
-  open,
-  onClose,
-}: SettingsPanelProps) {
-  const s = THEME_STYLES[theme]
-  const voiceId = useReaderSettingsStore((state) => state.voiceId)
-  const setVoiceId = useReaderSettingsStore((state) => state.setVoiceId)
+export function SettingsPanel({ prefs, onChange, theme, open, onClose }: SettingsPanelProps) {
+  const s = THEME_STYLES[theme];
+  const enVoiceId = useReaderSettingsStore((state) => state.enVoiceId);
+  const setEnVoiceId = useReaderSettingsStore((state) => state.setEnVoiceId);
+  const faVoiceId = useReaderSettingsStore((state) => state.faVoiceId);
+  const setFaVoiceId = useReaderSettingsStore((state) => state.setFaVoiceId);
 
   return (
-    <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
       <SheetContent
         side="right"
         showCloseButton={false}
@@ -74,13 +63,10 @@ export function SettingsPanel({
           className="flex shrink-0 items-center justify-between border-b px-5 py-4"
           style={{ borderColor: s.border }}
         >
-          <h2 className="text-lg font-bold" aria-hidden>تنظیمات مطالعه</h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="بستن"
-          >
+          <h2 className="text-lg font-bold" aria-hidden>
+            تنظیمات مطالعه
+          </h2>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="بستن">
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -92,32 +78,26 @@ export function SettingsPanel({
           {/* ---- Theme presets (day / night / sepia / high-contrast) ---- */}
           <Group label="پس‌زمینه">
             <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  { id: 'light' as const, label: 'روز', Icon: Sun },
-                  { id: 'sepia' as const, label: 'سپیا', Icon: ScrollText },
-                  { id: 'dark' as const, label: 'شب', Icon: Moon },
-                  {
-                    id: 'high-contrast' as const,
-                    label: 'کنتراست بالا',
-                    Icon: Contrast,
-                  },
-                ]
-              ).map((t) => (
+              {[
+                { id: 'light' as const, label: 'روز', Icon: Sun },
+                { id: 'sepia' as const, label: 'سپیا', Icon: ScrollText },
+                { id: 'dark' as const, label: 'شب', Icon: Moon },
+                {
+                  id: 'high-contrast' as const,
+                  label: 'کنتراست بالا',
+                  Icon: Contrast,
+                },
+              ].map((t) => (
                 <button
                   key={t.id}
                   onClick={() => onChange('theme', t.id)}
                   className={cn(
                     'flex items-center gap-2 rounded-lg border-2 p-3 text-xs font-medium transition-[transform,opacity,colors,border-color,background-color]',
-                    prefs.theme === t.id
-                      ? 'ring-2'
-                      : 'opacity-70 hover:opacity-100',
+                    prefs.theme === t.id ? 'ring-2' : 'opacity-70 hover:opacity-100',
                   )}
                   style={{
                     borderColor: prefs.theme === t.id ? s.accent : s.border,
-                    ...(prefs.theme === t.id
-                      ? { boxShadow: `0 0 0 2px ${s.accent}55` }
-                      : {}),
+                    ...(prefs.theme === t.id ? { boxShadow: `0 0 0 2px ${s.accent}55` } : {}),
                     background:
                       t.id === 'light'
                         ? '#faf8f3'
@@ -198,9 +178,7 @@ export function SettingsPanel({
 
           {/* ---- Letter spacing ---- */}
           <Group
-            label={`فاصله حروف: ${toPersianDigits(
-              (prefs.letterSpacing * 100).toFixed(0),
-            )}/۱۰۰ em`}
+            label={`فاصله حروف: ${toPersianDigits((prefs.letterSpacing * 100).toFixed(0))}/۱۰۰ em`}
           >
             <Slider
               value={[Math.round(prefs.letterSpacing * 1000)]}
@@ -270,8 +248,8 @@ export function SettingsPanel({
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-semibold opacity-70">انتخاب گوینده انگلیسی</span>
                 <SegmentedThree
-                  value={voiceId.startsWith('en') ? voiceId : 'en-US-AvaMultilingualNeural'}
-                  onChange={(v) => setVoiceId(v)}
+                  value={enVoiceId}
+                  onChange={setEnVoiceId}
                   options={[
                     { id: 'en-US-AvaMultilingualNeural', label: 'آوا (زن)' },
                     { id: 'en-US-AndrewMultilingualNeural', label: 'اندرو (مرد)' },
@@ -280,12 +258,12 @@ export function SettingsPanel({
                   border={s.border}
                 />
               </div>
-              
+
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-semibold opacity-70">انتخاب گوینده فارسی</span>
                 <SegmentedThree
-                  value={voiceId.startsWith('fa') ? voiceId : 'fa-IR-DilaraNeural'}
-                  onChange={(v) => setVoiceId(v)}
+                  value={faVoiceId}
+                  onChange={setFaVoiceId}
                   options={[
                     { id: 'fa-IR-DilaraNeural', label: 'دیلارا (زن)' },
                     { id: 'fa-IR-FaridNeural', label: 'فرید (مرد)' },
@@ -306,28 +284,22 @@ export function SettingsPanel({
         </div>
       </SheetContent>
     </Sheet>
-  )
+  );
 }
 
-function Group({
-  label,
-  children,
-}: {
-  label: string
-  children: React.ReactNode
-}) {
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
       <label className="block text-sm font-semibold opacity-80">{label}</label>
       {children}
     </div>
-  )
+  );
 }
 
 interface SegOption<T extends string> {
-  id: T
-  label: string
-  Icon?: React.ComponentType<{ className?: string }>
+  id: T;
+  label: string;
+  Icon?: React.ComponentType<{ className?: string }>;
 }
 
 function SegmentedThree<T extends string>({
@@ -337,11 +309,11 @@ function SegmentedThree<T extends string>({
   accent,
   border,
 }: {
-  value: T
-  onChange: (v: T) => void
-  options: SegOption<T>[]
-  accent: string
-  border: string
+  value: T;
+  onChange: (v: T) => void;
+  options: SegOption<T>[];
+  accent: string;
+  border: string;
 }) {
   return (
     <div
@@ -352,7 +324,7 @@ function SegmentedThree<T extends string>({
       }}
     >
       {options.map((opt) => {
-        const active = opt.id === value
+        const active = opt.id === value;
         return (
           <button
             key={opt.id}
@@ -361,17 +333,15 @@ function SegmentedThree<T extends string>({
               'flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-[transform,opacity,colors,border-color,background-color]',
               active ? 'shadow-sm' : 'opacity-65 hover:opacity-100',
             )}
-            style={
-              active ? { background: accent + '22', color: accent } : undefined
-            }
+            style={active ? { background: accent + '22', color: accent } : undefined}
           >
             {opt.Icon && <opt.Icon className="h-3.5 w-3.5" />}
             {opt.label}
           </button>
-        )
+        );
       })}
     </div>
-  )
+  );
 }
 
 function ToggleRow({
@@ -383,13 +353,13 @@ function ToggleRow({
   onToggle,
   Icon,
 }: {
-  label: string
-  hint?: string
-  active: boolean
-  accent: string
-  border: string
-  onToggle: () => void
-  Icon?: React.ComponentType<{ className?: string }>
+  label: string;
+  hint?: string;
+  active: boolean;
+  accent: string;
+  border: string;
+  onToggle: () => void;
+  Icon?: React.ComponentType<{ className?: string }>;
 }) {
   return (
     <button
@@ -421,5 +391,5 @@ function ToggleRow({
         />
       </span>
     </button>
-  )
+  );
 }

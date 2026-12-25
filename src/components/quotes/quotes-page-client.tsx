@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * QuotesPageClient — interactive gallery for /quotes.
@@ -14,10 +14,10 @@
  * The Quote-of-the-Day hero sits ABOVE the tabs with Paper Quote Studio export.
  */
 
-import * as React from 'react'
-import { useReducedMotion } from 'framer-motion'
-import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import * as React from 'react';
+import { useReducedMotion } from 'framer-motion';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   Bookmark,
@@ -48,35 +48,35 @@ import {
   Users,
   X,
   type LucideIcon,
-} from 'lucide-react'
+} from 'lucide-react';
 
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
-import { usePersianLocale } from '@/hooks/use-persian-locale'
-import { useStorageSync, STORAGE_KEYS } from '@/lib/storage-keys'
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { useStorageSync, STORAGE_KEYS } from '@/lib/storage-keys';
+import {
+  isPersianText,
+  normalizeBilingualQuote,
+  resolveBookTitle,
+} from '@/lib/reader/bilingual-pair';
 import {
   HIGHLIGHT_LABELS,
   HIGHLIGHT_SWATCHES,
   type Highlight,
   type HighlightColor,
-} from '@/lib/reader/types'
-import {
-  QUOTE_THEMES,
-  QUOTE_LENGTHS,
-  type CuratedQuote,
-  type QuoteTheme,
-} from '@/lib/quotes'
-import type { BookListItem } from '@/lib/data'
-import { BookCover } from '@/components/books/book-cover'
+} from '@/lib/reader/types';
+import { QUOTE_THEMES, QUOTE_LENGTHS, type CuratedQuote, type QuoteTheme } from '@/lib/quotes';
+import type { BookListItem } from '@/lib/data';
+import { BookCover } from '@/components/books/book-cover';
 
 const QuoteStudioModal = React.lazy(() =>
   import('./quote-studio-modal').then((module) => ({ default: module.QuoteStudioModal })),
-)
+);
 
 function notify(kind: 'success' | 'error', message: string) {
-  void import('sonner').then(({ toast }) => toast[kind](message))
+  void import('sonner').then(({ toast }) => toast[kind](message));
 }
 
 // ---------------------------------------------------------------------------
@@ -84,95 +84,91 @@ function notify(kind: 'success' | 'error', message: string) {
 // ---------------------------------------------------------------------------
 
 const THEME_ICON: Record<QuoteTheme, LucideIcon> = {
-  'خوش‌بینی': Smile,
-  'عشق': Heart,
-  'ماجراجویی': Compass,
-  'حکمت': Lightbulb,
+  خوش‌بینی: Smile,
+  عشق: Heart,
+  ماجراجویی: Compass,
+  حکمت: Lightbulb,
   'رشد شخصی': Sprout,
-  'طبیعت': Leaf,
-  'دوستی': Users,
-  'شجاعت': Flame,
-  'زمان': Clock,
-  'خیال': Sparkles,
-}
+  طبیعت: Leaf,
+  دوستی: Users,
+  شجاعت: Flame,
+  زمان: Clock,
+  خیال: Sparkles,
+};
 
 const THEME_TINT: Record<QuoteTheme, string> = {
-  'خوش‌بینی':
-    'border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300',
-  'عشق': 'border-rose-400/40 bg-rose-400/15 text-rose-700 dark:text-rose-300',
-  'ماجراجویی':
-    'border-teal-400/40 bg-teal-400/15 text-teal-700 dark:text-teal-300',
-  'حکمت': 'border-gold-400/40 bg-gold-400/15 text-gold-700 dark:text-gold-300',
-  'رشد شخصی':
-    'border-emerald-400/40 bg-emerald-400/15 text-emerald-700 dark:text-emerald-300',
-  'طبیعت':
-    'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  'دوستی':
-    'border-stone-300/40 bg-stone-300/15 text-stone-700 dark:text-stone-300',
-  'شجاعت':
-    'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  'زمان': 'border-gold-500/40 bg-gold-500/15 text-gold-700 dark:text-gold-300',
-  'خیال':
-    'border-amber-300/40 bg-amber-300/15 text-amber-700 dark:text-amber-300',
-}
+  خوش‌بینی: 'border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300',
+  عشق: 'border-rose-400/40 bg-rose-400/15 text-rose-700 dark:text-rose-300',
+  ماجراجویی: 'border-teal-400/40 bg-teal-400/15 text-teal-700 dark:text-teal-300',
+  حکمت: 'border-gold-400/40 bg-gold-400/15 text-gold-700 dark:text-gold-300',
+  'رشد شخصی': 'border-emerald-400/40 bg-emerald-400/15 text-emerald-700 dark:text-emerald-300',
+  طبیعت: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  دوستی: 'border-stone-300/40 bg-stone-300/15 text-stone-700 dark:text-stone-300',
+  شجاعت: 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  زمان: 'border-gold-500/40 bg-gold-500/15 text-gold-700 dark:text-gold-300',
+  خیال: 'border-amber-300/40 bg-amber-300/15 text-amber-700 dark:text-amber-300',
+};
 
 const LENGTH_LABEL: Record<CuratedQuote['length'], string> = {
-  'کوتاه': 'کوتاه',
-  'متوسط': 'متوسط',
-  'بلند': 'بلند',
-}
+  کوتاه: 'کوتاه',
+  متوسط: 'متوسط',
+  بلند: 'بلند',
+};
 
-type SortKey = 'newest' | 'popular' | 'random' | 'byBook'
+type SortKey = 'newest' | 'popular' | 'random' | 'byBook';
 
 const SORT_LABELS: { key: SortKey; label: string }[] = [
   { key: 'newest', label: 'جدیدترین' },
   { key: 'popular', label: 'محبوب‌ترین' },
   { key: 'random', label: 'تصادفی' },
   { key: 'byBook', label: 'بر اساس کتاب' },
-]
+];
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatQuoteForShare(q: { text: string; bookAuthor?: string; bookTitle?: string }): string {
-  return `«${q.text}» — ${q.bookAuthor || ''} (${q.bookTitle || ''})`
+function formatQuoteForShare(q: {
+  text: string;
+  textFa?: string;
+  bookAuthor?: string;
+  bookTitle?: string;
+}): string {
+  const parts: string[] = [];
+  if (q.text) parts.push(`«${q.text}»`);
+  if (q.textFa) parts.push(q.textFa);
+  return `${parts.join('\n\n')} — ${q.bookAuthor || ''} (${q.bookTitle || ''})`;
 }
 
 function loadAllHighlights(): Array<Highlight & { bookSlug: string }> {
-  if (typeof window === 'undefined') return []
-  const out: Array<Highlight & { bookSlug: string }> = []
+  if (typeof window === 'undefined') return [];
+  const out: Array<Highlight & { bookSlug: string }> = [];
   for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (!key || !key.startsWith('ky_hl_')) continue
-    const slug = key.slice('ky_hl_'.length)
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith('ky_hl_')) continue;
+    const slug = key.slice('ky_hl_'.length);
     try {
-      const raw = localStorage.getItem(key)
-      if (!raw) continue
-      const parsed = JSON.parse(raw)
-      if (!Array.isArray(parsed)) continue
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) continue;
       for (const h of parsed) {
-        if (
-          h &&
-          typeof h === 'object' &&
-          typeof h.id === 'string' &&
-          typeof h.text === 'string'
-        ) {
-          out.push({ ...(h as Highlight), bookSlug: slug })
+        if (h && typeof h === 'object' && typeof h.id === 'string' && typeof h.text === 'string') {
+          out.push({ ...(h as Highlight), bookSlug: slug });
         }
       }
     } catch {
       /* ignore */
     }
   }
-  out.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
-  return out
+  out.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+  return out;
 }
 
 interface ReactionData {
-  likes: number
-  dislikes: number
-  userVote?: 'like' | 'dislike'
+  likes: number;
+  dislikes: number;
+  userVote?: 'like' | 'dislike';
 }
 
 // ---------------------------------------------------------------------------
@@ -180,9 +176,9 @@ interface ReactionData {
 // ---------------------------------------------------------------------------
 
 interface QuotesPageClientProps {
-  initialQuotes: CuratedQuote[]
-  initialBookLookup: Record<string, BookListItem>
-  initialQuoteOfTheDay: CuratedQuote
+  initialQuotes: CuratedQuote[];
+  initialBookLookup: Record<string, BookListItem>;
+  initialQuoteOfTheDay: CuratedQuote;
 }
 
 export function QuotesPageClient({
@@ -190,70 +186,75 @@ export function QuotesPageClient({
   initialBookLookup,
   initialQuoteOfTheDay,
 }: QuotesPageClientProps) {
-  const { toPersianDigits } = usePersianLocale()
-  const prefersReduced = useReducedMotion()
-  const searchParams = useSearchParams()
-  const tabParam = searchParams.get('tab')
+  const { toPersianDigits } = usePersianLocale();
+  const prefersReduced = useReducedMotion();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
 
   // Default to "highlights" (user's quotes), unless ?tab=curated or ?tab=saved is explicitly in URL
   const initialTab: 'curated' | 'highlights' | 'saved' = React.useMemo(() => {
-    if (tabParam === 'curated' || tabParam === 'public') return 'curated'
-    if (tabParam === 'saved') return 'saved'
-    return 'highlights'
-  }, [tabParam])
+    if (tabParam === 'curated' || tabParam === 'public') return 'curated';
+    if (tabParam === 'saved') return 'saved';
+    return 'highlights';
+  }, [tabParam]);
 
-  const [tab, setTab] = React.useState<'curated' | 'highlights' | 'saved'>(initialTab)
+  const [tab, setTab] = React.useState<'curated' | 'highlights' | 'saved'>(initialTab);
 
   React.useEffect(() => {
     if (tabParam === 'curated' || tabParam === 'public') {
-      setTab('curated')
+      setTab('curated');
     } else if (tabParam === 'saved') {
-      setTab('saved')
+      setTab('saved');
     } else if (tabParam === 'highlights') {
-      setTab('highlights')
+      setTab('highlights');
     }
-  }, [tabParam])
+  }, [tabParam]);
 
   // ---- Studio Modal State ----
-  const [studioOpen, setStudioOpen] = React.useState(false)
+  const [studioOpen, setStudioOpen] = React.useState(false);
   const [studioQuote, setStudioQuote] = React.useState<{
-    id: string
-    text: string
-    textFa?: string
-    bookTitle?: string
-    bookAuthor?: string
-    pageNumber?: number
-    bookSlug?: string
-    highlightColor?: string
-  } | null>(null)
-  const [studioBook, setStudioBook] = React.useState<BookListItem | undefined>(undefined)
+    id: string;
+    text: string;
+    textFa?: string;
+    bookTitle?: string;
+    bookAuthor?: string;
+    pageNumber?: number;
+    bookSlug?: string;
+    highlightColor?: string;
+  } | null>(null);
+  const [studioBook, setStudioBook] = React.useState<BookListItem | undefined>(undefined);
 
   const openStudio = React.useCallback(
     (
       q: {
-        id: string
-        text: string
-        textFa?: string
-        bookTitle?: string
-        bookAuthor?: string
-        pageNumber?: number
-        bookSlug?: string
-        highlightColor?: string
+        id: string;
+        text: string;
+        textFa?: string;
+        bookTitle?: string;
+        bookAuthor?: string;
+        pageNumber?: number;
+        bookSlug?: string;
+        highlightColor?: string;
       },
       b?: BookListItem,
     ) => {
-      setStudioQuote(q)
-      setStudioBook(b || (q.bookSlug ? initialBookLookup[q.bookSlug] : undefined))
-      setStudioOpen(true)
+      const resolvedBook = b || (q.bookSlug ? initialBookLookup[q.bookSlug] : undefined);
+      setStudioQuote({
+        ...q,
+        bookTitle: resolveBookTitle(q.bookTitle, q.bookSlug, resolvedBook),
+        bookAuthor: q.bookAuthor || resolvedBook?.author || '',
+      });
+      setStudioBook(resolvedBook);
+      setStudioOpen(true);
     },
     [initialBookLookup],
-  )
+  );
 
   // ---- Reactions (Likes / Dislikes) ----
   const [reactions, setReactions] = useStorageSync<Record<string, ReactionData>>(
     'ky_quote_reactions',
     {},
-  )
+  );
 
   const handleVote = React.useCallback(
     (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => {
@@ -261,24 +262,24 @@ export function QuotesPageClient({
         const current = prev[quoteId] || {
           likes: defaults?.likes ?? 12,
           dislikes: defaults?.dislikes ?? 0,
-        }
-        let nextLikes = current.likes
-        let nextDislikes = current.dislikes
-        let nextVote: 'like' | 'dislike' | undefined = type
+        };
+        let nextLikes = current.likes;
+        let nextDislikes = current.dislikes;
+        let nextVote: 'like' | 'dislike' | undefined = type;
 
         if (current.userVote === type) {
           // Toggle off
-          nextVote = undefined
-          if (type === 'like') nextLikes = Math.max(0, nextLikes - 1)
-          if (type === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1)
+          nextVote = undefined;
+          if (type === 'like') nextLikes = Math.max(0, nextLikes - 1);
+          if (type === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
         } else {
           // Change vote
           if (type === 'like') {
-            nextLikes += 1
-            if (current.userVote === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1)
+            nextLikes += 1;
+            if (current.userVote === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
           } else {
-            nextDislikes += 1
-            if (current.userVote === 'like') nextLikes = Math.max(0, nextLikes - 1)
+            nextDislikes += 1;
+            if (current.userVote === 'like') nextLikes = Math.max(0, nextLikes - 1);
           }
         }
 
@@ -289,11 +290,11 @@ export function QuotesPageClient({
             dislikes: nextDislikes,
             userVote: nextVote,
           },
-        }
-      })
+        };
+      });
     },
     [setReactions],
-  )
+  );
 
   // ---- Quote of the Day hero state ----
   const [heroIdx, setHeroIdx] = React.useState(() =>
@@ -301,136 +302,137 @@ export function QuotesPageClient({
       0,
       initialQuotes.findIndex((q) => q.id === initialQuoteOfTheDay.id),
     ),
-  )
-  const heroQuote = initialQuotes[heroIdx] ?? initialQuotes[0] ?? initialQuoteOfTheDay
+  );
+  const heroQuote = initialQuotes[heroIdx] ?? initialQuotes[0] ?? initialQuoteOfTheDay;
 
   // ---- filters ----
-  const [searchQuery, setSearchQuery] = React.useState('')
-  const [theme, setTheme] = React.useState<QuoteTheme | 'all'>('all')
-  const [length, setLength] = React.useState<CuratedQuote['length'] | 'all'>('all')
-  const [sort, setSort] = React.useState<SortKey>('newest')
-  const [shuffleSeed, setShuffleSeed] = React.useState(0)
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const [theme, setTheme] = React.useState<QuoteTheme | 'all'>('all');
+  const [length, setLength] = React.useState<CuratedQuote['length'] | 'all'>('all');
+  const [sort, setSort] = React.useState<SortKey>('newest');
+  const [shuffleSeed, setShuffleSeed] = React.useState(0);
 
   // ---- saved quotes ----
-  const [savedIds, setSavedIds] = useStorageSync<string[]>(STORAGE_KEYS.savedQuotes, [])
-  const savedQuoteSet = React.useMemo(() => new Set(savedIds), [savedIds])
+  const [savedIds, setSavedIds] = useStorageSync<string[]>(STORAGE_KEYS.savedQuotes, []);
+  const savedQuoteSet = React.useMemo(() => new Set(savedIds), [savedIds]);
   const savedQuotes = React.useMemo(
     () => initialQuotes.filter((q) => savedQuoteSet.has(q.id)),
     [initialQuotes, savedQuoteSet],
-  )
+  );
 
   // ---- Public / Private highlights state (Public by default) ----
-  const [privateHlIds, setPrivateHlIds] = useStorageSync<string[]>('ky_private_highlights', [])
-  const privateHlSet = React.useMemo(() => new Set(privateHlIds), [privateHlIds])
+  const [privateHlIds, setPrivateHlIds] = useStorageSync<string[]>('ky_private_highlights', []);
+  const privateHlSet = React.useMemo(() => new Set(privateHlIds), [privateHlIds]);
 
   const togglePublicHighlight = React.useCallback(
     (id: string) => {
       setPrivateHlIds((prev) => {
-        const isPriv = prev.includes(id)
-        notify('success', isPriv ? 'هایلایت در بخش عمومی به اشتراک گذاشته شد.' : 'هایلایت خصوصی شد.')
-        return isPriv ? prev.filter((x) => x !== id) : [...prev, id]
-      })
+        const isPriv = prev.includes(id);
+        notify(
+          'success',
+          isPriv ? 'هایلایت در بخش عمومی به اشتراک گذاشته شد.' : 'هایلایت خصوصی شد.',
+        );
+        return isPriv ? prev.filter((x) => x !== id) : [...prev, id];
+      });
     },
     [setPrivateHlIds],
-  )
+  );
 
   // ---- highlights ----
-  const [highlights, setHighlights] = React.useState<Array<Highlight & { bookSlug: string }>>([])
+  const [highlights, setHighlights] = React.useState<Array<Highlight & { bookSlug: string }>>([]);
   React.useEffect(() => {
-    setHighlights(loadAllHighlights())
-  }, [tab])
+    setHighlights(loadAllHighlights());
+  }, [tab]);
 
   const toggleSave = React.useCallback(
     (id: string) => {
-      setSavedIds((prev) =>
-        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-      )
+      setSavedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     },
     [setSavedIds],
-  )
+  );
 
   const handleDeleteHighlight = React.useCallback((id: string, slug: string) => {
-    const key = `ky_hl_${slug}`
+    const key = `ky_hl_${slug}`;
     try {
-      const raw = localStorage.getItem(key)
+      const raw = localStorage.getItem(key);
       if (raw) {
-        const parsed = JSON.parse(raw)
+        const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          const next = parsed.filter((x: { id: string }) => x.id !== id)
-          localStorage.setItem(key, JSON.stringify(next))
-          setHighlights((prev) => prev.filter((x) => x.id !== id))
-          notify('success', 'کوت حذف شد.')
+          const next = parsed.filter((x: { id: string }) => x.id !== id);
+          localStorage.setItem(key, JSON.stringify(next));
+          setHighlights((prev) => prev.filter((x) => x.id !== id));
+          notify('success', 'کوت حذف شد.');
         }
       }
     } catch {
-      notify('error', 'خطا در حذف کوت.')
+      notify('error', 'خطا در حذف کوت.');
     }
-  }, [])
+  }, []);
 
   const share = React.useCallback(
     async (q: { text: string; bookAuthor?: string; bookTitle?: string }) => {
-      const text = formatQuoteForShare(q)
+      const text = formatQuoteForShare(q);
       const nav = navigator as Navigator & {
-        share?: (data: { text?: string; title?: string }) => Promise<void>
-      }
+        share?: (data: { text?: string; title?: string }) => Promise<void>;
+      };
       if (typeof nav.share === 'function') {
         try {
-          await nav.share({ text, title: 'کوت از بوکزی' })
-          return
+          await nav.share({ text, title: 'کوت از بوکزی' });
+          return;
         } catch (err) {
-          if ((err as Error)?.name === 'AbortError') return
+          if ((err as Error)?.name === 'AbortError') return;
         }
       }
       try {
-        await navigator.clipboard.writeText(text)
-        notify('success', 'متن کوت در کلیپ‌بورد کپی شد.')
+        await navigator.clipboard.writeText(text);
+        notify('success', 'متن کوت در کلیپ‌بورد کپی شد.');
       } catch {
-        notify('error', 'کپی ناموفق بود.')
+        notify('error', 'کپی ناموفق بود.');
       }
     },
     [],
-  )
+  );
 
   // ---- derived filtered list (curated tab) ----
   const filtered = React.useMemo(() => {
     let list = initialQuotes.filter((q) => {
       if (searchQuery.trim()) {
-        const query = searchQuery.trim().toLowerCase()
-        const matchEn = q.text.toLowerCase().includes(query)
-        const matchFa = q.textFa.toLowerCase().includes(query)
-        const matchTitle = q.bookTitle.toLowerCase().includes(query)
-        const matchAuthor = q.bookAuthor.toLowerCase().includes(query)
-        if (!matchEn && !matchFa && !matchTitle && !matchAuthor) return false
+        const query = searchQuery.trim().toLowerCase();
+        const matchEn = q.text.toLowerCase().includes(query);
+        const matchFa = q.textFa.toLowerCase().includes(query);
+        const matchTitle = q.bookTitle.toLowerCase().includes(query);
+        const matchAuthor = q.bookAuthor.toLowerCase().includes(query);
+        if (!matchEn && !matchFa && !matchTitle && !matchAuthor) return false;
       }
-      if (theme !== 'all' && !q.theme.includes(theme)) return false
-      if (length !== 'all' && q.length !== length) return false
-      return true
-    })
+      if (theme !== 'all' && !q.theme.includes(theme)) return false;
+      if (length !== 'all' && q.length !== length) return false;
+      return true;
+    });
 
     if (sort === 'popular') {
       list = list.slice().sort((a, b) => {
-        const rA = reactions[a.id]?.likes ?? 10
-        const rB = reactions[b.id]?.likes ?? 10
-        return rB - rA
-      })
+        const rA = reactions[a.id]?.likes ?? 10;
+        const rB = reactions[b.id]?.likes ?? 10;
+        return rB - rA;
+      });
     } else if (sort === 'random') {
-      const seed = shuffleSeed
+      const seed = shuffleSeed;
       list = list
         .map((q, i) => ({ q, k: (Math.sin(seed * 9301 + i * 49297) + 1) * 0.5 }))
         .sort((a, b) => a.k - b.k)
-        .map(({ q }) => q)
+        .map(({ q }) => q);
     } else if (sort === 'byBook') {
       list = list.slice().sort((a, b) => {
-        if (a.bookSlug !== b.bookSlug) return a.bookSlug.localeCompare(b.bookSlug)
-        return a.pageNumber - b.pageNumber
-      })
+        if (a.bookSlug !== b.bookSlug) return a.bookSlug.localeCompare(b.bookSlug);
+        return a.pageNumber - b.pageNumber;
+      });
     }
-    return list
-  }, [initialQuotes, searchQuery, theme, length, sort, shuffleSeed, reactions])
+    return list;
+  }, [initialQuotes, searchQuery, theme, length, sort, shuffleSeed, reactions]);
 
   const nextHero = React.useCallback(() => {
-    setHeroIdx((i) => (i + 1) % initialQuotes.length)
-  }, [initialQuotes.length])
+    setHeroIdx((i) => (i + 1) % initialQuotes.length);
+  }, [initialQuotes.length]);
 
   return (
     <div className="space-y-10">
@@ -442,7 +444,8 @@ export function QuotesPageClient({
               <span className="text-glow-gold">کوت‌ها و برگزیده‌ها</span>
             </h1>
             <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
-              گالری کوت‌های برگزیده از کتاب‌ها، هایلایت‌های شخصی و امکان طراحی و ساخت کارت‌های کاغذی داینامیک برای استوری و تلگرام.
+              گالری کوت‌های برگزیده از کتاب‌ها، هایلایت‌های شخصی و امکان طراحی و ساخت کارت‌های کاغذی
+              داینامیک برای استوری و تلگرام.
             </p>
           </div>
           <Badge
@@ -477,7 +480,11 @@ export function QuotesPageClient({
       {/* ─── Tabs ─── */}
       <div className="w-full space-y-6" dir="rtl">
         <div className="flex w-full justify-start items-center">
-          <div className="inline-flex h-auto flex-wrap items-center justify-start gap-1 rounded-xl bg-muted p-1 text-muted-foreground" role="tablist" aria-label="بخش‌های کوت‌ها">
+          <div
+            className="inline-flex h-auto flex-wrap items-center justify-start gap-1 rounded-xl bg-muted p-1 text-muted-foreground"
+            role="tablist"
+            aria-label="بخش‌های کوت‌ها"
+          >
             <QuoteTabButton active={tab === 'highlights'} onClick={() => setTab('highlights')}>
               <BookOpen className="h-4 w-4" aria-hidden="true" />
               کوت‌های من
@@ -518,100 +525,106 @@ export function QuotesPageClient({
         </div>
 
         {/* ─── Curated tab ─── */}
-        {tab === 'curated' && <div role="tabpanel" className="w-full space-y-6 outline-none">
-          <FilterBar
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            theme={theme}
-            setTheme={setTheme}
-            length={length}
-            setLength={setLength}
-            sort={sort}
-            setSort={setSort}
-            onReshuffle={() => setShuffleSeed((s) => s + 1)}
-            filteredCount={filtered.length}
-            toPersianDigits={toPersianDigits}
-          />
-
-          {filtered.length === 0 ? (
-            <EmptyState
-              icon={QuoteIcon}
-              title="کوتی با این مشخصات یافت نشد"
-              hint="فیلترهای موضوعی یا عبارت جستجو را تغییر دهید."
-              cta={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setTheme('all')
-                    setLength('all')
-                  }}
-                >
-                  پاکسازی فیلترها
-                </Button>
-              }
-            />
-          ) : (
-            <QuoteMasonry
-              quotes={filtered}
-              bookLookup={initialBookLookup}
-              savedSet={savedQuoteSet}
-              reactions={reactions}
-              onVote={handleVote}
-              onOpenStudio={openStudio}
-              onShare={share}
-              onToggleSave={toggleSave}
-              prefersReduced={!!prefersReduced}
+        {tab === 'curated' && (
+          <div role="tabpanel" className="w-full space-y-6 outline-none">
+            <FilterBar
+              searchQuery={searchQuery}
+              setSearchQuery={setSearchQuery}
+              theme={theme}
+              setTheme={setTheme}
+              length={length}
+              setLength={setLength}
+              sort={sort}
+              setSort={setSort}
+              onReshuffle={() => setShuffleSeed((s) => s + 1)}
+              filteredCount={filtered.length}
               toPersianDigits={toPersianDigits}
             />
-          )}
-        </div>}
+
+            {filtered.length === 0 ? (
+              <EmptyState
+                icon={QuoteIcon}
+                title="کوتی با این مشخصات یافت نشد"
+                hint="فیلترهای موضوعی یا عبارت جستجو را تغییر دهید."
+                cta={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setTheme('all');
+                      setLength('all');
+                    }}
+                  >
+                    پاکسازی فیلترها
+                  </Button>
+                }
+              />
+            ) : (
+              <QuoteMasonry
+                quotes={filtered}
+                bookLookup={initialBookLookup}
+                savedSet={savedQuoteSet}
+                reactions={reactions}
+                onVote={handleVote}
+                onOpenStudio={openStudio}
+                onShare={share}
+                onToggleSave={toggleSave}
+                prefersReduced={!!prefersReduced}
+                toPersianDigits={toPersianDigits}
+              />
+            )}
+          </div>
+        )}
 
         {/* ─── Highlights tab (کوت‌های من) ─── */}
-        {tab === 'highlights' && <div role="tabpanel" className="w-full space-y-6 outline-none">
-          <HighlightsTab
-            highlights={highlights}
-            bookLookup={initialBookLookup}
-            privateHlSet={privateHlSet}
-            onTogglePublic={togglePublicHighlight}
-            onDeleteHighlight={handleDeleteHighlight}
-            onOpenStudio={openStudio}
-            onShare={share}
-            toPersianDigits={toPersianDigits}
-          />
-        </div>}
-
-        {/* ─── Saved tab ─── */}
-        {tab === 'saved' && <div role="tabpanel" className="w-full space-y-6 outline-none">
-          {savedQuotes.length === 0 ? (
-            <EmptyState
-              icon={Bookmark}
-              title="هنوز کوتی ذخیره نکرده‌اید"
-              hint="در زبانه «کوت‌های عمومی»، دکمه ذخیره را روی هر کارت بزنید تا اینجا جمع شوند."
-              cta={
-                <Button variant="glow" size="sm" onClick={() => setTab('curated')}>
-                  <QuoteIcon className="h-4 w-4" aria-hidden="true" />
-                  دیدن کوت‌ها
-                </Button>
-              }
-            />
-          ) : (
-            <QuoteMasonry
-              quotes={savedQuotes}
+        {tab === 'highlights' && (
+          <div role="tabpanel" className="w-full space-y-6 outline-none">
+            <HighlightsTab
+              highlights={highlights}
               bookLookup={initialBookLookup}
-              savedSet={savedQuoteSet}
-              reactions={reactions}
-              onVote={handleVote}
+              privateHlSet={privateHlSet}
+              onTogglePublic={togglePublicHighlight}
+              onDeleteHighlight={handleDeleteHighlight}
               onOpenStudio={openStudio}
               onShare={share}
-              onToggleSave={toggleSave}
-              prefersReduced={!!prefersReduced}
               toPersianDigits={toPersianDigits}
-              savedMode
             />
-          )}
-        </div>}
+          </div>
+        )}
+
+        {/* ─── Saved tab ─── */}
+        {tab === 'saved' && (
+          <div role="tabpanel" className="w-full space-y-6 outline-none">
+            {savedQuotes.length === 0 ? (
+              <EmptyState
+                icon={Bookmark}
+                title="هنوز کوتی ذخیره نکرده‌اید"
+                hint="در زبانه «کوت‌های عمومی»، دکمه ذخیره را روی هر کارت بزنید تا اینجا جمع شوند."
+                cta={
+                  <Button variant="glow" size="sm" onClick={() => setTab('curated')}>
+                    <QuoteIcon className="h-4 w-4" aria-hidden="true" />
+                    دیدن کوت‌ها
+                  </Button>
+                }
+              />
+            ) : (
+              <QuoteMasonry
+                quotes={savedQuotes}
+                bookLookup={initialBookLookup}
+                savedSet={savedQuoteSet}
+                reactions={reactions}
+                onVote={handleVote}
+                onOpenStudio={openStudio}
+                onShare={share}
+                onToggleSave={toggleSave}
+                prefersReduced={!!prefersReduced}
+                toPersianDigits={toPersianDigits}
+                savedMode
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* ─── Studio Modal ─── */}
@@ -626,7 +639,7 @@ export function QuotesPageClient({
         </React.Suspense>
       )}
     </div>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -634,19 +647,19 @@ export function QuotesPageClient({
 // ---------------------------------------------------------------------------
 
 interface QuoteOfTheDayHeroProps {
-  quote: CuratedQuote
-  book?: BookListItem
-  onNext: () => void
-  onOpenStudio: () => void
-  onShare: () => void
-  isSaved: boolean
-  onToggleSave: () => void
-  reaction?: ReactionData
-  onVote: (type: 'like' | 'dislike') => void
-  toPersianDigits: (n: string | number) => string
-  prefersReduced: boolean
-  heroIdx: number
-  total: number
+  quote: CuratedQuote;
+  book?: BookListItem;
+  onNext: () => void;
+  onOpenStudio: () => void;
+  onShare: () => void;
+  isSaved: boolean;
+  onToggleSave: () => void;
+  reaction?: ReactionData;
+  onVote: (type: 'like' | 'dislike') => void;
+  toPersianDigits: (n: string | number) => string;
+  prefersReduced: boolean;
+  heroIdx: number;
+  total: number;
 }
 
 function QuoteTabButton({
@@ -654,9 +667,9 @@ function QuoteTabButton({
   onClick,
   children,
 }: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
 }) {
   return (
     <button
@@ -671,7 +684,7 @@ function QuoteTabButton({
     >
       {children}
     </button>
-  )
+  );
 }
 
 function QuoteOfTheDayHero({
@@ -688,9 +701,9 @@ function QuoteOfTheDayHero({
   heroIdx,
   total,
 }: QuoteOfTheDayHeroProps) {
-  const likesCount = reaction?.likes ?? 28
-  const dislikesCount = reaction?.dislikes ?? 1
-  const userVote = reaction?.userVote
+  const likesCount = reaction?.likes ?? 28;
+  const dislikesCount = reaction?.dislikes ?? 1;
+  const userVote = reaction?.userVote;
 
   return (
     <section
@@ -728,7 +741,7 @@ function QuoteOfTheDayHero({
           {/* Theme badges */}
           <div className="flex flex-wrap gap-1.5">
             {quote.theme.map((t) => {
-              const Icon = THEME_ICON[t]
+              const Icon = THEME_ICON[t];
               return (
                 <Badge
                   key={t}
@@ -738,7 +751,7 @@ function QuoteOfTheDayHero({
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {t}
                 </Badge>
-              )
+              );
             })}
             <Badge
               variant="outline"
@@ -753,7 +766,7 @@ function QuoteOfTheDayHero({
         <blockquote
           key={quote.id}
           dir="ltr"
-          className="font-serif text-2xl font-medium leading-snug text-foreground sm:text-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-300"
+          className="text-left font-serif text-2xl font-medium leading-snug text-foreground sm:text-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-300"
         >
           <span className="text-gold-500/60">“</span>
           {quote.text}
@@ -764,7 +777,7 @@ function QuoteOfTheDayHero({
         <p
           key={`fa-${quote.id}`}
           dir="rtl"
-          className="text-base leading-relaxed text-muted-foreground sm:text-lg motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-300"
+          className="text-right text-base leading-relaxed text-muted-foreground sm:text-lg motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-300"
         >
           {quote.textFa}
         </p>
@@ -797,7 +810,8 @@ function QuoteOfTheDayHero({
                     {quote.bookTitle}
                   </div>
                   <div className="text-xs text-muted-foreground" dir="ltr">
-                    {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
+                    {quote.bookAuthor} ·{' '}
+                    <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
                   </div>
                 </div>
               </Link>
@@ -807,7 +821,8 @@ function QuoteOfTheDayHero({
                   {quote.bookTitle}
                 </div>
                 <div className="text-xs text-muted-foreground" dir="ltr">
-                  {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
+                  {quote.bookAuthor} ·{' '}
+                  <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
                 </div>
               </div>
             )}
@@ -827,7 +842,10 @@ function QuoteOfTheDayHero({
                 aria-label={`پسندیدن، ${toPersianDigits(likesCount)} پسند`}
               >
                 <Heart
-                  className={cn('h-3.5 w-3.5', userVote === 'like' && 'fill-rose-500 text-rose-500')}
+                  className={cn(
+                    'h-3.5 w-3.5',
+                    userVote === 'like' && 'fill-rose-500 text-rose-500',
+                  )}
                 />
                 <span>{toPersianDigits(likesCount)}</span>
               </Button>
@@ -870,11 +888,7 @@ function QuoteOfTheDayHero({
                 isSaved && 'border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300',
               )}
             >
-              {isSaved ? (
-                <BookmarkCheck className="h-4 w-4" />
-              ) : (
-                <Bookmark className="h-4 w-4" />
-              )}
+              {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
             </Button>
 
             {/* Next quote */}
@@ -891,7 +905,7 @@ function QuoteOfTheDayHero({
         </div>
       </div>
     </section>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -899,17 +913,17 @@ function QuoteOfTheDayHero({
 // ---------------------------------------------------------------------------
 
 interface FilterBarProps {
-  searchQuery: string
-  setSearchQuery: (q: string) => void
-  theme: QuoteTheme | 'all'
-  setTheme: (t: QuoteTheme | 'all') => void
-  length: CuratedQuote['length'] | 'all'
-  setLength: (l: CuratedQuote['length'] | 'all') => void
-  sort: SortKey
-  setSort: (s: SortKey) => void
-  onReshuffle: () => void
-  filteredCount: number
-  toPersianDigits: (n: string | number) => string
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  theme: QuoteTheme | 'all';
+  setTheme: (t: QuoteTheme | 'all') => void;
+  length: CuratedQuote['length'] | 'all';
+  setLength: (l: CuratedQuote['length'] | 'all') => void;
+  sort: SortKey;
+  setSort: (s: SortKey) => void;
+  onReshuffle: () => void;
+  filteredCount: number;
+  toPersianDigits: (n: string | number) => string;
 }
 
 function FilterBar({
@@ -926,17 +940,14 @@ function FilterBar({
   toPersianDigits,
 }: FilterBarProps) {
   const hasActiveFilters =
-    searchQuery.trim() !== '' ||
-    theme !== 'all' ||
-    length !== 'all' ||
-    sort !== 'newest'
+    searchQuery.trim() !== '' || theme !== 'all' || length !== 'all' || sort !== 'newest';
 
   const handleResetFilters = () => {
-    setSearchQuery('')
-    setTheme('all')
-    setLength('all')
-    setSort('newest')
-  }
+    setSearchQuery('');
+    setTheme('all');
+    setLength('all');
+    setSort('newest');
+  };
 
   return (
     <div className="space-y-3.5 rounded-2xl border border-border/70 bg-card/75 p-4 sm:p-5 shadow-xs backdrop-blur-md">
@@ -1004,19 +1015,14 @@ function FilterBar({
             همه موضوعات
           </Chip>
           {QUOTE_THEMES.map((t) => {
-            const Icon = THEME_ICON[t]
-            const active = theme === t
+            const Icon = THEME_ICON[t];
+            const active = theme === t;
             return (
-              <Chip
-                key={t}
-                active={active}
-                onClick={() => setTheme(t)}
-                activeClass={THEME_TINT[t]}
-              >
+              <Chip key={t} active={active} onClick={() => setTheme(t)} activeClass={THEME_TINT[t]}>
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t}
               </Chip>
-            )
+            );
           })}
         </div>
       </div>
@@ -1025,9 +1031,7 @@ function FilterBar({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-border/40 pt-3">
         {/* Length Selector */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-muted-foreground shrink-0">
-            طول متن:
-          </span>
+          <span className="text-xs font-semibold text-muted-foreground shrink-0">طول متن:</span>
           <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
             <button
               type="button"
@@ -1043,7 +1047,7 @@ function FilterBar({
               همه
             </button>
             {QUOTE_LENGTHS.map((l) => {
-              const active = length === l
+              const active = length === l;
               return (
                 <button
                   key={l}
@@ -1059,16 +1063,14 @@ function FilterBar({
                 >
                   {LENGTH_LABEL[l]}
                 </button>
-              )
+              );
             })}
           </div>
         </div>
 
         {/* Sort Selector */}
         <div className="flex flex-wrap items-center gap-2 md:justify-end">
-          <span className="text-xs font-semibold text-muted-foreground shrink-0">
-            مرتب‌سازی:
-          </span>
+          <span className="text-xs font-semibold text-muted-foreground shrink-0">مرتب‌سازی:</span>
           <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
             {SORT_LABELS.map((s) => (
               <button
@@ -1101,7 +1103,7 @@ function FilterBar({
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 function Chip({
@@ -1110,10 +1112,10 @@ function Chip({
   onClick,
   children,
 }: {
-  active: boolean
-  activeClass?: string
-  onClick: () => void
-  children: React.ReactNode
+  active: boolean;
+  activeClass?: string;
+  onClick: () => void;
+  children: React.ReactNode;
 }) {
   return (
     <button
@@ -1123,14 +1125,14 @@ function Chip({
       className={cn(
         'inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all active:scale-95 cursor-pointer',
         active
-          ? activeClass ??
-              'border-gold-400/40 bg-gold-400/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs'
+          ? (activeClass ??
+              'border-gold-400/40 bg-gold-400/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs')
           : 'border-border/60 bg-background/50 text-muted-foreground hover:bg-accent/80 hover:text-foreground hover:border-border',
       )}
     >
       {children}
     </button>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,17 +1140,21 @@ function Chip({
 // ---------------------------------------------------------------------------
 
 interface QuoteMasonryProps {
-  quotes: CuratedQuote[]
-  bookLookup: Record<string, BookListItem>
-  savedSet: Set<string>
-  reactions: Record<string, ReactionData>
-  onVote: (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => void
-  onOpenStudio: (quote: CuratedQuote, book?: BookListItem) => void
-  onShare: (q: CuratedQuote) => void
-  onToggleSave: (id: string) => void
-  prefersReduced: boolean
-  toPersianDigits: (n: string | number) => string
-  savedMode?: boolean
+  quotes: CuratedQuote[];
+  bookLookup: Record<string, BookListItem>;
+  savedSet: Set<string>;
+  reactions: Record<string, ReactionData>;
+  onVote: (
+    quoteId: string,
+    type: 'like' | 'dislike',
+    defaults?: { likes: number; dislikes: number },
+  ) => void;
+  onOpenStudio: (quote: CuratedQuote, book?: BookListItem) => void;
+  onShare: (q: CuratedQuote) => void;
+  onToggleSave: (id: string) => void;
+  prefersReduced: boolean;
+  toPersianDigits: (n: string | number) => string;
+  savedMode?: boolean;
 }
 
 function QuoteMasonry({
@@ -1184,22 +1190,22 @@ function QuoteMasonry({
         />
       ))}
     </div>
-  )
+  );
 }
 
 interface QuoteCardProps {
-  quote: CuratedQuote
-  book?: BookListItem
-  isSaved: boolean
-  reaction?: ReactionData
-  onVote: (type: 'like' | 'dislike') => void
-  onOpenStudio: () => void
-  onShare: () => void
-  onToggleSave: () => void
-  prefersReduced: boolean
-  toPersianDigits: (n: string | number) => string
-  index: number
-  savedMode?: boolean
+  quote: CuratedQuote;
+  book?: BookListItem;
+  isSaved: boolean;
+  reaction?: ReactionData;
+  onVote: (type: 'like' | 'dislike') => void;
+  onOpenStudio: () => void;
+  onShare: () => void;
+  onToggleSave: () => void;
+  prefersReduced: boolean;
+  toPersianDigits: (n: string | number) => string;
+  index: number;
+  savedMode?: boolean;
 }
 
 function QuoteCard({
@@ -1215,8 +1221,8 @@ function QuoteCard({
   toPersianDigits,
   index,
 }: QuoteCardProps) {
-  const likesCount = reaction?.likes ?? (12 + (index % 15))
-  const userVote = reaction?.userVote
+  const likesCount = reaction?.likes ?? 12 + (index % 15);
+  const userVote = reaction?.userVote;
 
   return (
     <article
@@ -1246,7 +1252,7 @@ function QuoteCard({
 
           <div className="flex flex-wrap justify-end gap-1">
             {quote.theme.slice(0, 2).map((t) => {
-              const Icon = THEME_ICON[t]
+              const Icon = THEME_ICON[t];
               return (
                 <Badge
                   key={t}
@@ -1256,18 +1262,21 @@ function QuoteCard({
                   <Icon className="h-2.5 w-2.5" aria-hidden="true" />
                   {t}
                 </Badge>
-              )
+              );
             })}
           </div>
         </div>
 
         {/* English text */}
-        <blockquote dir="ltr" className="font-serif text-base font-medium leading-relaxed text-foreground">
+        <blockquote
+          dir="ltr"
+          className="text-left font-serif text-base font-medium leading-relaxed text-foreground"
+        >
           “{quote.text}”
         </blockquote>
 
         {/* Farsi translation */}
-        <p dir="rtl" className="text-sm leading-relaxed text-muted-foreground">
+        <p dir="rtl" className="text-right text-sm leading-relaxed text-muted-foreground">
           {quote.textFa}
         </p>
       </div>
@@ -1332,7 +1341,9 @@ function QuoteCard({
             title="پسندیدن"
             aria-label={`پسندیدن، ${toPersianDigits(likesCount)} پسند`}
           >
-            <Heart className={cn('h-3.5 w-3.5', userVote === 'like' && 'fill-rose-500 text-rose-500')} />
+            <Heart
+              className={cn('h-3.5 w-3.5', userVote === 'like' && 'fill-rose-500 text-rose-500')}
+            />
             <span>{toPersianDigits(likesCount)}</span>
           </button>
 
@@ -1372,12 +1383,16 @@ function QuoteCard({
             title={isSaved ? 'حذف از ذخیره‌شده‌ها' : 'ذخیره کوت'}
             aria-label={isSaved ? 'حذف کوت از ذخیره‌شده‌ها' : 'ذخیره کوت'}
           >
-            {isSaved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
+            {isSaved ? (
+              <BookmarkCheck className="h-3.5 w-3.5" />
+            ) : (
+              <Bookmark className="h-3.5 w-3.5" />
+            )}
           </Button>
         </div>
       </div>
     </article>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1385,26 +1400,26 @@ function QuoteCard({
 // ---------------------------------------------------------------------------
 
 interface HighlightsTabProps {
-  highlights: Array<Highlight & { bookSlug: string }>
-  bookLookup: Record<string, BookListItem>
-  privateHlSet: Set<string>
-  onTogglePublic: (id: string) => void
-  onDeleteHighlight: (id: string, slug: string) => void
+  highlights: Array<Highlight & { bookSlug: string }>;
+  bookLookup: Record<string, BookListItem>;
+  privateHlSet: Set<string>;
+  onTogglePublic: (id: string) => void;
+  onDeleteHighlight: (id: string, slug: string) => void;
   onOpenStudio: (
     q: {
-      id: string
-      text: string
-      textFa?: string
-      pageNumber?: number
-      bookSlug?: string
-      bookTitle?: string
-      bookAuthor?: string
-      highlightColor?: string
+      id: string;
+      text: string;
+      textFa?: string;
+      pageNumber?: number;
+      bookSlug?: string;
+      bookTitle?: string;
+      bookAuthor?: string;
+      highlightColor?: string;
     },
     b?: BookListItem,
-  ) => void
-  onShare: (q: { text: string; bookAuthor?: string; bookTitle?: string }) => void
-  toPersianDigits: (n: string | number) => string
+  ) => void;
+  onShare: (q: { text: string; textFa?: string; bookAuthor?: string; bookTitle?: string }) => void;
+  toPersianDigits: (n: string | number) => string;
 }
 
 function HighlightsTab({
@@ -1417,34 +1432,41 @@ function HighlightsTab({
   onShare,
   toPersianDigits,
 }: HighlightsTabProps) {
-  const [hlSearch, setHlSearch] = React.useState('')
-  const [selectedColor, setSelectedColor] = React.useState<string | 'all'>('all')
+  const [hlSearch, setHlSearch] = React.useState('');
+  const [selectedColor, setSelectedColor] = React.useState<string | 'all'>('all');
 
-  const totalCount = highlights.length
+  const totalCount = highlights.length;
 
   // Filter highlights
   const filtered = React.useMemo(() => {
     return highlights.filter((h) => {
-      if (selectedColor !== 'all' && h.color !== selectedColor) return false
+      if (selectedColor !== 'all' && h.color !== selectedColor) return false;
       if (hlSearch.trim()) {
-        const q = hlSearch.trim().toLowerCase()
-        const matchText = h.text.toLowerCase().includes(q)
-        const matchNote = (h.note || '').toLowerCase().includes(q)
-        const book = bookLookup[h.bookSlug]
-        const matchBook = book?.title.toLowerCase().includes(q) || false
-        const matchAuthor = book?.author.toLowerCase().includes(q) || false
-        if (!matchText && !matchNote && !matchBook && !matchAuthor) return false
+        const q = hlSearch.trim().toLowerCase();
+        const matchText = h.text.toLowerCase().includes(q);
+        const matchMirror = (h.mirrorText || '').toLowerCase().includes(q);
+        const matchNote = (h.note || '').toLowerCase().includes(q);
+        const book = bookLookup[h.bookSlug];
+        const matchBook =
+          book?.title.toLowerCase().includes(q) ||
+          (h.bookTitle || '').toLowerCase().includes(q) ||
+          false;
+        const matchAuthor =
+          book?.author.toLowerCase().includes(q) ||
+          (h.bookAuthor || '').toLowerCase().includes(q) ||
+          false;
+        if (!matchText && !matchMirror && !matchNote && !matchBook && !matchAuthor) return false;
       }
-      return true
-    })
-  }, [highlights, selectedColor, hlSearch, bookLookup])
+      return true;
+    });
+  }, [highlights, selectedColor, hlSearch, bookLookup]);
 
-  const hasActiveFilters = hlSearch.trim() !== '' || selectedColor !== 'all'
+  const hasActiveFilters = hlSearch.trim() !== '' || selectedColor !== 'all';
 
   const handleResetFilters = () => {
-    setHlSearch('')
-    setSelectedColor('all')
-  }
+    setHlSearch('');
+    setSelectedColor('all');
+  };
 
   if (totalCount === 0) {
     return (
@@ -1461,7 +1483,7 @@ function HighlightsTab({
           </Button>
         }
       />
-    )
+    );
   }
 
   return (
@@ -1521,7 +1543,10 @@ function HighlightsTab({
             </span>
             {selectedColor !== 'all' && (
               <span className="text-[11px] text-muted-foreground">
-                رنگ انتخابی: <strong className="text-foreground font-bold">{HIGHLIGHT_LABELS[selectedColor as HighlightColor] || selectedColor}</strong>
+                رنگ انتخابی:{' '}
+                <strong className="text-foreground font-bold">
+                  {HIGHLIGHT_LABELS[selectedColor as HighlightColor] || selectedColor}
+                </strong>
               </span>
             )}
           </div>
@@ -1543,34 +1568,34 @@ function HighlightsTab({
               </span>
             </button>
 
-            {(['yellow', 'green', 'pink', 'blue', 'orange', 'gold'] as HighlightColor[]).map((c) => {
-              const active = selectedColor === c
-              const count = highlights.filter((h) => h.color === c).length
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setSelectedColor(c)}
-                  className={cn(
-                    'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all cursor-pointer border',
-                    active
-                      ? 'border-foreground/80 bg-accent text-foreground shadow-sm ring-2 ring-foreground/20 font-bold'
-                      : 'border-border/60 bg-card/60 text-muted-foreground hover:border-foreground/40 hover:text-foreground',
-                  )}
-                >
-                  <span
-                    className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 shrink-0"
-                    style={{ background: HIGHLIGHT_SWATCHES[c]?.bg || '#facc15' }}
-                  />
-                  <span>{HIGHLIGHT_LABELS[c]}</span>
-                  {count > 0 && (
-                    <span className="text-[10px] opacity-70">
-                      ({toPersianDigits(count)})
-                    </span>
-                  )}
-                </button>
-              )
-            })}
+            {(['yellow', 'green', 'pink', 'blue', 'orange', 'gold'] as HighlightColor[]).map(
+              (c) => {
+                const active = selectedColor === c;
+                const count = highlights.filter((h) => h.color === c).length;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setSelectedColor(c)}
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-all cursor-pointer border',
+                      active
+                        ? 'border-foreground/80 bg-accent text-foreground shadow-sm ring-2 ring-foreground/20 font-bold'
+                        : 'border-border/60 bg-card/60 text-muted-foreground hover:border-foreground/40 hover:text-foreground',
+                    )}
+                  >
+                    <span
+                      className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 shrink-0"
+                      style={{ background: HIGHLIGHT_SWATCHES[c]?.bg || '#facc15' }}
+                    />
+                    <span>{HIGHLIGHT_LABELS[c]}</span>
+                    {count > 0 && (
+                      <span className="text-[10px] opacity-70">({toPersianDigits(count)})</span>
+                    )}
+                  </button>
+                );
+              },
+            )}
           </div>
         </div>
       </div>
@@ -1582,11 +1607,7 @@ function HighlightsTab({
           title="کوتی با این مشخصات پیدا نشد"
           hint="فیلتر رنگ یا عبارت جستجو را تغییر دهید."
           cta={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleResetFilters}
-            >
+            <Button variant="outline" size="sm" onClick={handleResetFilters}>
               پاکسازی فیلترها
             </Button>
           }
@@ -1594,8 +1615,16 @@ function HighlightsTab({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
           {filtered.map((h, i) => {
-            const book = bookLookup[h.bookSlug]
-            const isPublic = !privateHlSet.has(h.id)
+            const book = bookLookup[h.bookSlug];
+            const isPublic = !privateHlSet.has(h.id);
+            const resolvedTitle = resolveBookTitle(h.bookTitle, h.bookSlug, book);
+            const resolvedAuthor = book?.author || h.bookAuthor || '';
+            const resolvedPage = h.pageNumber ?? h.page + 1;
+            const normalizedStudio = normalizeBilingualQuote({
+              text: h.text,
+              mirrorText: h.mirrorText,
+              note: h.note,
+            });
 
             return (
               <PersonalQuoteCard
@@ -1609,12 +1638,12 @@ function HighlightsTab({
                   onOpenStudio(
                     {
                       id: h.id,
-                      text: h.text,
-                      textFa: h.note || undefined,
+                      text: normalizedStudio.text,
+                      textFa: normalizedStudio.textFa,
                       bookSlug: h.bookSlug,
-                      bookTitle: book?.title || h.bookSlug,
-                      bookAuthor: book?.author || '',
-                      pageNumber: h.page + 1,
+                      bookTitle: resolvedTitle,
+                      bookAuthor: resolvedAuthor,
+                      pageNumber: resolvedPage,
                       highlightColor: h.color,
                     },
                     book,
@@ -1622,20 +1651,21 @@ function HighlightsTab({
                 }
                 onShare={() =>
                   onShare({
-                    text: h.text,
-                    bookTitle: book?.title || h.bookSlug,
-                    bookAuthor: book?.author || '',
+                    text: normalizedStudio.text || h.text,
+                    textFa: normalizedStudio.text ? normalizedStudio.textFa : undefined,
+                    bookTitle: resolvedTitle,
+                    bookAuthor: resolvedAuthor,
                   })
                 }
                 toPersianDigits={toPersianDigits}
                 index={i}
               />
-            )
+            );
           })}
         </div>
       )}
     </div>
-  )
+  );
 }
 
 function PersonalQuoteCard({
@@ -1649,18 +1679,27 @@ function PersonalQuoteCard({
   toPersianDigits,
   index,
 }: {
-  highlight: Highlight & { bookSlug: string }
-  book?: BookListItem
-  isPublic: boolean
-  onTogglePublic: () => void
-  onOpenStudio: () => void
-  onShare: () => void
-  onDelete: () => void
-  toPersianDigits: (n: string | number) => string
-  index: number
+  highlight: Highlight & { bookSlug: string };
+  book?: BookListItem;
+  isPublic: boolean;
+  onTogglePublic: () => void;
+  onOpenStudio: () => void;
+  onShare: () => void;
+  onDelete: () => void;
+  toPersianDigits: (n: string | number) => string;
+  index: number;
 }) {
-  const swatch = HIGHLIGHT_SWATCHES[highlight.color]
-  const label = HIGHLIGHT_LABELS[highlight.color]
+  const swatch = HIGHLIGHT_SWATCHES[highlight.color];
+  const label = HIGHLIGHT_LABELS[highlight.color];
+  const { text: enText, textFa: faText } = normalizeBilingualQuote({
+    text: highlight.text,
+    mirrorText: highlight.mirrorText,
+  });
+  const resolvedTitle = resolveBookTitle(highlight.bookTitle, highlight.bookSlug, book);
+  const resolvedAuthor = book?.author || highlight.bookAuthor || '';
+  const resolvedPage = highlight.pageNumber ?? highlight.page + 1;
+  const titleIsFa = isPersianText(resolvedTitle);
+  const noteIsFa = isPersianText(highlight.note);
 
   return (
     <article
@@ -1722,13 +1761,37 @@ function PersonalQuoteCard({
         </div>
 
         {/* English quote text */}
-        <blockquote dir="ltr" className="font-serif text-base font-medium leading-relaxed text-foreground">
-          “{highlight.text}”
-        </blockquote>
+        {enText && (
+          <blockquote
+            dir="ltr"
+            className="text-left font-serif text-base font-medium leading-relaxed text-foreground"
+          >
+            “{enText}”
+          </blockquote>
+        )}
+
+        {/* Persian counterpart / quote text */}
+        {faText && (
+          <p
+            dir="rtl"
+            className={cn(
+              'text-right leading-relaxed',
+              enText ? 'text-sm text-muted-foreground' : 'text-base font-medium text-foreground',
+            )}
+          >
+            {faText}
+          </p>
+        )}
 
         {/* User note if any */}
         {highlight.note && (
-          <p dir="rtl" className="text-sm leading-relaxed text-muted-foreground bg-muted/30 p-2.5 rounded-xl border border-border/40">
+          <p
+            dir={noteIsFa ? 'rtl' : 'ltr'}
+            className={cn(
+              'text-sm leading-relaxed text-muted-foreground bg-muted/30 p-2.5 rounded-xl border border-border/40',
+              noteIsFa ? 'text-right' : 'text-left',
+            )}
+          >
             <Feather className="ms-0.5 me-1.5 inline h-3.5 w-3.5 text-gold-600 align-text-bottom" />
             {highlight.note}
           </p>
@@ -1762,14 +1825,17 @@ function PersonalQuoteCard({
           <div className="flex min-w-0 flex-1 flex-col">
             <Link
               href={`/books/read/${highlight.bookSlug}`}
-              className="truncate text-xs font-semibold text-foreground hover:text-gold-700 dark:hover:text-gold-300"
-              dir="ltr"
-              title={book?.title || highlight.bookSlug}
+              className={cn(
+                'truncate text-xs font-semibold text-foreground hover:text-gold-700 dark:hover:text-gold-300',
+                titleIsFa ? 'text-right' : 'text-left',
+              )}
+              dir={titleIsFa ? 'rtl' : 'ltr'}
+              title={resolvedTitle}
             >
-              {book?.title || highlight.bookSlug}
+              {resolvedTitle}
             </Link>
             <span className="truncate text-[11px] text-muted-foreground" dir="ltr">
-              {book?.author || ''} · <span dir="rtl">صفحه {toPersianDigits(highlight.page + 1)}</span>
+              {resolvedAuthor} · <span dir="rtl">صفحه {toPersianDigits(resolvedPage)}</span>
             </span>
           </div>
           <Badge
@@ -1817,7 +1883,7 @@ function PersonalQuoteCard({
         </div>
       </div>
     </article>
-  )
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,10 +1896,10 @@ function EmptyState({
   hint,
   cta,
 }: {
-  icon: LucideIcon
-  title: string
-  hint?: string
-  cta?: React.ReactNode
+  icon: LucideIcon;
+  title: string;
+  hint?: string;
+  cta?: React.ReactNode;
 }) {
   return (
     <div className="flex w-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border/60 bg-card/30 px-6 py-16 text-center">
@@ -1846,5 +1912,5 @@ function EmptyState({
       </div>
       {cta}
     </div>
-  )
+  );
 }

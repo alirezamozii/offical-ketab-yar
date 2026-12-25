@@ -1,19 +1,19 @@
-'use client'
+'use client';
 
-import { BookCover } from '@/components/books/book-cover'
-import { FavoriteButton } from '@/components/books/favorite-button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { calculateProgressBarWidth } from '@/lib/reader/progress'
+import { BookCover } from '@/components/books/book-cover';
+import { FavoriteButton } from '@/components/books/favorite-button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { calculateProgressBarWidth } from '@/lib/reader/progress';
 
-import { BookOpen, CheckCircle2 } from 'lucide-react'
-import Link from 'next/link'
-import { memo } from 'react'
+import { BookOpen, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
+import { memo } from 'react';
 
 interface BookCardProps {
-  book: import('@/lib/data').BookListItem
-  progress?: number
-  href?: string
-  cached?: boolean
+  book: import('@/lib/data').BookListItem;
+  progress?: number;
+  href?: string;
+  cached?: boolean;
 }
 
 /**
@@ -38,14 +38,10 @@ interface BookCardProps {
  * — no custom comparator needed.
  */
 export const BookCard = memo(function BookCard({ book, progress, href, cached }: BookCardProps) {
-
-
-  const inProgress = progress !== undefined && progress > 0 && progress < 100
+  const inProgress = progress !== undefined && progress > 0 && progress < 100;
 
   return (
-    <article
-      className="group relative block h-full motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)] motion-safe:hover:-translate-y-2 motion-safe:active:scale-[0.98]"
-    >
+    <article className="group relative block h-full motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.16,1,0.3,1)] motion-safe:hover:-translate-y-2 motion-safe:active:scale-[0.98]">
       <div className="relative h-full overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-all duration-300 ease-out-expo group-hover:border-gold-400/50 group-hover:shadow-xl">
         {/* ─── COVER ─── */}
         <div className="relative aspect-[2/3] overflow-hidden">
@@ -112,7 +108,20 @@ export const BookCard = memo(function BookCard({ book, progress, href, cached }:
             />
           </div>
 
-          {/* Read CTA — desktop slides up on hover; hidden on mobile to keep cover clean and unobscured */}
+          {/* Mobile in-progress badge — always visible on touch screens when reading */}
+          {inProgress && (
+            <div
+              className="pointer-events-none absolute inset-x-1.5 bottom-2 z-20 flex items-center justify-center sm:hidden"
+              aria-hidden="true"
+            >
+              <span className="inline-flex items-center gap-1 rounded-full bg-gold-600/95 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md backdrop-blur-sm">
+                <BookOpen className="h-2.5 w-2.5" />
+                ادامه
+              </span>
+            </div>
+          )}
+
+          {/* Read CTA — desktop slides up on hover */}
           <div
             className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden p-2 transition-transform duration-300 ease-out-expo sm:block sm:translate-y-full sm:group-hover:translate-y-0"
             aria-hidden="true"
@@ -167,20 +176,23 @@ export const BookCard = memo(function BookCard({ book, progress, href, cached }:
         <span className="sr-only">مشاهده {book.title}</span>
       </Link>
     </article>
-  )
-})
+  );
+});
 
 /**
  * BookCardSkeleton — loading state.
  */
 export function BookCardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm" aria-hidden="true">
+    <div
+      className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm"
+      aria-hidden="true"
+    >
       <Skeleton className="aspect-[2/3] w-full rounded-none" />
       <div className="space-y-1.5 p-2.5 sm:p-3">
         <Skeleton className="h-3 w-3/4 rounded" />
         <Skeleton className="h-2.5 w-1/2 rounded" />
       </div>
     </div>
-  )
+  );
 }

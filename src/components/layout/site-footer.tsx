@@ -1,19 +1,12 @@
-import Link from 'next/link'
-import {
-  BookOpen,
-  ChevronUp,
-  Github,
-  Instagram,
-  Send,
-  Twitter,
-} from 'lucide-react'
-import { NewsletterSignup } from '@/components/layout/newsletter-signup'
-import { EasterEggHeart } from '@/components/layout/easter-egg-heart'
-import { SITE } from '@/lib/site'
-import { toPersianDigits } from '@/lib/typography'
+import Link from 'next/link';
+import { ChevronUp, Github, Instagram, Send, Twitter } from 'lucide-react';
+import { NewsletterSignup } from '@/components/layout/newsletter-signup';
+import { EasterEggHeart } from '@/components/layout/easter-egg-heart';
+import { SITE } from '@/lib/site';
+import { toPersianDigits } from '@/lib/typography';
 
-type LinkItem = { label: string; href: string }
-type LinkColumn = { title: string; items: LinkItem[] }
+type LinkItem = { label: string; href: string };
+type LinkColumn = { title: string; items: LinkItem[] };
 
 const LINKS: LinkColumn[] = [
   {
@@ -37,6 +30,7 @@ const LINKS: LinkColumn[] = [
   {
     title: 'بوکزی',
     items: [
+      { label: 'بوکزی پرو', href: '/pro' },
       { label: 'درباره ما', href: '/about' },
       { label: 'پشتیبانی', href: '/support' },
       { label: 'سوالات متداول', href: '/help' },
@@ -52,7 +46,7 @@ const LINKS: LinkColumn[] = [
       { label: 'کپی‌رایت (DMCA)', href: '/dmca' },
     ],
   },
-]
+];
 
 /** Social links — rendered as icon buttons in the brand column. */
 const SOCIAL: { Icon: typeof Twitter; label: string; href: string }[] = [
@@ -60,11 +54,10 @@ const SOCIAL: { Icon: typeof Twitter; label: string; href: string }[] = [
   { Icon: Instagram, label: 'اینستاگرام بوکزی', href: SITE.social.instagram },
   { Icon: Send, label: 'تلگرام بوکزی', href: SITE.social.telegram },
   { Icon: Github, label: 'گیت‌هاب بوکزی', href: SITE.social.github },
-]
+];
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md'
-
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md';
 
 /**
  * SiteFooter — REDESIGNED per user feedback.
@@ -110,13 +103,15 @@ export function SiteFooter() {
               aria-label="بوکزی — خانه"
               className={`flex items-center gap-2.5 ${FOCUS_RING}`}
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-gold-500 to-gold-700 text-white shadow-lg shadow-gold-500/30">
-                <BookOpen className="h-5 w-5" />
+              <span className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-lg shadow-gold-500/30 ring-2 ring-gold-400/40">
+                {/* eslint-disable-next-line @next/next/no-img-element -- tiny circular brand icon */}
+                <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
               </span>
               <span className="text-lg font-extrabold">بوکزی</span>
             </Link>
             <p className="max-w-xs text-xs leading-relaxed text-muted-foreground text-balance">
-              بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. مطالعه هوشمند رمان‌های انگلیسی با ترجمه فارسی، دیکشنری در لحظه و واژگان‌ساز.
+              بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. مطالعه هوشمند رمان‌های انگلیسی با ترجمه فارسی، دیکشنری
+              در لحظه و واژگان‌ساز.
             </p>
 
             {/* Social row */}
@@ -188,5 +183,5 @@ export function SiteFooter() {
         </div>
       </div>
     </footer>
-  )
+  );
 }

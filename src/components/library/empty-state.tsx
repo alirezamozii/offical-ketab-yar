@@ -1,17 +1,10 @@
-'use client'
+'use client';
 
-import { Button } from '@/components/ui/button'
-import {
-  BookOpen,
-  Filter,
-  Lightbulb,
-  Search,
-  SearchX,
-  Sparkles,
-  Undo2,
-} from 'lucide-react'
-import Link from 'next/link'
-import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button';
+import { BookOpen, Filter, Lightbulb, Search, SearchX, Sparkles, Undo2 } from 'lucide-react';
+import Link from 'next/link';
+import { cn } from '@/lib/utils';
+import { getGenreLabelFa } from '@/lib/genres';
 
 /**
  * Polished "no results" state — explains what's blocking results, offers a
@@ -36,15 +29,13 @@ export function LibraryEmptyState({
   onClearFilters,
   onPickGenre,
 }: {
-  hasFilters: boolean
-  popularGenres: string[]
-  onClearFilters: () => void
-  onPickGenre: (g: string) => void
+  hasFilters: boolean;
+  popularGenres: string[];
+  onClearFilters: () => void;
+  onPickGenre: (g: string) => void;
 }) {
   return (
-    <div
-      className="relative flex flex-col items-center gap-5 overflow-hidden rounded-2xl border border-dashed border-border/70 bg-card/40 px-6 py-14 text-center"
-    >
+    <div className="relative flex flex-col items-center gap-5 overflow-hidden rounded-2xl border border-dashed border-border/70 bg-card/40 px-6 py-14 text-center">
       {/* Ambient gold halo — radiates from behind the icon tile. */}
       <div
         className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-40 w-40 -translate-x-1/2 rounded-full bg-gold-500/10 blur-3xl"
@@ -126,18 +117,9 @@ export function LibraryEmptyState({
         {/* Potted plant on the right end of the shelf. */}
         <g>
           {/* Leaves. */}
-          <path
-            d="M276 134 C264 110 266 96 272 88 C280 96 282 112 276 134 Z"
-            fill="#10b981"
-          />
-          <path
-            d="M290 134 C298 114 296 98 290 90 C282 100 280 116 290 134 Z"
-            fill="#34d399"
-          />
-          <path
-            d="M283 134 C283 118 283 104 283 96 C283 104 283 118 283 134 Z"
-            fill="#059669"
-          />
+          <path d="M276 134 C264 110 266 96 272 88 C280 96 282 112 276 134 Z" fill="#10b981" />
+          <path d="M290 134 C298 114 296 98 290 90 C282 100 280 116 290 134 Z" fill="#34d399" />
+          <path d="M283 134 C283 118 283 104 283 96 C283 104 283 118 283 134 Z" fill="#059669" />
           {/* Pot. */}
           <path d="M266 134 L304 134 L300 154 L270 154 Z" fill="#a87553" />
           <rect x="264" y="132" width="42" height="5" rx="2" fill="#6b4226" />
@@ -145,15 +127,7 @@ export function LibraryEmptyState({
 
         {/* Shelf plank. */}
         <rect x="18" y="150" width="284" height="10" rx="3" fill="url(#lib-shelf-wood)" />
-        <rect
-          x="18"
-          y="158"
-          width="284"
-          height="3"
-          rx="1.5"
-          fill="#3f2818"
-          opacity="0.6"
-        />
+        <rect x="18" y="158" width="284" height="3" rx="1.5" fill="#3f2818" opacity="0.6" />
 
         {/* Books — varied widths, heights, colors, with title stripes. */}
         {/* Book 1 — tall gold. */}
@@ -220,22 +194,12 @@ export function LibraryEmptyState({
         <rect x="250" y="86" width="12" height="64" rx="2" fill="url(#lib-spine-rose)" />
 
         {/* A small bookmark ribbon hanging from book 4. */}
-        <path
-          d="M85 150 L85 164 L88 160 L91 164 L91 150 Z"
-          fill="#dc2626"
-          opacity="0.85"
-        />
+        <path d="M85 150 L85 164 L88 160 L91 164 L91 150 Z" fill="#dc2626" opacity="0.85" />
       </svg>
 
       <div className="relative">
-        <div
-          className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/15 to-primary/5 text-primary ring-1 ring-primary/20 motion-safe:animate-in motion-safe:zoom-in-75 duration-300"
-        >
-          {hasFilters ? (
-            <SearchX className="h-8 w-8" />
-          ) : (
-            <BookOpen className="h-8 w-8" />
-          )}
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/15 to-primary/5 text-primary ring-1 ring-primary/20 motion-safe:animate-in motion-safe:zoom-in-75 duration-300">
+          {hasFilters ? <SearchX className="h-8 w-8" /> : <BookOpen className="h-8 w-8" />}
         </div>
       </div>
 
@@ -263,7 +227,7 @@ export function LibraryEmptyState({
                 'text-muted-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-gold-500/50 hover:bg-gold-500/5 hover:text-foreground active:scale-95',
               )}
             >
-              {g}
+              {getGenreLabelFa(g)}
             </button>
           ))}
         </div>
@@ -300,18 +264,10 @@ export function LibraryEmptyState({
         </div>
       )}
     </div>
-  )
+  );
 }
 
-function TipCard({
-  icon,
-  title,
-  body,
-}: {
-  icon: React.ReactNode
-  title: string
-  body: string
-}) {
+function TipCard({ icon, title, body }: { icon: React.ReactNode; title: string; body: string }) {
   return (
     <div className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-card/60 p-3 text-right">
       <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gold-500/10 text-gold-700 dark:text-gold-400">
@@ -322,10 +278,8 @@ function TipCard({
           <Lightbulb className="me-1 inline h-3 w-3 text-gold-500" />
           {title}
         </p>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {body}
-        </p>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">{body}</p>
       </div>
     </div>
-  )
+  );
 }

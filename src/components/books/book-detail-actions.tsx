@@ -1,36 +1,36 @@
-'use client'
+'use client';
 
-import { Button } from '@/components/ui/button'
-import { BookOpen, CheckCircle2, ChevronLeft, RotateCcw, Search } from 'lucide-react'
-import Link from 'next/link'
-import { useEffect, useId, useState } from 'react'
-import { getLocalProgress, clearLocalProgress } from '@/hooks/reader/use-local-progress'
-import { toPersianDigits } from '@/lib/typography'
+import { Button } from '@/components/ui/button';
+import { BookOpen, CheckCircle2, ChevronLeft, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useId, useState } from 'react';
+import { getLocalProgress, clearLocalProgress } from '@/hooks/reader/use-local-progress';
+import { toPersianDigits } from '@/lib/typography';
 import {
   calculateRingDashOffset,
   formatReadingPercent,
   getReadingState,
-} from '@/lib/reader/progress'
-import { cn } from '@/lib/utils'
+} from '@/lib/reader/progress';
+import { cn } from '@/lib/utils';
 
-type ReadingState = 'fresh' | 'in-progress' | 'completed'
+type ReadingState = 'fresh' | 'in-progress' | 'completed';
 
 interface BookDetailActionsProps {
-  slug: string
-  totalPages?: number
+  slug: string;
+  totalPages?: number;
   /**
    * `default` — full-size CTA used in the hero (desktop + mobile).
    * `compact` — slimmer CTA used inside the sticky mobile reading bar.
    */
-  variant?: 'default' | 'compact'
-  className?: string
+  variant?: 'default' | 'compact';
+  className?: string;
 }
 
 function deriveState(percent: number): ReadingState {
-  const s = getReadingState(percent)
-  if (s === 'completed') return 'completed'
-  if (s === 'in-progress') return 'in-progress'
-  return 'fresh'
+  const s = getReadingState(percent);
+  if (s === 'completed') return 'completed';
+  if (s === 'in-progress') return 'in-progress';
+  return 'fresh';
 }
 
 export function BookDetailActions({
@@ -39,34 +39,34 @@ export function BookDetailActions({
   variant = 'default',
   className,
 }: BookDetailActionsProps) {
-  const [percent, setPercent] = useState(0)
-  const [currentPage, setCurrentPage] = useState(0)
-  const [hydrated, setHydrated] = useState(false)
-  const progressGradId = useId()
+  const [percent, setPercent] = useState(0);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
+  const progressGradId = useId();
 
   useEffect(() => {
-    const map = getLocalProgress()
+    const map = getLocalProgress();
     if (map[slug]) {
-      setPercent(map[slug].percent || 0)
-      setCurrentPage(map[slug].currentPage || 0)
+      setPercent(map[slug].percent || 0);
+      setCurrentPage(map[slug].currentPage || 0);
     }
-    setHydrated(true)
-  }, [slug])
+    setHydrated(true);
+  }, [slug]);
 
   const handleResetProgress = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
+    e.preventDefault();
+    e.stopPropagation();
     try {
-      clearLocalProgress(slug)
-      setPercent(0)
-      setCurrentPage(0)
+      clearLocalProgress(slug);
+      setPercent(0);
+      setCurrentPage(0);
     } catch {
       /* ignore */
     }
-  }
+  };
 
-  const state = hydrated ? deriveState(percent) : 'fresh'
-  const href = `/books/read/${slug}`
+  const state = hydrated ? deriveState(percent) : 'fresh';
+  const href = `/books/read/${slug}`;
 
   if (variant === 'compact') {
     // Sticky bar — small, single-line, no subtext
@@ -75,7 +75,7 @@ export function BookDetailActions({
         ? 'خواندن دوباره'
         : state === 'in-progress'
           ? `ادامه · ${formatReadingPercent(percent)}`
-          : 'شروع مطالعه'
+          : 'شروع مطالعه';
     return (
       <Button
         asChild
@@ -92,17 +92,22 @@ export function BookDetailActions({
           {label}
         </Link>
       </Button>
-    )
+    );
   }
 
   // When book is in-progress or completed, render the integrated rich progress card
   if (state === 'in-progress' || state === 'completed') {
-    const isCompleted = state === 'completed'
-    const radius = 26
-    const { circumference, strokeOffset } = calculateRingDashOffset(percent, radius)
+    const isCompleted = state === 'completed';
+    const radius = 26;
+    const { circumference, strokeOffset } = calculateRingDashOffset(percent, radius);
 
     return (
-      <div className={cn('relative overflow-hidden rounded-2xl border border-gold-500/30 bg-gradient-to-br from-gold-500/10 via-card to-card p-4 sm:p-5 shadow-sm', className)}>
+      <div
+        className={cn(
+          'relative overflow-hidden rounded-2xl border border-gold-500/30 bg-gradient-to-br from-gold-500/10 via-card to-card p-4 sm:p-5 shadow-sm',
+          className,
+        )}
+      >
         {/* Glow */}
         <div
           aria-hidden="true"
@@ -113,11 +118,7 @@ export function BookDetailActions({
           <div className="flex items-center gap-3.5 min-w-0">
             {/* Circular Progress Ring */}
             <div className="relative h-16 w-16 shrink-0">
-              <svg
-                className="h-full w-full -rotate-90"
-                viewBox="0 0 64 64"
-                aria-hidden="true"
-              >
+              <svg className="h-full w-full -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
                 <circle
                   cx="32"
                   cy="32"
@@ -178,26 +179,25 @@ export function BookDetailActions({
 
           {/* Actions: Continue + Reset */}
           <div className="flex items-center gap-2 self-end sm:self-center shrink-0 w-full sm:w-auto">
-            <Button asChild size="default" variant="glow" className="flex-1 sm:flex-initial gap-1.5 shadow-md">
+            <Button
+              asChild
+              size="lg"
+              variant="glow"
+              className="h-12 flex-1 gap-2 rounded-xl px-6 text-base font-bold shadow-md sm:flex-initial"
+            >
               <Link href={href}>
                 {isCompleted ? (
                   <>
-                    <RotateCcw className="h-4 w-4" />
+                    <RotateCcw className="size-5" />
                     خواندن دوباره
                   </>
                 ) : (
                   <>
-                    <BookOpen className="h-4 w-4" />
+                    <BookOpen className="size-5" />
                     ادامه مطالعه
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft className="size-4" />
                   </>
                 )}
-              </Link>
-            </Button>
-            <Button asChild size="sm" variant="outline" className="gap-1.5 h-9 text-xs">
-              <Link href={`${href}?search=1`} title="جستجو در متن این کتاب">
-                <Search className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">جستجو</span>
               </Link>
             </Button>
             <Button
@@ -214,25 +214,24 @@ export function BookDetailActions({
           </div>
         </div>
       </div>
-    )
+    );
   }
 
-  // Fresh: single prominent CTA
+  // Fresh: single large prominent CTA
   return (
-    <div className={cn('flex flex-col gap-3 sm:flex-row', className)}>
-      <Button asChild size="xl" variant="glow" className="flex-1">
+    <div className={cn('w-full', className)}>
+      <Button
+        asChild
+        size="xl"
+        variant="glow"
+        className="h-16 w-full rounded-2xl px-8 text-lg font-extrabold shadow-xl shadow-gold-500/35 hover:shadow-2xl hover:shadow-gold-500/45 sm:h-[4.5rem] sm:text-xl"
+      >
         <Link href={href}>
-          <BookOpen className="h-5 w-5" />
+          <BookOpen className="size-6" />
           شروع مطالعه
-          <ChevronLeft className="h-4 w-4" />
-        </Link>
-      </Button>
-      <Button asChild size="xl" variant="outline" className="gap-2 sm:px-4">
-        <Link href={`${href}?search=1`} title="جستجو در متن این کتاب">
-          <Search className="h-5 w-5" />
-          <span className="hidden sm:inline">جستجو در متن</span>
+          <ChevronLeft className="size-5" />
         </Link>
       </Button>
     </div>
-  )
+  );
 }

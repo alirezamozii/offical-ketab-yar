@@ -102,12 +102,15 @@ export function ReaderToolbar() {
     <>
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-40 flex h-16 items-center border-b shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          'fixed inset-x-0 top-0 z-40 flex h-16 items-center border-b backdrop-blur-md shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
           chromeVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none',
         )}
-        style={{ background: themeStyle.bg, borderColor: themeStyle.border }}
+        style={{
+          background: `color-mix(in srgb, ${themeStyle.bg} 88%, transparent)`,
+          borderColor: themeStyle.border,
+        }}
       >
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">

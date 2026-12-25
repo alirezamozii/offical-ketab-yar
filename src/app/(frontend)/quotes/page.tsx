@@ -1,12 +1,12 @@
-import type { Metadata } from 'next'
-import { getActiveQuotes, getQuoteOfTheDayFromDB } from '@/lib/cms'
-import type { CuratedQuote } from '@/lib/quotes'
-import type { BookListItem } from '@/lib/data'
-import { getBooks } from '@/lib/data'
-import { SITE } from '@/lib/site'
-import { QuotesPageClient } from '@/components/quotes/quotes-page-client'
+import type { Metadata } from 'next';
+import { getActiveQuotes, getQuoteOfTheDayFromDB } from '@/lib/cms';
+import type { CuratedQuote } from '@/lib/quotes';
+import type { BookListItem } from '@/lib/data';
+import { getBooks } from '@/lib/data';
+import { SITE } from '@/lib/site';
+import { QuotesPageClient } from '@/components/quotes/quotes-page-client';
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 0; // always fresh — new CMS content must appear on the next click
 
 export const metadata: Metadata = {
   title: 'کوت‌ها',
@@ -30,8 +30,7 @@ export const metadata: Metadata = {
     locale: 'fa_IR',
     url: `${SITE.url}/quotes`,
     title: 'کوت‌ها | بوکزی',
-    description:
-      'گالری کوت‌های برگزیده از کتاب‌ها به‌همراه هایلایت‌های شما در بوکزی.',
+    description: 'گالری کوت‌های برگزیده از کتاب‌ها به‌همراه هایلایت‌های شما در بوکزی.',
     siteName: 'بوکزی',
     images: [
       {
@@ -58,7 +57,7 @@ export const metadata: Metadata = {
       'max-snippet': -1,
     },
   },
-}
+};
 
 /**
  * /quotes — server-component shell.
@@ -78,10 +77,10 @@ export default async function QuotesPage() {
     getBooks(),
     getActiveQuotes(),
     getQuoteOfTheDayFromDB(),
-  ])
-  const curatedQuotes: CuratedQuote[] = quotes
-  const quoteOfDay: CuratedQuote =
-    quoteOfTheDay ?? quotes[0] ?? {
+  ]);
+  const curatedQuotes: CuratedQuote[] = quotes;
+  const quoteOfDay: CuratedQuote = quoteOfTheDay ??
+    quotes[0] ?? {
       id: 'empty',
       text: '',
       textFa: '',
@@ -91,19 +90,16 @@ export default async function QuotesPage() {
       pageNumber: 1,
       theme: [],
       length: 'کوتاه',
-    }
+    };
 
-  const neededSlugs = new Set(
-    [quoteOfDay.bookSlug, ...curatedQuotes.map((q) => q.bookSlug)].filter(Boolean),
-  )
-  const bookLookup: Record<string, BookListItem> = {}
+  // Include every book in the catalog so user highlights from any book
+  // resolve their real title, author, and cover on /quotes.
+  const bookLookup: Record<string, BookListItem> = {};
   for (const b of allBooks) {
-    if (neededSlugs.has(b.slug)) {
-      bookLookup[b.slug] = {
-        ...b,
-        description: '',
-      }
-    }
+    bookLookup[b.slug] = {
+      ...b,
+      description: '',
+    };
   }
 
   return (
@@ -114,6 +110,5 @@ export default async function QuotesPage() {
         initialQuoteOfTheDay={quoteOfDay}
       />
     </div>
-  )
+  );
 }
-

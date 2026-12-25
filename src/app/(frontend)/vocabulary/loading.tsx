@@ -1,4 +1,4 @@
-import { Skeleton } from '@/components/ui/skeleton'
+import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * Vocabulary loading skeleton — mirrors `vocabulary/page.tsx` +
@@ -8,10 +8,10 @@ import { Skeleton } from '@/components/ui/skeleton'
  */
 export default function VocabularyLoading() {
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-6 sm:pt-8 sm:pb-12">
       {/* Header */}
-      <header className="mb-8 space-y-2">
-        <Skeleton className="h-9 w-40" />
+      <header className="mb-5 space-y-1.5 sm:mb-6">
+        <Skeleton className="h-8 w-36 sm:h-9 sm:w-40" />
         <Skeleton className="h-4 w-full max-w-2xl" />
         <Skeleton className="h-4 w-3/4 max-w-2xl" />
       </header>
@@ -47,5 +47,5 @@ export default function VocabularyLoading() {
         </div>
       </div>
     </div>
-  )
+  );
 }
