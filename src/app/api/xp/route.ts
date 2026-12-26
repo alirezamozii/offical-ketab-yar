@@ -4,12 +4,24 @@ import { db, isDbOffline } from '@/lib/db';
 import { getEffectiveOwner } from '@/lib/session';
 import { rateLimit, rateLimitKey, getClientIpHash } from '@/lib/rate-limit';
 import {
+  GAME_XP_MAX_PER_ROUND,
   calculateLevel,
-  calculateReadingXP,
   cefrToDifficulty,
   xpProgressToNextLevel,
   type BookDifficulty,
+  type ReadingXPResult,
 } from '@/lib/gamification';
+import {
+  claimDailyChallengeXP,
+  claimOnboardingXP,
+  claimReadingXP,
+  claimVocabGameXP,
+  claimVocabSaveXP,
+  creditActiveReadingTime,
+  getDailyXPSnapshot,
+  type DailyFatigueSnapshot,
+  type VocabGameMode,
+} from '@/lib/xp-ledger';
 import { parseBody } from '@/lib/api-validate';
 
 interface XPStatsResponse {
@@ -17,58 +29,45 @@ interface XPStatsResponse {
   level: number;
   levelTitle: string;
   progressPercentage: number;
+  xpForCurrentLevel: number;
   xpForNextLevel: number;
   pagesRead: number;
   booksCompleted: number;
   streakDays: number;
+  fatigue: DailyFatigueSnapshot;
 }
 
 interface XPGainResponse extends XPStatsResponse {
-  gained: ReturnType<typeof calculateReadingXP>;
+  gained: ReadingXPResult;
   newLevel: number;
   leveledUp: boolean;
+  verifiedPages?: number;
+  cooldownBlocked?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// H-02 — XP fraud prevention
+// Hardened WoW-style XP Endpoint
 // ─────────────────────────────────────────────────────────────────────────────
-// The previous schema trusted client-supplied `bookLevel` and
-// `isFirstReadToday`, capped pagesRead at 10 000 and vocabGameXP at 5 000,
-// had no rate limit, and collapsed identity via `guestId: 'user'`.
-// A single curl could mint 1 000 000 XP in one shot.
-//
-// Hardened:
-//   • pagesRead ≤ 500 per request
-//   • vocabGameXP ≤ 200 per request AND daily cap of 600 XP per identity
-//   • bookLevel + isFirstReadToday removed from the client schema — derived
-//     server-side from the Book row's CEFR level and the UserStats.lastReadAt.
-//   • completedBook verified against the book's actual pageCount — only
-//     award the bonus if a ReadingProgress row exists at currentPage >= book.pageCount.
-//   • 30 XP requests per minute per identity (userId or guestId).
-//   • Uses getEffectiveOwner() — writes userId OR guestId (never both, never
-//     the old 'user' collapse).
+// Every XP award goes through `src/lib/xp-ledger.ts`:
+//   • Explicit `source` channel ('reading' | 'reading_time' | 'vocab_game' |
+//     'vocab_save' | 'daily_challenge' | 'onboarding'). Legacy requests without
+//     `source` are inferred safely so older cached clients still work within
+//     the strict caps.
+//   • Reading XP requires BOTH progress (new pages) AND server-clamped active
+//     reading time (`MIN_SECONDS_PER_PAGE = 20s`). Skipping chapters grants 0
+//     page XP.
+//   • Book completion bonus is scaled by pageCount, verified against
+//     ReadingProgress (fixed 0-indexed check: currentPage >= pageCount - 1),
+//     checked against active reading time/verified pages ratio, and granted
+//     strictly ONCE per book per identity.
+//   • Vocab games have per-round cap (60 XP), 10s cooldown, per-mode repeat
+//     decay, and global daily diminishing returns.
+//   • Daily challenges are verified against today's deterministic pool and
+//     capped to 1 claim each per day (+1 all-done bonus).
+//   • Onboarding bonus (+25 XP) is strictly once ever per identity.
+//   • Vocab save XP (+5 XP) is deduplicated per word and DR-capped daily.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MAX_DAILY_VOCAB_GAME_XP = 600;
-const vocabGameDailyMap = new Map<string, { day: string; xp: number }>();
-
-function claimVocabGameXP(identityKey: string, requestedXP: number): number {
-  const day = new Date().toISOString().slice(0, 10);
-  // Lightweight pruning to keep memory bounded
-  if (vocabGameDailyMap.size > 5000) {
-    for (const [k, v] of vocabGameDailyMap) {
-      if (v.day !== day) vocabGameDailyMap.delete(k);
-    }
-  }
-  const existing = vocabGameDailyMap.get(identityKey);
-  const used = existing && existing.day === day ? existing.xp : 0;
-  const remaining = Math.max(0, MAX_DAILY_VOCAB_GAME_XP - used);
-  const granted = Math.min(requestedXP, remaining);
-  vocabGameDailyMap.set(identityKey, { day, xp: used + granted });
-  return granted;
-}
-
-/** Determine whether the lastReadAt timestamp falls on today's local date. */
 function isSameLocalDay(lastReadAt: Date | null, now = new Date()): boolean {
   if (!lastReadAt) return false;
   const last = new Date(lastReadAt);
@@ -79,7 +78,6 @@ function isSameLocalDay(lastReadAt: Date | null, now = new Date()): boolean {
   );
 }
 
-/** Update streakDays based on the gap between lastReadAt and now. */
 function nextStreakDays(currentStreak: number, lastReadAt: Date | null, now: Date): number {
   if (!lastReadAt) return 1;
   const last = new Date(lastReadAt);
@@ -89,38 +87,113 @@ function nextStreakDays(currentStreak: number, lastReadAt: Date | null, now: Dat
   const dayDiff = Math.round((startOfNow - startOfLast) / dayMs);
   if (dayDiff <= 0) return Math.max(1, currentStreak);
   if (dayDiff === 1) return currentStreak + 1;
-  return 1; // missed more than a day → reset
+  return 1;
 }
 
-// ── Input validation ─────────────────────────────────────────────────────────
-//
-// All fields are bounded to prevent a single buggy client from claiming
-// "I read 1 million pages, give me 50 million XP" in one request.
-//   • pagesRead ≤ 500 per request (~a chapter in one shot, reasonable cap)
-//   • vocabGameXP ≤ 200 per request
-//   • bookLevel + isFirstReadToday are NO LONGER client-supplied — the
-//     server derives them. (H-02)
 const XPSchema = z.object({
-  pagesRead: z.number().int().min(0).max(500),
+  source: z
+    .enum(['reading', 'reading_time', 'vocab_game', 'vocab_save', 'daily_challenge', 'onboarding'])
+    .optional(),
+  pagesRead: z.number().int().min(0).max(100).default(0),
+  activeSeconds: z.number().int().min(0).max(120).optional(),
   completedBook: z.boolean().default(false),
   bookSlug: z.string().trim().max(200).optional(),
-  vocabGameXP: z.number().int().min(0).max(200).default(0),
+  vocabGameXP: z.number().int().min(0).max(GAME_XP_MAX_PER_ROUND).default(0),
+  gameMode: z.enum(['quiz', 'listen', 'spell', 'match', 'sentence', 'general']).optional(),
+  word: z.string().trim().max(120).optional(),
+  challengeId: z.string().trim().max(64).optional(),
 });
 
-/** Build the compound `where` clause for UserStats upsert/update. */
 function statsWhere(owner: { userId: string | null; guestId: string | null }) {
   return owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! };
 }
 
+function ownerIdentityKey(owner: { userId: string | null; guestId: string | null }): string {
+  return owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`;
+}
+
+function zeroGained(overrides: Partial<ReadingXPResult> = {}): ReadingXPResult {
+  return {
+    baseXP: 0,
+    timeXP: 0,
+    streakBonus: 0,
+    completionBonus: 0,
+    difficultyBonus: 0,
+    firstReadBonus: 0,
+    totalXP: 0,
+    bonusMultiplier: 0,
+    ...overrides,
+  };
+}
+
+async function applyXPIncrement(
+  owner: { userId: string | null; guestId: string | null },
+  dbOffline: boolean,
+  existing: {
+    totalXP: number;
+    level: number;
+    pagesRead: number;
+    booksCompleted: number;
+    streakDays: number;
+    lastReadAt: Date | null;
+  },
+  delta: {
+    xp: number;
+    pages?: number;
+    booksCompleted?: number;
+    streakDays?: number;
+    lastReadAt?: Date;
+  },
+) {
+  const pages = delta.pages ?? 0;
+  const booksCompleted = delta.booksCompleted ?? 0;
+  const fallbackTotalXP = existing.totalXP + delta.xp;
+  const fallbackLevel = calculateLevel(fallbackTotalXP);
+  const fallback = {
+    ...existing,
+    totalXP: fallbackTotalXP,
+    level: fallbackLevel,
+    pagesRead: existing.pagesRead + pages,
+    booksCompleted: existing.booksCompleted + booksCompleted,
+    streakDays: delta.streakDays ?? existing.streakDays,
+    lastReadAt: delta.lastReadAt ?? existing.lastReadAt,
+  };
+
+  if (dbOffline || (delta.xp <= 0 && pages <= 0 && booksCompleted <= 0 && !delta.lastReadAt)) {
+    return fallback;
+  }
+
+  try {
+    return await db.$transaction(async (tx) => {
+      const current = await tx.userStats.update({
+        where: statsWhere(owner),
+        data: {
+          ...(delta.xp > 0 ? { totalXP: { increment: delta.xp } } : {}),
+          ...(pages > 0 ? { pagesRead: { increment: pages } } : {}),
+          ...(booksCompleted > 0 ? { booksCompleted: { increment: booksCompleted } } : {}),
+          ...(delta.streakDays !== undefined ? { streakDays: delta.streakDays } : {}),
+          ...(delta.lastReadAt ? { lastReadAt: delta.lastReadAt } : {}),
+        },
+      });
+      const computedLevel = calculateLevel(current.totalXP);
+      if (computedLevel !== current.level) {
+        return tx.userStats.update({
+          where: statsWhere(owner),
+          data: { level: computedLevel },
+        });
+      }
+      return current;
+    });
+  } catch (err) {
+    console.error('[/api/xp POST] userStats.update failed:', err);
+    return fallback;
+  }
+}
+
 export async function GET(req: NextRequest) {
-  // ⏱ Rate limit (30/min/identity).
   const owner = await getEffectiveOwner();
   const ipHash = await getClientIpHash(req);
-  const rlKey = rateLimitKey(
-    'xp-get',
-    owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`,
-    `ip:${ipHash}`,
-  );
+  const rlKey = rateLimitKey('xp-get', ownerIdentityKey(owner), `ip:${ipHash}`);
   const rl = rateLimit({ key: rlKey, limit: 30, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json(
@@ -131,13 +204,21 @@ export async function GET(req: NextRequest) {
 
   let row: {
     totalXP: number;
+    level: number;
     pagesRead: number;
     booksCompleted: number;
     streakDays: number;
     lastReadAt: Date | null;
   };
   if (isDbOffline()) {
-    row = { totalXP: 0, pagesRead: 0, booksCompleted: 0, streakDays: 0, lastReadAt: null };
+    row = {
+      totalXP: 0,
+      level: 1,
+      pagesRead: 0,
+      booksCompleted: 0,
+      streakDays: 0,
+      lastReadAt: null,
+    };
   } else {
     try {
       row = await db.userStats.upsert({
@@ -147,11 +228,24 @@ export async function GET(req: NextRequest) {
           ? { userId: owner.userId, guestId: null }
           : { guestId: owner.guestId!, userId: null },
       });
+      // Keep persisted level in sync with the canonical formula if outdated
+      const expectedLevel = calculateLevel(row.totalXP);
+      if (expectedLevel !== row.level) {
+        row = await db.userStats.update({
+          where: statsWhere(owner),
+          data: { level: expectedLevel },
+        });
+      }
     } catch (err) {
-      // DB write failed. Return a zero-stats response
-      // so the XP bar UI still renders instead of 500-ing.
       console.error('[/api/xp GET] userStats.upsert failed:', err);
-      row = { totalXP: 0, pagesRead: 0, booksCompleted: 0, streakDays: 0, lastReadAt: null };
+      row = {
+        totalXP: 0,
+        level: 1,
+        pagesRead: 0,
+        booksCompleted: 0,
+        streakDays: 0,
+        lastReadAt: null,
+      };
     }
   }
 
@@ -161,24 +255,22 @@ export async function GET(req: NextRequest) {
     level: progress.currentLevel,
     levelTitle: progress.levelTitle,
     progressPercentage: progress.progressPercentage,
+    xpForCurrentLevel: progress.xpForCurrentLevel,
     xpForNextLevel: progress.xpForNextLevel,
     pagesRead: row.pagesRead,
     booksCompleted: row.booksCompleted,
     streakDays: row.streakDays,
+    fatigue: getDailyXPSnapshot(ownerIdentityKey(owner)),
   };
   return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function POST(req: NextRequest) {
   const owner = await getEffectiveOwner();
+  const ownerKey = ownerIdentityKey(owner);
 
-  // ⏱ Rate limit (30/min/identity).
   const ipHash = await getClientIpHash(req);
-  const rlKey = rateLimitKey(
-    'xp-post',
-    owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`,
-    `ip:${ipHash}`,
-  );
+  const rlKey = rateLimitKey('xp-post', ownerKey, `ip:${ipHash}`);
   const rl = rateLimit({ key: rlKey, limit: 30, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json(
@@ -190,44 +282,37 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBody(req, XPSchema, 'ورودی نامعتبر است.');
   if (!parsed.ok) return parsed.response;
 
-  const { pagesRead, completedBook: completedBookClaimed, bookSlug, vocabGameXP } = parsed.data;
+  const {
+    source: rawSource,
+    pagesRead,
+    activeSeconds,
+    completedBook: completedBookClaimed,
+    bookSlug,
+    vocabGameXP,
+    gameMode,
+    word,
+    challengeId,
+  } = parsed.data;
 
-  if (pagesRead <= 0 && !completedBookClaimed && vocabGameXP <= 0) {
+  // Infer source safely for any legacy client calls missing `source`.
+  const source =
+    rawSource ??
+    (vocabGameXP > 0 && pagesRead <= 0 && !completedBookClaimed
+      ? 'vocab_game'
+      : pagesRead > 0 || completedBookClaimed
+        ? 'reading'
+        : activeSeconds && activeSeconds > 0
+          ? 'reading_time'
+          : null);
+
+  if (!source) {
     return NextResponse.json(
-      { error: 'pagesRead, completedBook, or vocabGameXP required' },
+      { error: 'source, pagesRead, activeSeconds, completedBook, or vocabGameXP required' },
       { status: 400 },
     );
   }
 
-  // ── H-02: derive bookLevel + completedBook server-side ────────────────
-  // `bookLevel` is looked up from the Book row's stored CEFR level (fallback
-  // "B1"). `completedBook` is only honored if the user actually has a
-  // ReadingProgress row at currentPage >= book.pageCount.
-  let bookLevel: BookDifficulty | undefined;
-  let completedBook = false;
   const dbOffline = isDbOffline();
-  if (bookSlug && !dbOffline) {
-    const book = await db.book.findUnique({
-      where: { slug: bookSlug },
-      select: { pageCount: true, level: true },
-    });
-    if (book) {
-      bookLevel = cefrToDifficulty(book.level || 'B1');
-      if (completedBookClaimed && book.pageCount > 0) {
-        const progressRow = await db.readingProgress.findUnique({
-          where: owner.userId
-            ? { userId_bookSlug: { userId: owner.userId, bookSlug } }
-            : { guestId_bookSlug: { guestId: owner.guestId!, bookSlug } },
-          select: { currentPage: true },
-        });
-        if (progressRow && progressRow.currentPage >= book.pageCount) {
-          completedBook = true;
-        }
-      }
-    }
-  }
-
-  // Pull current stats. Tolerate read-only / offline DB by falling back to a zero row.
   let existing: {
     totalXP: number;
     level: number;
@@ -255,8 +340,6 @@ export async function POST(req: NextRequest) {
           : { guestId: owner.guestId!, userId: null },
       });
     } catch (err) {
-      // DB unavailable. Fall back to a zero row so
-      // we can still compute and return the would-be XP gain (status 200).
       console.error('[/api/xp POST] userStats.upsert(existing) failed:', err);
       existing = {
         totalXP: 0,
@@ -269,130 +352,141 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // For vocab game XP, we don't touch reading streak/pages — just add XP atomically
-  // with a per-identity daily cap so automated scripts cannot farm unlimited XP.
-  if (vocabGameXP > 0 && pagesRead <= 0 && !completedBook) {
-    const ownerKey = owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`;
-    const grantedXP = claimVocabGameXP(ownerKey, vocabGameXP);
-    const newTotalXP = existing.totalXP + grantedXP;
-    const newLevel = calculateLevel(newTotalXP);
-    let updated = {
-      ...existing,
-      totalXP: newTotalXP,
-      level: newLevel,
-    };
-    if (grantedXP > 0 && !dbOffline) {
-      try {
-        updated = await db.$transaction(async (tx) => {
-          const current = await tx.userStats.update({
-            where: statsWhere(owner),
-            data: { totalXP: { increment: grantedXP } },
-          });
-          const computedLevel = calculateLevel(current.totalXP);
-          if (computedLevel !== current.level) {
-            return tx.userStats.update({
-              where: statsWhere(owner),
-              data: { level: computedLevel },
-            });
-          }
-          return current;
-        });
-      } catch (err) {
-        console.error('[/api/xp POST] userStats.update(vocabXP) failed:', err);
-      }
-    }
+  // Baseline level calculated under the current canonical formula so users
+  // migrating from the old broken curve don't get bogus "leveledUp" flags.
+  const prevCanonicalLevel = calculateLevel(existing.totalXP);
+  const now = new Date();
+
+  const buildResponse = (
+    updated: typeof existing,
+    gained: ReadingXPResult,
+    extras: { verifiedPages?: number; cooldownBlocked?: boolean } = {},
+  ): NextResponse => {
     const progress = xpProgressToNextLevel(updated.totalXP);
     const payload: XPGainResponse = {
       totalXP: updated.totalXP,
       level: progress.currentLevel,
       levelTitle: progress.levelTitle,
       progressPercentage: progress.progressPercentage,
+      xpForCurrentLevel: progress.xpForCurrentLevel,
       xpForNextLevel: progress.xpForNextLevel,
       pagesRead: updated.pagesRead,
       booksCompleted: updated.booksCompleted,
       streakDays: updated.streakDays,
-      gained: {
-        baseXP: 0,
-        streakBonus: 0,
-        completionBonus: 0,
-        difficultyBonus: 0,
-        firstReadBonus: 0,
-        totalXP: grantedXP,
-        bonusMultiplier: 0,
-      },
+      fatigue: getDailyXPSnapshot(ownerKey, now),
+      gained,
       newLevel: progress.currentLevel,
-      leveledUp: progress.currentLevel > existing.level,
+      leveledUp: progress.currentLevel > prevCanonicalLevel,
+      ...extras,
     };
     return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } });
+  };
+
+  // ── 1. Onboarding one-time welcome bonus ─────────────────────────────────
+  if (source === 'onboarding') {
+    const { grantedXP } = claimOnboardingXP(ownerKey);
+    const updated = await applyXPIncrement(owner, dbOffline, existing, { xp: grantedXP });
+    return buildResponse(updated, zeroGained({ totalXP: grantedXP }));
   }
 
-  const now = new Date();
+  // ── 2. Daily challenge claim (server-validated against today's pool) ─────
+  if (source === 'daily_challenge') {
+    if (!challengeId) {
+      return NextResponse.json({ error: 'challengeId required' }, { status: 400 });
+    }
+    const { grantedXP, invalid } = claimDailyChallengeXP(ownerKey, challengeId, now);
+    if (invalid) {
+      return NextResponse.json({ error: 'چالش نامعتبر است.' }, { status: 400 });
+    }
+    const updated = await applyXPIncrement(owner, dbOffline, existing, { xp: grantedXP });
+    return buildResponse(updated, zeroGained({ totalXP: grantedXP }));
+  }
+
+  // ── 3. Vocabulary word save (deduplicated + DR-capped) ───────────────────
+  if (source === 'vocab_save') {
+    if (!word) {
+      return NextResponse.json({ error: 'word required' }, { status: 400 });
+    }
+    const { grantedXP, fatigueStatus } = claimVocabSaveXP(ownerKey, word, now);
+    const updated = await applyXPIncrement(owner, dbOffline, existing, { xp: grantedXP });
+    return buildResponse(updated, zeroGained({ totalXP: grantedXP, fatigueStatus }));
+  }
+
+  // ── 4. Vocabulary mini-games (cooldown + repeat decay + global DR) ───────
+  if (source === 'vocab_game') {
+    const mode: VocabGameMode = gameMode ?? 'general';
+    const result = claimVocabGameXP(ownerKey, mode, vocabGameXP, now);
+    const updated = await applyXPIncrement(owner, dbOffline, existing, { xp: result.grantedXP });
+    return buildResponse(
+      updated,
+      zeroGained({
+        totalXP: result.grantedXP,
+        fatigueMultiplier: result.fatigueMultiplier,
+        fatigueStatus: result.fatigueStatus,
+      }),
+      { cooldownBlocked: result.cooldownBlocked },
+    );
+  }
+
+  // ── 5. Reading & active reading time (Time × Progress anti-skip synergy) ─
+  let bookLevel: BookDifficulty | undefined;
+  let bookPageCount: number | undefined;
+  let completedBookVerified = false;
+  if (bookSlug && !dbOffline) {
+    const book = await db.book.findUnique({
+      where: { slug: bookSlug },
+      select: { pageCount: true, level: true },
+    });
+    if (book) {
+      bookLevel = cefrToDifficulty(book.level || 'B1');
+      bookPageCount = book.pageCount;
+      if (completedBookClaimed && book.pageCount > 0) {
+        const progressRow = await db.readingProgress.findUnique({
+          where: owner.userId
+            ? { userId_bookSlug: { userId: owner.userId, bookSlug } }
+            : { guestId_bookSlug: { guestId: owner.guestId!, bookSlug } },
+          select: { currentPage: true },
+        });
+        // Fix 0-indexed off-by-one: last page index is `pageCount - 1`.
+        if (progressRow && progressRow.currentPage >= Math.max(0, book.pageCount - 1)) {
+          completedBookVerified = true;
+        }
+      }
+    }
+  }
+
+  // Credit active reading seconds with strict wall-clock clamping.
+  const credited =
+    activeSeconds && activeSeconds > 0
+      ? creditActiveReadingTime(ownerKey, bookSlug, activeSeconds, now)
+      : { verifiedSeconds: 0, creditedMinutes: 0 };
+
   const alreadyToday = isSameLocalDay(existing.lastReadAt, now);
   const isFirstReadToday = !alreadyToday;
   const nextStreak = nextStreakDays(existing.streakDays, existing.lastReadAt, now);
 
-  const gained = calculateReadingXP({
-    pagesRead,
-    hasStreak: existing.streakDays > 0 || nextStreak > 0,
-    streakDays: Math.max(existing.streakDays, nextStreak),
-    completedBook,
+  const { gained, verifiedPages, completedGranted } = claimReadingXP({
+    identityKey: ownerKey,
+    bookSlug,
+    bookPageCount,
     bookLevel,
+    requestedPages: source === 'reading' ? pagesRead : 0,
+    activeMinutes: credited.creditedMinutes,
+    streakDays: Math.max(existing.streakDays, nextStreak),
+    hasStreak: existing.streakDays > 0 || nextStreak > 0,
     isFirstReadToday,
+    completedBookVerified,
+    now,
   });
 
-  const fallbackTotalXP = existing.totalXP + gained.totalXP;
-  const fallbackLevel = calculateLevel(fallbackTotalXP);
+  const didRead = verifiedPages > 0 || credited.creditedMinutes > 0 || completedGranted;
+  const updated = await applyXPIncrement(owner, dbOffline, existing, {
+    xp: gained.totalXP,
+    pages: verifiedPages,
+    booksCompleted: completedGranted ? 1 : 0,
+    streakDays: didRead ? nextStreak : existing.streakDays,
+    lastReadAt: didRead ? now : undefined,
+  });
 
-  let updated = {
-    ...existing,
-    totalXP: fallbackTotalXP,
-    level: fallbackLevel,
-    pagesRead: existing.pagesRead + pagesRead,
-    booksCompleted: existing.booksCompleted + (completedBook ? 1 : 0),
-    streakDays: nextStreak,
-    lastReadAt: now as Date | null,
-  };
-  if (!dbOffline) {
-    try {
-      updated = await db.$transaction(async (tx) => {
-        const current = await tx.userStats.update({
-          where: statsWhere(owner),
-          data: {
-            totalXP: { increment: gained.totalXP },
-            pagesRead: { increment: pagesRead },
-            ...(completedBook ? { booksCompleted: { increment: 1 } } : {}),
-            streakDays: nextStreak,
-            lastReadAt: now,
-          },
-        });
-        const computedLevel = calculateLevel(current.totalXP);
-        if (computedLevel !== current.level) {
-          return tx.userStats.update({
-            where: statsWhere(owner),
-            data: { level: computedLevel },
-          });
-        }
-        return current;
-      });
-    } catch (err) {
-      console.error('[/api/xp POST] userStats.update(readingXP) failed:', err);
-    }
-  }
-
-  const progress = xpProgressToNextLevel(updated.totalXP);
-  const payload: XPGainResponse = {
-    totalXP: updated.totalXP,
-    level: progress.currentLevel,
-    levelTitle: progress.levelTitle,
-    progressPercentage: progress.progressPercentage,
-    xpForNextLevel: progress.xpForNextLevel,
-    pagesRead: updated.pagesRead,
-    booksCompleted: updated.booksCompleted,
-    streakDays: updated.streakDays,
-    gained,
-    newLevel: progress.currentLevel,
-    leveledUp: progress.currentLevel > existing.level,
-  };
-
-  return NextResponse.json(payload, { headers: { 'Cache-Control': 'private, no-store' } });
+  return buildResponse(updated, gained, { verifiedPages });
 }

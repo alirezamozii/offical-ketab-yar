@@ -1,4 +1,4 @@
-'use client'
+'use client';
 
 /**
  * use-reader-xp — owns reading-time tracking, streak ticking, and the
@@ -26,30 +26,29 @@
  * behaviour).
  */
 
-import { recordReadingTick } from '@/hooks/reader/use-reading-streak'
-import { useReadingSessionTimer } from '@/hooks/reader/use-reading-session-timer'
-import { postXP } from '@/lib/xp-events'
-import { getStorageKey } from '@/lib/storage-keys'
-import {
-  mergeLocalProgress,
-} from '@/hooks/reader/use-local-progress'
-import { calculateReadingPercent } from '@/lib/reader/progress'
-import { addBookToCollection, removeBookFromCollection } from '@/lib/collections'
-import type { ReaderBook } from '@/lib/reader/types'
-import { recordReadingDay } from '@/lib/goals'
-import { useEffect, useRef, type MutableRefObject } from 'react'
+import { recordReadingTick } from '@/hooks/reader/use-reading-streak';
+import { useReadingSessionTimer } from '@/hooks/reader/use-reading-session-timer';
+import { MAX_SKIP_DELTA_PAGES } from '@/lib/gamification';
+import { postXP } from '@/lib/xp-events';
+import { getStorageKey } from '@/lib/storage-keys';
+import { mergeLocalProgress } from '@/hooks/reader/use-local-progress';
+import { calculateReadingPercent } from '@/lib/reader/progress';
+import { addBookToCollection, removeBookFromCollection } from '@/lib/collections';
+import type { ReaderBook } from '@/lib/reader/types';
+import { recordReadingDay } from '@/lib/goals';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 
 interface UseReaderXpOptions {
-  book: ReaderBook
-  totalPages: number
-  currentParagraph: number
-  scrollPercent: number
+  book: ReaderBook;
+  totalPages: number;
+  currentParagraph: number;
+  scrollPercent: number;
   /** Shared with use-reader-scroll.ts — true once the saved position is restored. */
-  restoredRef: MutableRefObject<boolean>
+  restoredRef: MutableRefObject<boolean>;
   /** Shared with use-reader-scroll.ts — highest paragraph index already counted. */
-  lastAwardedParagraphRef: MutableRefObject<number>
+  lastAwardedParagraphRef: MutableRefObject<number>;
   /** Shared with use-reader-scroll.ts — whether the completion bonus is awarded. */
-  completionAwardedRef: MutableRefObject<boolean>
+  completionAwardedRef: MutableRefObject<boolean>;
 }
 
 export function useReaderXp({
@@ -61,18 +60,30 @@ export function useReaderXp({
   lastAwardedParagraphRef,
   completionAwardedRef,
 }: UseReaderXpOptions) {
-  const { seconds: sessionSeconds, minutes: sessionMinutes } =
-    useReadingSessionTimer({
-      bookSlug: book.slug,
-      bookTitle: book.title,
-    })
+  const { seconds: sessionSeconds, minutes: sessionMinutes } = useReadingSessionTimer({
+    bookSlug: book.slug,
+    bookTitle: book.title,
+  });
 
   // AbortController for the in-flight progress POST. Aborted on unmount
   // and when a new paragraph change supersedes. (The XP POST goes through
   // `postXP` which doesn't accept a signal — that's fine because the
   // `lastAwardedParagraphRef` dedup already prevents double-awards at the
   // request level.)
-  const progressAbortRef = useRef<AbortController | null>(null)
+  const progressAbortRef = useRef<AbortController | null>(null);
+  const lastReadingSecondsRef = useRef<number>(0);
+
+  // Keep latest active session seconds accessible inside the paragraph-change
+  // effect without re-running the effect on every tick.
+  const sessionSecondsRef = useRef<number>(sessionSeconds);
+  useEffect(() => {
+    sessionSecondsRef.current = sessionSeconds;
+  }, [sessionSeconds]);
+
+  // Reset per-book elapsed tracker when switching books.
+  useEffect(() => {
+    lastReadingSecondsRef.current = 0;
+  }, [book.slug]);
 
   // ---- XP award + server progress on paragraph change ----
   // Writes the consolidated ProgressEntry to `ky_progress[slug]` (including
@@ -89,14 +100,14 @@ export function useReaderXp({
   // which the scroll-save effect overwrites with the fresh value within
   // ~400ms).
   useEffect(() => {
-    if (!book.slug || !restoredRef.current) return
-    const isCompleted = currentParagraph >= totalPages - 1 && scrollPercent >= 99
+    if (!book.slug || !restoredRef.current) return;
+    const isCompleted = currentParagraph >= totalPages - 1 && scrollPercent >= 99;
     const percent = calculateReadingPercent({
       currentPage: currentParagraph,
       totalPages,
       scrollPercent,
       isCompleted,
-    })
+    });
     mergeLocalProgress(book.slug, {
       currentPage: currentParagraph,
       totalPages,
@@ -104,31 +115,33 @@ export function useReaderXp({
       scrollPercent,
       ts: Date.now(),
       lastReadAt: Date.now(),
-    })
+    });
 
-    // Only award XP for paragraphs BEYOND the highest one we've already counted.
-    const last = lastAwardedParagraphRef.current
-    const delta = currentParagraph - last
-    let pagesToAward = 0
-    let awardCompletion = false
+    // Only award XP for SEQUENTIAL forward reading (anti-skip guard).
+    // If the user jumps > MAX_SKIP_DELTA_PAGES at once (chapter click, slider
+    // drag, or fast scroll past a chapter), advance the cursor WITHOUT
+    // awarding XP for the skipped pages.
+    const last = lastAwardedParagraphRef.current;
+    const delta = currentParagraph - last;
+    let pagesToAward = 0;
+    let awardCompletion = false;
     if (delta > 0) {
-      pagesToAward = delta
-      lastAwardedParagraphRef.current = currentParagraph
-      const now = new Date()
-      recordReadingDay({
-        date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
-        pagesDelta: pagesToAward,
-      })
-      if (
-        currentParagraph >= totalPages - 1 &&
-        !completionAwardedRef.current
-      ) {
-        awardCompletion = true
-        completionAwardedRef.current = true
+      lastAwardedParagraphRef.current = currentParagraph;
+      if (delta <= MAX_SKIP_DELTA_PAGES) {
+        pagesToAward = delta;
+        const now = new Date();
+        recordReadingDay({
+          date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+          pagesDelta: pagesToAward,
+        });
+      }
+      if (currentParagraph >= totalPages - 1 && !completionAwardedRef.current) {
+        awardCompletion = true;
+        completionAwardedRef.current = true;
         try {
-          localStorage.setItem(getStorageKey('bookComplete', book.slug), '1')
-          addBookToCollection('default-completed', book.slug)
-          removeBookFromCollection('default-reading', book.slug)
+          localStorage.setItem(getStorageKey('bookComplete', book.slug), '1');
+          addBookToCollection('default-completed', book.slug);
+          removeBookFromCollection('default-reading', book.slug);
         } catch {}
         // Dispatch a CustomEvent so the BookCompletionCelebration component
         // (rendered in the reader) can show a confetti + congratulations modal.
@@ -140,44 +153,52 @@ export function useReaderXp({
               bookLevel: book.level,
             },
           }),
-        )
+        );
       }
     }
 
     // Abort the previous in-flight progress request before issuing a new one.
-    progressAbortRef.current?.abort()
-    const progressCtrl = new AbortController()
-    progressAbortRef.current = progressCtrl
+    progressAbortRef.current?.abort();
+    const progressCtrl = new AbortController();
+    progressAbortRef.current = progressCtrl;
 
     const id = window.setTimeout(async () => {
       try {
-      const progressResponse = await fetch('/api/reading/progress', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          bookSlug: book.slug,
-          currentPage: currentParagraph,
-          totalPages,
-          percent,
-        }),
-        signal: progressCtrl.signal,
-      })
-      if (!progressResponse.ok) return
+        const progressResponse = await fetch('/api/reading/progress', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            bookSlug: book.slug,
+            currentPage: currentParagraph,
+            totalPages,
+            percent,
+          }),
+          signal: progressCtrl.signal,
+        });
+        if (!progressResponse.ok) return;
 
-      if (pagesToAward > 0 || awardCompletion) {
-        await postXP({
-          pagesRead: pagesToAward,
-          completedBook: awardCompletion,
-          bookSlug: book.slug,
-        })
-      }
+        if (pagesToAward > 0 || awardCompletion) {
+          const curActive = sessionSecondsRef.current;
+          const elapsedSinceLast = Math.max(
+            0,
+            Math.min(120, curActive - lastReadingSecondsRef.current),
+          );
+          lastReadingSecondsRef.current = curActive;
+          await postXP({
+            source: 'reading',
+            pagesRead: pagesToAward,
+            activeSeconds: elapsedSinceLast,
+            completedBook: awardCompletion,
+            bookSlug: book.slug,
+          });
+        }
       } catch {
         // Local progress remains available when the network fails.
       }
-    }, 800)
+    }, 800);
     return () => {
-      window.clearTimeout(id)
-    }
+      window.clearTimeout(id);
+    };
     // H-20: `scrollPercent` is intentionally omitted from the deps array —
     // it changes on every scroll tick (~60fps), which would re-fire this
     // effect on every frame and flood the server with progress POSTs. The
@@ -187,7 +208,16 @@ export function useReaderXp({
     // `use-reader-scroll.ts` within ~400ms. Pre-existing behaviour, now
     // explicitly silenced for the linter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentParagraph, book.slug, book.title, totalPages, book.level, completionAwardedRef, lastAwardedParagraphRef, restoredRef])
+  }, [
+    currentParagraph,
+    book.slug,
+    book.title,
+    totalPages,
+    book.level,
+    completionAwardedRef,
+    lastAwardedParagraphRef,
+    restoredRef,
+  ]);
 
   // ---- Reading-time tracking (for streak) ----
   // **visibilityState guard (P0):** the original god-hook awarded a streak
@@ -197,45 +227,45 @@ export function useReaderXp({
   // the interval callback AND (b) listen for `visibilitychange` so the
   // tick is paused entirely when the tab is hidden (no wasted CPU).
   useEffect(() => {
-    let id: ReturnType<typeof setInterval> | null = null
+    let id: ReturnType<typeof setInterval> | null = null;
     const start = () => {
-      if (id != null) return
+      if (id != null) return;
       id = setInterval(() => {
-        if (document.visibilityState !== 'visible') return
-        recordReadingTick(15) // 15s per tick
-      }, 15 * 1000)
-    }
+        if (document.visibilityState !== 'visible') return;
+        recordReadingTick(15); // 15s per tick
+      }, 15 * 1000);
+    };
     const stop = () => {
       if (id != null) {
-        clearInterval(id)
-        id = null
+        clearInterval(id);
+        id = null;
       }
-    }
+    };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        stop()
+        stop();
       } else {
-        start()
+        start();
       }
-    }
-    if (typeof document === 'undefined') return
-    if (document.visibilityState === 'visible') start()
-    document.addEventListener('visibilitychange', onVisibility)
+    };
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'visible') start();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      stop()
-    }
-  }, [])
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
+    };
+  }, []);
 
   // ---- Abort in-flight progress POST on unmount ----
   useEffect(() => {
     return () => {
-      progressAbortRef.current?.abort()
-    }
-  }, [])
+      progressAbortRef.current?.abort();
+    };
+  }, []);
 
   return {
     sessionSeconds,
     sessionMinutes,
-  }
+  };
 }

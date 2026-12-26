@@ -1,9 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
-import { db } from '@/lib/db'
-import { getOrCreateGuestId } from '@/lib/session'
-import { getCurrentUser } from '@/lib/auth-session'
-import { calculateLevel } from '@/lib/gamification'
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { getOrCreateGuestId } from '@/lib/session';
+import { getCurrentUser } from '@/lib/auth-session';
+import { calculateLevel } from '@/lib/gamification';
 import {
   EMPTY_SERVER_STATS,
   computeTimeDistribution,
@@ -14,10 +14,10 @@ import {
   type GoalsProgressPayload,
   type GoalsServerStats,
   type MilestoneDef,
-} from '@/lib/goals'
-import { getGoalsConfigFromDB, getActiveMilestoneDefs } from '@/lib/cms'
-import { parseBody } from '@/lib/api-validate'
-import { apiError } from '@/lib/api-error'
+} from '@/lib/goals';
+import { getGoalsConfigFromDB, getActiveMilestoneDefs } from '@/lib/cms';
+import { parseBody } from '@/lib/api-validate';
+import { apiError } from '@/lib/api-error';
 
 /**
  * GET /api/goals — returns the user's current goals + a full progress payload
@@ -44,12 +44,12 @@ import { apiError } from '@/lib/api-error'
  */
 export async function GET() {
   try {
-    const { id: guestId } = await getOrCreateGuestId()
+    const { id: guestId } = await getOrCreateGuestId();
     // Attach the signed-in user (if any) so goal progress can be
     // cross-device synced via `userId` (audit 04 §6.5 fix).
-    const user = await getCurrentUser().catch(() => null)
-    const userId = user?.id
-    const ownerWhere = userId ? { OR: [{ userId }, { guestId }] } : { guestId }
+    const user = await getCurrentUser().catch(() => null);
+    const userId = user?.id;
+    const ownerWhere = userId ? { OR: [{ userId }, { guestId }] } : { guestId };
 
     // Fetch goals + milestone defs from the CMS DB (admin-editable).
     const [defaultGoals, milestoneDefs, savedGoals] = await Promise.all([
@@ -59,14 +59,14 @@ export async function GET() {
         where: userId ? { userId } : { guestId },
         select: { period: true, target: true, unit: true },
       }),
-    ])
-    const goals: GoalsConfig = { ...defaultGoals }
+    ]);
+    const goals: GoalsConfig = { ...defaultGoals };
     for (const saved of savedGoals) {
       if (
         (saved.period === 'daily' || saved.period === 'weekly' || saved.period === 'monthly') &&
         (saved.unit === 'pages' || saved.unit === 'minutes')
       ) {
-        goals[saved.period] = { target: saved.target, unit: saved.unit }
+        goals[saved.period] = { target: saved.target, unit: saved.unit };
       }
     }
 
@@ -80,26 +80,24 @@ export async function GET() {
           create: userId ? { userId } : { guestId },
         })
         .catch((err) => {
-          console.error('[/api/goals] userStats.upsert failed:', err)
-          return null
+          console.error('[/api/goals] userStats.upsert failed:', err);
+          return null;
         }),
-      db.vocabulary
-        .count({ where: ownerWhere })
-        .catch((err) => {
-          console.error('[/api/goals] vocabulary.count failed:', err)
-          return 0
-        }),
-    ])
+      db.vocabulary.count({ where: ownerWhere }).catch((err) => {
+        console.error('[/api/goals] vocabulary.count failed:', err);
+        return 0;
+      }),
+    ]);
 
     const stats: GoalsServerStats = {
       ...EMPTY_SERVER_STATS,
       totalXP: statsRow?.totalXP ?? 0,
-      level: statsRow?.level ?? calculateLevel(statsRow?.totalXP ?? 0),
+      level: calculateLevel(statsRow?.totalXP ?? 0),
       pagesRead: statsRow?.pagesRead ?? 0,
       booksCompleted: statsRow?.booksCompleted ?? 0,
       streakDays: statsRow?.streakDays ?? 0,
       vocabCount,
-    }
+    };
 
     // Server-side milestones — the client will refresh these once it has
     // loaded localStorage (longestStreak, readingDays, etc.).
@@ -111,7 +109,7 @@ export async function GET() {
       readingDays: stats.streakDays,
       vocabCount: stats.vocabCount,
       level: stats.level,
-    })
+    });
 
     // Server-side goals + progress (using UserStats as the source of pagesRead).
     // For "today" / "this week" / "this month" the server doesn't have per-day
@@ -126,7 +124,7 @@ export async function GET() {
         seconds: 0,
         byHour: new Array(24).fill(0),
       },
-    ])
+    ]);
 
     const payload: GoalsProgressPayload = {
       daily: progress.daily,
@@ -146,7 +144,7 @@ export async function GET() {
       milestones,
       weeklySummary: computeWeeklySummary([]),
       stats,
-    }
+    };
 
     return NextResponse.json(
       { goals, ...payload },
@@ -155,14 +153,17 @@ export async function GET() {
           'Cache-Control': 'private, no-store',
         },
       },
-    )
+    );
   } catch (err) {
-    console.error('[/api/goals] GET failed:', err)
+    console.error('[/api/goals] GET failed:', err);
     return NextResponse.json(
       {
-        error:
-          'بارگذاری اهداف و آمار مطالعه ناموفق بود. لطفاً دوباره تلاش کنید.',
-        goals: { daily: { target: 10, unit: 'pages' }, weekly: { target: 70, unit: 'pages' }, monthly: { target: 300, unit: 'pages' } },
+        error: 'بارگذاری اهداف و آمار مطالعه ناموفق بود. لطفاً دوباره تلاش کنید.',
+        goals: {
+          daily: { target: 10, unit: 'pages' },
+          weekly: { target: 70, unit: 'pages' },
+          monthly: { target: 300, unit: 'pages' },
+        },
         daily: { current: 0, target: 10, pct: 0, reached: false },
         weekly: { current: 0, target: 70, pct: 0, reached: false },
         monthly: { current: 0, target: 300, pct: 0, reached: false },
@@ -184,7 +185,7 @@ export async function GET() {
         stats: EMPTY_SERVER_STATS,
       },
       { status: 500 },
-    )
+    );
   }
 }
 
@@ -197,13 +198,13 @@ export async function GET() {
 function computeMilestonesFromDefs(
   defs: MilestoneDef[],
   input: {
-    pagesRead: number
-    booksCompleted: number
-    streakDays: number
-    longestStreak: number
-    readingDays: number
-    vocabCount: number
-    level: number
+    pagesRead: number;
+    booksCompleted: number;
+    streakDays: number;
+    longestStreak: number;
+    readingDays: number;
+    vocabCount: number;
+    level: number;
   },
 ) {
   const lookup: Record<string, number> = {
@@ -213,12 +214,12 @@ function computeMilestonesFromDefs(
     vocab: input.vocabCount,
     level: input.level,
     readingDays: input.readingDays,
-  }
+  };
   return defs.map((def) => {
-    const raw = lookup[def.kind] ?? 0
-    const progress = Math.max(0, Math.min(raw, def.target))
-    const unlocked = raw >= def.target
-    const pct = def.target > 0 ? Math.min(100, Math.round((progress / def.target) * 100)) : 0
+    const raw = lookup[def.kind] ?? 0;
+    const progress = Math.max(0, Math.min(raw, def.target));
+    const unlocked = raw >= def.target;
+    const pct = def.target > 0 ? Math.min(100, Math.round((progress / def.target) * 100)) : 0;
     return {
       id: def.id,
       title: def.title,
@@ -230,8 +231,8 @@ function computeMilestonesFromDefs(
       pct,
       unlocked,
       unlockedAt: null as string | null,
-    }
-  })
+    };
+  });
 }
 
 // ── Input validation ─────────────────────────────────────────────────────────
@@ -240,11 +241,11 @@ function computeMilestonesFromDefs(
 // validation pass-through. We accept the same shape the client persists:
 // each period has { target: number, unit: 'pages' | 'minutes' }, target is
 // capped at 10 000 to keep the math reasonable.
-const GoalUnitSchema = z.enum(['pages', 'minutes'])
+const GoalUnitSchema = z.enum(['pages', 'minutes']);
 const GoalPeriodSchema = z.object({
   target: z.number().int().min(1).max(10_000),
   unit: GoalUnitSchema,
-})
+});
 
 const GoalsSchema = z.object({
   goals: z.object({
@@ -252,7 +253,7 @@ const GoalsSchema = z.object({
     weekly: GoalPeriodSchema,
     monthly: GoalPeriodSchema,
   }),
-})
+});
 
 /**
  * POST /api/goals — update the user's goal targets. Body:
@@ -267,10 +268,10 @@ const GoalsSchema = z.object({
  */
 export async function POST(req: NextRequest) {
   try {
-    const parsed = await parseBody(req, GoalsSchema, 'بدنه درخواست نامعتبر است.')
-    if (!parsed.ok) return parsed.response
+    const parsed = await parseBody(req, GoalsSchema, 'بدنه درخواست نامعتبر است.');
+    if (!parsed.ok) return parsed.response;
 
-    const validated = parsed.data.goals as GoalsConfig
+    const validated = parsed.data.goals as GoalsConfig;
 
     return NextResponse.json(
       { goals: validated },
@@ -279,9 +280,9 @@ export async function POST(req: NextRequest) {
           'Cache-Control': 'private, no-store',
         },
       },
-    )
+    );
   } catch (err) {
-    console.error('[/api/goals] POST failed:', err)
-    return apiError('ذخیره اهداف ناموفق بود. لطفاً دوباره تلاش کنید.', 500)
+    console.error('[/api/goals] POST failed:', err);
+    return apiError('ذخیره اهداف ناموفق بود. لطفاً دوباره تلاش کنید.', 500);
   }
 }

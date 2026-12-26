@@ -4,20 +4,34 @@ export const THEME_STORAGE_KEY = 'theme';
 export const THEME_CHANGE_EVENT = 'ky:theme-change';
 
 /**
- * Calm, soothing sea-wave durations (ms).
- * Full sweep = COVER_DURATION_MS + EXIT_DURATION_MS (~1100ms).
- * Uses ONLY compositor-friendly `transform: translate3d(...)` on a single
- * reusable DOM curtain — ZERO `document.startViewTransition`, ZERO `clip-path`,
- * ZERO `filter: drop-shadow`, so spamming the toggle 50x/sec CANNOT crash Chrome.
+ * Silky, calm 3-layer ocean wave durations (ms).
+ * Uses ONLY compositor-thread Web Animations API (`transform: translate3d(...)`)
+ * on a single reusable DOM overlay — ZERO `document.startViewTransition`,
+ * ZERO `clip-path`, ZERO `filter: drop-shadow`, ZERO JS per-frame rAF loop.
+ * Runs at native 60/120fps even during heavy React re-renders and is 100%
+ * immune to Chromium "Aw, Snap!" crashes under rapid spam toggling.
  */
-export const COVER_DURATION_MS = 520;
-export const EXIT_DURATION_MS = 580;
+export const COVER_DURATION_MS = 460;
+export const EXIT_DURATION_MS = 540;
 
-/** Match Bookzi's warm espresso dark & warm cream light palette. */
-const DARK_WAVE_COLOR = '#17120e';
-const DARK_WAVE_CREST = '#2a2018';
-const LIGHT_WAVE_COLOR = '#f6f1e7';
-const LIGHT_WAVE_CREST = '#e9dcc6';
+const WAVE_CREST_HEIGHT_PX = 180;
+
+/** Match Bookzi's warm espresso dark & warm cream light palette + warm gold foam crest. */
+const DARK_PALETTE = {
+  body: '#17120e',
+  mid: '#281f17',
+  back: '#c89b5a',
+  backOpacity: '0.28',
+  rim: '#d4a96a',
+};
+
+const LIGHT_PALETTE = {
+  body: '#f6f1e7',
+  mid: '#e8dcc7',
+  back: '#c89b5a',
+  backOpacity: '0.26',
+  rim: '#b68443',
+};
 
 const OVERLAY_ID = 'bz-theme-wave-overlay';
 
@@ -39,48 +53,61 @@ export interface ThemeTransitionOptions {
   easing?: string;
 }
 
-type WavePhase = 'idle' | 'covering' | 'reversing' | 'exiting' | 'returning';
+type WavePhase = 'idle' | 'covering' | 'exiting';
+
+interface WaveElements {
+  overlay: HTMLDivElement;
+  curtain: HTMLDivElement;
+  body: HTMLDivElement;
+  topFront: SVGPathElement;
+  topMid: SVGPathElement;
+  topBack: SVGPathElement;
+  topRim: SVGPathElement;
+  bottomFront: SVGPathElement;
+  bottomMid: SVGPathElement;
+  bottomBack: SVGPathElement;
+  bottomRim: SVGPathElement;
+  topSvg: SVGSVGElement;
+  bottomSvg: SVGSVGElement;
+}
 
 interface WaveState {
   phase: WavePhase;
-  /** 0..1 progress within current movement direction */
-  progress: number;
   /** Theme currently displayed on `document.documentElement` */
   baseIsDark: boolean;
   /** Latest requested target theme */
   targetIsDark: boolean;
   /** Color theme currently rendered by the wave curtain */
   curtainIsDark: boolean;
-  /** Duration of the cover phase in ms */
+  /** Current direction: 1 = forward, -1 = reversed */
+  direction: 1 | -1;
+  /** Cover duration override */
   coverDurationMs: number;
   /** Latest commit callback invoked atomically behind the opaque curtain */
   pendingCommit: (() => void) | null;
-  lastFrameAt: number;
-  rafId: number;
-  overlay: HTMLDivElement | null;
-  curtain: HTMLDivElement | null;
-  topCrestPath: SVGPathElement | null;
-  topCrestBackPath: SVGPathElement | null;
-  bottomCrestPath: SVGPathElement | null;
-  bottomCrestBackPath: SVGPathElement | null;
+  /** Compositor animation for vertical sweep */
+  sweepAnim: Animation | null;
+  /** Compositor animations for horizontal water ripple */
+  driftTopAnim: Animation | null;
+  driftBottomAnim: Animation | null;
+  /** Timer used for the single silent paint frame during theme swap */
+  swapRaf: number;
+  els: WaveElements | null;
 }
 
 const wave: WaveState = {
   phase: 'idle',
-  progress: 0,
   baseIsDark: false,
   targetIsDark: false,
   curtainIsDark: false,
+  direction: 1,
   coverDurationMs: COVER_DURATION_MS,
   pendingCommit: null,
-  lastFrameAt: 0,
-  rafId: 0,
-  overlay: null,
-  curtain: null,
-  topCrestPath: null,
-  topCrestBackPath: null,
-  bottomCrestPath: null,
-  bottomCrestBackPath: null,
+  sweepAnim: null,
+  driftTopAnim: null,
+  driftBottomAnim: null,
+  swapRaf: 0,
+  els: null,
 };
 
 let pendingRaf = 0;
@@ -166,53 +193,85 @@ export function applyRootDarkClass(shouldBeDark: boolean, suppressTransitions: b
   }
 }
 
-function easeInOutSine(t: number): number {
-  return -(Math.cos(Math.PI * t) - 1) / 2;
-}
-
-function createWaveSvg(flipVertical: boolean): {
-  svg: SVGSVGElement;
-  front: SVGPathElement;
-  back: SVGPathElement;
-} {
+/**
+ * Builds a seamless 200%-wide repeating ocean wave SVG so horizontal drift
+ * loops with zero visible seam.
+ */
+function createSeamlessWaveSvg(flipVertical: boolean) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 1440 96');
+  svg.setAttribute('viewBox', '0 0 2880 180');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
   svg.style.cssText = [
     'display:block',
+    'width:200%',
+    `height:${WAVE_CREST_HEIGHT_PX}px`,
+    'flex-shrink:0',
+    'will-change:transform',
+    flipVertical ? 'transform-origin:center' : '',
+  ]
+    .filter(Boolean)
+    .join(';');
+
+  // Back golden-tinted swell (highest peak, gives unmistakable sea wave depth)
+  const back = document.createElementNS(ns, 'path');
+  back.setAttribute(
+    'd',
+    'M0,96 C240,12 480,158 720,86 C960,14 1200,158 1440,96 C1680,12 1920,158 2160,86 C2400,14 2640,158 2880,96 L2880,180 L0,180 Z',
+  );
+
+  // Mid translucent swell
+  const mid = document.createElementNS(ns, 'path');
+  mid.setAttribute(
+    'd',
+    'M0,118 C220,168 460,42 720,108 C980,174 1220,46 1440,118 C1660,168 1900,42 2160,108 C2420,174 2660,46 2880,118 L2880,180 L0,180 Z',
+  );
+  mid.setAttribute('opacity', '0.72');
+
+  // Front crisp wave body
+  const front = document.createElementNS(ns, 'path');
+  front.setAttribute(
+    'd',
+    'M0,140 C180,68 420,176 720,128 C1020,80 1260,176 1440,140 C1620,68 1860,176 2160,128 C2460,80 2700,176 2880,140 L2880,180 L0,180 Z',
+  );
+
+  // Subtle luminous gold foam rim along the front crest
+  const rim = document.createElementNS(ns, 'path');
+  rim.setAttribute(
+    'd',
+    'M0,140 C180,68 420,176 720,128 C1020,80 1260,176 1440,140 C1620,68 1860,176 2160,128 C2460,80 2700,176 2880,140',
+  );
+  rim.setAttribute('fill', 'none');
+  rim.setAttribute('stroke-width', '3.5');
+  rim.setAttribute('stroke-opacity', '0.65');
+
+  svg.appendChild(back);
+  svg.appendChild(mid);
+  svg.appendChild(front);
+  svg.appendChild(rim);
+
+  // Wrap SVG in a clipped row so flipping vertical doesn't fight horizontal drift transform
+  const row = document.createElement('div');
+  row.style.cssText = [
     'width:100%',
-    'height:64px',
+    `height:${WAVE_CREST_HEIGHT_PX}px`,
+    'overflow:hidden',
     'flex-shrink:0',
     flipVertical ? 'transform:scaleY(-1)' : '',
   ]
     .filter(Boolean)
     .join(';');
+  row.appendChild(svg);
 
-  const back = document.createElementNS(ns, 'path');
-  back.setAttribute(
-    'd',
-    'M0,36 C180,92 360,0 540,42 C720,84 900,8 1080,46 C1260,82 1350,24 1440,34 L1440,96 L0,96 Z',
-  );
-  back.setAttribute('opacity', '0.55');
-
-  const front = document.createElementNS(ns, 'path');
-  front.setAttribute(
-    'd',
-    'M0,56 C200,8 400,92 600,48 C800,6 1000,90 1200,46 C1320,22 1380,40 1440,52 L1440,96 L0,96 Z',
-  );
-
-  svg.appendChild(back);
-  svg.appendChild(front);
-  return { svg, front, back };
+  return { row, svg, back, mid, front, rim };
 }
 
-function ensureWaveElements(): boolean {
-  if (typeof document === 'undefined' || !document.body) return false;
-  if (wave.overlay && wave.curtain && wave.overlay.isConnected) return true;
+function ensureWaveElements(): WaveElements | null {
+  if (typeof document === 'undefined' || !document.body) return null;
+  if (wave.els && wave.els.overlay.isConnected) return wave.els;
 
-  const existing = document.getElementById(OVERLAY_ID) as HTMLDivElement | null;
+  const existing = document.getElementById(OVERLAY_ID);
   if (existing) existing.remove();
 
   const overlay = document.createElement('div');
@@ -233,64 +292,114 @@ function ensureWaveElements(): boolean {
     'position:absolute',
     'left:0',
     'right:0',
-    'top:-64px',
-    'height:calc(100vh + 128px)',
+    `top:-${WAVE_CREST_HEIGHT_PX}px`,
+    `height:calc(100vh + ${WAVE_CREST_HEIGHT_PX * 2}px)`,
     'display:flex',
     'flex-direction:column',
     'will-change:transform',
     'transform:translate3d(0, -100%, 0)',
   ].join(';');
 
-  const topCrest = createWaveSvg(false);
+  const top = createSeamlessWaveSvg(false);
   const body = document.createElement('div');
-  body.style.cssText = 'flex:1;width:100%;';
-  const bottomCrest = createWaveSvg(true);
+  body.style.cssText = 'flex:1;width:100%;margin:-1px 0;';
+  const bottom = createSeamlessWaveSvg(true);
 
-  curtain.appendChild(topCrest.svg);
+  curtain.appendChild(top.row);
   curtain.appendChild(body);
-  curtain.appendChild(bottomCrest.svg);
+  curtain.appendChild(bottom.row);
   overlay.appendChild(curtain);
   document.body.appendChild(overlay);
 
-  wave.overlay = overlay;
-  wave.curtain = curtain;
-  wave.topCrestPath = topCrest.front;
-  wave.topCrestBackPath = topCrest.back;
-  wave.bottomCrestPath = bottomCrest.front;
-  wave.bottomCrestBackPath = bottomCrest.back;
-  return true;
+  wave.els = {
+    overlay,
+    curtain,
+    body,
+    topSvg: top.svg,
+    topBack: top.back,
+    topMid: top.mid,
+    topFront: top.front,
+    topRim: top.rim,
+    bottomSvg: bottom.svg,
+    bottomBack: bottom.back,
+    bottomMid: bottom.mid,
+    bottomFront: bottom.front,
+    bottomRim: bottom.rim,
+  };
+  return wave.els;
 }
 
 function paintCurtain(isDark: boolean): void {
   wave.curtainIsDark = isDark;
-  if (!wave.curtain) return;
-  const fill = isDark ? DARK_WAVE_COLOR : LIGHT_WAVE_COLOR;
-  const crest = isDark ? DARK_WAVE_CREST : LIGHT_WAVE_CREST;
+  if (!wave.els) return;
+  const p = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-  const body = wave.curtain.children[1] as HTMLDivElement | undefined;
-  if (body) body.style.backgroundColor = fill;
+  wave.els.body.style.backgroundColor = p.body;
 
-  wave.topCrestPath?.setAttribute('fill', fill);
-  wave.topCrestBackPath?.setAttribute('fill', crest);
-  wave.bottomCrestPath?.setAttribute('fill', fill);
-  wave.bottomCrestBackPath?.setAttribute('fill', crest);
+  for (const [back, mid, front, rim] of [
+    [wave.els.topBack, wave.els.topMid, wave.els.topFront, wave.els.topRim],
+    [wave.els.bottomBack, wave.els.bottomMid, wave.els.bottomFront, wave.els.bottomRim],
+  ] as const) {
+    back.setAttribute('fill', p.back);
+    back.setAttribute('opacity', p.backOpacity);
+    mid.setAttribute('fill', p.mid);
+    front.setAttribute('fill', p.body);
+    rim.setAttribute('stroke', p.rim);
+  }
 }
 
-function renderWavePosition(yPercent: number): void {
-  if (!wave.curtain) return;
-  wave.curtain.style.transform = `translate3d(0, ${yPercent.toFixed(3)}%, 0)`;
+function startDriftAnimations(): void {
+  if (!wave.els) return;
+  if (typeof wave.els.topSvg.animate !== 'function') return;
+  if (!wave.driftTopAnim || wave.driftTopAnim.playState === 'finished') {
+    wave.driftTopAnim = wave.els.topSvg.animate(
+      [{ transform: 'translate3d(0%, 0, 0)' }, { transform: 'translate3d(-50%, 0, 0)' }],
+      { duration: 1800, iterations: Infinity, easing: 'linear' },
+    );
+  }
+  if (!wave.driftBottomAnim || wave.driftBottomAnim.playState === 'finished') {
+    wave.driftBottomAnim = wave.els.bottomSvg.animate(
+      [{ transform: 'translate3d(-50%, 0, 0)' }, { transform: 'translate3d(0%, 0, 0)' }],
+      { duration: 1400, iterations: Infinity, easing: 'linear' },
+    );
+  }
+}
+
+function cancelAllAnimations(): void {
+  if (typeof window !== 'undefined' && wave.swapRaf) {
+    window.cancelAnimationFrame(wave.swapRaf);
+    wave.swapRaf = 0;
+  }
+  if (wave.sweepAnim) {
+    wave.sweepAnim.onfinish = null;
+    wave.sweepAnim.oncancel = null;
+    try {
+      wave.sweepAnim.cancel();
+    } catch {}
+    wave.sweepAnim = null;
+  }
+  if (wave.driftTopAnim) {
+    try {
+      wave.driftTopAnim.cancel();
+    } catch {}
+    wave.driftTopAnim = null;
+  }
+  if (wave.driftBottomAnim) {
+    try {
+      wave.driftBottomAnim.cancel();
+    } catch {}
+    wave.driftBottomAnim = null;
+  }
 }
 
 function stopWave(): void {
-  if (typeof window !== 'undefined' && wave.rafId) {
-    window.cancelAnimationFrame(wave.rafId);
-    wave.rafId = 0;
-  }
+  cancelAllAnimations();
   wave.phase = 'idle';
-  wave.progress = 0;
+  wave.direction = 1;
   wave.pendingCommit = null;
-  if (wave.overlay) {
-    wave.overlay.style.display = 'none';
+  if (wave.els) {
+    wave.els.curtain.style.transform = 'translate3d(0, -100%, 0)';
+    wave.els.overlay.style.display = 'none';
   }
 }
 
@@ -303,67 +412,113 @@ function commitWaveTarget(): void {
     try {
       commit();
     } catch {
-      // Never let a caller callback stall the wave loop
+      // Never let caller callback break animation cleanup
     }
   }
 }
 
-function tickWave(now: number): void {
-  wave.rafId = 0;
-  const dt = Math.min(48, Math.max(0, now - (wave.lastFrameAt || now)));
-  wave.lastFrameAt = now;
+function runExitPhase(): void {
+  if (!wave.els) {
+    stopWave();
+    return;
+  }
+  wave.phase = 'exiting';
+  wave.direction = 1;
 
-  if (wave.phase === 'covering') {
-    wave.progress = Math.min(1, wave.progress + dt / wave.coverDurationMs);
-    const eased = easeInOutSine(wave.progress);
-    renderWavePosition(-100 + eased * 100);
+  if (wave.sweepAnim) {
+    wave.sweepAnim.onfinish = null;
+    try {
+      wave.sweepAnim.cancel();
+    } catch {}
+    wave.sweepAnim = null;
+  }
 
-    if (wave.progress >= 1) {
-      commitWaveTarget();
-      wave.phase = 'exiting';
-      wave.progress = 0;
-    }
-  } else if (wave.phase === 'reversing') {
-    wave.progress = Math.max(0, wave.progress - dt / wave.coverDurationMs);
-    const eased = easeInOutSine(wave.progress);
-    renderWavePosition(-100 + eased * 100);
-
-    if (wave.progress <= 0) {
-      stopWave();
-      return;
-    }
-  } else if (wave.phase === 'exiting') {
-    wave.progress = Math.min(1, wave.progress + dt / EXIT_DURATION_MS);
-    const eased = easeInOutSine(wave.progress);
-    renderWavePosition(eased * 100);
-
-    if (wave.progress >= 1) {
-      stopWave();
-      return;
-    }
-  } else if (wave.phase === 'returning') {
-    wave.progress = Math.max(0, wave.progress - dt / EXIT_DURATION_MS);
-    const eased = easeInOutSine(wave.progress);
-    renderWavePosition(eased * 100);
-
-    if (wave.progress <= 0) {
-      commitWaveTarget();
-      wave.phase = 'exiting';
-      wave.progress = 0;
-    }
-  } else {
+  if (typeof wave.els.curtain.animate !== 'function') {
     stopWave();
     return;
   }
 
-  wave.rafId = window.requestAnimationFrame(tickWave);
+  wave.els.curtain.style.transform = 'translate3d(0, 0%, 0)';
+  const anim = wave.els.curtain.animate(
+    [{ transform: 'translate3d(0, 0%, 0)' }, { transform: 'translate3d(0, 100%, 0)' }],
+    {
+      duration: EXIT_DURATION_MS,
+      easing: 'cubic-bezier(0.32, 0.0, 0.25, 1)',
+      fill: 'forwards',
+    },
+  );
+  wave.sweepAnim = anim;
+
+  anim.onfinish = () => {
+    if (wave.sweepAnim !== anim) return;
+    if (wave.direction === -1) {
+      // Reversed back to 0% (full cover) during exit -> swap to new requested target & exit again
+      commitWaveTarget();
+      runExitPhase();
+      return;
+    }
+    stopWave();
+  };
 }
 
-function ensureWaveLoop(): void {
-  if (typeof window === 'undefined') return;
-  if (wave.rafId) return;
-  wave.lastFrameAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  wave.rafId = window.requestAnimationFrame(tickWave);
+function runCoverPhase(): void {
+  if (!wave.els) {
+    commitWaveTarget();
+    stopWave();
+    return;
+  }
+  wave.phase = 'covering';
+  wave.direction = 1;
+  wave.els.overlay.style.display = 'block';
+  startDriftAnimations();
+
+  if (wave.sweepAnim) {
+    wave.sweepAnim.onfinish = null;
+    try {
+      wave.sweepAnim.cancel();
+    } catch {}
+    wave.sweepAnim = null;
+  }
+
+  if (typeof wave.els.curtain.animate !== 'function') {
+    commitWaveTarget();
+    stopWave();
+    return;
+  }
+
+  const anim = wave.els.curtain.animate(
+    [{ transform: 'translate3d(0, -100%, 0)' }, { transform: 'translate3d(0, 0%, 0)' }],
+    {
+      duration: wave.coverDurationMs,
+      easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+      fill: 'forwards',
+    },
+  );
+  wave.sweepAnim = anim;
+
+  anim.onfinish = () => {
+    if (wave.sweepAnim !== anim) return;
+    if (wave.direction === -1) {
+      // Reversed cleanly all the way back above the top edge — no DOM swap needed!
+      stopWave();
+      return;
+    }
+    // Pin curtain solidly at 0%, commit theme atomically, wait 1 paint frame, then glide down!
+    if (wave.els) {
+      wave.els.curtain.style.transform = 'translate3d(0, 0%, 0)';
+    }
+    commitWaveTarget();
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      wave.swapRaf = window.requestAnimationFrame(() => {
+        wave.swapRaf = 0;
+        if (wave.phase === 'covering' && wave.direction === 1) {
+          runExitPhase();
+        }
+      });
+    } else {
+      runExitPhase();
+    }
+  };
 }
 
 function canAnimateWave(): boolean {
@@ -396,8 +551,8 @@ export function syncWaveBaseTheme(isDark: boolean): void {
 }
 
 /**
- * Runs or reverses the single, crash-proof, pure-DOM `translate3d` sea-wave curtain.
- * Zero ViewTransition snapshots, zero `clip-path`, zero `filter`.
+ * Runs or reverses the 3-layer flowing ocean wave curtain on Chromium's compositor thread.
+ * Zero ViewTransition snapshots, zero `clip-path`, zero `filter`, zero lag.
  */
 export function startOrReverseThemeWave(
   nextSelected: 'light' | 'dark' | 'system',
@@ -428,32 +583,34 @@ export function startOrReverseThemeWave(
   wave.coverDurationMs = Math.max(200, options?.coverDurationMs ?? COVER_DURATION_MS);
   wave.pendingCommit = options?.onCommit ?? null;
 
-  if (wave.phase !== 'idle') {
+  if (wave.phase !== 'idle' && wave.sweepAnim) {
     wave.targetIsDark = targetIsDark;
 
-    if (wave.phase === 'covering' || wave.phase === 'reversing') {
+    if (wave.phase === 'covering') {
       if (targetIsDark === wave.baseIsDark) {
         wave.pendingCommit = null;
-        wave.phase = 'reversing';
+        wave.direction = -1;
+        wave.sweepAnim.playbackRate = -1;
       } else {
         if (wave.curtainIsDark !== targetIsDark) {
           paintCurtain(targetIsDark);
         }
-        wave.phase = 'covering';
+        wave.direction = 1;
+        wave.sweepAnim.playbackRate = 1;
       }
-      ensureWaveLoop();
       return;
     }
 
-    if (wave.phase === 'exiting' || wave.phase === 'returning') {
+    if (wave.phase === 'exiting') {
       if (targetIsDark === wave.baseIsDark) {
         wave.pendingCommit = null;
-        wave.phase = 'exiting';
+        wave.direction = 1;
+        wave.sweepAnim.playbackRate = 1;
       } else {
         paintCurtain(targetIsDark);
-        wave.phase = 'returning';
+        wave.direction = -1;
+        wave.sweepAnim.playbackRate = -1;
       }
-      ensureWaveLoop();
       return;
     }
   }
@@ -469,13 +626,7 @@ export function startOrReverseThemeWave(
   }
 
   paintCurtain(targetIsDark);
-  if (wave.overlay) {
-    wave.overlay.style.display = 'block';
-  }
-  wave.phase = 'covering';
-  wave.progress = 0;
-  renderWavePosition(-100);
-  ensureWaveLoop();
+  runCoverPhase();
 }
 
 /**
@@ -506,18 +657,12 @@ export function executeThemeTransition({
 export function _resetThemeTransitionStateForTesting(): void {
   cancelPendingTransitionReset();
   stopWave();
-  if (wave.overlay) {
-    wave.overlay.remove();
+  if (wave.els) {
+    wave.els.overlay.remove();
   }
-  wave.overlay = null;
-  wave.curtain = null;
-  wave.topCrestPath = null;
-  wave.topCrestBackPath = null;
-  wave.bottomCrestPath = null;
-  wave.bottomCrestBackPath = null;
+  wave.els = null;
   wave.baseIsDark = false;
   wave.targetIsDark = false;
   wave.curtainIsDark = false;
   wave.coverDurationMs = COVER_DURATION_MS;
-  wave.lastFrameAt = 0;
 }

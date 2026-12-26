@@ -1,13 +1,9 @@
-import { NextResponse } from 'next/server'
-import { db } from '@/lib/db'
-import { getEffectiveOwner } from '@/lib/session'
-import { calculateLevel } from '@/lib/gamification'
-import {
-  computeAchievementStates,
-  EMPTY_STATS,
-  type AchievementStats,
-} from '@/lib/achievements'
-import { getActiveAchievementDefs } from '@/lib/cms'
+import { NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { getEffectiveOwner } from '@/lib/session';
+import { calculateLevel } from '@/lib/gamification';
+import { computeAchievementStates, EMPTY_STATS, type AchievementStats } from '@/lib/achievements';
+import { getActiveAchievementDefs } from '@/lib/cms';
 import {
   buildLast12Months,
   buildDayOfWeekBuckets,
@@ -15,7 +11,7 @@ import {
   EMPTY_STATS_PAYLOAD,
   pickRarestAchievement,
   type StatsPayload,
-} from '@/lib/stats-data'
+} from '@/lib/stats-data';
 
 /**
  * GET /api/stats — Year-in-Review reading-stats payload.
@@ -43,8 +39,8 @@ import {
  */
 export async function GET() {
   try {
-    const owner = await getEffectiveOwner()
-    const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! }
+    const owner = await getEffectiveOwner();
+    const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! };
 
     // Fetch achievement defs from the CMS DB (admin-editable). Replaces the
     // legacy `ACHIEVEMENT_DEFS` constant — the DB is now the single source
@@ -60,22 +56,20 @@ export async function GET() {
           create: where,
         })
         .catch((err) => {
-          console.error('[/api/stats] userStats.upsert failed:', err)
-          return null
+          console.error('[/api/stats] userStats.upsert failed:', err);
+          return null;
         }),
-      db.vocabulary
-        .count({ where })
-        .catch((err) => {
-          console.error('[/api/stats] vocabulary.count failed:', err)
-          return 0
-        }),
-    ])
+      db.vocabulary.count({ where }).catch((err) => {
+        console.error('[/api/stats] vocabulary.count failed:', err);
+        return 0;
+      }),
+    ]);
 
-    const totalXP = statsRow?.totalXP ?? 0
-    const level = statsRow?.level ?? calculateLevel(totalXP)
-    const pagesRead = statsRow?.pagesRead ?? 0
-    const booksCompleted = statsRow?.booksCompleted ?? 0
-    const streakDays = statsRow?.streakDays ?? 0
+    const totalXP = statsRow?.totalXP ?? 0;
+    const level = calculateLevel(totalXP);
+    const pagesRead = statsRow?.pagesRead ?? 0;
+    const booksCompleted = statsRow?.booksCompleted ?? 0;
+    const streakDays = statsRow?.streakDays ?? 0;
 
     // Compute the achievements summary from the DB-known stats. The client
     // will refine it (longest streak, books started, games played) and
@@ -90,10 +84,10 @@ export async function GET() {
       longestStreak: streakDays,
       totalReadingDays: streakDays,
       vocabCount,
-    }
-    const achievementStates = computeAchievementStates(achievementDefs, achStats)
-    const unlockedAch = achievementStates.filter((a) => a.unlocked)
-    const rarest = pickRarestAchievement(unlockedAch)
+    };
+    const achievementStates = computeAchievementStates(achievementDefs, achStats);
+    const unlockedAch = achievementStates.filter((a) => a.unlocked);
+    const rarest = pickRarestAchievement(unlockedAch);
     const recent = unlockedAch
       .map((a) => ({
         id: a.id,
@@ -103,7 +97,7 @@ export async function GET() {
         unlockedAt: a.unlockedAt ?? null,
       }))
       .sort((a, b) => (b.unlockedAt ?? '').localeCompare(a.unlockedAt ?? ''))
-      .slice(0, 6)
+      .slice(0, 6);
 
     const payload: StatsPayload = {
       totals: {
@@ -149,21 +143,21 @@ export async function GET() {
       // Once the client loads its overrides, it sets isEmpty based on
       // booksStarted + booksCompleted + totalPages + totalReadingMinutes.
       isEmpty: pagesRead === 0 && booksCompleted === 0 && vocabCount === 0,
-    }
+    };
 
     return NextResponse.json(payload, {
       headers: {
         'Cache-Control': 'private, no-store',
       },
-    })
+    });
   } catch (err) {
-    console.error('[/api/stats] GET failed:', err)
+    console.error('[/api/stats] GET failed:', err);
     return NextResponse.json(
       {
         ...EMPTY_STATS_PAYLOAD,
         error: 'بارگذاری آمار مطالعه ناموفق بود. لطفاً دوباره تلاش کنید.',
       },
       { status: 500 },
-    )
+    );
   }
 }

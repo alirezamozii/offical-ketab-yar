@@ -21,8 +21,8 @@ interface Question {
 
 const QUESTIONS_PER_GAME = 10;
 const SECONDS_PER_QUESTION = 15;
-const XP_PER_CORRECT = 20;
-const XP_TIME_BONUS = 1;
+const XP_PER_CORRECT = 4;
+const XP_TIME_BONUS = 0.1;
 
 function buildQuestions(words: VocabWord[]): Question[] {
   const withWord = words.filter((w) => w.word && w.word.trim());

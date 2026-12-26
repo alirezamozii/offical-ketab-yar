@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db, isDbOffline, safeQuery, tripDbOffline } from '@/lib/db';
 import { getOrCreateGuestId } from '@/lib/session';
 import { getCurrentUser } from '@/lib/auth-session';
-import { calculateLevel, getLevelTitle } from '@/lib/gamification';
+import { BASE_XP_PER_PAGE, calculateLevel, getLevelTitle } from '@/lib/gamification';
 import { startOfMonth, startOfYear } from 'date-fns-jalali';
 
 type LeaderboardPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'alltime';
@@ -55,7 +55,7 @@ const QuerySchema = z.object({
     .default('weekly'),
 });
 
-const XP_PER_PAGE = 50;
+const XP_PER_PAGE = BASE_XP_PER_PAGE;
 const LEADERBOARD_CACHE_CONTROL = 'private, no-store';
 const CACHE_TTL_MS = 60_000; // 60 seconds
 

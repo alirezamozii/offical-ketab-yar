@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useSrs } from '@/hooks/reader/use-srs';
 import { postXP } from '@/lib/xp-events';
+import { GAME_XP_MAX_PER_ROUND } from '@/lib/gamification';
 import { recordVocabReview } from '@/components/vocabulary/use-vocab-activity';
 import {
   useVocabSounds,
@@ -407,10 +408,20 @@ export function useVocabGame<TQuestion>(
 
   function awardXP() {
     if (totalXPRef.current > 0) {
+      const normalizedMode =
+        gameMode === 'quiz' ||
+        gameMode === 'listen' ||
+        gameMode === 'spell' ||
+        gameMode === 'match' ||
+        gameMode === 'sentence'
+          ? gameMode
+          : 'general';
       postXP({
+        source: 'vocab_game',
+        gameMode: normalizedMode,
         pagesRead: 0,
         completedBook: false,
-        vocabGameXP: Math.min(200, Math.round(totalXPRef.current)),
+        vocabGameXP: Math.min(GAME_XP_MAX_PER_ROUND, Math.round(totalXPRef.current)),
       }).catch(() => {});
     }
   }
@@ -502,8 +513,8 @@ export function useVocabGame<TQuestion>(
       const newStreak = streakRef.current + 1;
       setStreak(newStreak);
       setBestStreak((b) => Math.max(b, newStreak));
-      // Combo multiplier: bump 0.5 every 3 correct answers, cap at 3×.
-      const newMultiplier = Math.min(3, 1 + Math.floor(newStreak / 3) * 0.5);
+      // Combo multiplier: gentle RPG scaling — bump 0.15 every 3 correct, cap at 1.5×.
+      const newMultiplier = Number(Math.min(1.5, 1 + Math.floor(newStreak / 3) * 0.15).toFixed(2));
       if (newMultiplier > multiplierRef.current) {
         setMultiplier(newMultiplier);
         setBestMultiplier((b) => Math.max(b, newMultiplier));

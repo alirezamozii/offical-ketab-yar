@@ -33,6 +33,7 @@ import { useVocabSounds } from '@/components/vocabulary/use-vocab-sounds';
 import { recordVocabReview } from '@/components/vocabulary/use-vocab-activity';
 import { useSrs } from '@/hooks/reader/use-srs';
 import { postXP } from '@/lib/xp-events';
+import { GAME_XP_MAX_PER_ROUND } from '@/lib/gamification';
 import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
 import { Button } from '@/components/ui/button';
@@ -52,9 +53,9 @@ const DIFFICULTY_CONFIG: Record<
   Difficulty,
   { maxTokens: number; seconds: number; xpPerCorrect: number }
 > = {
-  easy: { maxTokens: 6, seconds: 40, xpPerCorrect: 25 },
-  medium: { maxTokens: 8, seconds: 35, xpPerCorrect: 35 },
-  hard: { maxTokens: 12, seconds: 30, xpPerCorrect: 50 },
+  easy: { maxTokens: 6, seconds: 40, xpPerCorrect: 5 },
+  medium: { maxTokens: 8, seconds: 35, xpPerCorrect: 7 },
+  hard: { maxTokens: 12, seconds: 30, xpPerCorrect: 9 },
 };
 
 const MAX_HEARTS = 3;
@@ -262,9 +263,11 @@ export function SentenceGameClient() {
     const xp = totalXPRef.current;
     if (xp > 0) {
       postXP({
+        source: 'vocab_game',
+        gameMode: 'sentence',
         pagesRead: 0,
         completedBook: false,
-        vocabGameXP: Math.min(200, Math.round(xp)),
+        vocabGameXP: Math.min(GAME_XP_MAX_PER_ROUND, Math.round(xp)),
       }).catch(() => {});
     }
     soundRef.current.play('gameover');
@@ -387,7 +390,7 @@ export function SentenceGameClient() {
     }
     // Correct!
     const newStreak = streakRef.current + 1;
-    const newMultiplier = Math.min(3, 1 + Math.floor(newStreak / 3) * 0.5);
+    const newMultiplier = Number(Math.min(1.5, 1 + Math.floor(newStreak / 3) * 0.15).toFixed(2));
     const gained = Math.round(cfgRef.current.xpPerCorrect * newMultiplier);
     totalXPRef.current += gained;
     setStreak(newStreak);

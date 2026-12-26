@@ -1,221 +1,226 @@
-'use client'
+'use client';
 
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Progress } from '@/components/ui/progress'
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import {
+  ALL_CHALLENGES_DONE_BONUS,
   dateKey,
   toPersianNumber,
   type ChallengeDef,
-} from '@/lib/gamification'
-import { onXPUpdate, postXP } from '@/lib/xp-events'
-import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
-import { getLocalProgress } from '@/hooks/reader/use-local-progress'
-import { cn } from '@/lib/utils'
-import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, Gift, Sparkles, Trophy } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys'
+} from '@/lib/gamification';
+import { onXPUpdate, postXP } from '@/lib/xp-events';
+import { useReadingStreak } from '@/hooks/reader/use-reading-streak';
+import { getLocalProgress } from '@/hooks/reader/use-local-progress';
+import { cn } from '@/lib/utils';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CheckCircle2, Gift, Sparkles, Trophy } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys';
 
 interface ChallengesResponse {
-  date: string
-  challenges: ChallengeDef[]
-  pool: ChallengeDef[]
+  date: string;
+  challenges: ChallengeDef[];
+  pool: ChallengeDef[];
 }
 
 interface ChallengeState {
   /** raw progress value (in the challenge's natural unit) */
-  progress: number
-  claimed: boolean
+  progress: number;
+  claimed: boolean;
 }
 
-type StateMap = Record<string, ChallengeState>
+type StateMap = Record<string, ChallengeState>;
 
-const ALL_DONE_BONUS = 50
+const ALL_DONE_BONUS = ALL_CHALLENGES_DONE_BONUS;
 
 function stateKey(date: string) {
-  return getStorageKey('challenges', date)
+  return getStorageKey('challenges', date);
 }
 
 function loadState(date: string): StateMap {
-  if (typeof window === 'undefined') return {}
+  if (typeof window === 'undefined') return {};
   try {
-    const raw = localStorage.getItem(stateKey(date))
-    if (!raw) return {}
-    const v = JSON.parse(raw)
-    return v && typeof v === 'object' ? (v as StateMap) : {}
+    const raw = localStorage.getItem(stateKey(date));
+    if (!raw) return {};
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? (v as StateMap) : {};
   } catch {
-    return {}
+    return {};
   }
 }
 
 function saveState(date: string, state: StateMap) {
   try {
-    localStorage.setItem(stateKey(date), JSON.stringify(state))
+    localStorage.setItem(stateKey(date), JSON.stringify(state));
   } catch {}
 }
 
 /** Stable per-day vocab baseline so "X new words today" = current − baseline. */
 function vocabBaselineKey(date: string) {
-  return getStorageKey('vocabBaseline', date)
+  return getStorageKey('vocabBaseline', date);
 }
 
 function loadVocabBaseline(date: string): number | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(vocabBaselineKey(date))
-    if (raw == null) return null
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : null
+    const raw = localStorage.getItem(vocabBaselineKey(date));
+    if (raw == null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
   } catch {
-    return null
+    return null;
   }
 }
 
 function saveVocabBaseline(date: string, n: number) {
   try {
-    localStorage.setItem(vocabBaselineKey(date), String(n))
+    localStorage.setItem(vocabBaselineKey(date), String(n));
   } catch {}
 }
 
 /** Pages-read-today baseline (sum of currentPage across all books at midnight). */
 function pagesBaselineKey(date: string) {
-  return getStorageKey('pagesBaseline', date)
+  return getStorageKey('pagesBaseline', date);
 }
 
 function loadPagesBaseline(date: string): number | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(pagesBaselineKey(date))
-    if (raw == null) return null
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : null
+    const raw = localStorage.getItem(pagesBaselineKey(date));
+    if (raw == null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
   } catch {
-    return null
+    return null;
   }
 }
 
 function savePagesBaseline(date: string, n: number) {
   try {
-    localStorage.setItem(pagesBaselineKey(date), String(n))
+    localStorage.setItem(pagesBaselineKey(date), String(n));
   } catch {}
 }
 
 /** Sum of currentPage across all entries in the local progress map. */
 function totalPagesRead(): number {
-  const map = getLocalProgress()
-  return Object.values(map).reduce((s, p) => s + (p.currentPage || 0), 0)
+  const map = getLocalProgress();
+  return Object.values(map).reduce((s, p) => s + (p.currentPage || 0), 0);
 }
 
 export function DailyChallenges() {
-  const today = useMemo(() => dateKey(new Date()), [])
-  const [challenges, setChallenges] = useState<ChallengeDef[]>([])
-  const [state, setState] = useState<StateMap>({})
-  const [vocabCount, setVocabCount] = useState(0)
-  const [gamesToday, setGamesToday] = useState(0)
-  const [bookFinishedToday, setBookFinishedToday] = useState(false)
-  const [allDoneBonusClaimed, setAllDoneBonusClaimed] = useState(false)
-  const [claiming, setClaiming] = useState<string | null>(null)
-  const [justClaimed, setJustClaimed] = useState<{ reward: number } | null>(null)
-  const toastTimerRef = useRef<number | null>(null)
+  const today = useMemo(() => dateKey(new Date()), []);
+  const [challenges, setChallenges] = useState<ChallengeDef[]>([]);
+  const [state, setState] = useState<StateMap>({});
+  const [vocabCount, setVocabCount] = useState(0);
+  const [gamesToday, setGamesToday] = useState(0);
+  const [bookFinishedToday, setBookFinishedToday] = useState(false);
+  const [allDoneBonusClaimed, setAllDoneBonusClaimed] = useState(false);
+  const [claiming, setClaiming] = useState<string | null>(null);
+  const [justClaimed, setJustClaimed] = useState<{ reward: number } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
+        window.clearTimeout(toastTimerRef.current);
       }
-    }
-  }, [])
+    };
+  }, []);
 
-  const { data: streakData } = useReadingStreak()
-  const todaySeconds = streakData.todaySeconds
-  const readToday = streakData.activeDays.includes(today)
+  const { data: streakData } = useReadingStreak();
+  const todaySeconds = streakData.todaySeconds;
+  const readToday = streakData.activeDays.includes(today);
 
   // Load today's challenges from the API.
   useEffect(() => {
-    let alive = true
+    let alive = true;
     fetch('/api/challenges', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: ChallengesResponse | null) => {
-        if (!alive || !data) return
-        setChallenges(data.challenges)
+        if (!alive || !data) return;
+        setChallenges(data.challenges);
         // load saved state for today
-        const s = loadState(data.date)
-        setState(s)
-        setAllDoneBonusClaimed(Boolean(localStorage.getItem(getStorageKey('challengesBonus', data.date))))
+        const s = loadState(data.date);
+        setState(s);
+        setAllDoneBonusClaimed(
+          Boolean(localStorage.getItem(getStorageKey('challengesBonus', data.date))),
+        );
       })
-      .catch(() => {})
+      .catch(() => {});
     return () => {
-      alive = false
-    }
-  }, [today])
+      alive = false;
+    };
+  }, [today]);
 
   // Fetch vocab count once on mount and set baseline.
   useEffect(() => {
-    let alive = true
+    let alive = true;
     fetch('/api/vocabulary', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : []))
       .then((arr: unknown[]) => {
-        if (!alive) return
-        const n = Array.isArray(arr) ? arr.length : 0
-        setVocabCount(n)
+        if (!alive) return;
+        const n = Array.isArray(arr) ? arr.length : 0;
+        setVocabCount(n);
         if (loadVocabBaseline(today) == null) {
-          saveVocabBaseline(today, n)
+          saveVocabBaseline(today, n);
         }
       })
-      .catch(() => {})
+      .catch(() => {});
     // refresh vocab count periodically (in case user adds words in another tab)
     const id = setInterval(() => {
       fetch('/api/vocabulary', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : []))
         .then((arr: unknown[]) => {
-          if (!alive) return
-          setVocabCount(Array.isArray(arr) ? arr.length : 0)
+          if (!alive) return;
+          setVocabCount(Array.isArray(arr) ? arr.length : 0);
         })
-        .catch(() => {})
-    }, 30_000)
+        .catch(() => {});
+    }, 30_000);
     return () => {
-      alive = false
-      clearInterval(id)
-    }
-  }, [today])
+      alive = false;
+      clearInterval(id);
+    };
+  }, [today]);
 
   // Initialize pages baseline at midnight.
   useEffect(() => {
     if (loadPagesBaseline(today) == null) {
-      savePagesBaseline(today, totalPagesRead())
+      savePagesBaseline(today, totalPagesRead());
     }
-  }, [today])
+  }, [today]);
 
   // Count games played today by listening for XP-update events whose request
   // body carried `vocabGameXP > 0` (vocab-game completion marker) or
   // `completedBook === true` (book-finished-today flag). Replaces the previous
   // window.fetch monkey-patch — see `src/lib/xp-events.ts`.
   useEffect(() => {
-    const gamesKey = getStorageKey('gamesToday', today)
+    const gamesKey = getStorageKey('gamesToday', today);
     const read = () => {
       try {
-        const raw = localStorage.getItem(gamesKey)
-        return raw ? Number(raw) || 0 : 0
+        const raw = localStorage.getItem(gamesKey);
+        return raw ? Number(raw) || 0 : 0;
       } catch {
-        return 0
+        return 0;
       }
-    }
-    setGamesToday(read())
+    };
+    setGamesToday(read());
     const unsubscribe = onXPUpdate(({ body }) => {
-      if (Number(body.vocabGameXP) > 0) {
-        const next = read() + 1
+      // Only count actual vocab mini-game completions — NOT reading timer,
+      // onboarding bonus, or daily-challenge claims!
+      if (body.source === 'vocab_game' && Number(body.vocabGameXP) > 0) {
+        const next = read() + 1;
         try {
-          localStorage.setItem(gamesKey, String(next))
+          localStorage.setItem(gamesKey, String(next));
         } catch {}
-        setGamesToday(next)
+        setGamesToday(next);
       }
       if (body.completedBook) {
-        setBookFinishedToday(true)
+        setBookFinishedToday(true);
       }
-    })
-    return unsubscribe
-  }, [today])
+    });
+    return unsubscribe;
+  }, [today]);
 
   // Also listen for cross-tab vocab additions and book completions.
   useEffect(() => {
@@ -225,113 +230,115 @@ export function DailyChallenges() {
         try {
           const v: Record<string, { percent?: number; ts?: number }> = e.newValue
             ? JSON.parse(e.newValue)
-            : {}
+            : {};
           const any = Object.values(v || {}).some(
             (p) => !!p && (p.percent ?? 0) >= 100 && Date.now() - (p.ts || 0) < 60_000,
-          )
-          if (any) setBookFinishedToday(true)
+          );
+          if (any) setBookFinishedToday(true);
         } catch {}
       }
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Compute live progress for each challenge.
   const liveProgress = useMemo<Record<string, number>>(() => {
-    const vocabBaseline = loadVocabBaseline(today) ?? vocabCount
-    const pagesBaseline = loadPagesBaseline(today) ?? totalPagesRead()
-    const out: Record<string, number> = {}
+    const vocabBaseline = loadVocabBaseline(today) ?? vocabCount;
+    const pagesBaseline = loadPagesBaseline(today) ?? totalPagesRead();
+    const out: Record<string, number> = {};
     for (const c of challenges) {
       switch (c.id) {
         case 'read-10m':
         case 'read-20m':
-          out[c.id] = todaySeconds
-          break
+          out[c.id] = todaySeconds;
+          break;
         case 'learn-3':
         case 'learn-5':
-          out[c.id] = Math.max(0, vocabCount - vocabBaseline)
-          break
+          out[c.id] = Math.max(0, vocabCount - vocabBaseline);
+          break;
         case 'play-1':
-          out[c.id] = gamesToday
-          break
+          out[c.id] = gamesToday;
+          break;
         case 'read-5p':
-          out[c.id] = Math.max(0, totalPagesRead() - pagesBaseline)
-          break
+          out[c.id] = Math.max(0, totalPagesRead() - pagesBaseline);
+          break;
         case 'streak-check':
-          out[c.id] = readToday ? 1 : 0
-          break
+          out[c.id] = readToday ? 1 : 0;
+          break;
         case 'finish-1':
-          out[c.id] = bookFinishedToday ? 1 : 0
-          break
+          out[c.id] = bookFinishedToday ? 1 : 0;
+          break;
         default:
-          out[c.id] = 0
+          out[c.id] = 0;
       }
     }
-    return out
-  }, [challenges, today, todaySeconds, vocabCount, gamesToday, readToday, bookFinishedToday])
+    return out;
+  }, [challenges, today, todaySeconds, vocabCount, gamesToday, readToday, bookFinishedToday]);
 
-  const claimedCount = challenges.filter(
-    (c) => state[c.id]?.claimed,
-  ).length
-  const allDone = challenges.length > 0 && claimedCount === challenges.length
+  const claimedCount = challenges.filter((c) => state[c.id]?.claimed).length;
+  const allDone = challenges.length > 0 && claimedCount === challenges.length;
 
   const claim = useCallback(
     async (c: ChallengeDef) => {
-      const existing = state[c.id]
-      if (existing?.claimed) return
-      const progress = liveProgress[c.id] ?? 0
-      if (progress < c.target) return
-      setClaiming(c.id)
+      const existing = state[c.id];
+      if (existing?.claimed) return;
+      const progress = liveProgress[c.id] ?? 0;
+      if (progress < c.target) return;
+      setClaiming(c.id);
       try {
-        // Award XP via /api/xp (vocabGameXP channel works for any bonus XP).
-        await postXP({
+        // Award XP via server-validated `daily_challenge` channel.
+        const res = await postXP({
+          source: 'daily_challenge',
+          challengeId: c.id,
           pagesRead: 0,
           completedBook: false,
-          vocabGameXP: Math.min(200, Math.round(c.reward)),
-        }).catch(() => {})
+        }).catch(() => null);
+        if (res && !res.ok) return;
         const next: StateMap = {
           ...state,
           [c.id]: { progress, claimed: true },
-        }
-        setState(next)
-        saveState(today, next)
-        setJustClaimed({ reward: c.reward })
+        };
+        setState(next);
+        saveState(today, next);
+        setJustClaimed({ reward: c.reward });
         if (toastTimerRef.current !== null) {
-          window.clearTimeout(toastTimerRef.current)
+          window.clearTimeout(toastTimerRef.current);
         }
-        toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200)
+        toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200);
       } finally {
-        setClaiming(null)
+        setClaiming(null);
       }
     },
     [state, liveProgress, today],
-  )
+  );
 
   const claimAllDoneBonus = useCallback(async () => {
-    if (allDoneBonusClaimed || !allDone) return
-    setClaiming('__bonus__')
+    if (allDoneBonusClaimed || !allDone) return;
+    setClaiming('__bonus__');
     try {
-      await postXP({
+      const res = await postXP({
+        source: 'daily_challenge',
+        challengeId: '__bonus__',
         pagesRead: 0,
         completedBook: false,
-        vocabGameXP: Math.min(200, Math.round(ALL_DONE_BONUS)),
-      }).catch(() => {})
+      }).catch(() => null);
+      if (res && !res.ok) return;
       try {
-        localStorage.setItem(getStorageKey('challengesBonus', today), '1')
+        localStorage.setItem(getStorageKey('challengesBonus', today), '1');
       } catch {}
-      setAllDoneBonusClaimed(true)
-      setJustClaimed({ reward: ALL_DONE_BONUS })
+      setAllDoneBonusClaimed(true);
+      setJustClaimed({ reward: ALL_DONE_BONUS });
       if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
+        window.clearTimeout(toastTimerRef.current);
       }
-      toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200)
+      toastTimerRef.current = window.setTimeout(() => setJustClaimed(null), 2200);
     } finally {
-      setClaiming(null)
+      setClaiming(null);
     }
-  }, [allDone, allDoneBonusClaimed, today])
+  }, [allDone, allDoneBonusClaimed, today]);
 
-  if (challenges.length === 0) return null
+  if (challenges.length === 0) return null;
 
   return (
     <Card className="overflow-hidden border-gold-500/30 bg-gradient-to-br from-gold-500/5 via-card to-card">
@@ -355,11 +362,11 @@ export function DailyChallenges() {
 
         <div className="space-y-3">
           {challenges.map((c, idx) => {
-            const st = state[c.id]
-            const claimed = st?.claimed ?? false
-            const live = liveProgress[c.id] ?? 0
-            const pct = Math.min(100, Math.round((live / c.target) * 100))
-            const complete = live >= c.target
+            const st = state[c.id];
+            const claimed = st?.claimed ?? false;
+            const live = liveProgress[c.id] ?? 0;
+            const pct = Math.min(100, Math.round((live / c.target) * 100));
+            const complete = live >= c.target;
             return (
               <motion.div
                 key={c.id}
@@ -379,9 +386,7 @@ export function DailyChallenges() {
                   <div
                     className={cn(
                       'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl',
-                      claimed
-                        ? 'bg-emerald-500/15'
-                        : 'bg-muted',
+                      claimed ? 'bg-emerald-500/15' : 'bg-muted',
                     )}
                   >
                     {claimed ? <CheckCircle2 className="h-5 w-5 text-emerald-500" /> : c.icon}
@@ -426,7 +431,7 @@ export function DailyChallenges() {
                   </div>
                 </div>
               </motion.div>
-            )
+            );
           })}
         </div>
 
@@ -471,7 +476,9 @@ export function DailyChallenges() {
                     onClick={claimAllDoneBonus}
                   >
                     <Gift className="h-4 w-4" />
-                    {claiming === '__bonus__' ? 'در حال...' : `دریافت +${toPersianNumber(ALL_DONE_BONUS)} XP`}
+                    {claiming === '__bonus__'
+                      ? 'در حال...'
+                      : `دریافت +${toPersianNumber(ALL_DONE_BONUS)} XP`}
                   </Button>
                 )}
               </div>
@@ -496,5 +503,5 @@ export function DailyChallenges() {
         </AnimatePresence>
       </CardContent>
     </Card>
-  )
+  );
 }

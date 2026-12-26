@@ -7,20 +7,20 @@ import { createPortal } from 'react-dom';
 import { useAchievements } from '@/hooks/reader/use-achievements';
 import { toPersianNumber } from '@/lib/gamification';
 
-/** Estimated XP gained from unlocking an achievement. Tied to achievement id. */
+/** Estimated XP gained from unlocking an achievement (balanced scale). */
 const ACHIEVEMENT_XP: Record<string, number> = {
-  'first-book': 50,
-  'first-finish': 250,
-  'streak-3': 100,
-  'streak-7': 200,
-  'streak-30': 600,
-  'reader-10': 250,
-  'books-5': 200,
-  'books-finish-3': 400,
-  'vocab-50': 350,
-  'games-5': 200,
-  'streak-30-cur': 600,
-  'books-10-start': 300,
+  'first-book': 25,
+  'first-finish': 120,
+  'streak-3': 40,
+  'streak-7': 80,
+  'streak-30': 250,
+  'reader-10': 100,
+  'books-5': 100,
+  'books-finish-3': 180,
+  'vocab-50': 150,
+  'games-5': 80,
+  'streak-30-cur': 250,
+  'books-10-start': 120,
 };
 
 function isOnboardingOpen(): boolean {

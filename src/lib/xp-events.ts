@@ -20,12 +20,37 @@
  * ---------------------------------------------------------------
  */
 
+/** Explicit XP source channels accepted by /api/xp (server-validated). */
+export type XPRequestSource =
+  | 'reading'
+  | 'reading_time'
+  | 'vocab_game'
+  | 'vocab_save'
+  | 'daily_challenge'
+  | 'onboarding';
+
 /** Shape of the POST body accepted by /api/xp. */
 export interface XPPostBody {
-  pagesRead: number
-  completedBook?: boolean
-  bookSlug?: string
-  vocabGameXP?: number
+  source?: XPRequestSource;
+  pagesRead: number;
+  /** Active, foreground, non-idle reading seconds for this heartbeat/flush. */
+  activeSeconds?: number;
+  completedBook?: boolean;
+  bookSlug?: string;
+  vocabGameXP?: number;
+  /** Mini-game mode key (drives per-mode repeat diminishing returns). */
+  gameMode?: 'quiz' | 'listen' | 'spell' | 'match' | 'sentence' | 'general';
+  /** Word being saved (for source === 'vocab_save'). */
+  word?: string;
+  /** Daily challenge id or '__bonus__' (for source === 'daily_challenge'). */
+  challengeId?: string;
+}
+
+/** Daily fatigue / diminishing-returns snapshot returned by /api/xp. */
+export interface XPFatigueSnapshot {
+  reading: { usedRaw: number; softCap: number; hardCap: number; status: string };
+  vocabGame: { usedRaw: number; softCap: number; hardCap: number; status: string };
+  vocabSave: { usedRaw: number; softCap: number; hardCap: number; status: string };
 }
 
 /**
@@ -34,36 +59,41 @@ export interface XPPostBody {
  * with the API's defensive fallbacks (e.g. DB unavailable).
  */
 export interface XPPostResponse {
-  totalXP?: number
-  level?: number
-  newLevel?: number
-  levelTitle?: string
-  leveledUp?: boolean
-  progressPercentage?: number
-  xpForNextLevel?: number
-  pagesRead?: number
-  booksCompleted?: number
-  streakDays?: number
+  totalXP?: number;
+  level?: number;
+  newLevel?: number;
+  levelTitle?: string;
+  leveledUp?: boolean;
+  progressPercentage?: number;
+  xpForCurrentLevel?: number;
+  xpForNextLevel?: number;
+  pagesRead?: number;
+  booksCompleted?: number;
+  streakDays?: number;
+  fatigue?: XPFatigueSnapshot;
   gained?: {
-    baseXP?: number
-    streakBonus?: number
-    completionBonus?: number
-    difficultyBonus?: number
-    firstReadBonus?: number
-    totalXP?: number
-    bonusMultiplier?: number
-  }
+    baseXP?: number;
+    timeXP?: number;
+    streakBonus?: number;
+    completionBonus?: number;
+    difficultyBonus?: number;
+    firstReadBonus?: number;
+    totalXP?: number;
+    bonusMultiplier?: number;
+    fatigueMultiplier?: number;
+    fatigueStatus?: string;
+  };
 }
 
 /** Payload delivered to subscribers via the `ky-xp-update` event. */
 export interface XPUpdateEvent {
   /** The request body that was POSTed to /api/xp. */
-  body: XPPostBody
+  body: XPPostBody;
   /** The parsed response body (empty object on parse failure). */
-  response: XPPostResponse
+  response: XPPostResponse;
 }
 
-const EVENT_NAME = 'ky-xp-update'
+const EVENT_NAME = 'ky-xp-update';
 
 /**
  * Dispatch a `ky-xp-update` CustomEvent on `window` carrying the
@@ -71,9 +101,9 @@ const EVENT_NAME = 'ky-xp-update'
  * (no-ops when `window` is undefined).
  */
 export function notifyXPUpdate(data: XPUpdateEvent): void {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined') return;
   try {
-    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: data }))
+    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: data }));
   } catch {
     // Some test/sandbox environments lack CustomEvent. Fail silently —
     // observation must never break the calling code path.
@@ -85,23 +115,21 @@ export function notifyXPUpdate(data: XPUpdateEvent): void {
  * No-ops (and returns a no-op unsubscribe) when `window` is undefined,
  * so it is safe to call from a top-level React effect on first render.
  */
-export function onXPUpdate(
-  callback: (data: XPUpdateEvent) => void,
-): () => void {
-  if (typeof window === 'undefined') return () => {}
+export function onXPUpdate(callback: (data: XPUpdateEvent) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
   const handler = (e: Event) => {
-    const ce = e as CustomEvent<XPUpdateEvent>
+    const ce = e as CustomEvent<XPUpdateEvent>;
     if (ce && ce.detail) {
       try {
-        callback(ce.detail)
+        callback(ce.detail);
       } catch {
         // Subscriber errors must never break other subscribers or
         // the dispatching code path.
       }
     }
-  }
-  window.addEventListener(EVENT_NAME, handler as EventListener)
-  return () => window.removeEventListener(EVENT_NAME, handler as EventListener)
+  };
+  window.addEventListener(EVENT_NAME, handler as EventListener);
+  return () => window.removeEventListener(EVENT_NAME, handler as EventListener);
 }
 
 /**
@@ -119,16 +147,16 @@ export async function postXP(body: XPPostBody): Promise<Response> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  })
+  });
   if (res.ok) {
     try {
       // Clone so the caller can still read the body if it wants to.
-      const clone = res.clone()
-      const response = (await clone.json().catch(() => ({}))) as XPPostResponse
-      notifyXPUpdate({ body, response })
+      const clone = res.clone();
+      const response = (await clone.json().catch(() => ({}))) as XPPostResponse;
+      notifyXPUpdate({ body, response });
     } catch {
       // never let observation break the caller
     }
   }
-  return res
+  return res;
 }

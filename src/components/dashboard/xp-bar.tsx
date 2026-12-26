@@ -1,133 +1,133 @@
-'use client'
+'use client';
 
-import { Skeleton } from '@/components/ui/skeleton'
-import { dateKey, toPersianNumber } from '@/lib/gamification'
-import { onXPUpdate } from '@/lib/xp-events'
-import { cn } from '@/lib/utils'
-import { motion, useReducedMotion } from 'framer-motion'
-import { Zap } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys'
+import { Skeleton } from '@/components/ui/skeleton';
+import { dateKey, getFatigueLabel, toPersianNumber, type FatigueStatus } from '@/lib/gamification';
+import { onXPUpdate, type XPFatigueSnapshot } from '@/lib/xp-events';
+import { cn } from '@/lib/utils';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys';
 
 interface XPStats {
-  totalXP: number
-  level: number
-  levelTitle: string
-  progressPercentage: number
-  xpForNextLevel: number
-  pagesRead: number
-  booksCompleted: number
-  streakDays: number
+  totalXP: number;
+  level: number;
+  levelTitle: string;
+  progressPercentage: number;
+  xpForCurrentLevel?: number;
+  xpForNextLevel: number;
+  pagesRead: number;
+  booksCompleted: number;
+  streakDays: number;
+  fatigue?: XPFatigueSnapshot;
 }
 
-const XP_TODAY_KEY = STORAGE_KEYS.xpToday
+const XP_TODAY_KEY = STORAGE_KEYS.xpToday;
 
 interface XPTodayRecord {
-  date: string
-  baseline: number // totalXP at the start of the day
-  gained: number // XP gained since baseline (sum of POST gains)
+  date: string;
+  baseline: number; // totalXP at the start of the day
+  gained: number; // XP gained since baseline (sum of POST gains)
 }
 
 function loadXpToday(): XPTodayRecord | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(XP_TODAY_KEY)
-    if (!raw) return null
-    const v = JSON.parse(raw)
-    if (!v || typeof v !== 'object') return null
-    return v as XPTodayRecord
+    const raw = localStorage.getItem(XP_TODAY_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    if (!v || typeof v !== 'object') return null;
+    return v as XPTodayRecord;
   } catch {
-    return null
+    return null;
   }
 }
 
 function saveXpToday(rec: XPTodayRecord) {
   try {
-    localStorage.setItem(XP_TODAY_KEY, JSON.stringify(rec))
+    localStorage.setItem(XP_TODAY_KEY, JSON.stringify(rec));
     // also persist the baseline separately so we can re-sync after a refresh
-    localStorage.setItem(getStorageKey('xpBaseline', rec.date), String(rec.baseline))
+    localStorage.setItem(getStorageKey('xpBaseline', rec.date), String(rec.baseline));
   } catch {}
 }
 
 /** Initialize today's XP record from a freshly-fetched total. */
 function initXpToday(currentTotalXP: number): XPTodayRecord {
-  const today = dateKey(new Date())
-  const existing = loadXpToday()
-  if (existing && existing.date === today) return existing
+  const today = dateKey(new Date());
+  const existing = loadXpToday();
+  if (existing && existing.date === today) return existing;
   // Day changed or first load today: seed baseline from current total.
-  const baseline = currentTotalXP
-  const rec: XPTodayRecord = { date: today, baseline, gained: 0 }
-  saveXpToday(rec)
-  return rec
+  const baseline = currentTotalXP;
+  const rec: XPTodayRecord = { date: today, baseline, gained: 0 };
+  saveXpToday(rec);
+  return rec;
 }
 
 export function XPBar() {
-  const reduceMotion = useReducedMotion()
-  const [stats, setStats] = useState<XPStats | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [xpToday, setXpToday] = useState<number>(0)
-  const [pulseKey, setPulseKey] = useState(0)
-  const lastTotalRef = useRef<number | null>(null)
+  const reduceMotion = useReducedMotion();
+  const [stats, setStats] = useState<XPStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [xpToday, setXpToday] = useState<number>(0);
+  const [pulseKey, setPulseKey] = useState(0);
+  const lastTotalRef = useRef<number | null>(null);
 
   useEffect(() => {
-    let alive = true
+    let alive = true;
 
     // Initial GET to fetch stats and establish today's baseline.
     fetch('/api/xp', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: XPStats | null) => {
-        if (!alive || !data) return
-        setStats(data)
-        const rec = initXpToday(data.totalXP)
-        setXpToday(rec.gained)
-        lastTotalRef.current = data.totalXP
+        if (!alive || !data) return;
+        setStats(data);
+        const rec = initXpToday(data.totalXP);
+        setXpToday(rec.gained);
+        lastTotalRef.current = data.totalXP;
       })
       .catch(() => {})
       .finally(() => {
-        if (alive) setLoading(false)
-      })
+        if (alive) setLoading(false);
+      });
 
     // Subscribe to XP-update events dispatched by `postXP()` (see
     // `src/lib/xp-events.ts`). Replaces the previous window.fetch
     // monkey-patch — sibling-unmount ordering no longer affects
     // detection of POST /api/xp gains.
     const unsubscribe = onXPUpdate(({ response }) => {
-      const gainedXp = Number(response.gained?.totalXP) || 0
-      if (gainedXp <= 0) return
-      const today = dateKey(new Date())
-      const existing = loadXpToday()
+      const gainedXp = Number(response.gained?.totalXP) || 0;
+      if (gainedXp <= 0) return;
+      const today = dateKey(new Date());
+      const existing = loadXpToday();
       const baseline =
         existing && existing.date === today
           ? existing.baseline
-          : Number(response.totalXP ?? 0) - gainedXp
+          : Number(response.totalXP ?? 0) - gainedXp;
       const nextRec: XPTodayRecord = {
         date: today,
         baseline,
-        gained: (existing && existing.date === today
-          ? existing.gained
-          : 0) + gainedXp,
-      }
-      saveXpToday(nextRec)
-      setXpToday(nextRec.gained)
-      setPulseKey((k) => k + 1)
+        gained: (existing && existing.date === today ? existing.gained : 0) + gainedXp,
+      };
+      saveXpToday(nextRec);
+      setXpToday(nextRec.gained);
+      setPulseKey((k) => k + 1);
 
       // Refresh stats so the bar reflects the new total + level.
       fetch('/api/xp', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((newStats: XPStats | null) => {
           if (alive && newStats) {
-            setStats(newStats)
-            lastTotalRef.current = newStats.totalXP
+            setStats(newStats);
+            lastTotalRef.current = newStats.totalXP;
           }
         })
-        .catch(() => {})
-    })
+        .catch(() => {});
+    });
 
     return () => {
-      alive = false
-      unsubscribe()
-    }
-  }, [])
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -141,14 +141,14 @@ export function XPBar() {
           </div>
         </div>
       </div>
-    )
+    );
   }
 
-  if (!stats) return null
+  if (!stats) return null;
 
-  const isMax = stats.progressPercentage >= 100
-  const xpToNext = Math.max(0, stats.xpForNextLevel - stats.totalXP)
-  const hasGainedToday = xpToday > 0
+  const isMax = stats.progressPercentage >= 100;
+  const xpToNext = Math.max(0, stats.xpForNextLevel - stats.totalXP);
+  const hasGainedToday = xpToday > 0;
 
   return (
     <motion.div
@@ -164,7 +164,14 @@ export function XPBar() {
           initial={hasGainedToday && !reduceMotion ? { scale: 1 } : false}
           animate={
             hasGainedToday && !reduceMotion
-              ? { scale: [1, 1.12, 1], boxShadow: ['0 0 0 0 rgba(184,149,106,0.0)', '0 0 0 8px rgba(184,149,106,0.35)', '0 0 0 0 rgba(184,149,106,0.0)'] }
+              ? {
+                  scale: [1, 1.12, 1],
+                  boxShadow: [
+                    '0 0 0 0 rgba(184,149,106,0.0)',
+                    '0 0 0 8px rgba(184,149,106,0.35)',
+                    '0 0 0 0 rgba(184,149,106,0.0)',
+                  ],
+                }
               : {}
           }
           transition={{ duration: reduceMotion ? 0 : 0.7 }}
@@ -207,9 +214,7 @@ export function XPBar() {
               )}
             </div>
             <span className="text-xs text-muted-foreground">
-              {isMax
-                ? 'به حداکثر سطح رسیدی! 🎉'
-                : `تا سطح بعد: ${toPersianNumber(xpToNext)} XP`}
+              {isMax ? 'به حداکثر سطح رسیدی! 🎉' : `تا سطح بعد: ${toPersianNumber(xpToNext)} XP`}
             </span>
           </div>
 
@@ -243,6 +248,23 @@ export function XPBar() {
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>صفحه خوانده‌شده: {toPersianNumber(stats.pagesRead)}</span>
             <span>کتاب تمام‌شده: {toPersianNumber(stats.booksCompleted)}</span>
+            {stats.fatigue?.reading?.status && stats.fatigue.reading.status !== 'fresh' && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                  stats.fatigue.reading.status === 'warm' &&
+                    'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                  stats.fatigue.reading.status === 'tired' &&
+                    'bg-orange-500/15 text-orange-700 dark:text-orange-300',
+                  (stats.fatigue.reading.status === 'exhausted' ||
+                    stats.fatigue.reading.status === 'capped') &&
+                    'bg-red-500/15 text-red-700 dark:text-red-300',
+                )}
+                title="برای حفظ تعادل و جلوگیری از خستگی، بعد از مطالعه زیاد در یک روز ضریب XP به‌صورت تدریجی کم می‌شود."
+              >
+                بازدهی مطالعه: {getFatigueLabel(stats.fatigue.reading.status as FatigueStatus)}
+              </span>
+            )}
             <span
               className={cn(
                 'inline-flex items-center gap-1 font-medium',
@@ -255,5 +277,5 @@ export function XPBar() {
         </div>
       </div>
     </motion.div>
-  )
+  );
 }

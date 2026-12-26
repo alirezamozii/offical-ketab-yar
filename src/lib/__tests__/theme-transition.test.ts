@@ -19,7 +19,34 @@ function mockMatchMedia(prefersReducedMotion: boolean) {
   }));
 }
 
-describe('pure-DOM theme wave transition', () => {
+function mockElementAnimate() {
+  const animations: Array<{
+    playbackRate: number;
+    cancel: ReturnType<typeof vi.fn>;
+    onfinish: (() => void) | null;
+    oncancel: (() => void) | null;
+    playState: string;
+  }> = [];
+  const animateMock = vi.fn(() => {
+    const anim = {
+      playbackRate: 1,
+      playState: 'running',
+      cancel: vi.fn(),
+      onfinish: null as (() => void) | null,
+      oncancel: null as (() => void) | null,
+    };
+    animations.push(anim);
+    return anim as unknown as Animation;
+  });
+  Object.defineProperty(Element.prototype, 'animate', {
+    configurable: true,
+    writable: true,
+    value: animateMock,
+  });
+  return { animateMock, animations };
+}
+
+describe('compositor-native 3-layer ocean wave theme transition', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     document.documentElement.classList.remove('dark', 'theme-switching');
@@ -38,18 +65,18 @@ describe('pure-DOM theme wave transition', () => {
     expect(document.getElementById('bz-theme-wave-overlay')).toBeNull();
   });
 
-  it('creates a single reusable pure-DOM overlay without calling startViewTransition', () => {
+  it('creates a single reusable 3-layer overlay using element.animate without startViewTransition', () => {
     mockMatchMedia(false);
+    const { animateMock } = mockElementAnimate();
     const startViewTransitionSpy = vi.fn();
     (document as unknown as { startViewTransition?: unknown }).startViewTransition =
       startViewTransitionSpy;
-    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
     const setTheme = vi.fn();
 
     executeThemeTransition({ theme: 'dark', setTheme });
 
     expect(startViewTransitionSpy).not.toHaveBeenCalled();
-    expect(rafSpy).toHaveBeenCalled();
+    expect(animateMock).toHaveBeenCalled();
     expect(isThemeTransitionActive()).toBe(true);
     expect(getActiveWaveTargetIsDark()).toBe(true);
 
@@ -58,9 +85,9 @@ describe('pure-DOM theme wave transition', () => {
     expect(overlay?.style.display).toBe('block');
   });
 
-  it('reverses smoothly on rapid spam clicks without creating extra overlays or crashing', () => {
+  it('reverses playbackRate smoothly on rapid spam clicks without creating extra overlays', () => {
     mockMatchMedia(false);
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const { animations } = mockElementAnimate();
     const setTheme = vi.fn();
 
     for (let i = 0; i < 20; i++) {
@@ -71,11 +98,14 @@ describe('pure-DOM theme wave transition', () => {
     expect(overlays).toHaveLength(1);
     expect(isThemeTransitionActive()).toBe(true);
     expect(getActiveWaveTargetIsDark()).toBe(false);
+    // Last animation (curtain sweep) should be reversed (-1)
+    const sweep = animations[animations.length - 1];
+    expect(sweep.playbackRate).toBe(-1);
   });
 
   it('cleans up cleanly when reset', () => {
     mockMatchMedia(false);
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    mockElementAnimate();
 
     executeThemeTransition({ theme: 'dark', setTheme: vi.fn() });
     expect(isThemeTransitionActive()).toBe(true);

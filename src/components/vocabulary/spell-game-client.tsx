@@ -21,8 +21,8 @@ interface Question {
 
 const QUESTIONS_PER_GAME = 10;
 const SECONDS_PER_QUESTION = 20;
-const XP_PER_CORRECT = 25;
-const XP_TIME_BONUS = 2;
+const XP_PER_CORRECT = 5;
+const XP_TIME_BONUS = 0.1;
 
 function buildQuestions(words: VocabWord[]): Question[] {
   const usable = words.filter(
@@ -264,9 +264,7 @@ export function SpellGameClient() {
               <p className="flex items-center justify-center gap-2 font-bold">
                 {game.feedback === 'correct' ? (
                   `✓ آفرین! +${toPersianDigits(
-                    Math.round(
-                      (XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier,
-                    ),
+                    Math.round((XP_PER_CORRECT + game.timeLeft * XP_TIME_BONUS) * game.multiplier),
                   )} XP${game.multiplier > 1 ? ` (×${toPersianDigits(game.multiplier)})` : ''}`
                 ) : (
                   <>
