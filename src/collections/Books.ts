@@ -6,9 +6,9 @@
  * ---------------------------------------------------------------
  */
 
-import type { CollectionConfig } from 'payload'
-import { slugify } from '../lib/utils'
-import { canDeleteContent } from '../payload/access'
+import type { CollectionConfig } from 'payload';
+import { slugify } from '../lib/utils';
+import { canDeleteContent } from '../payload/access';
 
 export const booksCollection: CollectionConfig = {
   slug: 'books',
@@ -23,7 +23,7 @@ export const booksCollection: CollectionConfig = {
     description: 'مدیریت کتاب‌های دوزبانه، فصول و صفحات متن انگلیسی و فارسی',
   },
   access: {
-    read: ({ req: { user } }) => user ? true : { isPublished: { equals: true } },
+    read: ({ req: { user } }) => (user ? true : { isPublished: { equals: true } }),
     create: ({ req: { user } }) => Boolean(user),
     update: ({ req: { user } }) => Boolean(user),
     delete: ({ req: { user } }) => canDeleteContent(user),
@@ -60,7 +60,8 @@ export const booksCollection: CollectionConfig = {
       type: 'upload',
       relationTo: 'media',
       admin: {
-        description: 'با آپلود تصویر، رنگ‌های گرادینت و المان‌های تأکیدی به صورت کاملاً هوشمند از تصویر جلد استخراج می‌شوند.',
+        description:
+          'با آپلود تصویر، رنگ‌های گرادینت و المان‌های تأکیدی به صورت کاملاً هوشمند از تصویر جلد استخراج می‌شوند.',
       },
     },
     {
@@ -219,11 +220,18 @@ export const booksCollection: CollectionConfig = {
           options: [
             { label: 'متن معمولی (Text)', value: 'text' },
             { label: 'تیتر فصل (Heading)', value: 'heading' },
-            { label: 'تصویر تصویرگری (Image)', value: 'image' },
+            { label: 'تصویر / نمودار (Image)', value: 'image' },
+            { label: 'جدول (Table)', value: 'table' },
+            { label: 'لیست (List)', value: 'list' },
+            { label: 'باکس نکته / خلاصه (Callout)', value: 'callout' },
             { label: 'کوت برگزیده (Quote)', value: 'quote' },
+            { label: 'کد / شعر (Code)', value: 'code' },
+            { label: 'پانویس (Footnote)', value: 'footnote' },
+            { label: 'جداکننده (Divider)', value: 'divider' },
+            { label: 'ترکیبی بلوک‌محور (Mixed)', value: 'mixed' },
           ],
         },
-        { name: 'meta', label: 'متادیتا (اختیاری)', type: 'text' },
+        { name: 'meta', label: 'متادیتا و بلوک‌ها (JSON)', type: 'textarea' },
       ],
     },
   ],
@@ -231,24 +239,24 @@ export const booksCollection: CollectionConfig = {
     beforeValidate: [
       async ({ data, req }) => {
         if (data && (!data.slug || typeof data.slug !== 'string' || data.slug.trim() === '')) {
-          const source = data.title || 'book'
-          data.slug = slugify(source)
+          const source = data.title || 'book';
+          data.slug = slugify(source);
         }
         if (data && Array.isArray(data.pages)) {
           if (data.pages.length > 0 || data.pageCount === undefined) {
-            data.pageCount = data.pages.length
+            data.pageCount = data.pages.length;
           }
         }
 
         // 1. Auto-extract colors from uploaded cover image
         if (data?.coverImage && req?.payload) {
           try {
-            const { extractColorsFromMediaDoc } = await import('../lib/book-palette')
-            const extracted = await extractColorsFromMediaDoc(data.coverImage, req.payload)
+            const { extractColorsFromMediaDoc } = await import('../lib/book-palette');
+            const extracted = await extractColorsFromMediaDoc(data.coverImage, req.payload);
             if (extracted) {
-              data.coverFrom = extracted.coverFrom
-              data.coverTo = extracted.coverTo
-              data.coverAccent = extracted.coverAccent
+              data.coverFrom = extracted.coverFrom;
+              data.coverTo = extracted.coverTo;
+              data.coverAccent = extracted.coverAccent;
             }
           } catch {
             // Ignored
@@ -258,31 +266,31 @@ export const booksCollection: CollectionConfig = {
         // 2. If colors are not set or missing, intelligently generate from title & genres
         if (data && (!data.coverFrom || !data.coverTo || !data.coverAccent)) {
           try {
-            const { generateBookPalette } = await import('../lib/book-palette')
-            const palette = generateBookPalette(data.title || '', data.genres || [])
-            if (!data.coverFrom) data.coverFrom = palette.coverFrom
-            if (!data.coverTo) data.coverTo = palette.coverTo
-            if (!data.coverAccent) data.coverAccent = palette.coverAccent
+            const { generateBookPalette } = await import('../lib/book-palette');
+            const palette = generateBookPalette(data.title || '', data.genres || []);
+            if (!data.coverFrom) data.coverFrom = palette.coverFrom;
+            if (!data.coverTo) data.coverTo = palette.coverTo;
+            if (!data.coverAccent) data.coverAccent = palette.coverAccent;
           } catch {
             // Ignored
           }
         }
 
-        return data
+        return data;
       },
     ],
     afterChange: [
       async ({ doc, operation }) => {
-        const { syncBookToPrisma } = await import('../payload/sync')
-        await syncBookToPrisma(doc, operation)
-        return doc
+        const { syncBookToPrisma } = await import('../payload/sync');
+        await syncBookToPrisma(doc, operation);
+        return doc;
       },
     ],
     afterDelete: [
       async ({ id }) => {
-        const { deleteBookFromPrisma } = await import('../payload/sync')
-        await deleteBookFromPrisma(id)
+        const { deleteBookFromPrisma } = await import('../payload/sync');
+        await deleteBookFromPrisma(id);
       },
     ],
   },
-}
+};

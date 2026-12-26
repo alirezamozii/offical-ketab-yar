@@ -1689,10 +1689,10 @@ This is generally NOT safe. Learn more at https://bit.ly/wb-precache`;
       typeof self < 'u' &&
       (self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1'),
     Dt = [
-      { url: '/', revision: '9f8b4bfe7dc29894' },
-      { url: '/manifest.json', revision: '9f8b4bfe7dc29894' },
-      { url: '/icons/icon-192.png', revision: '9f8b4bfe7dc29894' },
-      { url: '/icons/icon-512.png', revision: '9f8b4bfe7dc29894' },
+      { url: '/', revision: '7f83681e2661c59d' },
+      { url: '/manifest.json', revision: '7f83681e2661c59d' },
+      { url: '/icons/icon-192.png', revision: '7f83681e2661c59d' },
+      { url: '/icons/icon-512.png', revision: '7f83681e2661c59d' },
     ],
     St = ({ url: e, request: t }) =>
       e.origin !== self.location.origin

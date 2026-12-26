@@ -185,6 +185,7 @@ export function useReaderState(book: ReaderBook) {
     cycleTheme,
     increaseFontSize,
     decreaseFontSize,
+    isRtl: currentLanguage === 'farsi',
     closeAll: panels.closeAllPanels,
   });
 

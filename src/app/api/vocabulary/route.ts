@@ -6,6 +6,8 @@ import { getCurrentUser } from '@/lib/auth-session';
 import { parseBody } from '@/lib/api-validate';
 import { apiError } from '@/lib/api-error';
 import { normalizeLookupWord, resolveFastPersianMeaning } from '@/lib/dictionary/free-lookup';
+import { calculateLevel } from '@/lib/gamification';
+import { claimVocabSaveXP } from '@/lib/xp-ledger';
 
 // ── Input validation ─────────────────────────────────────────────────────────
 //
@@ -37,14 +39,16 @@ const VocabPatchSchema = z.object({
   context: z.string().trim().max(MAX_CONTEXT).optional(),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { id: guestId } = await getOrCreateGuestId();
     // Attach the signed-in user (if any) so vocab is cross-device synced via
     // `userId` (audit 04 §6.5 fix).
     const user = await getCurrentUser().catch(() => null);
     const userId = user?.id;
-    const where = userId ? { OR: [{ userId }, { guestId }] } : { guestId };
+    const bookSlug = new URL(req.url).searchParams.get('bookSlug')?.trim() || '';
+    const ownerWhere = userId ? { OR: [{ userId }, { guestId }] } : { guestId };
+    const where = bookSlug ? { AND: [ownerWhere, { bookSlug }] } : ownerWhere;
     const words = await db.vocabulary.findMany({
       where,
       orderBy: { createdAt: 'desc' },
@@ -91,6 +95,16 @@ export async function POST(req: NextRequest) {
 
     const { word, definition, translation, context, bookSlug } = parsed.data;
     const cleanWord = normalizeLookupWord(word) || word;
+    const ownerWhere = userId ? { OR: [{ userId }, { guestId }] } : { guestId };
+    const existing = await db.vocabulary.findFirst({
+      where: {
+        AND: [ownerWhere, { bookSlug }, { word: { equals: cleanWord, mode: 'insensitive' } }],
+      },
+    });
+    if (existing) {
+      return NextResponse.json(existing, { status: 200 });
+    }
+
     let resolvedTranslation = translation.trim();
     if (!resolvedTranslation) {
       resolvedTranslation = (await resolveFastPersianMeaning(cleanWord)).slice(0, MAX_TRANSLATION);
@@ -107,6 +121,31 @@ export async function POST(req: NextRequest) {
         ...(userId ? { userId } : {}),
       },
     });
+
+    // Best-effort small XP reward for saving a unique new word (deduplicated + DR-capped).
+    try {
+      const ownerKey = userId ? `u:${userId}` : `g:${guestId}`;
+      const { grantedXP } = claimVocabSaveXP(ownerKey, cleanWord);
+      if (grantedXP > 0) {
+        const statsWhere = userId ? { userId } : { guestId };
+        await db.$transaction(async (tx) => {
+          const cur = await tx.userStats.upsert({
+            where: statsWhere,
+            update: { totalXP: { increment: grantedXP } },
+            create: userId
+              ? { userId, guestId: null, totalXP: grantedXP, level: calculateLevel(grantedXP) }
+              : { guestId, userId: null, totalXP: grantedXP, level: calculateLevel(grantedXP) },
+          });
+          const computed = calculateLevel(cur.totalXP);
+          if (computed !== cur.level) {
+            await tx.userStats.update({ where: statsWhere, data: { level: computed } });
+          }
+        });
+      }
+    } catch (xpErr) {
+      console.warn('[/api/vocabulary POST] vocab_save XP award skipped:', xpErr);
+    }
+
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     console.error('[/api/vocabulary] POST failed:', err);

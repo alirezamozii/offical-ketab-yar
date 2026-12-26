@@ -11,8 +11,8 @@ import {
   Palette,
   Share2,
   Volume2,
-  X,
 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   HIGHLIGHT_LABELS,
   HIGHLIGHT_SWATCHES,
@@ -37,6 +37,16 @@ interface TextSelectionMenuProps {
 
 const SWATCH_COLORS: Highlight['color'][] = ['yellow', 'orange', 'gold', 'green', 'pink', 'blue'];
 
+/**
+ * Symmetrical, X-free floating selection toolbar.
+ *
+ * Visual layout (zero asymmetry, zero overflow on any screen):
+ *  - Row 1: 6 evenly distributed large highlight swatches (flush edge-to-edge).
+ *  - Hairline divider.
+ *  - Row 2: Evenly distributed action icons matching the exact same horizontal bounds.
+ *  - No close "X" button — clicking/tapping anywhere outside or pressing Escape
+ *    dismisses it automatically.
+ */
 // fallow-ignore-next-line complexity
 export function TextSelectionMenu({
   position,
@@ -52,102 +62,178 @@ export function TextSelectionMenu({
   onClose,
 }: TextSelectionMenuProps) {
   const dark = theme === 'dark' || theme === 'high-contrast';
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number }>(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const estW = Math.min(308, vw - 24);
+    const estH = 104;
+    return {
+      left: Math.max(12, Math.min(vw - estW - 12, position.x - estW / 2)),
+      top: Math.max(12, Math.min(vh - estH - 12, position.y)),
+    };
+  });
 
-  // Clamp horizontal position so the menu never overflows the viewport.
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 9999;
-  const MENU_HALF = vw < 400 ? 150 : 180;
-  const safeX = Math.max(MENU_HALF + 8, Math.min(vw - MENU_HALF - 8, position.x));
-  // Clamp vertical position so the menu (≈56px tall) doesn't push off-screen
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 9999;
-  const safeY = position.y + 60 > vh ? Math.max(8, position.y - 60) : position.y;
+  // Measure real rendered box dimensions and clamp strictly inside the viewport
+  // so selecting text at any extreme edge/corner never clips a single button.
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const pad = 12;
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+
+    const clampedLeft = Math.max(pad, Math.min(vw - w - pad, position.x - w / 2));
+    let top = position.y;
+    if (top + h > vh - pad) {
+      top = Math.max(pad, position.y - h - 18);
+    }
+    const clampedTop = Math.max(pad, Math.min(vh - h - pad, top));
+    setCoords({ left: clampedLeft, top: clampedTop });
+  }, [position.x, position.y]);
+
+  // Dismiss cleanly when clicking/tapping anywhere outside or pressing Escape.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const el = menuRef.current;
+      if (el && !el.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [onClose]);
+
+  const dividerClass = dark
+    ? theme === 'high-contrast'
+      ? 'bg-white/25'
+      : 'bg-gold-500/25'
+    : 'bg-gold-500/20';
+
+  const actionCount =
+    (onSpeak ? 1 : 0) +
+    (onShowDictionary ? 1 : 0) +
+    (onAddToVocabulary ? 1 : 0) +
+    (onCopy ? 1 : 0) +
+    (onQuoteStudio ? 1 : 0) +
+    (onShare ? 1 : 0) +
+    1; // AI Chat
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.9, y: 10 }}
+      ref={menuRef}
+      initial={{ opacity: 0, scale: 0.94, y: 6 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.9, y: 10 }}
-      transition={{ duration: 0.15, ease: 'easeOut' }}
+      exit={{ opacity: 0, scale: 0.94, y: 6 }}
+      transition={{ duration: 0.14, ease: 'easeOut' }}
+      dir="rtl"
       className={cn(
-        'no-select fixed z-[120] flex max-w-[calc(100vw-16px)] flex-wrap justify-center gap-1 rounded-xl border-2 p-1.5 shadow-2xl backdrop-blur-xl sm:flex-nowrap sm:gap-1.5 sm:p-2',
+        'no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-xl',
         dark
           ? theme === 'high-contrast'
-            ? 'border-white bg-black/95'
-            : 'border-gold-600 bg-[#1a1612]/95'
-          : 'border-gold-400 bg-gold-50/95',
+            ? 'border-white bg-black/95 text-white'
+            : 'border-gold-500/50 bg-[#1c1712]/96 text-amber-50'
+          : 'border-gold-400/80 bg-[#fffaf0]/97 text-[#2c2218]',
       )}
       style={{
-        left: `${safeX}px`,
-        top: `${safeY}px`,
-        transform: 'translate(-50%, 0)',
+        left: `${coords.left}px`,
+        top: `${coords.top}px`,
       }}
     >
-      {SWATCH_COLORS.map((color) => {
-        const sw = HIGHLIGHT_SWATCHES[color];
-        return (
-          <motion.div key={color} whileHover={{ scale: 1.15 }} whileTap={{ scale: 0.9 }}>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="p-1.5 sm:p-2"
-              onClick={() => onHighlight(color)}
+      {/* Row 1: 6 highlight swatches — perfectly centered & evenly spaced across full width */}
+      <div className="grid w-full grid-cols-6 place-items-center">
+        {SWATCH_COLORS.map((color) => {
+          const sw = HIGHLIGHT_SWATCHES[color];
+          return (
+            <button
+              key={color}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onHighlight(color);
+              }}
               aria-label={`هایلایت ${HIGHLIGHT_LABELS[color]}`}
+              title={`هایلایت ${HIGHLIGHT_LABELS[color]}`}
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition-colors hover:bg-black/6 active:scale-95 dark:hover:bg-white/10"
             >
               <span
-                className="block h-6 w-6 rounded-lg border-2 shadow sm:h-8 sm:w-8"
+                className="block h-6 w-6 rounded-full border-2 shadow-sm transition-transform duration-150 hover:scale-110"
                 style={{ background: sw.bg, borderColor: sw.border }}
               />
-            </Button>
-          </motion.div>
-        );
-      })}
+            </button>
+          );
+        })}
+      </div>
 
-      <div className={cn('mx-1 my-1 w-px', dark ? 'bg-gold-700' : 'bg-gold-300')} />
+      {/* Symmetrical hairline divider */}
+      <div className={cn('mx-1.5 my-1.5 h-px', dividerClass)} aria-hidden="true" />
 
-      {onSpeak && (
-        <IconButton theme={theme} onClick={onSpeak} label="پخش صدای متن انتخاب‌شده">
-          <Volume2 className={cn('h-5 w-5', dark ? 'text-amber-400' : 'text-amber-600')} />
+      {/* Row 2: Action icons — identical vertical rhythm & balanced full-width grid */}
+      <div
+        className="grid w-full place-items-center"
+        style={{ gridTemplateColumns: `repeat(${actionCount}, minmax(0, 1fr))` }}
+      >
+        {onSpeak && (
+          <IconButton onClick={onSpeak} label="پخش صدای متن انتخاب‌شده">
+            <Volume2
+              className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-amber-700')}
+            />
+          </IconButton>
+        )}
+        {onShowDictionary && (
+          <IconButton onClick={onShowDictionary} label="دیکشنری">
+            <BookOpen
+              className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')}
+            />
+          </IconButton>
+        )}
+        {onAddToVocabulary && (
+          <IconButton onClick={onAddToVocabulary} label="افزودن به واژگان">
+            <BookmarkPlus
+              className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')}
+            />
+          </IconButton>
+        )}
+        {onCopy && (
+          <IconButton onClick={onCopy} label="کپی">
+            <Copy
+              className={cn('h-[19px] w-[19px]', dark ? 'text-emerald-400' : 'text-emerald-700')}
+            />
+          </IconButton>
+        )}
+        {onQuoteStudio && (
+          <IconButton onClick={onQuoteStudio} label="ساخت کارت کوت">
+            <Palette
+              className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-amber-700')}
+            />
+          </IconButton>
+        )}
+        {onShare && (
+          <IconButton onClick={onShare} label="اشتراک‌گذاری">
+            <Share2 className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')} />
+          </IconButton>
+        )}
+        <IconButton onClick={onAIChat} label="پرسش از AI">
+          <MessageSquare
+            className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-gold-700')}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute end-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold-500"
+          />
         </IconButton>
-      )}
-      {onShowDictionary && (
-        <IconButton theme={theme} onClick={onShowDictionary} label="دیکشنری">
-          <BookOpen className={cn('h-5 w-5', dark ? 'text-gold-400' : 'text-gold-600')} />
-        </IconButton>
-      )}
-      {onAddToVocabulary && (
-        <IconButton theme={theme} onClick={onAddToVocabulary} label="افزودن به واژگان">
-          <BookmarkPlus className={cn('h-5 w-5', dark ? 'text-gold-400' : 'text-gold-600')} />
-        </IconButton>
-      )}
-      {onCopy && (
-        <IconButton theme={theme} onClick={onCopy} label="کپی">
-          <Copy className={cn('h-5 w-5', dark ? 'text-emerald-400' : 'text-emerald-600')} />
-        </IconButton>
-      )}
-      {onQuoteStudio && (
-        <IconButton theme={theme} onClick={onQuoteStudio} label="ساخت کارت کوت">
-          <Palette className={cn('h-5 w-5', dark ? 'text-amber-400' : 'text-gold-600')} />
-        </IconButton>
-      )}
-      {onShare && (
-        <IconButton theme={theme} onClick={onShare} label="اشتراک‌گذاری">
-          <Share2 className={cn('h-5 w-5', dark ? 'text-gold-400' : 'text-gold-600')} />
-        </IconButton>
-      )}
-
-      <IconButton theme={theme} onClick={onAIChat} label="پرسش از AI">
-        <MessageSquare className="h-5 w-5 text-gold-600" />
-        <motion.span
-          className="absolute -end-0.5 -top-0.5 h-2 w-2 rounded-full bg-gold-500"
-          animate={{ scale: [1, 1.3, 1], opacity: [1, 0.7, 1] }}
-          transition={{ duration: 2, repeat: Infinity }}
-        />
-      </IconButton>
-
-      <div className={cn('mx-1 my-1 w-px', dark ? 'bg-gold-700' : 'bg-gold-300')} />
-
-      <IconButton theme={theme} onClick={onClose} label="بستن">
-        <X className={cn('h-5 w-5', dark ? 'text-gold-400' : 'text-gold-600')} />
-      </IconButton>
+      </div>
     </motion.div>
   );
 }
@@ -160,23 +246,21 @@ function IconButton({
   children: React.ReactNode;
   onClick: (e: React.MouseEvent) => void;
   label: string;
-  theme: ReaderTheme;
 }) {
   return (
-    <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick(e);
-        }}
-        className="relative p-1.5 sm:p-2"
-        title={label}
-        aria-label={label}
-      >
-        {children}
-      </Button>
-    </motion.div>
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick(e);
+      }}
+      className="relative h-10 w-10 shrink-0 cursor-pointer rounded-xl transition-colors hover:bg-black/6 active:scale-95 dark:hover:bg-white/10"
+      title={label}
+      aria-label={label}
+    >
+      {children}
+    </Button>
   );
 }

@@ -104,7 +104,7 @@ export function ProfessionalReader({ book }: ReaderProps) {
 
   const {
     themeStyle,
-    scrollPercent,
+    displayPercent,
     chromeVisible,
     isFocusMode,
     showFocusHint,
@@ -126,11 +126,15 @@ export function ProfessionalReader({ book }: ReaderProps) {
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-50 h-1">
             <div
               suppressHydrationWarning
-              className="h-full origin-right will-change-transform"
+              className={
+                state.currentLanguage === 'farsi'
+                  ? 'h-full origin-right will-change-transform'
+                  : 'h-full origin-left will-change-transform'
+              }
               style={{
-                transform: `scaleX(${Math.max(0.001, (state.mounted ? scrollPercent : 0) / 100)})`,
+                transform: `scaleX(${Math.max(0.001, (state.mounted ? displayPercent : 0) / 100)})`,
                 background: themeStyle.accent,
-                transition: 'transform 60ms linear',
+                transition: 'transform 120ms ease-out',
               }}
             />
           </div>

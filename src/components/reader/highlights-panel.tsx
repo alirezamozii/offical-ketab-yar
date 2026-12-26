@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import {
+  ChevronDown,
   Copy,
   Download,
   FileText,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { chapterSegments, currentChapterIndex } from '@/components/reader/chapter-utils';
 import {
   isPersianText,
   normalizeBilingualQuote,
@@ -98,9 +100,15 @@ export function HighlightsPanel({
   const [draftNote, setDraftNote] = useState('');
   const [studioOpen, setStudioOpen] = useState(false);
   const [selectedHighlight, setSelectedHighlight] = useState<Highlight | null>(null);
+  const [collapsedChapters, setCollapsedChapters] = useState<Set<string>>(() => new Set());
+
+  const chapters = useMemo(() => (book ? chapterSegments(book) : []), [book]);
 
   const sorted = useMemo(
-    () => [...highlights].sort((a, b) => b.timestamp - a.timestamp),
+    () =>
+      [...highlights].sort((a, b) =>
+        a.page !== b.page ? a.page - b.page : a.timestamp - b.timestamp,
+      ),
     [highlights],
   );
 
@@ -116,6 +124,73 @@ export function HighlightsPanel({
       );
     });
   }, [sorted, query, activeColor]);
+
+  // Organize highlights automatically into Chapter -> Page reading order
+  const groupedByChapter = useMemo(() => {
+    type PageBucket = { pageIdx: number; pageNumber: number; items: Highlight[] };
+    type ChapterBucket = {
+      key: string;
+      number?: number;
+      title?: string;
+      titleFa?: string;
+      count: number;
+      pages: PageBucket[];
+      isCurrentChapter: boolean;
+    };
+
+    const currentChIdx = chapters.length > 0 ? currentChapterIndex(chapters, currentPage) : -1;
+    const chapterMap = new Map<string, ChapterBucket>();
+    const chapterOrder: string[] = [];
+
+    for (const h of filtered) {
+      const chIdx = chapters.length > 0 ? currentChapterIndex(chapters, h.page) : -1;
+      const ch = chIdx >= 0 ? chapters[chIdx] : undefined;
+      const key = ch ? ch.id || `${ch.slug}-${chIdx}` : '__pages__';
+
+      let bucket = chapterMap.get(key);
+      if (!bucket) {
+        bucket = {
+          key,
+          number: ch ? chIdx + 1 : undefined,
+          title: ch?.title,
+          titleFa: ch?.titleFa,
+          count: 0,
+          pages: [],
+          isCurrentChapter: chIdx >= 0 && chIdx === currentChIdx,
+        };
+        chapterMap.set(key, bucket);
+        chapterOrder.push(key);
+      }
+      bucket.count++;
+
+      let pageBucket = bucket.pages[bucket.pages.length - 1];
+      if (!pageBucket || pageBucket.pageIdx !== h.page) {
+        pageBucket = {
+          pageIdx: h.page,
+          pageNumber: h.pageNumber ?? pageNumbers?.[h.page] ?? h.page + 1,
+          items: [],
+        };
+        bucket.pages.push(pageBucket);
+      }
+      pageBucket.items.push(h);
+    }
+
+    const result: ChapterBucket[] = [];
+    for (const k of chapterOrder) {
+      const b = chapterMap.get(k);
+      if (b) result.push(b);
+    }
+    return result;
+  }, [filtered, chapters, currentPage, pageNumbers]);
+
+  const toggleChapterGroup = (key: string) => {
+    setCollapsedChapters((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const handleExport = (format: 'text' | 'json') => {
     if (highlights.length === 0) return;
@@ -282,163 +357,275 @@ export function HighlightsPanel({
             </div>
           )}
 
-          {filtered.map((h) => {
-            const isEditing = editingHighlightId === h.id;
+          {groupedByChapter.map((group) => {
+            const hasHeader = Boolean(group.title);
+            const isCollapsed = hasHeader && collapsedChapters.has(group.key);
+            const chapterVars = {
+              '--hl-hover-bg': s.accent + '1c',
+              '--hl-hover-border': s.accent + '66',
+              borderColor: group.isCurrentChapter ? s.accent : s.border,
+              background: group.isCurrentChapter ? s.accent + '16' : s.accent + '0c',
+            } as React.CSSProperties;
+
             return (
-              <div
-                key={h.id}
-                className="rounded-xl border p-3 shadow-sm transition-colors"
-                style={{
-                  borderColor: s.border,
-                  background: h.page === currentPage ? s.accent + '12' : 'transparent',
-                }}
-              >
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-medium opacity-70">
-                    <span
-                      className="h-3 w-3 rounded-full"
-                      style={{ background: HIGHLIGHT_COLORS[h.color] }}
-                    />
-                    صفحه {toPersianDigits(realPageOf(h.page))}
-                  </span>
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11"
-                      onClick={() => {
-                        if (isEditing) {
-                          onSaveNote(h.id, draftNote);
-                          onEditNote(null);
-                        } else {
-                          setDraftNote(h.note ?? '');
-                          onEditNote(h.id);
-                        }
-                      }}
-                      aria-label={isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'}
-                      title={isEditing ? 'ذخیره یادداشت' : 'یادداشت'}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11 text-gold-600 hover:text-gold-700 dark:text-gold-400"
-                      onClick={() => {
-                        setSelectedHighlight(h);
-                        setStudioOpen(true);
-                      }}
-                      aria-label="ساخت کارت کاغذی استوری"
-                      title="ساخت کارت کاغذی استوری"
-                    >
-                      <Palette className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11"
-                      onClick={() => onCopy(h.text)}
-                      aria-label="کپی"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11 text-red-500 hover:text-red-600"
-                      onClick={() => onDelete(h.id)}
-                      aria-label="حذف"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-                <button
-                  onClick={() => onJumpToPage(h.page, h.id)}
-                  className="block w-full"
-                  aria-label="پرش به این هایلایت در متن"
-                >
-                  <span
-                    className={cn(
-                      'line-clamp-3 block text-sm leading-relaxed transition-opacity hover:opacity-80',
-                      isPersianText(h.text) ? 'text-right' : 'text-left',
-                    )}
-                    dir={isPersianText(h.text) ? 'rtl' : 'ltr'}
+              <section key={group.key} className="space-y-2.5">
+                {hasHeader && (
+                  <button
+                    type="button"
+                    onClick={() => toggleChapterGroup(group.key)}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-start transition-[colors,border-color,background-color] duration-150 hover:border-[var(--hl-hover-border)] hover:bg-[var(--hl-hover-bg)]"
+                    style={chapterVars}
                   >
-                    {h.text}
-                  </span>
-                  {/* Counterpart sentence(s) in the other language */}
-                  {h.mirrorText && (
                     <span
-                      className={cn(
-                        'mt-1.5 line-clamp-2 block rounded-md px-2 py-1 text-xs leading-relaxed transition-opacity hover:opacity-80',
-                        isPersianText(h.mirrorText) ? 'text-right' : 'text-left',
-                      )}
-                      dir={isPersianText(h.mirrorText) ? 'rtl' : 'ltr'}
-                      style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold"
+                      style={{
+                        background: group.isCurrentChapter ? s.accent : s.accent + '20',
+                        color: group.isCurrentChapter ? '#fff' : s.accent,
+                      }}
                     >
-                      {h.mirrorText}
+                      {group.number !== undefined ? toPersianDigits(group.number) : '•'}
                     </span>
-                  )}
-                </button>
-
-                {/* ---- Existing note (read view) ---- */}
-                {h.note && !isEditing && (
-                  <div
-                    className="mt-2 rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed opacity-80"
-                    style={{
-                      borderColor: s.border,
-                      background: s.accent + '0e',
-                    }}
-                    dir="auto"
-                  >
-                    <span className="mb-0.5 block text-[10px] font-bold opacity-60">یادداشت</span>
-                    {h.note}
-                  </div>
-                )}
-
-                {/* ---- Inline note editor ---- */}
-                {isEditing && (
-                  <div className="overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200">
-                    <textarea
-                      value={draftNote}
-                      onChange={(e) => setDraftNote(e.target.value)}
-                      placeholder="یادداشت خود را بنویسید…"
-                      dir="auto"
-                      rows={2}
-                      className="mt-2 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-xs leading-relaxed outline-none focus-visible:ring-1"
-                      style={{ borderColor: s.border }}
-                      aria-label="ویرایش یادداشت"
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className="block truncate text-xs font-bold"
+                        dir="ltr"
+                        lang="en"
+                        style={{ color: group.isCurrentChapter ? s.accent : s.text }}
+                      >
+                        {group.title}
+                      </span>
+                      {group.titleFa && group.titleFa !== group.title && (
+                        <span
+                          className="block truncate text-[10px] opacity-75"
+                          dir="rtl"
+                          style={{ color: s.muted }}
+                        >
+                          {group.titleFa}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                      style={{ background: s.accent + '1c', color: s.accent }}
+                    >
+                      {toPersianDigits(group.count)}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 shrink-0 transition-transform duration-200',
+                        !isCollapsed && 'rotate-180',
+                      )}
+                      style={{ color: s.muted }}
                     />
-                    <div className="mt-1 flex justify-end gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-9 px-2 text-xs"
-                        onClick={() => {
-                          onEditNote(null);
-                        }}
-                      >
-                        لغو
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="h-9 px-3 text-xs"
-                        style={{
-                          background: s.accent,
-                          color: '#fff',
-                        }}
-                        onClick={() => {
-                          onSaveNote(h.id, draftNote);
-                          onEditNote(null);
-                        }}
-                      >
-                        ذخیره
-                      </Button>
-                    </div>
+                  </button>
+                )}
+
+                {!isCollapsed && (
+                  <div
+                    className={cn('space-y-3', hasHeader && 'ms-2 border-s-2 ps-2.5')}
+                    style={
+                      hasHeader
+                        ? { borderColor: group.isCurrentChapter ? s.accent + '55' : s.border }
+                        : undefined
+                    }
+                  >
+                    {group.pages.map((pb) => {
+                      const isCurrentPg = pb.pageIdx === currentPage;
+                      return (
+                        <div key={pb.pageIdx} className="space-y-1.5">
+                          {/* Page sub-header */}
+                          <div className="flex items-center justify-between px-1">
+                            <span
+                              className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums"
+                              style={{ color: isCurrentPg ? s.accent : s.muted }}
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ background: isCurrentPg ? s.accent : s.border }}
+                              />
+                              صفحه {toPersianDigits(pb.pageNumber)}
+                            </span>
+                            <span
+                              className="text-[10px] opacity-60 tabular-nums"
+                              style={{ color: s.muted }}
+                            >
+                              {toPersianDigits(pb.items.length)} مورد
+                            </span>
+                          </div>
+
+                          {pb.items.map((h) => {
+                            const isEditing = editingHighlightId === h.id;
+                            const cardVars = {
+                              '--hl-card-hover-bg': s.accent + '14',
+                              '--hl-card-hover-border': s.accent + '66',
+                              borderColor: isCurrentPg ? s.accent + '55' : s.border,
+                              background: isCurrentPg ? s.accent + '0f' : 'transparent',
+                            } as React.CSSProperties;
+
+                            return (
+                              <div
+                                key={h.id}
+                                className="rounded-xl border p-3 shadow-sm transition-[colors,border-color,background-color] duration-150 hover:border-[var(--hl-card-hover-border)] hover:bg-[var(--hl-card-hover-bg)]"
+                                style={cardVars}
+                              >
+                                <div className="mb-1.5 flex items-center justify-between">
+                                  <span className="flex items-center gap-1.5 text-[11px] font-medium opacity-75">
+                                    <span
+                                      className="h-2.5 w-2.5 rounded-full"
+                                      style={{ background: HIGHLIGHT_COLORS[h.color] }}
+                                    />
+                                    {HIGHLIGHT_LABELS[h.color]}
+                                  </span>
+                                  <div className="flex gap-0.5">
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9"
+                                      onClick={() => {
+                                        if (isEditing) {
+                                          onSaveNote(h.id, draftNote);
+                                          onEditNote(null);
+                                        } else {
+                                          setDraftNote(h.note ?? '');
+                                          onEditNote(h.id);
+                                        }
+                                      }}
+                                      aria-label={isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'}
+                                      title={isEditing ? 'ذخیره یادداشت' : 'یادداشت'}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 text-gold-600 hover:text-gold-700 dark:text-gold-400"
+                                      onClick={() => {
+                                        setSelectedHighlight(h);
+                                        setStudioOpen(true);
+                                      }}
+                                      aria-label="ساخت کارت کاغذی استوری"
+                                      title="ساخت کارت کاغذی استوری"
+                                    >
+                                      <Palette className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9"
+                                      onClick={() => onCopy(h.text)}
+                                      aria-label="کپی"
+                                    >
+                                      <Copy className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 text-red-500 hover:text-red-600"
+                                      onClick={() => onDelete(h.id)}
+                                      aria-label="حذف"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => onJumpToPage(h.page, h.id)}
+                                  className="block w-full cursor-pointer rounded-md p-0.5 text-start transition-opacity hover:opacity-80"
+                                  aria-label="پرش به این هایلایت در متن"
+                                >
+                                  <span
+                                    className={cn(
+                                      'line-clamp-3 block text-sm leading-relaxed',
+                                      isPersianText(h.text) ? 'text-right' : 'text-left',
+                                    )}
+                                    dir={isPersianText(h.text) ? 'rtl' : 'ltr'}
+                                  >
+                                    {h.text}
+                                  </span>
+                                  {/* Counterpart sentence(s) in the other language */}
+                                  {h.mirrorText && (
+                                    <span
+                                      className={cn(
+                                        'mt-1.5 line-clamp-2 block rounded-md px-2 py-1 text-xs leading-relaxed',
+                                        isPersianText(h.mirrorText) ? 'text-right' : 'text-left',
+                                      )}
+                                      dir={isPersianText(h.mirrorText) ? 'rtl' : 'ltr'}
+                                      style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
+                                    >
+                                      {h.mirrorText}
+                                    </span>
+                                  )}
+                                </button>
+
+                                {/* ---- Existing note (read view) ---- */}
+                                {h.note && !isEditing && (
+                                  <div
+                                    className="mt-2 rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed opacity-80"
+                                    style={{
+                                      borderColor: s.border,
+                                      background: s.accent + '0e',
+                                    }}
+                                    dir="auto"
+                                  >
+                                    <span className="mb-0.5 block text-[10px] font-bold opacity-60">
+                                      یادداشت
+                                    </span>
+                                    {h.note}
+                                  </div>
+                                )}
+
+                                {/* ---- Inline note editor ---- */}
+                                {isEditing && (
+                                  <div className="overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200">
+                                    <textarea
+                                      value={draftNote}
+                                      onChange={(e) => setDraftNote(e.target.value)}
+                                      placeholder="یادداشت خود را بنویسید…"
+                                      dir="auto"
+                                      rows={2}
+                                      className="mt-2 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-xs leading-relaxed outline-none focus-visible:ring-1"
+                                      style={{ borderColor: s.border }}
+                                      aria-label="ویرایش یادداشت"
+                                    />
+                                    <div className="mt-1 flex justify-end gap-1.5">
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="h-9 px-2 text-xs"
+                                        onClick={() => {
+                                          onEditNote(null);
+                                        }}
+                                      >
+                                        لغو
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        className="h-9 px-3 text-xs"
+                                        style={{
+                                          background: s.accent,
+                                          color: '#fff',
+                                        }}
+                                        onClick={() => {
+                                          onSaveNote(h.id, draftNote);
+                                          onEditNote(null);
+                                        }}
+                                      >
+                                        ذخیره
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </div>
+              </section>
             );
           })}
         </div>

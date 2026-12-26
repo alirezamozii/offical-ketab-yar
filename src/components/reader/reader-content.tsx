@@ -1,6 +1,7 @@
 'use client';
 
 import { useReader } from '@/components/reader/reader-context';
+import { ReaderBlocksView } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
 
 import { Sparkles } from 'lucide-react';
@@ -86,6 +87,7 @@ export function ReaderContent() {
   const layoutKey = [
     prefs.language,
     prefs.showSubtitles,
+    prefs.translationMode,
     prefs.fontSize,
     prefs.fontFamily,
     prefs.lineHeight,
@@ -170,7 +172,7 @@ export function ReaderContent() {
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="h-full w-full overflow-y-auto scroll-smooth scroll-brand px-3 pb-40 pt-20 sm:px-4"
+        className="h-full w-full overflow-y-auto scroll-brand px-3 pb-40 pt-20 sm:px-4"
         style={{
           WebkitOverflowScrolling: 'touch',
           fontFamily: fontFamilyCss,
@@ -200,24 +202,58 @@ export function ReaderContent() {
                 paddingBottom: marginStyle.paragraphGap,
               }}
             >
-              {page.items.map((item, j) => (
-                <div key={j} data-item-index={j}>
-                  <ParagraphBlock
-                    key={j}
-                    item={item}
-                    prefs={prefs}
-                    accent={themeStyle.accent}
-                    pageIndex={i}
-                    onMouseUp={(e) => {
-                      e.stopPropagation();
-                      setTimeout(handleTextSelection, 20);
-                    }}
-                    onTouchEnd={() => {
-                      setTimeout(handleTextSelection, 60);
-                    }}
-                  />
-                </div>
-              ))}
+              {page.meta?.blocks && page.meta.blocks.length > 0 ? (
+                <ReaderBlocksView
+                  blocks={page.meta.blocks}
+                  prefs={prefs}
+                  accent={themeStyle.accent}
+                  chapterTitle={page.meta.chapterTitle}
+                  pageIndex={i}
+                  onMouseUp={(e) => {
+                    e.stopPropagation();
+                    setTimeout(handleTextSelection, 20);
+                  }}
+                  onTouchEnd={() => {
+                    setTimeout(handleTextSelection, 60);
+                  }}
+                />
+              ) : (
+                page.items.map((item, j) => (
+                  <div key={j} data-item-index={j}>
+                    {item.meta?.blocks && item.meta.blocks.length > 0 ? (
+                      <ReaderBlocksView
+                        blocks={item.meta.blocks}
+                        prefs={prefs}
+                        accent={themeStyle.accent}
+                        chapterTitle={item.meta.chapterTitle}
+                        pageIndex={i}
+                        onMouseUp={(e) => {
+                          e.stopPropagation();
+                          setTimeout(handleTextSelection, 20);
+                        }}
+                        onTouchEnd={() => {
+                          setTimeout(handleTextSelection, 60);
+                        }}
+                      />
+                    ) : (
+                      <ParagraphBlock
+                        key={j}
+                        item={item}
+                        prefs={prefs}
+                        accent={themeStyle.accent}
+                        pageIndex={i}
+                        onMouseUp={(e) => {
+                          e.stopPropagation();
+                          setTimeout(handleTextSelection, 20);
+                        }}
+                        onTouchEnd={() => {
+                          setTimeout(handleTextSelection, 60);
+                        }}
+                      />
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           ))}
 

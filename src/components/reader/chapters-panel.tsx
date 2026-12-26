@@ -81,47 +81,75 @@ export function ChaptersPanel({
     const label = pageLabel(book, i);
     const isHeading = page.items.some((it) => it.type === 'heading');
     const isBookmarked = bookmarkedPages.has(i);
+    const rowHoverVars = {
+      '--toc-hover-bg': s.accent + '1c',
+      '--toc-hover-border': s.accent + '66',
+      '--toc-active-bg': s.accent + '29',
+    } as React.CSSProperties;
+
     return (
       <div
         key={i}
         className={cn(
-          'group flex items-center gap-2 rounded-xl border px-2 py-2 text-start text-sm transition-[transform,opacity,colors,border-color,background-color]',
-          active ? 'shadow-sm' : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5',
+          'group/row flex items-center gap-2 rounded-xl border px-2 py-2 text-start text-sm transition-[transform,colors,border-color,background-color,box-shadow] duration-150 active:scale-[0.985]',
+          active
+            ? 'shadow-sm'
+            : 'border-transparent hover:border-[var(--toc-hover-border)] hover:bg-[var(--toc-hover-bg)] hover:shadow-sm focus-within:border-[var(--toc-hover-border)] focus-within:bg-[var(--toc-hover-bg)] active:bg-[var(--toc-active-bg)]',
         )}
-        style={active ? { borderColor: s.accent, background: s.accent + '14' } : undefined}
+        style={
+          active
+            ? { ...rowHoverVars, borderColor: s.accent, background: s.accent + '1f' }
+            : rowHoverVars
+        }
       >
         <button
           type="button"
           onClick={() => onJumpToPage(i)}
-          className="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-start"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-start outline-none"
           aria-current={active ? 'page' : undefined}
           aria-label={`صفحه ${toPersianDigits(page.pageNumber)}: ${label}`}
         >
           <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-            style={{
-              background: active ? s.accent : s.accent + '1a',
-              color: active ? '#fff' : s.accent,
-            }}
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors duration-150',
+              !active &&
+                'group-hover/row:bg-[var(--toc-badge-hover-bg)] group-hover/row:text-white group-focus-within/row:bg-[var(--toc-badge-hover-bg)] group-focus-within/row:text-white',
+            )}
+            style={
+              {
+                background: active ? s.accent : s.accent + '1a',
+                color: active ? '#fff' : s.accent,
+                '--toc-badge-hover-bg': s.accent,
+              } as React.CSSProperties
+            }
           >
             {active ? <Check className="h-3.5 w-3.5" /> : toPersianDigits(page.pageNumber)}
           </span>
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 transition-transform duration-150 group-hover/row:-translate-x-0.5">
             <span
-              className={cn('block truncate', isHeading ? 'font-bold' : 'font-medium')}
+              className={cn(
+                'block truncate transition-colors duration-150',
+                isHeading ? 'font-bold' : 'font-medium',
+              )}
               dir="ltr"
               lang="en"
-              style={{ color: isHeading ? s.accent : s.text }}
+              style={{ color: isHeading || active ? s.accent : s.text }}
             >
               {label}
             </span>
-            <span className="text-[11px]" style={{ color: s.muted }}>
+            <span
+              className="text-[11px] transition-opacity duration-150 group-hover/row:opacity-100"
+              style={{ color: s.muted }}
+            >
               صفحه {toPersianDigits(page.pageNumber)}
               {isBookmarked && ' · نشان‌شده'}
             </span>
           </span>
           {isHeading && (
-            <BookOpen className="h-3.5 w-3.5 shrink-0 opacity-50" style={{ color: s.accent }} />
+            <BookOpen
+              className="h-3.5 w-3.5 shrink-0 opacity-60 transition-opacity duration-150 group-hover/row:opacity-100"
+              style={{ color: s.accent }}
+            />
           )}
         </button>
         {onToggleBookmark && (
@@ -242,6 +270,21 @@ export function ChaptersPanel({
                   const headerId = `chapter-header-${chapterKey}`;
                   const panelId = `chapter-pages-${chapterKey}`;
 
+                  const chapterVars = {
+                    '--toc-hover-bg': s.accent + '1c',
+                    '--toc-hover-border': s.accent + '66',
+                    borderColor: chapterActive
+                      ? s.accent
+                      : isExpanded
+                        ? s.accent + '55'
+                        : 'transparent',
+                    background: chapterActive
+                      ? s.accent + '1d'
+                      : isExpanded
+                        ? s.accent + '16'
+                        : s.accent + '0d',
+                  } as React.CSSProperties;
+
                   return (
                     <div key={chapterKey} className="space-y-1.5">
                       {/* Chapter accordion header — EN + FA titles, page range/count, expand/collapse */}
@@ -250,29 +293,30 @@ export function ChaptersPanel({
                         id={headerId}
                         onClick={() => toggleChapter(chapterKey)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-start transition-colors',
+                          'group/ch flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-start transition-[transform,colors,border-color,background-color,box-shadow] duration-150 active:scale-[0.99]',
                           chapterActive || isExpanded
                             ? 'shadow-sm'
-                            : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5',
+                            : 'hover:border-[var(--toc-hover-border)] hover:bg-[var(--toc-hover-bg)] hover:shadow-sm focus-visible:border-[var(--toc-hover-border)] focus-visible:bg-[var(--toc-hover-bg)]',
                         )}
-                        style={
-                          chapterActive
-                            ? { borderColor: s.accent, background: s.accent + '14' }
-                            : isExpanded
-                              ? { borderColor: s.border, background: s.accent + '12' }
-                              : { background: s.accent + '0d' }
-                        }
+                        style={chapterVars}
                         aria-expanded={isExpanded}
                         aria-controls={isExpanded && pageCount > 0 ? panelId : undefined}
                         aria-current={chapterActive ? 'true' : undefined}
                         aria-label={`فصل ${toPersianDigits(ci + 1)}: ${ch.title}${ch.titleFa ? ` — ${ch.titleFa}` : ''}`}
                       >
                         <span
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                          style={{
-                            background: chapterActive ? s.accent : s.accent + '1a',
-                            color: chapterActive ? '#fff' : s.accent,
-                          }}
+                          className={cn(
+                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors duration-150',
+                            !chapterActive &&
+                              'group-hover/ch:bg-[var(--toc-badge-hover-bg)] group-hover/ch:text-white',
+                          )}
+                          style={
+                            {
+                              background: chapterActive ? s.accent : s.accent + '1a',
+                              color: chapterActive ? '#fff' : s.accent,
+                              '--toc-badge-hover-bg': s.accent,
+                            } as React.CSSProperties
+                          }
                         >
                           {toPersianDigits(ci + 1)}
                         </span>

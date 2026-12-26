@@ -5,8 +5,8 @@
  * ---------------------------------------------------------------
  */
 
-import type { CollectionConfig } from 'payload'
-import { canDeleteContent } from '../payload/access'
+import type { CollectionConfig } from 'payload';
+import { canDeleteContent } from '../payload/access';
 
 export const mediaCollection: CollectionConfig = {
   slug: 'media',
@@ -34,7 +34,7 @@ export const mediaCollection: CollectionConfig = {
       { name: 'thumbnail', width: 150, height: 150, position: 'centre' },
     ],
     // SVG can execute active content when served from the application origin.
-    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'],
   },
   fields: [
     {
@@ -50,4 +50,4 @@ export const mediaCollection: CollectionConfig = {
       admin: { description: 'کد پیش‌نمایش تصویر قبل از لود کامل' },
     },
   ],
-}
+};

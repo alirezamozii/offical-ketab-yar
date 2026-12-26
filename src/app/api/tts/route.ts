@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import WebSocket from 'ws';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import https from 'node:https';
 import { spawn } from 'node:child_process';
 import { aiRateLimit } from '@/lib/rate-limit';
@@ -46,6 +48,84 @@ const serverAudioCache = new Map<string, CachedAudioEntry>();
 const MAX_SERVER_CACHE = 2000;
 const MAX_SERVER_CACHE_BYTES = 80 * 1024 * 1024;
 let serverAudioCacheBytes = 0;
+
+// ── Persistent Shared Disk Cache (Tier 0.5) ────────────────────────────────
+// Survives server restarts/deploys so once ANY user plays a sentence of a book,
+// EVERY subsequent user gets it in < 5ms with zero Edge TTS synthesis or CPU load.
+const DISK_CACHE_DIR =
+  process.env.TTS_CACHE_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), '.cache', 'tts');
+let diskCacheDirReady: Promise<void> | null = null;
+
+function ensureDiskCacheDir(): Promise<void> {
+  if (!diskCacheDirReady) {
+    diskCacheDirReady = fs.mkdir(DISK_CACHE_DIR, { recursive: true }).then(() => undefined);
+  }
+  return diskCacheDirReady;
+}
+
+function diskCachePaths(cacheKey: string): { audioPath: string; metaPath: string } {
+  const hash = crypto.createHash('sha256').update(cacheKey).digest('hex');
+  return {
+    audioPath: path.join(DISK_CACHE_DIR, `${hash}.mp3`),
+    metaPath: path.join(DISK_CACHE_DIR, `${hash}.json`),
+  };
+}
+
+async function readDiskCache(cacheKey: string): Promise<CachedAudioEntry | null> {
+  try {
+    const { audioPath, metaPath } = diskCachePaths(cacheKey);
+    const [buffer, metaRaw] = await Promise.all([
+      fs.readFile(audioPath),
+      fs.readFile(metaPath, 'utf-8').catch(() => ''),
+    ]);
+    if (!buffer || buffer.length === 0) return null;
+    let wordBoundaries: WordBoundaryItem[] | undefined;
+    let engine = 'edge-disk';
+    if (metaRaw) {
+      try {
+        const meta = JSON.parse(metaRaw);
+        if (Array.isArray(meta?.wordBoundaries) && meta.wordBoundaries.length > 0) {
+          wordBoundaries = meta.wordBoundaries;
+        }
+        if (typeof meta?.engine === 'string') engine = meta.engine;
+      } catch {}
+    }
+    const entry: CachedAudioEntry = {
+      buffer,
+      contentType: 'audio/mpeg',
+      wordBoundaries,
+      engine,
+      createdAt: Date.now(),
+    };
+    setCachedAudio(cacheKey, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+async function writeDiskCache(cacheKey: string, entry: CachedAudioEntry): Promise<void> {
+  try {
+    await ensureDiskCacheDir();
+    const { audioPath, metaPath } = diskCachePaths(cacheKey);
+    const tmpAudio = `${audioPath}.${process.pid}.${Date.now()}.tmp`;
+    const tmpMeta = `${metaPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpAudio, entry.buffer);
+    await fs.rename(tmpAudio, audioPath);
+    await fs.writeFile(
+      tmpMeta,
+      JSON.stringify({
+        engine: entry.engine,
+        wordBoundaries: entry.wordBoundaries,
+        createdAt: entry.createdAt,
+      }),
+      'utf-8',
+    );
+    await fs.rename(tmpMeta, metaPath);
+  } catch {
+    // Non-fatal: RAM cache still serves requests
+  }
+}
 
 function getCachedAudio(key: string): CachedAudioEntry | undefined {
   const hit = serverAudioCache.get(key);
@@ -508,13 +588,20 @@ async function synthesizeAudio(
   contentType: string;
   wordBoundaries?: WordBoundaryItem[];
   engine: string;
+  cacheStatus: 'HIT-RAM' | 'HIT-DISK' | 'MISS';
 } | null> {
   const cacheKey = `${text}::${voice}::${speed}`;
   const cached = getCachedAudio(cacheKey);
-  if (cached) return cached;
+  if (cached) return { ...cached, cacheStatus: 'HIT-RAM' };
+
+  const diskHit = await readDiskCache(cacheKey);
+  if (diskHit) return { ...diskHit, cacheStatus: 'HIT-DISK' };
 
   const existingJob = inFlightSynthesis.get(cacheKey);
-  if (existingJob) return existingJob;
+  if (existingJob) {
+    const res = await existingJob;
+    return res ? { ...res, cacheStatus: 'HIT-RAM' } : null;
+  }
 
   const job = (async () => {
     const maxAttempts = 3;
@@ -531,6 +618,7 @@ async function synthesizeAudio(
           createdAt: Date.now(),
         };
         setCachedAudio(cacheKey, entry);
+        void writeDiskCache(cacheKey, entry);
         return entry;
       }
 
@@ -551,6 +639,7 @@ async function synthesizeAudio(
           createdAt: Date.now(),
         };
         setCachedAudio(cacheKey, entry);
+        void writeDiskCache(cacheKey, entry);
         return entry;
       }
 
@@ -563,7 +652,8 @@ async function synthesizeAudio(
 
   inFlightSynthesis.set(cacheKey, job);
   try {
-    return await job;
+    const res = await job;
+    return res ? { ...res, cacheStatus: 'MISS' } : null;
   } finally {
     inFlightSynthesis.delete(cacheKey);
   }
@@ -571,22 +661,43 @@ async function synthesizeAudio(
 
 // ── POST handler ───────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  const blocked = await aiRateLimit(req, { anonLimit: 15, authLimit: 30, name: 'tts' });
-  if (blocked) return blocked;
-
   const parsed = await parseBody(req, BodySchema);
   if (!parsed.ok) return parsed.response;
   const { text, lang, speed, voice: voiceOverride } = parsed.data;
 
   const voiceKey = voiceOverride || lang;
   const edgeVoice = VOICE_MAP[voiceKey] || VOICE_MAP[lang];
-  const result = await synthesizeAudio(text, lang, edgeVoice, speed, false);
+  const cacheKey = `${text}::${edgeVoice}::${speed}`;
+
+  // Serve shared RAM / persistent disk cache hits BEFORE rate limiting so
+  // continuous page-after-page reading of cached books never hits HTTP 429!
+  const ramHit = getCachedAudio(cacheKey);
+  const preHit = ramHit
+    ? { ...ramHit, cacheStatus: 'HIT-RAM' as const }
+    : await readDiskCache(cacheKey).then((d) =>
+        d ? { ...d, cacheStatus: 'HIT-DISK' as const } : null,
+      );
+
+  let result: {
+    buffer: Buffer;
+    contentType: string;
+    wordBoundaries?: WordBoundaryItem[];
+    engine: string;
+    cacheStatus: 'HIT-RAM' | 'HIT-DISK' | 'MISS';
+  } | null = preHit;
+  if (!result) {
+    const blocked = await aiRateLimit(req, { anonLimit: 15, authLimit: 30, name: 'tts' });
+    if (blocked) return blocked;
+    result = await synthesizeAudio(text, lang, edgeVoice, speed, false);
+  }
+
   if (result) {
     const headers: Record<string, string> = {
       'Content-Type': result.contentType,
       'Content-Length': result.buffer.length.toString(),
       'Cache-Control': 'no-store',
       'X-TTS-Engine': result.engine,
+      'X-TTS-Cache': result.cacheStatus,
       'X-TTS-Voice': edgeVoice,
       'X-TTS-Lang': lang,
     };

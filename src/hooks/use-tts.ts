@@ -35,14 +35,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReaderSettingsStore } from '@/lib/store/reader-settings-store';
 import { getOfflineTtsAudio, saveOfflineTtsAudio } from '@/lib/offline-cache';
+import {
+  computeSafeLookahead,
+  splitAdaptiveChunks,
+  type TTSNavMode,
+} from '@/lib/reader/tts-navigation';
 import { toast } from 'sonner';
 
 export type TTSLang = 'en' | 'fa';
 
 export interface TTSPlaybackContext {
   pageIndex?: number;
+  blockId?: string;
   pairId?: string;
   startWordIndex?: number;
+  navMode?: TTSNavMode;
+  paragraphIdx?: number;
+  wordCursor?: number;
+  /** Number of words per step when `navMode === 'phrase'` (e.g. 3-word stepping inside a paragraph). */
+  phraseSize?: number;
 }
 
 export interface WordBoundary {
@@ -81,14 +92,17 @@ export interface UseTTSReturn {
   wordBoundaries: WordBoundary[];
   /** Index of the word actively being read (-1 if none/idle). */
   activeWordIndex: number;
+  /** Monotonically increases ONLY when playback naturally finishes all queued chunks. */
+  endedCount: number;
 }
 
 const MAX_CACHE_ENTRIES = 32;
 
 // The /api/tts route caps input at 500 chars per request. Long passages
-// (a full reader page) are split into chunks under this limit at sentence
-// boundaries and played back-to-back so the user can listen to a whole
-// page without manually re-clicking.
+// (a full reader page) start with a fast-start ~180-char chunk so audio begins
+// almost immediately, then continue with steady 480-char chunks using an
+// adaptive rolling lookahead buffer.
+const FIRST_CHUNK_MAX_CHARS = 180;
 const MAX_CHUNK_CHARS = 480;
 
 function cacheKey(text: string, lang: TTSLang, voice: string, speed: number) {
@@ -216,6 +230,10 @@ export function useTTS(): UseTTSReturn {
   const prefetchPromiseMap = useRef<Map<string, Promise<CachedAudio | null>>>(new Map());
   const [chunkIndex, setChunkIndex] = useState(0);
   const [totalChunks, setTotalChunks] = useState(0);
+  const [endedCount, setEndedCount] = useState(0);
+  // Adaptive EWMA synthesis-latency telemetry (ms per char + fixed RTT overhead).
+  const ewmaMsPerCharRef = useRef(8);
+  const ewmaRttMsRef = useRef(450);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -511,6 +529,7 @@ export function useTTS(): UseTTSReturn {
       }
 
       const promise = (async () => {
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         try {
           const idbHit = await getOfflineTtsAudio(key);
           if (idbHit && !signal.aborted) {
@@ -539,6 +558,13 @@ export function useTTS(): UseTTSReturn {
           const boundaries = decodeWordBoundariesHeader(res.headers.get('x-tts-word-boundaries'));
           const blob = await res.blob();
           if (!blob || blob.size === 0 || signal.aborted) return null;
+          const elapsedMs =
+            (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+          const charLen = Math.max(20, chunkText.length);
+          const measuredMsPerChar = Math.max(1, Math.min(80, elapsedMs / charLen));
+          ewmaMsPerCharRef.current = ewmaMsPerCharRef.current * 0.65 + measuredMsPerChar * 0.35;
+          ewmaRttMsRef.current =
+            ewmaRttMsRef.current * 0.65 + Math.min(3000, elapsedMs * 0.3) * 0.35;
           const cachedItem: CachedAudio = { blob, wordBoundaries: boundaries };
           setCachedAudio(key, cachedItem);
           void saveOfflineTtsAudio(key, blob, boundaries);
@@ -558,16 +584,23 @@ export function useTTS(): UseTTSReturn {
 
   const startBackgroundPrefetch = useCallback(
     (chunks: string[], lang: TTSLang, effectiveSpeed: number) => {
+      if (chunks.length === 0) return;
       prefetchAbortRef.current?.abort();
       const ctrl = new AbortController();
       prefetchAbortRef.current = ctrl;
 
       void (async () => {
-        for (const chunk of chunks) {
+        const lookahead = computeSafeLookahead({
+          avgMsPerChar: ewmaMsPerCharRef.current,
+          avgRttMs: ewmaRttMsRef.current,
+          nextChunkChars: chunks[0].length,
+          speed: effectiveSpeed,
+          remainingChunks: chunks.length,
+        });
+        const windowChunks = chunks.slice(0, lookahead);
+        for (const chunk of windowChunks) {
           if (ctrl.signal.aborted || unmountedRef.current) break;
           await prefetchSingleChunk(chunk, lang, effectiveSpeed, ctrl.signal);
-          if (ctrl.signal.aborted || unmountedRef.current) break;
-          await new Promise((r) => setTimeout(r, 350));
         }
       })();
     },
@@ -624,6 +657,7 @@ export function useTTS(): UseTTSReturn {
           fetchAbortRef.current = ctrl;
 
           try {
+            const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
             const res = await fetch('/api/tts', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -662,6 +696,13 @@ export function useTTS(): UseTTSReturn {
             blob = await res.blob();
             if (isStale()) return false;
             if (blob && blob.size > 0) {
+              const elapsedMs =
+                (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+              const charLen = Math.max(20, text.length);
+              const measuredMsPerChar = Math.max(1, Math.min(80, elapsedMs / charLen));
+              ewmaMsPerCharRef.current = ewmaMsPerCharRef.current * 0.65 + measuredMsPerChar * 0.35;
+              ewmaRttMsRef.current =
+                ewmaRttMsRef.current * 0.65 + Math.min(3000, elapsedMs * 0.3) * 0.35;
               setCachedAudio(key, { blob, wordBoundaries: boundaries });
               void saveOfflineTtsAudio(key, blob, boundaries);
               success = true;
@@ -726,6 +767,8 @@ export function useTTS(): UseTTSReturn {
       setActiveWordIndex(-1);
       totalChunksRef.current = 0;
       chunkIndexRef.current = 0;
+      // Signal natural completion (distinct from stop()) so the reader can auto-advance pages.
+      setEndedCount((c) => c + 1);
       return;
     }
 
@@ -740,6 +783,12 @@ export function useTTS(): UseTTSReturn {
       setIsLoading(false);
       setIsPlaying(false);
       return;
+    }
+
+    // Keep the rolling lookahead buffer topped up after each transition.
+    if (queueRef.current.length > 0) {
+      const rate = queueSpeedRef.current ?? useReaderSettingsStore.getState().audioSpeed;
+      startBackgroundPrefetch(queueRef.current, queueLangRef.current, rate);
     }
 
     setIsLoading(false);
@@ -760,9 +809,9 @@ export function useTTS(): UseTTSReturn {
       console.error('[tts] play failed:', playErr);
       setIsPlaying(false);
     }
-  }, [loadChunk, startTick]);
+  }, [loadChunk, startTick, startBackgroundPrefetch]);
 
-  // ---- Core: speak arbitrary text (auto-chunks if too long) ----
+  // ---- Core: speak arbitrary text (auto-chunks with fast-start first chunk) ----
   const speak = useCallback(
     async (
       text: string,
@@ -773,7 +822,12 @@ export function useTTS(): UseTTSReturn {
       const clean = String(text || '').trim();
       if (!clean) return;
 
-      const chunks = splitIntoChunks(clean, MAX_CHUNK_CHARS);
+      const chunks = splitAdaptiveChunks(
+        clean,
+        FIRST_CHUNK_MAX_CHARS,
+        MAX_CHUNK_CHARS,
+        splitIntoChunks,
+      );
       if (chunks.length === 0) return;
 
       const { audioSpeed: storeSpeed } = useReaderSettingsStore.getState();
@@ -839,17 +893,18 @@ export function useTTS(): UseTTSReturn {
       setCurrentText(chunks[0]);
       setIsLoading(true);
 
-      // Prefetch upcoming chunks in background so next transitions are instant!
-      if (chunks.length > 1) {
-        startBackgroundPrefetch(chunks.slice(1), lang, effectiveSpeed);
-      }
-
+      // Load chunk 0 FIRST without competing bandwidth so playback starts ASAP!
       const ok = await loadChunk(chunks[0], lang, effectiveSpeed, myPlaybackId);
       if (isStale()) return;
       if (!ok) {
         setIsLoading(false);
         setIsPlaying(false);
         return;
+      }
+
+      // Immediately begin adaptive lookahead prefetching for the upcoming buffer window.
+      if (chunks.length > 1) {
+        startBackgroundPrefetch(chunks.slice(1), lang, effectiveSpeed);
       }
 
       setIsLoading(false);
@@ -1003,6 +1058,7 @@ export function useTTS(): UseTTSReturn {
       totalChunks,
       wordBoundaries,
       activeWordIndex,
+      endedCount,
     }),
     [
       speak,
@@ -1024,6 +1080,7 @@ export function useTTS(): UseTTSReturn {
       totalChunks,
       wordBoundaries,
       activeWordIndex,
+      endedCount,
     ],
   );
 }

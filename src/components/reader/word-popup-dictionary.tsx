@@ -16,6 +16,7 @@ import type { DictionaryResult, PersianMeaningGroup } from '@/lib/ai';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeftRight,
+  BookmarkCheck,
   BookmarkPlus,
   BookOpen,
   Check,
@@ -24,6 +25,7 @@ import {
   History,
   Network,
   Search,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -144,12 +146,23 @@ function cacheSet(word: string, payload: DictPayload) {
   }
 }
 
+interface SavedVocabEntry {
+  id: string;
+  word: string;
+  translation: string;
+  definition: string;
+  context: string;
+  bookSlug: string;
+  createdAt?: string;
+}
+
 // ── State hook: cached-first lookup with background refresh ────────────────
 export function useWordPopupState(
   wordProp: string,
   context?: string,
   bookSlug?: string,
   onSaved?: () => void,
+  open = true,
 ) {
   const [word, setWord] = useState(wordProp);
   const [loading, setLoading] = useState(true);
@@ -161,6 +174,9 @@ export function useWordPopupState(
   /** Incremented by `retry` to re-run the lookup effect. */
   const [retryNonce, setRetryNonce] = useState(0);
   const [savingVocab, setSavingVocab] = useState(false);
+  const [bookVocab, setBookVocab] = useState<SavedVocabEntry[]>([]);
+  const [vocabLoading, setVocabLoading] = useState(false);
+  const [deletingVocabId, setDeletingVocabId] = useState<string | null>(null);
   const requestId = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -263,44 +279,113 @@ export function useWordPopupState(
     };
   }, [word, context, retryNonce]);
 
-  const speak = useCallback(() => {
-    const clean = word.trim();
-    if (!clean) return;
-    stopAudio();
-    setIsPlayingAudio(true);
-
-    const targetAudioUrl = result?.audioUrl || `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
-    try {
-      const audio = new Audio(targetAudioUrl);
-      audioRef.current = audio;
-
-      // 4s watchdog: Never let word pronunciation hang indefinitely
-      audioTimerRef.current = setTimeout(() => {
-        stopAudio();
-      }, 4000);
-
-      audio.onplay = () => {
-        if (audioTimerRef.current) {
-          clearTimeout(audioTimerRef.current);
-          audioTimerRef.current = null;
-        }
-      };
-      audio.onended = () => {
-        stopAudio();
-      };
-      audio.onerror = () => {
-        stopAudio();
-      };
-      audio.play().catch(() => {
-        stopAudio();
-      });
-    } catch {
+  const speak = useCallback(
+    (overrideWord?: string) => {
+      const clean = (overrideWord ?? word).trim();
+      if (!clean) return;
       stopAudio();
-    }
-  }, [word, result?.audioUrl, stopAudio]);
+      setIsPlayingAudio(true);
 
-  const addToVocab = useCallback(() => {
+      const useOverride = Boolean(
+        overrideWord && overrideWord.trim().toLowerCase() !== word.trim().toLowerCase(),
+      );
+      const targetAudioUrl =
+        !useOverride && result?.audioUrl
+          ? result.audioUrl
+          : `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
+      try {
+        const audio = new Audio(targetAudioUrl);
+        audioRef.current = audio;
+
+        // 4s watchdog: Never let word pronunciation hang indefinitely
+        audioTimerRef.current = setTimeout(() => {
+          stopAudio();
+        }, 4000);
+
+        audio.onplay = () => {
+          if (audioTimerRef.current) {
+            clearTimeout(audioTimerRef.current);
+            audioTimerRef.current = null;
+          }
+        };
+        audio.onended = () => {
+          stopAudio();
+        };
+        audio.onerror = () => {
+          stopAudio();
+        };
+        audio.play().catch(() => {
+          stopAudio();
+        });
+      } catch {
+        stopAudio();
+      }
+    },
+    [word, result?.audioUrl, stopAudio],
+  );
+
+  // Load saved vocabulary entries for this book whenever the dictionary opens
+  const refreshBookVocab = useCallback(async () => {
+    setVocabLoading(true);
+    try {
+      const url = bookSlug
+        ? `/api/vocabulary?bookSlug=${encodeURIComponent(bookSlug)}`
+        : '/api/vocabulary';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setBookVocab(data as SavedVocabEntry[]);
+      }
+    } catch {
+      // keep prior state on transient network failure
+    } finally {
+      setVocabLoading(false);
+    }
+  }, [bookSlug]);
+
+  useEffect(() => {
+    if (!open) return;
+    void refreshBookVocab();
+  }, [open, refreshBookVocab]);
+
+  const normalizedActiveWord = (result?.word || word || '').trim().toLowerCase();
+  const savedEntry = useMemo(
+    () =>
+      normalizedActiveWord
+        ? (bookVocab.find((v) => v.word.trim().toLowerCase() === normalizedActiveWord) ?? null)
+        : null,
+    [bookVocab, normalizedActiveWord],
+  );
+  const isSaved = Boolean(savedEntry);
+
+  const removeVocabById = useCallback(
+    async (entryId: string, entryWord?: string) => {
+      if (!entryId || deletingVocabId) return;
+      setDeletingVocabId(entryId);
+      try {
+        const res = await fetch(`/api/vocabulary?id=${encodeURIComponent(entryId)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error('خطا در حذف واژه');
+        setBookVocab((prev) => prev.filter((item) => item.id !== entryId));
+        toast.success(entryWord ? `«${entryWord}» از واژگان این کتاب حذف شد` : 'واژه حذف شد');
+        onSaved?.();
+      } catch {
+        toast.error('خطا در حذف واژه — دوباره تلاش کن');
+      } finally {
+        setDeletingVocabId(null);
+      }
+    },
+    [deletingVocabId, onSaved],
+  );
+
+  const toggleVocab = useCallback(() => {
     if (!result || savingVocabRef.current) return;
+    if (savedEntry) {
+      void removeVocabById(savedEntry.id, savedEntry.word);
+      return;
+    }
     savingVocabRef.current = true;
     setSavingVocab(true);
     const translation = result.translation || result.persian || '';
@@ -312,7 +397,7 @@ export function useWordPopupState(
         definition: result.definition || '',
         translation,
         context,
-        bookSlug,
+        bookSlug: bookSlug || '',
       }),
     })
       .then(async (res) => {
@@ -326,10 +411,21 @@ export function useWordPopupState(
                 : 'خطا در ذخیره واژه',
           );
         }
+        const created = (await res.json()) as SavedVocabEntry;
+        setBookVocab((prev) => {
+          if (
+            prev.some(
+              (x) => x.id === created.id || x.word.toLowerCase() === created.word.toLowerCase(),
+            )
+          ) {
+            return prev;
+          }
+          return [created, ...prev];
+        });
         toast.success(
           translation
-            ? `«${result.word || word}» با معنی «${translation}» به لیست واژه‌های تو اضافه شد ✓`
-            : `«${result.word || word}» به لیست واژه‌های تو اضافه شد ✓`,
+            ? `«${result.word || word}» با معنی «${translation}» به واژگان اضافه شد ✓`
+            : `«${result.word || word}» به واژگان اضافه شد ✓`,
         );
         onSaved?.();
       })
@@ -344,7 +440,7 @@ export function useWordPopupState(
         savingVocabRef.current = false;
         setSavingVocab(false);
       });
-  }, [result, word, context, bookSlug, onSaved]);
+  }, [result, word, context, bookSlug, onSaved, savedEntry, removeVocabById]);
 
   const navigateToWord = useCallback(
     (w: string) => {
@@ -373,11 +469,16 @@ export function useWordPopupState(
     word,
     loading,
     savingVocab,
+    isSaved,
+    bookVocab,
+    vocabLoading,
+    deletingVocabId,
+    removeVocabById,
     result,
     error,
     isPlayingAudio,
     speak,
-    addToVocab,
+    addToVocab: toggleVocab,
     navigateToWord,
     goBack,
     canGoBack: history.length > 0,
@@ -396,7 +497,7 @@ export function WordPopupDictionary({
   onSaved,
 }: WordPopupDictionaryProps) {
   const isMobile = useIsMobile();
-  const state = useWordPopupState(wordProp, context, bookSlug, onSaved);
+  const state = useWordPopupState(wordProp, context, bookSlug, onSaved, open);
   const s = THEME_STYLES[theme] || THEME_STYLES.light;
 
   const body = <DictionaryBody {...state} onClose={onClose} theme={theme} isMobile={isMobile} />;
@@ -453,6 +554,11 @@ function DictionaryBody({
   word,
   loading,
   savingVocab,
+  isSaved,
+  bookVocab,
+  vocabLoading,
+  deletingVocabId,
+  removeVocabById,
   result,
   error,
   isPlayingAudio,
@@ -469,10 +575,15 @@ function DictionaryBody({
   word: string;
   loading: boolean;
   savingVocab: boolean;
+  isSaved: boolean;
+  bookVocab: SavedVocabEntry[];
+  vocabLoading: boolean;
+  deletingVocabId: string | null;
+  removeVocabById: (id: string, word?: string) => Promise<void>;
   result: DictPayload | null;
   error: string | null;
   isPlayingAudio: boolean;
-  speak: () => void;
+  speak: (overrideWord?: string) => void;
   addToVocab: () => void;
   navigateToWord: (w: string) => void;
   goBack: () => void;
@@ -484,6 +595,9 @@ function DictionaryBody({
 }) {
   const s = THEME_STYLES[theme] || THEME_STYLES.light;
   const [localQuery, setLocalQuery] = useState(word);
+  const [activeTab, setActiveTab] = useState<'lookup' | 'vocab'>(() =>
+    word.trim() ? 'lookup' : 'vocab',
+  );
   const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -496,6 +610,9 @@ function DictionaryBody({
 
   useEffect(() => {
     setLocalQuery(word);
+    if (word.trim()) {
+      setActiveTab('lookup');
+    }
   }, [word]);
 
   // Reset scroll when navigating to another word
@@ -563,7 +680,7 @@ function DictionaryBody({
 
             {/* Audio */}
             <button
-              onClick={speak}
+              onClick={() => speak()}
               disabled={!word}
               className={cn(
                 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 disabled:opacity-30 disabled:pointer-events-none',
@@ -659,6 +776,39 @@ function DictionaryBody({
         </div>
       </form>
 
+      {/* ── Mode switcher: Dictionary Lookup | Saved Words for This Book ── */}
+      <div
+        className="flex shrink-0 items-center gap-1.5 border-b px-4 py-2 sm:px-5"
+        style={{ borderColor: s.border, background: s.bg }}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('lookup')}
+          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
+          style={
+            activeTab === 'lookup'
+              ? { background: s.accent, color: '#fff' }
+              : { background: s.accent + '12', color: s.text }
+          }
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>جست‌وجو</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('vocab')}
+          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
+          style={
+            activeTab === 'vocab'
+              ? { background: s.accent, color: '#fff' }
+              : { background: s.accent + '12', color: s.text }
+          }
+        >
+          <BookmarkCheck className="h-3.5 w-3.5" />
+          <span>واژگان این کتاب ({bookVocab.length})</span>
+        </button>
+      </div>
+
       {/* ── Scrollable content ── */}
       <div
         ref={bodyRef}
@@ -667,179 +817,265 @@ function DictionaryBody({
           isMobile ? 'pb-6' : 'pb-5',
         )}
       >
-        {!word && !loading && <EmptyState />}
-
-        {showSkeleton && <SkeletonContent accent={s.accent} />}
-
-        {error && !loading && !result && (
-          <div className="py-8 text-center">
-            <p className="text-sm opacity-80">{error}</p>
-            <Button variant="outline" size="sm" onClick={retry} className="mt-3">
-              تلاش مجدد
-            </Button>
-          </div>
-        )}
-
-        {result && !showSkeleton && (
-          <motion.div
-            key={result.word}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18 }}
-            className="space-y-5"
-          >
-            {/* Primary Persian translation hero */}
-            {displayTranslation && (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={copyTranslation}
-                  className="group flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-start shadow-xs transition-transform active:scale-[0.99]"
-                  style={{
-                    borderColor: s.accent + '55',
-                    background: s.accent + '10',
-                  }}
-                  title="کپی ترجمه"
+        {activeTab === 'vocab' ? (
+          <div className="space-y-2.5">
+            {vocabLoading && bookVocab.length === 0 ? (
+              <div className="py-10 text-center text-xs opacity-60">در حال بارگذاری واژگان...</div>
+            ) : bookVocab.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-12 text-center opacity-70">
+                <BookmarkPlus className="h-9 w-9 opacity-40" />
+                <p className="text-sm font-medium">هنوز واژه‌ای از این کتاب ذخیره نشده</p>
+                <p className="text-xs opacity-70">
+                  روی هر کلمه کلیک کنید و «افزودن به واژگان» را بزنید تا اینجا لیست شود.
+                </p>
+              </div>
+            ) : (
+              bookVocab.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors hover:shadow-sm"
+                  style={{ borderColor: s.border, background: s.accent + '08' }}
                 >
-                  <p className="text-lg font-bold leading-relaxed sm:text-xl" dir="rtl" lang="fa">
-                    {displayTranslation}
-                  </p>
-                  <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-50 transition-opacity group-hover:opacity-100"
-                    style={{ background: s.accent + '18', color: s.accent }}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateToWord(entry.word);
+                      setActiveTab('lookup');
+                    }}
+                    className="min-w-0 flex-1 cursor-pointer text-start"
                   >
-                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-3.5 w-3.5" />}
-                  </span>
-                </button>
-                {result.contextTranslation && (
-                  <div
-                    className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
-                    style={{ borderColor: s.border }}
-                    dir="rtl"
-                    lang="fa"
-                  >
-                    <span className="font-semibold opacity-65">ترجمه گوگل در جمله: </span>
-                    <span className="text-foreground/90">{result.contextTranslation}</span>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span
+                        className="truncate text-sm font-bold"
+                        dir="ltr"
+                        lang="en"
+                        style={{ color: s.accent }}
+                      >
+                        {entry.word}
+                      </span>
+                      {entry.translation && (
+                        <span className="truncate text-xs opacity-85" style={{ color: s.text }}>
+                          — {entry.translation}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 rounded-lg"
+                      onClick={() => speak(entry.word)}
+                      aria-label={`تلفظ ${entry.word}`}
+                      title="تلفظ"
+                    >
+                      <Volume2 className="h-4 w-4" style={{ color: s.accent }} />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 rounded-lg text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                      disabled={deletingVocabId === entry.id}
+                      onClick={() => void removeVocabById(entry.id, entry.word)}
+                      aria-label={`حذف ${entry.word}`}
+                      title="حذف از واژگان"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                )}
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <>
+            {!word && !loading && <EmptyState />}
+
+            {showSkeleton && <SkeletonContent accent={s.accent} />}
+
+            {error && !loading && !result && (
+              <div className="py-8 text-center">
+                <p className="text-sm opacity-80">{error}</p>
+                <Button variant="outline" size="sm" onClick={retry} className="mt-3">
+                  تلاش مجدد
+                </Button>
               </div>
             )}
 
-            {/* Persian multi-meanings grouped by POS (Google dict) */}
-            {persianGroups.length > 0 && (
-              <Section label="معانی فارسی" accent={s.accent} icon={BookOpen}>
-                <div className="space-y-3">
-                  {persianGroups.map((group) => (
-                    <PersianMeaningRow key={group.partOfSpeech} group={group} accent={s.accent} />
-                  ))}
-                </div>
-              </Section>
-            )}
+            {result && !showSkeleton && (
+              <motion.div
+                key={result.word}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-5"
+              >
+                {/* Primary Persian translation hero */}
+                {displayTranslation && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={copyTranslation}
+                      className="group flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-start shadow-xs transition-transform active:scale-[0.99]"
+                      style={{
+                        borderColor: s.accent + '55',
+                        background: s.accent + '10',
+                      }}
+                      title="کپی ترجمه"
+                    >
+                      <p
+                        className="text-lg font-bold leading-relaxed sm:text-xl"
+                        dir="rtl"
+                        lang="fa"
+                      >
+                        {displayTranslation}
+                      </p>
+                      <span
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-50 transition-opacity group-hover:opacity-100"
+                        style={{ background: s.accent + '18', color: s.accent }}
+                      >
+                        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-3.5 w-3.5" />}
+                      </span>
+                    </button>
+                    {result.contextTranslation && (
+                      <div
+                        className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
+                        style={{ borderColor: s.border }}
+                        dir="rtl"
+                        lang="fa"
+                      >
+                        <span className="font-semibold opacity-70" style={{ color: s.muted }}>
+                          ترجمه گوگل در جمله:{' '}
+                        </span>
+                        <span style={{ color: s.text }}>{result.contextTranslation}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-            {/* English definitions grouped by POS */}
-            {defsByPos.length > 0 && (
-              <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
-                <div className="space-y-3">
-                  {defsByPos.map(([pos, defs]) => (
-                    <div key={pos || 'x'} className="space-y-2">
-                      {pos && <PosTag pos={pos} accent={s.accent} />}
-                      <ol className="space-y-2" dir="ltr" lang="en">
-                        {defs.map((d, i) => (
-                          <li
-                            key={i}
-                            className="rounded-xl border p-3 text-sm leading-relaxed"
-                            style={{ borderColor: s.border }}
-                          >
-                            {d.definitionEn}
-                            {d.example && (
-                              <p
-                                className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
-                                style={{ borderColor: s.accent }}
-                              >
-                                “{d.example}”
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
+                {/* Persian multi-meanings grouped by POS (Google dict) */}
+                {persianGroups.length > 0 && (
+                  <Section label="معانی فارسی" accent={s.accent} icon={BookOpen}>
+                    <div className="space-y-3">
+                      {persianGroups.map((group) => (
+                        <PersianMeaningRow
+                          key={group.partOfSpeech}
+                          group={group}
+                          accent={s.accent}
+                        />
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </Section>
-            )}
+                  </Section>
+                )}
 
-            {/* Fallback single definition when no grouped meanings exist */}
-            {!defsByPos.length && result.definition && (
-              <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
-                <p className="text-sm leading-relaxed" dir="ltr" lang="en">
-                  {result.definition}
-                </p>
-              </Section>
-            )}
+                {/* English definitions grouped by POS */}
+                {defsByPos.length > 0 && (
+                  <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
+                    <div className="space-y-3">
+                      {defsByPos.map(([pos, defs]) => (
+                        <div key={pos || 'x'} className="space-y-2">
+                          {pos && <PosTag pos={pos} accent={s.accent} />}
+                          <ol className="space-y-2" dir="ltr" lang="en">
+                            {defs.map((d, i) => (
+                              <li
+                                key={i}
+                                className="rounded-xl border p-3 text-sm leading-relaxed"
+                                style={{ borderColor: s.border }}
+                              >
+                                {d.definitionEn}
+                                {d.example && (
+                                  <p
+                                    className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
+                                    style={{ borderColor: s.accent }}
+                                  >
+                                    “{d.example}”
+                                  </p>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      ))}
+                    </div>
+                  </Section>
+                )}
 
-            {/* Synonyms */}
-            {result.synonyms && result.synonyms.length > 0 && (
-              <Section
-                label="مترادف‌ها"
-                accent={s.accent}
-                icon={ArrowLeftRight}
-                hint="برای مشاهده کلیک کنید"
-              >
-                <WordChips
-                  words={result.synonyms}
-                  onClick={navigateToWord}
-                  accent={s.accent}
-                  border={s.border}
-                  tone="syn"
-                />
-              </Section>
-            )}
+                {/* Fallback single definition when no grouped meanings exist */}
+                {!defsByPos.length && result.definition && (
+                  <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
+                    <p className="text-sm leading-relaxed" dir="ltr" lang="en">
+                      {result.definition}
+                    </p>
+                  </Section>
+                )}
 
-            {/* Antonyms */}
-            {result.antonyms && result.antonyms.length > 0 && (
-              <Section
-                label="متضادها"
-                accent={s.accent}
-                icon={ArrowLeftRight}
-                hint="برای مشاهده کلیک کنید"
-              >
-                <WordChips
-                  words={result.antonyms}
-                  onClick={navigateToWord}
-                  accent={s.accent}
-                  border={s.border}
-                  tone="ant"
-                />
-              </Section>
-            )}
+                {/* Synonyms */}
+                {result.synonyms && result.synonyms.length > 0 && (
+                  <Section
+                    label="مترادف‌ها"
+                    accent={s.accent}
+                    icon={ArrowLeftRight}
+                    hint="برای مشاهده کلیک کنید"
+                  >
+                    <WordChips
+                      words={result.synonyms}
+                      onClick={navigateToWord}
+                      accent={s.accent}
+                      border={s.border}
+                      tone="syn"
+                    />
+                  </Section>
+                )}
 
-            {/* Related words */}
-            {result.relatedWords && result.relatedWords.length > 0 && (
-              <Section
-                label="واژه‌های مرتبط"
-                accent={s.accent}
-                icon={Network}
-                hint="برای مشاهده کلیک کنید"
-              >
-                <WordChips
-                  words={result.relatedWords}
-                  onClick={navigateToWord}
-                  accent={s.accent}
-                  border={s.border}
-                  tone="rel"
-                />
-              </Section>
-            )}
+                {/* Antonyms */}
+                {result.antonyms && result.antonyms.length > 0 && (
+                  <Section
+                    label="متضادها"
+                    accent={s.accent}
+                    icon={ArrowLeftRight}
+                    hint="برای مشاهده کلیک کنید"
+                  >
+                    <WordChips
+                      words={result.antonyms}
+                      onClick={navigateToWord}
+                      accent={s.accent}
+                      border={s.border}
+                      tone="ant"
+                    />
+                  </Section>
+                )}
 
-            {/* Etymology */}
-            {result.etymology && result.etymology.trim() && (
-              <Section label="ریشه‌شناسی" accent={s.accent} icon={History} ltr>
-                <p className="text-xs italic leading-relaxed opacity-80" dir="ltr" lang="en">
-                  {result.etymology}
-                </p>
-              </Section>
+                {/* Related words */}
+                {result.relatedWords && result.relatedWords.length > 0 && (
+                  <Section
+                    label="واژه‌های مرتبط"
+                    accent={s.accent}
+                    icon={Network}
+                    hint="برای مشاهده کلیک کنید"
+                  >
+                    <WordChips
+                      words={result.relatedWords}
+                      onClick={navigateToWord}
+                      accent={s.accent}
+                      border={s.border}
+                      tone="rel"
+                    />
+                  </Section>
+                )}
+
+                {/* Etymology */}
+                {result.etymology && result.etymology.trim() && (
+                  <Section label="ریشه‌شناسی" accent={s.accent} icon={History} ltr>
+                    <p className="text-xs italic leading-relaxed opacity-80" dir="ltr" lang="en">
+                      {result.etymology}
+                    </p>
+                  </Section>
+                )}
+              </motion.div>
             )}
-          </motion.div>
+          </>
         )}
       </div>
 
@@ -866,16 +1102,36 @@ function DictionaryBody({
               </a>
             )}
           </div>
-          <Button
-            size="sm"
-            onClick={addToVocab}
-            disabled={!result || loading || savingVocab}
-            className="gap-1.5 rounded-xl px-4 font-bold shadow"
-            style={{ background: s.accent, color: '#fff' }}
-          >
-            <BookmarkPlus className="h-4 w-4" />
-            {savingVocab ? 'در حال ذخیره...' : 'افزودن به واژگان'}
-          </Button>
+          {activeTab === 'lookup' && (
+            <Button
+              size="sm"
+              onClick={addToVocab}
+              disabled={!result || loading || savingVocab}
+              className="group/vocab gap-1.5 rounded-xl px-4 font-bold shadow transition-colors duration-200"
+              style={
+                isSaved
+                  ? { background: '#15803d', color: '#fff' }
+                  : { background: s.accent, color: '#fff' }
+              }
+              title={
+                isSaved ? 'برای حذف این واژه از لیست کتاب کلیک کنید' : 'افزودن به واژگان این کتاب'
+              }
+            >
+              {isSaved ? (
+                <>
+                  <BookmarkCheck className="h-4 w-4 group-hover/vocab:hidden" />
+                  <Trash2 className="hidden h-4 w-4 group-hover/vocab:block" />
+                  <span className="group-hover/vocab:hidden">اضافه شد ✓</span>
+                  <span className="hidden group-hover/vocab:inline">حذف از واژگان</span>
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="h-4 w-4" />
+                  {savingVocab ? 'در حال ذخیره...' : 'افزودن به واژگان'}
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
     </div>

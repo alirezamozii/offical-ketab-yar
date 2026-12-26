@@ -11,6 +11,7 @@ interface ParagraphBlockProps {
   prefs: ReadingPreferences;
   accent: string;
   pageIndex?: number;
+  blockId?: string;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }
@@ -60,10 +61,25 @@ export function getActiveWordInParagraph(
   }
 
   // Case 2: Selected text inside this paragraph (e.g. user selected a sentence or phrase)
-  if (pClean.includes(tClean)) {
-    const charIdx = pClean.indexOf(tClean);
-    const wordsBefore = countSpokenWords(pClean.slice(0, charIdx));
-    const ttsWordsCount = countSpokenWords(tClean);
+  const ttsWordsCount = countSpokenWords(tClean);
+  const findWholePhraseIndex = (haystack: string, needle: string): number => {
+    const rawIdx = haystack.indexOf(needle);
+    if (rawIdx === -1) return -1;
+    // For short selections (1–2 words), require word boundaries so "step" never matches "steps" or "doorstep".
+    if (ttsWordsCount <= 2) {
+      const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${esc})(?=$|[^\\p{L}\\p{N}])`, 'u').exec(
+        haystack,
+      );
+      if (!m) return -1;
+      return m.index + m[0].indexOf(m[1]);
+    }
+    return rawIdx;
+  };
+
+  const charIdx2 = findWholePhraseIndex(pClean, tClean);
+  if (charIdx2 !== -1) {
+    const wordsBefore = countSpokenWords(pClean.slice(0, charIdx2));
     const pWordsCount = countSpokenWords(pClean);
     const wordIdx = wordsBefore + activeWordIndex;
     if (activeWordIndex < ttsWordsCount + 3 && wordIdx < pWordsCount) {
@@ -75,13 +91,13 @@ export function getActiveWordInParagraph(
   // Case 3: Normalized whitespace match for selection inside paragraph
   const normP = pClean.replace(/\s+/g, ' ');
   const normT = tClean.replace(/\s+/g, ' ');
-  if (normP.includes(normT)) {
-    const charIdx = normP.indexOf(normT);
-    const wordsBefore = countSpokenWords(normP.slice(0, charIdx));
-    const ttsWordsCount = countSpokenWords(normT);
+  const charIdx3 = findWholePhraseIndex(normP, normT);
+  if (charIdx3 !== -1) {
+    const wordsBefore = countSpokenWords(normP.slice(0, charIdx3));
+    const normTWordsCount = countSpokenWords(normT);
     const pWordsCount = countSpokenWords(normP);
     const wordIdx = wordsBefore + activeWordIndex;
-    if (activeWordIndex < ttsWordsCount + 3 && wordIdx < pWordsCount) {
+    if (activeWordIndex < normTWordsCount + 3 && wordIdx < pWordsCount) {
       return wordIdx;
     }
     return -1;
@@ -102,6 +118,57 @@ export function getActiveWordInParagraph(
         return relativeWord;
       }
       return -1;
+    }
+    // Allow 1–2 word headings/lines when they appear on their own line in full-page TTS
+    if (pWordsCount >= 1) {
+      const esc = pClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const lineMatch = new RegExp(`(?:^|\\n)\\s*(${esc})\\s*(?:$|\\n)`).exec(tClean);
+      if (lineMatch) {
+        const lineIdx = lineMatch.index + lineMatch[0].indexOf(lineMatch[1]);
+        const textBefore = tClean.slice(0, lineIdx);
+        const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
+        const relativeWord = activeWordIndex - wordsBefore;
+        if (relativeWord >= 0 && relativeWord < pWordsCount) {
+          return relativeWord;
+        }
+      }
+    }
+  }
+
+  // Case 5: Chunk split mid-paragraph — match prefix/suffix overlap (>= 18 chars & >= 3 words)
+  // so word highlighting never stops after a heading or long paragraph splits across chunks!
+  const minOverlap = 18;
+  const normPWords = countSpokenWords(normP);
+  if (normP.length >= minOverlap && normT.length >= minOverlap && normPWords >= 3) {
+    // 5a: End of `normT` matches the start of `normP` (paragraph continues into next chunk)
+    const maxCheckStart = Math.min(normP.length, normT.length);
+    for (let len = maxCheckStart; len >= minOverlap; len--) {
+      if (normT.endsWith(normP.slice(0, len))) {
+        const prefixWords = countSpokenWords(normP.slice(0, len));
+        if (prefixWords >= 3) {
+          const textBefore = normT.slice(0, normT.length - len);
+          const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
+          const relativeWord = activeWordIndex - wordsBefore;
+          if (relativeWord >= 0 && relativeWord < normPWords) {
+            return relativeWord;
+          }
+          return -1;
+        }
+        break;
+      }
+    }
+
+    // 5b: Start of `normT` matches the end of `normP` (chunk started mid-paragraph)
+    for (let len = maxCheckStart; len >= minOverlap; len--) {
+      if (normT.startsWith(normP.slice(normP.length - len))) {
+        const suffixWords = countSpokenWords(normP.slice(normP.length - len));
+        if (suffixWords >= 3 && activeWordIndex < suffixWords) {
+          const skippedWords = countSpokenWords(normP.slice(0, normP.length - len));
+          const wordIdx = skippedWords + activeWordIndex;
+          if (wordIdx < normPWords) return wordIdx;
+        }
+        break;
+      }
     }
   }
 
@@ -124,6 +191,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   prefs,
   accent,
   pageIndex,
+  blockId,
   onMouseUp,
   onTouchEnd,
 }: ParagraphBlockProps) {
@@ -194,6 +262,12 @@ export const ParagraphBlock = memo(function ParagraphBlock({
       return -1;
     }
 
+    // 1b. Block scoping: If playback was started on a specific block inside a multi-block page,
+    // NEVER highlight sibling paragraphs that happen to share the same pageIndex or words (e.g. "step").
+    if (tts.activeContext?.blockId && blockId && tts.activeContext.blockId !== blockId) {
+      return -1;
+    }
+
     // 2. Sentence pair scoping: If playback was triggered on a specific sentence pair,
     // verify this paragraph contains that pair before highlighting
     if (tts.activeContext?.pairId) {
@@ -211,6 +285,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     tts.activeWordIndex,
     tts.activeContext,
     pageIndex,
+    blockId,
     isSpeakingPrimary,
     primary,
     secondary,
@@ -269,6 +344,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
       return (
         <span
           key={idx}
+          data-tts-active-word="true"
           className="inline rounded-md px-1 py-0.5 font-semibold transition-colors duration-100"
           style={{
             background: accent + '2e',
@@ -349,9 +425,8 @@ export const ParagraphBlock = memo(function ParagraphBlock({
             </div>
           )}
         </div>
-      ) : prefs.showSubtitles ? (
-        // Interleaved mode: each sentence's translation sits directly under
-        // it, so the matched FA/EN pair is visually bound together.
+      ) : prefs.showSubtitles && prefs.translationMode === 'sentence' ? (
+        // Interleaved line-by-line / sentence-by-sentence mode.
         <div className="space-y-6">
           {paragraphGroups.map((group) => (
             <div key={group.pIdx} className="bilingual-para-block">

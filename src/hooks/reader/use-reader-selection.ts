@@ -46,6 +46,7 @@ interface UseReaderSelectionOptions {
 
 export interface SelectedLocation {
   pageIndex?: number;
+  blockId?: string;
   itemIndex?: number;
   pairId?: string;
   pairIds?: string[];
@@ -65,6 +66,22 @@ export function useReaderSelection({
   const [selectedRange, setSelectedRange] = useState<Range | null>(null);
   const isSnappingRef = useRef(false);
   const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Cancel any pending menu open / snap immediately on a fresh pointerdown
+  // so double-clicks can seamlessly evolve into triple-clicks (full paragraph selection)!
+  useEffect(() => {
+    const onPointerDown = () => {
+      if (pendingMenuTimerRef.current) {
+        clearTimeout(pendingMenuTimerRef.current);
+        pendingMenuTimerRef.current = null;
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, []);
 
   // Clear selection state in real-time when the user deselects / collapses the selection
   useEffect(() => {
@@ -72,6 +89,10 @@ export function useReaderSelection({
       if (isSnappingRef.current) return;
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+        if (pendingMenuTimerRef.current) {
+          clearTimeout(pendingMenuTimerRef.current);
+          pendingMenuTimerRef.current = null;
+        }
         setShowTextMenu(false);
         setSelectedRange(null);
         setSelectedText('');
@@ -80,6 +101,10 @@ export function useReaderSelection({
       }
       const text = sel.toString().trim();
       if (!text) {
+        if (pendingMenuTimerRef.current) {
+          clearTimeout(pendingMenuTimerRef.current);
+          pendingMenuTimerRef.current = null;
+        }
         setShowTextMenu(false);
         setSelectedRange(null);
         setSelectedText('');
@@ -102,6 +127,10 @@ export function useReaderSelection({
         clearTimeout(snapTimerRef.current);
         snapTimerRef.current = null;
       }
+      if (pendingMenuTimerRef.current) {
+        clearTimeout(pendingMenuTimerRef.current);
+        pendingMenuTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -116,6 +145,28 @@ export function useReaderSelection({
       if (!ch) return false;
       return !/[\s.,!?;:)"'«»،؛؟\-/\\`~@#$%^&*()_+={}[\]|<>]/u.test(ch);
     };
+
+    // Trim leading/trailing whitespace & punctuation FIRST so browser double-clicks
+    // (which often include a trailing space like "word ") NEVER expand into the next word!
+    if (cloned.startContainer.nodeType === Node.TEXT_NODE) {
+      const text = cloned.startContainer.textContent || '';
+      let start = cloned.startOffset;
+      const limit = cloned.startContainer === cloned.endContainer ? cloned.endOffset : text.length;
+      while (start < limit && !isWordChar(text[start])) {
+        start++;
+      }
+      if (start < limit) cloned.setStart(cloned.startContainer, start);
+    }
+
+    if (cloned.endContainer.nodeType === Node.TEXT_NODE) {
+      const text = cloned.endContainer.textContent || '';
+      let end = cloned.endOffset;
+      const limit = cloned.startContainer === cloned.endContainer ? cloned.startOffset : 0;
+      while (end > limit && !isWordChar(text[end - 1])) {
+        end--;
+      }
+      if (end > limit) cloned.setEnd(cloned.endContainer, end);
+    }
 
     // Snap start backward to the beginning of the word
     if (cloned.startContainer.nodeType === Node.TEXT_NODE) {
@@ -140,8 +191,8 @@ export function useReaderSelection({
     return cloned;
   }
 
-  // ---- Text selection ----
-  const handleTextSelection = useCallback(() => {
+  // ---- Text selection (debounced so triple-click paragraph selection works 100% natively!) ----
+  const processSelection = useCallback(() => {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) {
       setShowTextMenu(false);
@@ -169,20 +220,29 @@ export function useReaderSelection({
       return;
     }
 
-    // Automatically expand selection to whole words (no partial word selections)
-    const range = snapRangeToWordBoundaries(rawRange);
+    // Automatically expand partial word selections to whole words, but NEVER
+    // mutate `window.getSelection()` when the range is already clean (or spans a full paragraph!).
+    const isLargeSelection = initialText.length > 140 || initialText.includes('\n');
+    const range = isLargeSelection ? rawRange.cloneRange() : snapRangeToWordBoundaries(rawRange);
+    const rangeChanged =
+      range.startContainer !== rawRange.startContainer ||
+      range.startOffset !== rawRange.startOffset ||
+      range.endContainer !== rawRange.endContainer ||
+      range.endOffset !== rawRange.endOffset;
 
-    try {
-      isSnappingRef.current = true;
-      sel.removeAllRanges();
-      sel.addRange(range);
-    } catch {
-    } finally {
-      if (snapTimerRef.current) clearTimeout(snapTimerRef.current);
-      snapTimerRef.current = setTimeout(() => {
-        snapTimerRef.current = null;
-        isSnappingRef.current = false;
-      }, 50);
+    if (rangeChanged) {
+      try {
+        isSnappingRef.current = true;
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch {
+      } finally {
+        if (snapTimerRef.current) clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = setTimeout(() => {
+          snapTimerRef.current = null;
+          isSnappingRef.current = false;
+        }, 50);
+      }
     }
 
     const text = range.toString().trim();
@@ -190,8 +250,9 @@ export function useReaderSelection({
       setSelectedText(text);
       setSelectedRange(range.cloneRange());
 
-      // Extract precise page index, item index, and sentence pair IDs from DOM nodes
+      // Extract precise page index, block ID, item index, and sentence pair IDs from DOM nodes
       let pageIndex: number | undefined;
+      let blockId: string | undefined;
       let itemIndex: number | undefined;
       let pairId: string | undefined;
 
@@ -210,6 +271,11 @@ export function useReaderSelection({
         if (!isNaN(pIdx)) pageIndex = pIdx;
       }
 
+      const blockEl = startEl?.closest('[data-block-id]') ?? endEl?.closest('[data-block-id]');
+      if (blockEl) {
+        blockId = blockEl.getAttribute('data-block-id') || undefined;
+      }
+
       const itemEl = startEl?.closest('[data-item-index]') ?? endEl?.closest('[data-item-index]');
       if (itemEl) {
         const iIdx = Number(itemEl.getAttribute('data-item-index'));
@@ -217,7 +283,7 @@ export function useReaderSelection({
       }
 
       const pairIdsSet = new Set<string>();
-      const scopeEl = itemEl ?? pageEl;
+      const scopeEl = blockEl ?? itemEl ?? pageEl;
       if (scopeEl) {
         scopeEl.querySelectorAll('span[data-pair-id]').forEach((span) => {
           try {
@@ -255,10 +321,11 @@ export function useReaderSelection({
 
       setSelectedLocation(
         pageIndex !== undefined ||
+          blockId !== undefined ||
           itemIndex !== undefined ||
           pairId !== undefined ||
           pairIds !== undefined
-          ? { pageIndex, itemIndex, pairId, pairIds }
+          ? { pageIndex, blockId, itemIndex, pairId, pairIds }
           : null,
       );
 
@@ -284,6 +351,31 @@ export function useReaderSelection({
       setSelectedLocation(null);
     }
   }, []);
+
+  // Wait ~260ms on mouseup/touchend before mutating selection & popping the toolbar:
+  // if the user is performing a triple-click to select an entire paragraph, the 3rd
+  // click arrives inside this window and cancels the timer cleanly!
+  const handleTextSelection = useCallback(() => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) {
+      if (pendingMenuTimerRef.current) {
+        clearTimeout(pendingMenuTimerRef.current);
+        pendingMenuTimerRef.current = null;
+      }
+      setShowTextMenu(false);
+      setSelectedRange(null);
+      setSelectedText('');
+      setSelectedLocation(null);
+      return;
+    }
+    if (pendingMenuTimerRef.current) {
+      clearTimeout(pendingMenuTimerRef.current);
+    }
+    pendingMenuTimerRef.current = setTimeout(() => {
+      pendingMenuTimerRef.current = null;
+      processSelection();
+    }, 260);
+  }, [processSelection]);
 
   // ---- Dictionary ----
   const handleShowDictionary = useCallback(() => {

@@ -105,16 +105,56 @@ export function useReaderScroll({
   // Debounce timer for scroll-triggered highlight restoration.
   const hlRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ---- Smooth-scroll to a given paragraph ----
-  const scrollToParagraph = useCallback((idx: number, behavior: ScrollBehavior = 'smooth') => {
-    const el = scrollRef.current;
-    const node = paragraphRefs.current[idx];
-    if (!el || !node) return;
-    const nodeRect = node.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const targetTop = el.scrollTop + (nodeRect.top - elRect.top) - 80;
-    el.scrollTo({ top: Math.max(0, targetTop), behavior });
-  }, []);
+  // Brief lock after programmatic jump so intermediate scroll events never overwrite target page
+  const jumpLockRef = useRef<number>(0);
+
+  // ---- Instant / Smooth jump to a given paragraph ----
+  const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollToParagraph = useCallback(
+    (idx: number, behavior: ScrollBehavior = 'auto') => {
+      const clamped = Math.max(0, Math.min(idx, Math.max(0, totalPages - 1)));
+      const el = scrollRef.current;
+      const node = paragraphRefs.current[clamped];
+      setCurrentParagraph(clamped);
+      if (jumpTimerRef.current) {
+        clearTimeout(jumpTimerRef.current);
+        jumpTimerRef.current = null;
+      }
+      jumpLockRef.current = Date.now() + (behavior === 'smooth' ? 500 : 280);
+
+      if (!el || !node) return;
+      const jumpOnce = () => {
+        const freshEl = scrollRef.current;
+        const freshNode = paragraphRefs.current[clamped];
+        if (!freshEl || !freshNode) return;
+        const max = Math.max(0, freshEl.scrollHeight - freshEl.clientHeight);
+        if (clamped >= totalPages - 1) {
+          freshEl.scrollTo({ top: max, behavior });
+          setScrollPercent(100);
+          return;
+        }
+        const nodeRect = freshNode.getBoundingClientRect();
+        const elRect = freshEl.getBoundingClientRect();
+        const targetTop = Math.max(0, freshEl.scrollTop + (nodeRect.top - elRect.top) - 80);
+        freshEl.scrollTo({ top: targetTop, behavior });
+        if (max > 0) {
+          setScrollPercent(Math.min(100, Math.max(0, (targetTop / max) * 100)));
+        } else {
+          setScrollPercent(0);
+        }
+      };
+      jumpOnce();
+      if (behavior === 'auto') {
+        window.requestAnimationFrame(jumpOnce);
+        // Re-settle once after content-visibility: auto expands nearby pages to real heights
+        jumpTimerRef.current = setTimeout(() => {
+          jumpTimerRef.current = null;
+          jumpOnce();
+        }, 100);
+      }
+    },
+    [totalPages],
+  );
 
   // ---- Load saved state + restore scroll ----
   // Reads the saved `currentPage` + `scrollPercent` + `scrollTop` from `ky_progress`.
@@ -221,48 +261,37 @@ export function useReaderScroll({
     };
   }, [book.slug, totalPages]);
 
-  // ---- IntersectionObserver: track current paragraph ----
-  useEffect(() => {
-    const root = scrollRef.current;
-    if (!root) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!restoredRef.current) return;
-        const visible = entries.filter((e) => e.isIntersecting);
-        if (visible.length === 0) return;
-
-        const rootTop = root.getBoundingClientRect().top;
-        const readingLine = rootTop + 120;
-
-        let closestIdx = -1;
-        let minDistance = Infinity;
-
-        for (const entry of visible) {
-          const idx = Number(entry.target.getAttribute('data-paragraph-index') || '0');
-          const dist = Math.abs(entry.boundingClientRect.top - readingLine);
-          if (dist < minDistance) {
-            minDistance = dist;
-            closestIdx = idx;
-          }
+  // ---- Fast O(log n) binary-search page locator (replaces flaky IntersectionObserver!) ----
+  const findParagraphAtReadingLine = useCallback(
+    (el: HTMLDivElement): number => {
+      const nodes = paragraphRefs.current;
+      const len = Math.min(nodes.length, totalPages);
+      if (len <= 0) return 0;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) return len - 1;
+      const readingLine = el.getBoundingClientRect().top + 120;
+      let lo = 0;
+      let hi = len - 1;
+      let ans = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const node = nodes[mid];
+        if (!node) {
+          lo = mid + 1;
+          continue;
         }
-
-        if (closestIdx >= 0) {
-          setCurrentParagraph(closestIdx);
+        if (node.getBoundingClientRect().top <= readingLine) {
+          ans = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
         }
-      },
-      {
-        root,
-        rootMargin: '-80px 0px -50% 0px',
-        threshold: [0, 0.2, 0.5],
-      },
-    );
-    paragraphRefs.current.forEach((n) => {
-      if (n) observer.observe(n);
-    });
-    return () => observer.disconnect();
-  }, [book.pages.length]);
+      }
+      return ans;
+    },
+    [totalPages],
+  );
 
-  // ---- Scroll handler: progress percent + bottom-edge override ----
+  // ---- Scroll handler: exact page + progress percent + bottom-edge override ----
   const handleScroll = useCallback(() => {
     if (rafRef.current != null) return;
     rafRef.current = window.requestAnimationFrame(() => {
@@ -273,9 +302,9 @@ export function useReaderScroll({
       const pct = max > 0 ? Math.min(100, Math.max(0, (el.scrollTop / max) * 100)) : 0;
       setScrollPercent(pct);
 
-      // Force the last paragraph to be "current" when we reach the bottom
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 6) {
-        setCurrentParagraph((prev) => (prev === totalPages - 1 ? prev : totalPages - 1));
+      if (restoredRef.current && Date.now() >= jumpLockRef.current) {
+        const idx = findParagraphAtReadingLine(el);
+        setCurrentParagraph((prev) => (prev === idx ? prev : idx));
       }
 
       // Debounced highlight re-restoration
@@ -285,7 +314,7 @@ export function useReaderScroll({
         restoreHighlightsRef.current();
       }, 350);
     });
-  }, [totalPages, restoreHighlightsRef]);
+  }, [findParagraphAtReadingLine, restoreHighlightsRef]);
 
   useEffect(() => {
     return () => {
@@ -296,6 +325,10 @@ export function useReaderScroll({
       if (hlRestoreTimerRef.current) {
         clearTimeout(hlRestoreTimerRef.current);
         hlRestoreTimerRef.current = null;
+      }
+      if (jumpTimerRef.current) {
+        clearTimeout(jumpTimerRef.current);
+        jumpTimerRef.current = null;
       }
     };
   }, []);

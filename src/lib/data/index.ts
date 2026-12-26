@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { db, isDbOffline, safeQuery } from '@/lib/db';
 import { parseGenres } from '@/lib/books-query';
 import { aggregateGenresFromBooks, type GenreInfo } from '@/lib/genres';
+import { normalizeItemType, parsePageMeta } from '@/lib/reader/page-meta';
 import { slugify } from '@/lib/utils';
 import { SEED_BOOKS, SEED_REVIEWS, type SeedBook } from './seed-data';
 
@@ -445,16 +446,22 @@ export const getReaderBook = cache(async function getReaderBook(
           order: c.order ?? 0,
           startPage: c.startPage ?? 1,
         })),
-        pages: (book.pages || []).map((p) => ({
-          pageNumber: p.pageNumber,
-          items: [
-            {
-              english: p.english,
-              farsi: p.farsi || '',
-              type: (p.type === 'heading' ? 'heading' : 'text') as 'text' | 'heading',
-            },
-          ],
-        })),
+        pages: (book.pages || []).map((p) => {
+          const parsedMeta = parsePageMeta(p.meta);
+          const itemType = normalizeItemType(p.type);
+          return {
+            pageNumber: p.pageNumber,
+            meta: parsedMeta,
+            items: [
+              {
+                english: p.english,
+                farsi: p.farsi || '',
+                type: itemType,
+                meta: parsedMeta,
+              },
+            ],
+          };
+        }),
       };
     }
   } catch {

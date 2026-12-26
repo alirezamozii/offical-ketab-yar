@@ -63,11 +63,61 @@ interface UseReaderHighlightsOptions {
   selectedRange: Range | null;
   selectedLocation?: {
     pageIndex?: number;
+    blockId?: string;
     itemIndex?: number;
     pairId?: string;
     pairIds?: string[];
   } | null;
   emit: ReaderEmit;
+}
+
+const FA_SCRIPT_RE = /[\u0600-\u06FF]/;
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+
+function escapeAttr(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, '\\$&');
+}
+
+function resolveScopeEl(paraEl: Element, blockId?: string, itemIndex?: number): Element {
+  if (blockId) {
+    const blockEl = paraEl.querySelector(`[data-block-id="${escapeAttr(blockId)}"]`);
+    if (blockEl) return blockEl;
+  }
+  if (itemIndex !== undefined) {
+    const itemEl = paraEl.querySelector(`[data-item-index="${itemIndex}"]`);
+    if (itemEl) return itemEl;
+  }
+  return paraEl;
+}
+
+/**
+ * Finds the start index of `needle` inside `haystack`.
+ * For short single words (no whitespace), enforces word boundaries so
+ * highlighting "in" or "it" never matches inside "thinking" or "habit".
+ */
+function findHighlightOffset(haystack: string, needle: string): number {
+  if (!haystack || !needle) return -1;
+  const isSingleWord =
+    !/\s/.test(needle) &&
+    WORD_CHAR_RE.test(needle[0] ?? '') &&
+    WORD_CHAR_RE.test(needle[needle.length - 1] ?? '');
+  if (!isSingleWord) return haystack.indexOf(needle);
+
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return -1;
+    const before = idx > 0 ? haystack[idx - 1] : '';
+    const after = idx + needle.length < haystack.length ? haystack[idx + needle.length] : '';
+    if (!WORD_CHAR_RE.test(before) && !WORD_CHAR_RE.test(after)) {
+      return idx;
+    }
+    from = idx + 1;
+  }
+  return -1;
 }
 
 export function useReaderHighlights({
@@ -134,47 +184,147 @@ export function useReaderHighlights({
   }, [bookmarks, book.slug]);
 
   // ---- Restore highlights across the whole continuous column ----
-  // ---- Restore highlights across the whole continuous column ----
-  // Each highlight is scoped to its paragraph element (data-paragraph-index).
-  // Idempotent: removes any existing highlight spans, then re-wraps each
-  // highlight's text inside its paragraph.
+  // Uses the native CSS Custom Highlight API (`CSS.highlights`) whenever
+  // available so we NEVER mutate React-owned text nodes (zero `surroundContents`,
+  // zero `Node.normalize()` -> permanently eliminates `NotFoundError: removeChild`
+  // crashes during TTS word-highlighting, subtitle toggles, or re-renders!).
   const restoreHighlights = useCallback(() => {
     const root = scrollRef.current;
     if (!root) return;
-    // Remove any existing highlight spans (idempotent).
+
+    const colors: Highlight['color'][] = ['yellow', 'orange', 'gold', 'green', 'pink', 'blue'];
+    const supportsCssHighlights =
+      typeof CSS !== 'undefined' &&
+      'highlights' in CSS &&
+      typeof (globalThis as { Highlight?: unknown }).Highlight === 'function';
+
+    // Helper: finds a DOM Range for `needle` inside `scopeEl` even when React
+    // splits a sentence into multiple adjacent Text nodes (e.g. during TTS!).
+    const findRangeAcrossNodes = (scopeEl: Element, needle: string): Range | null => {
+      if (!needle) return null;
+      const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT);
+      const segments: Array<{ node: Text; start: number; end: number }> = [];
+      let combined = '';
+      let n: Node | null;
+      while ((n = walker.nextNode())) {
+        const tn = n as Text;
+        const len = tn.textContent?.length ?? 0;
+        if (len === 0) continue;
+        segments.push({ node: tn, start: combined.length, end: combined.length + len });
+        combined += tn.textContent || '';
+      }
+      if (!combined) return null;
+      const startIdx = findHighlightOffset(combined, needle);
+      if (startIdx === -1) return null;
+      const endIdx = startIdx + needle.length;
+      const startSeg = segments.find((s) => startIdx >= s.start && startIdx < s.end);
+      const endSeg = segments.find((s) => endIdx > s.start && endIdx <= s.end);
+      if (!startSeg || !endSeg) return null;
+      try {
+        const r = document.createRange();
+        r.setStart(startSeg.node, startIdx - startSeg.start);
+        r.setEnd(endSeg.node, endIdx - endSeg.start);
+        return r;
+      } catch {
+        return null;
+      }
+    };
+
+    if (supportsCssHighlights) {
+      const CssHighlightCtor = (
+        globalThis as unknown as {
+          Highlight: new (...ranges: AbstractRange[]) => unknown;
+        }
+      ).Highlight;
+      const buckets = new Map<Highlight['color'], Range[]>();
+      for (const c of colors) buckets.set(c, []);
+
+      highlights.forEach((hl) => {
+        if (hl.page < 0 || hl.page >= totalPages) return;
+        const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
+        if (!paraEl) return;
+        const scopeEl = resolveScopeEl(paraEl, hl.blockId, hl.itemIndex);
+        const range = findRangeAcrossNodes(scopeEl, hl.text);
+        if (range) {
+          buckets.get(hl.color)?.push(range);
+        }
+
+        // Mirror counterpart sentences in the OTHER language via Range (zero DOM mutation!)
+        if (hl.pairIds && hl.pairIds.length > 0) {
+          const anchorEl =
+            range?.startContainer.nodeType === Node.ELEMENT_NODE
+              ? (range.startContainer as Element)
+              : range?.startContainer.parentElement;
+          const mirrorScope = hl.blockId
+            ? scopeEl
+            : (anchorEl?.closest('[data-block-id]') ?? scopeEl);
+          const hlIsFa = FA_SCRIPT_RE.test(hl.text);
+          for (const pid of hl.pairIds) {
+            mirrorScope
+              .querySelectorAll(`span[data-pair-id="${escapeAttr(pid)}"]`)
+              .forEach((el) => {
+                const spanText = (el.textContent || '').trim();
+                if (!spanText) return;
+                if (FA_SCRIPT_RE.test(spanText) === hlIsFa) return;
+                try {
+                  const mr = document.createRange();
+                  mr.selectNodeContents(el);
+                  buckets.get(hl.color)?.push(mr);
+                } catch {}
+              });
+          }
+        }
+      });
+
+      const registry = CSS.highlights as unknown as {
+        set: (name: string, val: unknown) => void;
+        delete: (name: string) => void;
+      };
+      for (const c of colors) {
+        const list = buckets.get(c) ?? [];
+        const name = `bookzi-hl-${c}`;
+        if (list.length > 0) {
+          registry.set(name, new CssHighlightCtor(...list));
+        } else {
+          registry.delete(name);
+        }
+      }
+      return;
+    }
+
+    // Legacy fallback (for older browsers without CSS Custom Highlight API).
+    // Strictly guarded and NEVER calls Node.normalize() on React-managed DOM!
     root.querySelectorAll('[data-hl-id]').forEach((el) => {
       const parent = el.parentNode;
-      if (parent) {
-        while (el.firstChild) parent.insertBefore(el.firstChild, el);
-        parent.removeChild(el);
+      if (parent && parent.contains(el)) {
+        try {
+          while (el.firstChild) parent.insertBefore(el.firstChild, el);
+          parent.removeChild(el);
+        } catch {}
       }
     });
-    // Reset mirrored sentence-pair highlights (other-language counterparts).
     root.querySelectorAll('[data-hl-pair-for]').forEach((el) => {
       const span = el as HTMLSpanElement;
       span.removeAttribute('data-hl-pair-for');
       span.removeAttribute('style');
     });
-    // Normalize paragraphs to merge text nodes after unwrapping
-    root.querySelectorAll('[data-paragraph-index]').forEach((p) => p.normalize());
 
     if (highlights.length === 0) return;
     highlights.forEach((hl) => {
-      // Defensive: skip out-of-range highlights (book content may have changed).
       if (hl.page < 0 || hl.page >= totalPages) return;
       const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
       if (!paraEl) return;
-      const scopeEl =
-        hl.itemIndex !== undefined
-          ? (paraEl.querySelector(`[data-item-index="${hl.itemIndex}"]`) ?? paraEl)
-          : paraEl;
+      const scopeEl = resolveScopeEl(paraEl, hl.blockId, hl.itemIndex);
+      // Never mutate a block actively rendering per-word TTS spans in React
+      if (scopeEl.querySelector('[data-tts-active-word="true"]')) return;
       const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT);
       const nodes: Text[] = [];
       let n: Node | null;
       while ((n = walker.nextNode())) nodes.push(n as Text);
+      let wrappedEl: HTMLSpanElement | null = null;
       for (const tn of nodes) {
         const txt = tn.textContent || '';
-        const idx = txt.indexOf(hl.text);
+        const idx = findHighlightOffset(txt, hl.text);
         if (idx !== -1) {
           try {
             const r = document.createRange();
@@ -185,22 +335,26 @@ export function useReaderHighlights({
             span.setAttribute('data-hl-id', hl.id);
             span.style.background = HIGHLIGHT_COLORS[hl.color];
             r.surroundContents(span);
+            wrappedEl = span;
           } catch {}
           break;
         }
       }
 
-      // Mirror the highlight onto the counterpart sentences in the other
-      // language: every matched sentence pair gets the same color, so
-      // selecting N English sentences also lights up their N Persian twins.
       if (hl.pairIds && hl.pairIds.length > 0) {
+        const mirrorScope = hl.blockId
+          ? scopeEl
+          : (wrappedEl?.closest('[data-block-id]') ?? scopeEl);
+        const hlIsFa = FA_SCRIPT_RE.test(hl.text);
         for (const pid of hl.pairIds) {
-          scopeEl.querySelectorAll(`span[data-pair-id="${pid}"]`).forEach((el) => {
+          mirrorScope.querySelectorAll(`span[data-pair-id="${escapeAttr(pid)}"]`).forEach((el) => {
             const span = el as HTMLSpanElement;
-            // Skip the side already covered by the wrapped text above.
             if (span.querySelector('[data-hl-id]') || span.closest('[data-hl-id]')) {
               return;
             }
+            const spanText = (span.textContent || '').trim();
+            if (!spanText) return;
+            if (FA_SCRIPT_RE.test(spanText) === hlIsFa) return;
             span.setAttribute('data-hl-pair-for', hl.id);
             span.style.background = HIGHLIGHT_COLORS[hl.color];
             span.style.borderRadius = '0.25rem';
@@ -242,10 +396,7 @@ export function useReaderHighlights({
     if (!paraEl) {
       return selectedLocation?.pairId ? [selectedLocation.pairId] : [];
     }
-    const scopeEl =
-      selectedLocation?.itemIndex !== undefined
-        ? (paraEl.querySelector(`[data-item-index="${selectedLocation.itemIndex}"]`) ?? paraEl)
-        : paraEl;
+    const scopeEl = resolveScopeEl(paraEl, selectedLocation?.blockId, selectedLocation?.itemIndex);
     const pairIds = new Set<string>();
     scopeEl.querySelectorAll('span[data-pair-id]').forEach((span) => {
       if (range.intersectsNode(span)) {
@@ -281,18 +432,19 @@ export function useReaderHighlights({
       if (!root) return undefined;
       const paraEl = root.querySelector(`[data-paragraph-index="${targetHighlightPage}"]`);
       if (!paraEl) return undefined;
-      const scopeEl =
-        selectedLocation?.itemIndex !== undefined
-          ? (paraEl.querySelector(`[data-item-index="${selectedLocation.itemIndex}"]`) ?? paraEl)
-          : paraEl;
+      const scopeEl = resolveScopeEl(
+        paraEl,
+        selectedLocation?.blockId,
+        selectedLocation?.itemIndex,
+      );
       // The selection's script decides which side is the mirror.
-      const isFaSelection = /[\u0600-\u06FF]/.test(selectedText);
+      const isFaSelection = FA_SCRIPT_RE.test(selectedText);
       const mirrorIsFa = !isFaSelection;
       const parts: string[] = [];
       for (const pid of pairIds) {
-        scopeEl.querySelectorAll(`span[data-pair-id="${pid}"]`).forEach((span) => {
+        scopeEl.querySelectorAll(`span[data-pair-id="${escapeAttr(pid)}"]`).forEach((span) => {
           const txt = (span.textContent || '').trim();
-          const fa = /[\u0600-\u06FF]/.test(txt);
+          const fa = FA_SCRIPT_RE.test(txt);
           if (txt && fa === mirrorIsFa) parts.push(txt);
         });
       }
@@ -312,14 +464,14 @@ export function useReaderHighlights({
       const pageNumber = book.pages[targetHighlightPage]?.pageNumber ?? targetHighlightPage + 1;
       const id = `hl_${Date.now()}_${++idSeqRef.current}`;
       setHighlights((prev) => {
-        // Prevent stacking duplicate/overlapping highlights on the same page:
-        // If the same or overlapping text is already highlighted, update its color!
+        // Prevent stacking duplicate highlights on the exact same phrase/block:
+        // If the same text in the same block is already highlighted, update its color!
         const existingIdx = prev.findIndex(
           (h) =>
             h.page === targetHighlightPage &&
-            (h.text === trimmedText ||
-              h.text.includes(trimmedText) ||
-              trimmedText.includes(h.text)),
+            (h.blockId ?? '') === (selectedLocation?.blockId ?? '') &&
+            (h.itemIndex ?? 0) === (selectedLocation?.itemIndex ?? 0) &&
+            h.text === trimmedText,
         );
 
         if (existingIdx !== -1) {
@@ -328,6 +480,7 @@ export function useReaderHighlights({
             ...updated[existingIdx],
             text: trimmedText,
             color,
+            blockId: selectedLocation?.blockId ?? updated[existingIdx].blockId,
             itemIndex: selectedLocation?.itemIndex ?? updated[existingIdx].itemIndex,
             pairIds: pairIds.length > 0 ? pairIds : updated[existingIdx].pairIds,
             mirrorText: mirrorText ?? updated[existingIdx].mirrorText,
@@ -345,6 +498,7 @@ export function useReaderHighlights({
             id,
             text: trimmedText,
             page: targetHighlightPage,
+            blockId: selectedLocation?.blockId,
             itemIndex: selectedLocation?.itemIndex,
             color,
             pairIds: pairIds.length > 0 ? pairIds : undefined,
@@ -382,9 +536,11 @@ export function useReaderHighlights({
       const root = scrollRef.current ?? document;
       root.querySelectorAll(`[data-hl-id="${id}"]`).forEach((el) => {
         const parent = el.parentNode;
-        if (parent) {
-          while (el.firstChild) parent.insertBefore(el.firstChild, el);
-          parent.removeChild(el);
+        if (parent && parent.contains(el)) {
+          try {
+            while (el.firstChild) parent.insertBefore(el.firstChild, el);
+            parent.removeChild(el);
+          } catch {}
         }
       });
       root.querySelectorAll(`[data-hl-pair-for="${id}"]`).forEach((el) => {
@@ -411,9 +567,11 @@ export function useReaderHighlights({
     if (!root) return;
     root.querySelectorAll('[data-hl-id]').forEach((el) => {
       const parent = el.parentNode;
-      if (parent) {
-        while (el.firstChild) parent.insertBefore(el.firstChild, el);
-        parent.removeChild(el);
+      if (parent && parent.contains(el)) {
+        try {
+          while (el.firstChild) parent.insertBefore(el.firstChild, el);
+          parent.removeChild(el);
+        } catch {}
       }
     });
     root.querySelectorAll('[data-hl-pair-for]').forEach((el) => {

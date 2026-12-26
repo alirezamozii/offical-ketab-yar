@@ -1,6 +1,6 @@
-'use client'
+'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   UploadCloud,
   Sparkles,
@@ -24,177 +24,198 @@ import {
   RotateCcw,
   Tag,
   Plus,
-} from 'lucide-react'
-import { buildEpubBatchAiPrompt } from '../prompts/ai-prompts'
-import { parseEpubFileAction, importFullBookBundleAction } from './content-actions'
-import { parseAnyJsonPayload } from '@/lib/json-payload-helpers'
+} from 'lucide-react';
+import { buildEpubBatchAiPrompt } from '../prompts/ai-prompts';
+import { parseEpubFileAction, importFullBookBundleAction } from './content-actions';
+import { parseAnyJsonPayload } from '@/lib/json-payload-helpers';
+import { mergeBlockTranslations, type BlockTranslationPatch } from '@/lib/reader/page-meta';
+import { DEFAULT_PREFERENCES, THEME_STYLES, type ReaderTheme } from '@/lib/reader/types';
+import { ReaderBlocksView } from '@/components/reader/reader-blocks';
+import { TTSProvider } from '@/hooks/tts-provider';
 
 export interface EpubBatchStudioProps {
-  onBookCreated?: (slug: string) => void
+  onBookCreated?: (slug: string) => void;
 }
 
 interface PageConflict {
-  pageNumber: number
-  oldFarsi: string
-  newFarsi: string
-  action: 'pending' | 'overwrite' | 'keep'
+  pageNumber: number;
+  oldFarsi: string;
+  newFarsi: string;
+  action: 'pending' | 'overwrite' | 'keep';
 }
 
 export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated }) => {
   // State 1: Upload & Parsed Book
-  const [file, setFile] = useState<File | null>(null)
-  const [parsing, setParsing] = useState(false)
-  const [parsedBook, setParsedBook] = useState<any | null>(null)
-  const [actualPageCountInput, setActualPageCountInput] = useState<string>('')
+  const [file, setFile] = useState<File | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [parsedBook, setParsedBook] = useState<any | null>(null);
+  const [actualPageCountInput, setActualPageCountInput] = useState<string>('');
 
   // State 2: Selection & Prompt Config
-  const [selectedChapterOrder, setSelectedChapterOrder] = useState<number | 'custom'>('custom')
-  const [startPage, setStartPage] = useState<number>(1)
-  const [endPage, setEndPage] = useState<number>(20)
-  const [includeRules, setIncludeRules] = useState<boolean>(true)
-  const [copiedPrompt, setCopiedPrompt] = useState(false)
-  const [showPromptModal, setShowPromptModal] = useState<boolean>(false)
+  const [selectedChapterOrder, setSelectedChapterOrder] = useState<number | 'custom'>('custom');
+  const [startPage, setStartPage] = useState<number>(1);
+  const [endPage, setEndPage] = useState<number>(20);
+  const [includeRules, setIncludeRules] = useState<boolean>(true);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showPromptModal, setShowPromptModal] = useState<boolean>(false);
 
   // State 3: Translation Ingestion & Synchronization
-  const [persianJsonInput, setPersianJsonInput] = useState<string>('')
-  const [selectedPreviewPage, setSelectedPreviewPage] = useState<number>(1)
+  const [persianJsonInput, setPersianJsonInput] = useState<string>('');
+  const [selectedPreviewPage, setSelectedPreviewPage] = useState<number>(1);
 
   // State 4: Conflicts & Diff Modal
-  const [conflicts, setConflicts] = useState<PageConflict[]>([])
-  const [activeConflictIdx, setActiveConflictIdx] = useState<number>(0)
-  const [pendingMergedPages, setPendingMergedPages] = useState<any[] | null>(null)
-  const [showConflictModal, setShowConflictModal] = useState<boolean>(false)
-  const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false)
+  const [conflicts, setConflicts] = useState<PageConflict[]>([]);
+  const [activeConflictIdx, setActiveConflictIdx] = useState<number>(0);
+  const [pendingMergedPages, setPendingMergedPages] = useState<any[] | null>(null);
+  const [showConflictModal, setShowConflictModal] = useState<boolean>(false);
+  const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+  const [previewTheme, setPreviewTheme] = useState<ReaderTheme>('sepia');
+  const [previewShowSubtitles, setPreviewShowSubtitles] = useState<boolean>(true);
 
   // State 5: Book metadata overrides & Commit
-  const [bookGenres, setBookGenres] = useState<string[]>(['Fantasy', 'Adventure', 'Young Adult'])
-  const [genreInputText, setGenreInputText] = useState<string>('')
-  const [bookLevel, setBookLevel] = useState<string>('B1')
-  const [coverFrom, setCoverFrom] = useState<string>('#7f1d1d')
-  const [coverTo, setCoverTo] = useState<string>('#450a0a')
-  const [coverAccent, setCoverAccent] = useState<string>('#f4d35e')
-  const [committing, setCommitting] = useState<boolean>(false)
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [bookGenres, setBookGenres] = useState<string[]>(['Non-Fiction']);
+  const [genreInputText, setGenreInputText] = useState<string>('');
+  const [bookLevel, setBookLevel] = useState<string>('B2');
+  const [coverFrom, setCoverFrom] = useState<string>('#3b2d1f');
+  const [coverTo, setCoverTo] = useState<string>('#1a140e');
+  const [coverAccent, setCoverAccent] = useState<string>('#f4d35e');
+  const [committing, setCommitting] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const jsonBatchFilesRef = useRef<HTMLInputElement | null>(null)
-  const restoreDraftRef = useRef<HTMLInputElement | null>(null)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonBatchFilesRef = useRef<HTMLInputElement | null>(null);
+  const restoreDraftRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Handle EPUB Upload & Parse
   const handleFileUpload = async (uploadedFile: File) => {
-    setFile(uploadedFile)
-    setParsing(true)
-    setStatusMessage(null)
+    setFile(uploadedFile);
+    setParsing(true);
+    setStatusMessage(null);
 
     try {
-      const formData = new FormData()
-      formData.append('file', uploadedFile)
+      const formData = new FormData();
+      formData.append('file', uploadedFile);
 
-      const result = await parseEpubFileAction(formData)
+      const result = await parseEpubFileAction(formData);
       if (result.success && result.data) {
-        setParsedBook(result.data)
-        setStartPage(1)
-        setEndPage(Math.min(25, result.data.totalPages))
-        setSelectedChapterOrder(result.data.chapters[0]?.order || 1)
+        const d = result.data;
+        setParsedBook(d);
+        setStartPage(1);
+        setEndPage(Math.min(25, d.totalPages));
+        setSelectedChapterOrder(d.chapters[0]?.order || 1);
+        if (Array.isArray(d.genres) && d.genres.length > 0) setBookGenres(d.genres);
+        if (typeof d.level === 'string' && ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(d.level)) {
+          setBookLevel(d.level);
+        }
+        if (d.cover?.colors) {
+          setCoverFrom(d.cover.colors.from);
+          setCoverTo(d.cover.colors.to);
+          setCoverAccent(d.cover.colors.accent);
+        }
         setStatusMessage({
           type: 'success',
-          text: `کتاب «${result.data.title}» با موفقیت تحلیل شد (${result.data.chapters.length} فصل و ${result.data.totalPages} صفحه).`,
-        })
+          text:
+            result.message ||
+            `کتاب «${d.title}» با موفقیت تحلیل شد (${d.chapters.length} فصل و ${d.totalPages} صفحه).`,
+        });
       } else {
         setStatusMessage({
           type: 'error',
           text: result.message || 'خطا در تحلیل فایل EPUB.',
-        })
+        });
       }
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: err?.message || 'خطای غیرمنتظره در استخراج EPUB.',
-      })
+      });
     } finally {
-      setParsing(false)
+      setParsing(false);
     }
-  }
+  };
 
   const handleRecalculatePages = async () => {
-    if (!file || !actualPageCountInput) return
-    const parsed = parseInt(actualPageCountInput, 10)
+    if (!file || !actualPageCountInput) return;
+    const parsed = parseInt(actualPageCountInput, 10);
     if (isNaN(parsed) || parsed <= 0) {
-      setStatusMessage({ type: 'error', text: 'لطفاً یک عدد معتبر برای تعداد صفحات وارد کنید.' })
-      return
+      setStatusMessage({ type: 'error', text: 'لطفاً یک عدد معتبر برای تعداد صفحات وارد کنید.' });
+      return;
     }
 
-    setParsing(true)
-    setStatusMessage(null)
+    setParsing(true);
+    setStatusMessage(null);
 
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('actualPageCount', parsed.toString())
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('actualPageCount', parsed.toString());
 
-      const result = await parseEpubFileAction(formData)
+      const result = await parseEpubFileAction(formData);
       if (result.success && result.data) {
-        setParsedBook(result.data)
-        setStartPage(1)
-        setEndPage(Math.min(25, result.data.totalPages))
-        setSelectedChapterOrder(result.data.chapters[0]?.order || 1)
+        setParsedBook(result.data);
+        setStartPage(1);
+        setEndPage(Math.min(25, result.data.totalPages));
+        setSelectedChapterOrder(result.data.chapters[0]?.order || 1);
         setStatusMessage({
           type: 'success',
           text: `صفحات کتاب مجدداً بر اساس ${parsed} صفحه واقعی کالیبره و تقطیع شد.`,
-        })
+        });
       } else {
         setStatusMessage({
           type: 'error',
           text: result.message || 'خطا در تحلیل مجدد.',
-        })
+        });
       }
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: err?.message || 'خطای غیرمنتظره.',
-      })
+      });
     } finally {
-      setParsing(false)
+      setParsing(false);
     }
-  }
+  };
 
   // Chapter Quick Selection
   const handleSelectChapter = (chOrder: number) => {
-    if (!parsedBook) return
-    setSelectedChapterOrder(chOrder)
-    const ch = parsedBook.chapters.find((c: any) => c.order === chOrder)
+    if (!parsedBook) return;
+    setSelectedChapterOrder(chOrder);
+    const ch = parsedBook.chapters.find((c: any) => c.order === chOrder);
     if (ch) {
-      setStartPage(ch.startPage)
-      setEndPage(ch.endPage)
-      setSelectedPreviewPage(ch.startPage)
+      setStartPage(ch.startPage);
+      setEndPage(ch.endPage);
+      setSelectedPreviewPage(ch.startPage);
     }
-  }
+  };
 
   // Filtered pages for batch prompt
   const selectedPages = useMemo(() => {
-    if (!parsedBook || !parsedBook.pages) return []
+    if (!parsedBook || !parsedBook.pages) return [];
     return parsedBook.pages.filter(
       (p: any) => p.pageNumber >= startPage && p.pageNumber <= endPage,
-    )
-  }, [parsedBook, startPage, endPage])
+    );
+  }, [parsedBook, startPage, endPage]);
 
   // Selected Chapter Name
   const currentSelectedChapterName = useMemo(() => {
-    if (!parsedBook || selectedChapterOrder === 'custom') return undefined
-    const ch = parsedBook.chapters.find((c: any) => c.order === selectedChapterOrder)
-    return ch?.title
-  }, [parsedBook, selectedChapterOrder])
+    if (!parsedBook || selectedChapterOrder === 'custom') return undefined;
+    const ch = parsedBook.chapters.find((c: any) => c.order === selectedChapterOrder);
+    return ch?.title;
+  }, [parsedBook, selectedChapterOrder]);
 
   // Generated Prompt String
   const generatedAiPrompt = useMemo(() => {
-    if (!parsedBook || selectedPages.length === 0) return ''
+    if (!parsedBook || selectedPages.length === 0) return '';
     return buildEpubBatchAiPrompt(selectedPages, {
       bookTitle: parsedBook.title,
       authorName: parsedBook.author?.name,
@@ -202,52 +223,52 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       genres: bookGenres,
       level: bookLevel,
       includeRules,
-    })
-  }, [parsedBook, selectedPages, currentSelectedChapterName, bookGenres, bookLevel, includeRules])
+    });
+  }, [parsedBook, selectedPages, currentSelectedChapterName, bookGenres, bookLevel, includeRules]);
 
   // Copy Prompt Action
   const handleCopyPrompt = async () => {
-    if (!generatedAiPrompt) return
+    if (!generatedAiPrompt) return;
     try {
-      await navigator.clipboard?.writeText(generatedAiPrompt)
-      setCopiedPrompt(true)
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      await navigator.clipboard?.writeText(generatedAiPrompt);
+      setCopiedPrompt(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => {
-        setCopiedPrompt(false)
-        copyTimerRef.current = null
-      }, 2500)
+        setCopiedPrompt(false);
+        copyTimerRef.current = null;
+      }, 2500);
     } catch {
       setStatusMessage({
         type: 'error',
         text: 'کپی در کلیپ‌بورد مسدود است؛ لطفاً از دکمه دانلود فایل متنی استفاده کنید.',
-      })
+      });
     }
-  }
+  };
 
   // Download Prompt as File
   const handleDownloadPrompt = () => {
-    if (!generatedAiPrompt) return
-    const blob = new Blob([generatedAiPrompt], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${parsedBook?.slug || 'book'}_prompt_p${startPage}_to_p${endPage}.txt`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
-  }
+    if (!generatedAiPrompt) return;
+    const blob = new Blob([generatedAiPrompt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${parsedBook?.slug || 'book'}_prompt_p${startPage}_to_p${endPage}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   // Process Ingested Persian Pages with Conflict Detection & Diffing
   const processPersianPagesIngestion = (inputPagesList: any[], failedFiles: string[] = []) => {
-    if (!parsedBook) return
+    if (!parsedBook) return;
 
-    const faMap = new Map<number, string>()
+    const faMap = new Map<number, string>();
     for (const p of inputPagesList) {
-      const num = Number(p.pageNumber || p.page || 0)
-      const faText = p.fa || p.farsi || p.textFa || p.persian || ''
+      const num = Number(p.pageNumber || p.page || 0);
+      const faText = p.fa || p.farsi || p.textFa || p.persian || '';
       if (num > 0 && faText.trim()) {
-        faMap.set(num, faText.trim())
+        faMap.set(num, faText.trim());
       }
     }
 
@@ -255,19 +276,19 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       setStatusMessage({
         type: 'error',
         text: 'هیچ متن ترجمه معتبری با شماره صفحه در فایل/کد ارسالی پیدا نشد.',
-      })
-      return
+      });
+      return;
     }
 
-    const detectedConflicts: PageConflict[] = []
-    let matchedPagesCount = 0
+    const detectedConflicts: PageConflict[] = [];
+    let matchedPagesCount = 0;
 
     // Check for conflicts against existing pages
     parsedBook.pages.forEach((p: any) => {
       if (faMap.has(p.pageNumber)) {
-        matchedPagesCount++
-        const newText = faMap.get(p.pageNumber)!.trim()
-        const oldText = (p.farsi || '').trim()
+        matchedPagesCount++;
+        const newText = faMap.get(p.pageNumber)!.trim();
+        const oldText = (p.farsi || '').trim();
 
         if (oldText.length > 0 && oldText !== newText) {
           detectedConflicts.push({
@@ -275,42 +296,44 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             oldFarsi: oldText,
             newFarsi: newText,
             action: 'pending',
-          })
+          });
         }
       }
-    })
+    });
 
     if (matchedPagesCount === 0) {
       setStatusMessage({
         type: 'error',
         text: 'شماره صفحات فایل ارسالی با صفحات کتاب فعلی مطابقت ندارد.',
-      })
-      return
+      });
+      return;
     }
 
     const warningSuffix =
-      failedFiles.length > 0 ? ` (هشدار: ${failedFiles.length} فایل خوانده نشد: ${failedFiles.join('، ')})` : ''
+      failedFiles.length > 0
+        ? ` (هشدار: ${failedFiles.length} فایل خوانده نشد: ${failedFiles.join('، ')})`
+        : '';
 
     // If conflicts exist, open Diff Modal
     if (detectedConflicts.length > 0) {
-      setConflicts(detectedConflicts)
-      setActiveConflictIdx(0)
-      setPendingMergedPages(inputPagesList)
-      setShowConflictModal(true)
+      setConflicts(detectedConflicts);
+      setActiveConflictIdx(0);
+      setPendingMergedPages(inputPagesList);
+      setShowConflictModal(true);
       setStatusMessage({
         type: 'error',
         text: `توجه: تعداد ${detectedConflicts.length} صفحه قبلاً ترجمه شده بودند و دارای تفاوت متنی هستند. پنجره بررسی تفاوت‌ها (Diff) باز شد.${warningSuffix}`,
-      })
+      });
     } else {
       // Direct merge without conflicts
-      applyMerge(inputPagesList, 'overwrite')
+      applyMerge(inputPagesList, 'overwrite');
       setStatusMessage({
         type: failedFiles.length > 0 ? 'error' : 'success',
         text: `تعداد ${matchedPagesCount} صفحه ترجمه فارسی با موفقیت ادغام و سینک شدند!${warningSuffix}`,
-      })
-      setPersianJsonInput('')
+      });
+      setPersianJsonInput('');
     }
-  }
+  };
 
   // Apply merge into state
   const applyMerge = (
@@ -318,270 +341,290 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     conflictStrategy: 'overwrite' | 'keep' | 'custom',
     customConflictMap?: Map<number, 'overwrite' | 'keep'>,
   ) => {
-    if (!parsedBook) return
+    if (!parsedBook) return;
 
-    const faMap = new Map<number, string>()
+    const faMap = new Map<number, string>();
+    const blockPatchMap = new Map<number, Record<string, BlockTranslationPatch>>();
     for (const p of inputPagesList) {
-      const num = Number(p.pageNumber || p.page || 0)
-      const faText = p.fa || p.farsi || p.textFa || p.persian || ''
+      const num = Number(p.pageNumber || p.page || 0);
+      const faText = p.fa || p.farsi || p.textFa || p.persian || '';
       if (num > 0 && faText.trim()) {
-        faMap.set(num, faText.trim())
+        faMap.set(num, faText.trim());
+      }
+      if (num > 0 && p.blocks && typeof p.blocks === 'object' && !Array.isArray(p.blocks)) {
+        blockPatchMap.set(num, p.blocks as Record<string, BlockTranslationPatch>);
       }
     }
 
-    let mergedCount = 0
+    let mergedCount = 0;
     const updatedPages = parsedBook.pages.map((p: any) => {
+      const patches = blockPatchMap.get(p.pageNumber);
+      const nextMeta =
+        patches && Array.isArray(p.meta?.blocks)
+          ? { ...p.meta, blocks: mergeBlockTranslations(p.meta.blocks, patches) }
+          : p.meta;
+
       if (faMap.has(p.pageNumber)) {
-        const newText = faMap.get(p.pageNumber)!
-        const oldText = (p.farsi || '').trim()
+        const newText = faMap.get(p.pageNumber)!;
+        const oldText = (p.farsi || '').trim();
 
         if (!oldText) {
-          mergedCount++
-          return { ...p, farsi: newText }
+          mergedCount++;
+          return { ...p, farsi: newText, meta: nextMeta };
         }
 
         if (conflictStrategy === 'overwrite') {
-          mergedCount++
-          return { ...p, farsi: newText }
+          mergedCount++;
+          return { ...p, farsi: newText, meta: nextMeta };
         } else if (conflictStrategy === 'keep') {
-          return p
+          return patches ? { ...p, meta: nextMeta } : p;
         } else if (conflictStrategy === 'custom' && customConflictMap) {
-          const action = customConflictMap.get(p.pageNumber) || 'keep'
+          const action = customConflictMap.get(p.pageNumber) || 'keep';
           if (action === 'overwrite') {
-            mergedCount++
-            return { ...p, farsi: newText }
+            mergedCount++;
+            return { ...p, farsi: newText, meta: nextMeta };
           }
-          return p
+          return patches ? { ...p, meta: nextMeta } : p;
         }
       }
-      return p
-    })
+      return patches ? { ...p, meta: nextMeta } : p;
+    });
 
     setParsedBook({
       ...parsedBook,
       pages: updatedPages,
-    })
-  }
+    });
+  };
 
   // Handle Conflict Modal Resolution
   const handleResolveConflicts = (globalAction?: 'overwrite_all' | 'keep_all') => {
-    if (!pendingMergedPages) return
+    if (!pendingMergedPages) return;
 
     if (globalAction === 'overwrite_all') {
-      applyMerge(pendingMergedPages, 'overwrite')
+      applyMerge(pendingMergedPages, 'overwrite');
       setStatusMessage({
         type: 'success',
         text: 'کلیه ترجمه‌های جدید با موفقیت جایگزین شدند.',
-      })
+      });
     } else if (globalAction === 'keep_all') {
-      applyMerge(pendingMergedPages, 'keep')
+      applyMerge(pendingMergedPages, 'keep');
       setStatusMessage({
         type: 'success',
         text: 'ترجمه‌های قبلی حفظ شدند و فقط صفحات خالی جدید تکمیل شدند.',
-      })
+      });
     } else {
-      const customMap = new Map<number, 'overwrite' | 'keep'>()
+      const customMap = new Map<number, 'overwrite' | 'keep'>();
       conflicts.forEach((c) => {
-        customMap.set(c.pageNumber, c.action === 'overwrite' ? 'overwrite' : 'keep')
-      })
-      applyMerge(pendingMergedPages, 'custom', customMap)
+        customMap.set(c.pageNumber, c.action === 'overwrite' ? 'overwrite' : 'keep');
+      });
+      applyMerge(pendingMergedPages, 'custom', customMap);
       setStatusMessage({
         type: 'success',
         text: 'تصمیمات شما برای صفحات دارای تضاد با موفقیت اعمال شد.',
-      })
+      });
     }
 
-    setShowConflictModal(false)
-    setConflicts([])
-    setPendingMergedPages(null)
-    setPersianJsonInput('')
-  }
+    setShowConflictModal(false);
+    setConflicts([]);
+    setPendingMergedPages(null);
+    setPersianJsonInput('');
+  };
 
   // Ingest Persian Translation from Textarea
   const handleSyncPersianTextarea = () => {
     if (!parsedBook || !persianJsonInput.trim()) {
-      setStatusMessage({ type: 'error', text: 'لطفاً کد JSON ترجمه فارسی را وارد کنید.' })
-      return
+      setStatusMessage({ type: 'error', text: 'لطفاً کد JSON ترجمه فارسی را وارد کنید.' });
+      return;
     }
 
     try {
-      const payload = parseAnyJsonPayload(persianJsonInput)
+      const payload = parseAnyJsonPayload(persianJsonInput);
       const inputPages: any[] = Array.isArray(payload.pages)
         ? payload.pages
         : Array.isArray(payload)
           ? payload
-          : []
+          : [];
 
       if (inputPages.length === 0) {
-        throw new Error('هیچ صفحه‌ای در خروجی ارسالی یافت نشد (آرایه pages خالی است).')
+        throw new Error('هیچ صفحه‌ای در خروجی ارسالی یافت نشد (آرایه pages خالی است).');
       }
 
-      processPersianPagesIngestion(inputPages)
+      processPersianPagesIngestion(inputPages);
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: `خطا در پارس و ادغام ترجمه فارسی: ${err?.message || String(err)}`,
-      })
+      });
     }
-  }
+  };
 
   // Multi-File JSON Upload Handler
   const handleBatchJsonFilesUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !parsedBook) return
-    setStatusMessage(null)
+    if (!files || files.length === 0 || !parsedBook) return;
+    setStatusMessage(null);
 
-    const allPagesAggregated: any[] = []
-    const failedFiles: string[] = []
+    const allPagesAggregated: any[] = [];
+    const failedFiles: string[] = [];
 
     for (let i = 0; i < files.length; i++) {
-      const f = files[i]
+      const f = files[i];
       try {
-        const text = await f.text()
-        const payload = parseAnyJsonPayload(text)
+        const text = await f.text();
+        const payload = parseAnyJsonPayload(text);
         const pages = Array.isArray(payload.pages)
           ? payload.pages
           : Array.isArray(payload)
             ? payload
-            : []
-        allPagesAggregated.push(...pages)
+            : [];
+        allPagesAggregated.push(...pages);
       } catch (err) {
-        console.warn(`Error reading JSON file ${f.name}:`, err)
-        failedFiles.push(f.name)
+        console.warn(`Error reading JSON file ${f.name}:`, err);
+        failedFiles.push(f.name);
       }
     }
 
     if (allPagesAggregated.length === 0) {
       setStatusMessage({
         type: 'error',
-        text: failedFiles.length > 0
-          ? `خطا در خواندن فایل(های): ${failedFiles.join('، ')}`
-          : 'در فایل‌های آپلود شده هیچ صفحه ترجمه‌ای یافت نشد.',
-      })
-      return
+        text:
+          failedFiles.length > 0
+            ? `خطا در خواندن فایل(های): ${failedFiles.join('، ')}`
+            : 'در فایل‌های آپلود شده هیچ صفحه ترجمه‌ای یافت نشد.',
+      });
+      return;
     }
 
-    processPersianPagesIngestion(allPagesAggregated, failedFiles)
-  }
+    processPersianPagesIngestion(allPagesAggregated, failedFiles);
+  };
 
   // Translation Progress Statistics
   const translationStats = useMemo(() => {
-    if (!parsedBook || !parsedBook.pages) return { total: 0, translated: 0, percent: 0 }
-    const total = parsedBook.pages.length
-    const translated = parsedBook.pages.filter((p: any) => p.farsi && p.farsi.trim().length > 0).length
-    const percent = total > 0 ? Math.round((translated / total) * 100) : 0
-    return { total, translated, percent }
-  }, [parsedBook])
+    if (!parsedBook || !parsedBook.pages) return { total: 0, translated: 0, percent: 0 };
+    const total = parsedBook.pages.length;
+    const translated = parsedBook.pages.filter(
+      (p: any) => p.farsi && p.farsi.trim().length > 0,
+    ).length;
+    const percent = total > 0 ? Math.round((translated / total) * 100) : 0;
+    return { total, translated, percent };
+  }, [parsedBook]);
 
   // Active Preview Page Object
   const previewPageObj = useMemo(() => {
-    if (!parsedBook || !parsedBook.pages) return null
-    return parsedBook.pages.find((p: any) => p.pageNumber === selectedPreviewPage) || parsedBook.pages[0]
-  }, [parsedBook, selectedPreviewPage])
+    if (!parsedBook || !parsedBook.pages) return null;
+    return (
+      parsedBook.pages.find((p: any) => p.pageNumber === selectedPreviewPage) || parsedBook.pages[0]
+    );
+  }, [parsedBook, selectedPreviewPage]);
 
   const handleAddGenre = (tag: string) => {
-    const clean = tag.trim().replace(/^[,،]+|[,،]+$/g, '')
+    const clean = tag.trim().replace(/^[,،]+|[,،]+$/g, '');
     if (clean && !bookGenres.includes(clean)) {
-      setBookGenres([...bookGenres, clean])
+      setBookGenres([...bookGenres, clean]);
     }
-    setGenreInputText('')
-  }
+    setGenreInputText('');
+  };
 
   const handleRemoveGenre = (genreToRemove: string) => {
-    setBookGenres(bookGenres.filter((g) => g !== genreToRemove))
-  }
+    setBookGenres(bookGenres.filter((g) => g !== genreToRemove));
+  };
 
   // Commit Full Book to Database
   const handleCommitToDatabase = async () => {
-    if (!parsedBook) return
-    setCommitting(true)
-    setStatusMessage(null)
+    if (!parsedBook) return;
+    setCommitting(true);
+    setStatusMessage(null);
 
     try {
       const fullBundle = {
         title: parsedBook.title,
         titleFa: parsedBook.titleFa || parsedBook.title,
         slug: parsedBook.slug,
-        description: `Official bilingual edition of ${parsedBook.title}`,
+        description: parsedBook.description || `Official bilingual edition of ${parsedBook.title}`,
         descriptionFa: `نسخه استاندارد دوزبانه کتاب «${parsedBook.titleFa || parsedBook.title}»`,
         level: bookLevel,
         genres: bookGenres,
+        publishedYear: parsedBook.publishedYear || 1950,
+        language: parsedBook.language || 'en',
         pageCount: parsedBook.pages.length,
         coverFrom,
         coverTo,
         coverAccent,
+        coverImageUrl: parsedBook.cover?.url || '',
+        coverBlurhash: parsedBook.cover?.blurhash || '',
         author: parsedBook.author,
         chapters: parsedBook.chapters,
         pages: parsedBook.pages.map((p: any) => ({
           pageNumber: p.pageNumber,
           english: p.english,
           farsi: p.farsi || '',
-          type: 'text',
+          type: p.type || 'text',
+          meta: p.meta ? JSON.stringify(p.meta) : '{}',
         })),
-      }
+      };
 
-      const res = await importFullBookBundleAction(JSON.stringify(fullBundle))
+      const res = await importFullBookBundleAction(JSON.stringify(fullBundle));
       if (res.success) {
         setStatusMessage({
           type: 'success',
           text: `کتاب «${parsedBook.title}» با موفقیت در پایگاه داده بوکزی ذخیره شد!`,
-        })
-        if (onBookCreated) onBookCreated(parsedBook.slug)
+        });
+        if (onBookCreated) onBookCreated(parsedBook.slug);
       } else {
         setStatusMessage({
           type: 'error',
           text: `خطا در ذخیره در دیتابیس: ${res.log}`,
-        })
+        });
       }
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: err?.message || 'خطا در ثبت کتاب در پایگاه داده.',
-      })
+      });
     } finally {
-      setCommitting(false)
+      setCommitting(false);
     }
-  }
+  };
 
   // Save / Load Workspace Draft
   const handleSaveDraftFile = () => {
-    if (!parsedBook) return
+    if (!parsedBook) return;
     const blob = new Blob([JSON.stringify(parsedBook, null, 2)], {
       type: 'application/json;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${parsedBook.slug}_workspace_draft.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${parsedBook.slug}_workspace_draft.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleRestoreDraftFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target
-    const draftFile = input.files?.[0]
-    input.value = ''
-    if (!draftFile) return
+    const input = e.target;
+    const draftFile = input.files?.[0];
+    input.value = '';
+    if (!draftFile) return;
     try {
-      const text = await draftFile.text()
-      const draft = JSON.parse(text)
+      const text = await draftFile.text();
+      const draft = JSON.parse(text);
       if (draft.title && Array.isArray(draft.pages)) {
-        setParsedBook(draft)
-        setStartPage(1)
-        setEndPage(Math.min(25, draft.pages.length))
+        setParsedBook(draft);
+        setStartPage(1);
+        setEndPage(Math.min(25, draft.pages.length));
         setStatusMessage({
           type: 'success',
           text: `پروژه کاری «${draft.title}» با موفقیت بازیابی شد.`,
-        })
+        });
       } else {
-        throw new Error('فرمت فایل پیش‌نویس نامعتبر است.')
+        throw new Error('فرمت فایل پیش‌نویس نامعتبر است.');
       }
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
         text: `خطا در بازیابی پیش‌نویس: ${err?.message || String(err)}`,
-      })
+      });
     }
-  }
+  };
 
   return (
     <div className="epub-batch-studio-container" dir="rtl">
@@ -617,9 +660,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
-              e.preventDefault()
+              e.preventDefault();
               if (e.dataTransfer.files?.[0]) {
-                handleFileUpload(e.dataTransfer.files[0])
+                handleFileUpload(e.dataTransfer.files[0]);
               }
             }}
           >
@@ -629,16 +672,20 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               accept=".epub"
               style={{ display: 'none' }}
               onChange={(e) => {
-                const selectedFile = e.target.files?.[0]
-                e.target.value = ''
-                if (selectedFile) handleFileUpload(selectedFile)
+                const selectedFile = e.target.files?.[0];
+                e.target.value = '';
+                if (selectedFile) handleFileUpload(selectedFile);
               }}
             />
             <UploadCloud className="w-12 h-12 text-zinc-400 mb-3" />
             <span className="text-base font-semibold text-zinc-200">
-              {parsing ? 'در حال تحلیل و استخراج صفحات...' : 'برای انتخاب فایل EPUB کلیک کنید یا فایل را اینجا بکشید'}
+              {parsing
+                ? 'در حال تحلیل و استخراج صفحات...'
+                : 'برای انتخاب فایل EPUB کلیک کنید یا فایل را اینجا بکشید'}
             </span>
-            <span className="text-xs text-zinc-400 mt-1">پشتیبانی از کلیه فایل‌های استاندارد EPUB ناشران</span>
+            <span className="text-xs text-zinc-400 mt-1">
+              پشتیبانی از کلیه فایل‌های استاندارد EPUB ناشران
+            </span>
           </div>
 
           <div className="flex items-center justify-center gap-4 mt-6">
@@ -663,12 +710,25 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       ) : (
         /* Step 2 & 3: Workspace & Translation Pipeline */
         <div className="epub-workspace-layout">
-          {/* Compact Book Header */}
+          {/* Compact Book Header with extracted cover & rich content badges */}
           <div className="epub-stats-header">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </div>
+              {parsedBook.cover?.url ? (
+                <div
+                  className="h-14 w-10 shrink-0 overflow-hidden rounded-lg border border-zinc-700/70 shadow-sm"
+                  style={{ background: `linear-gradient(150deg, ${coverFrom}, ${coverTo})` }}
+                >
+                  <img
+                    src={parsedBook.cover.url}
+                    alt={parsedBook.title}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+              )}
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-zinc-100 truncate">{parsedBook.title}</h2>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
@@ -679,7 +739,56 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   <span>{parsedBook.totalPages} صفحه</span>
                   <span>•</span>
                   <span>{parsedBook.totalWords.toLocaleString()} کلمه</span>
+                  {parsedBook.publishedYear > 1900 && (
+                    <>
+                      <span>•</span>
+                      <span>{parsedBook.publishedYear}</span>
+                    </>
+                  )}
                 </div>
+                {parsedBook.stats && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px]">
+                    {parsedBook.stats.diagrams > 0 && (
+                      <span className="rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 text-emerald-300">
+                        {parsedBook.stats.diagrams} نمودار شفاف
+                      </span>
+                    )}
+                    {parsedBook.stats.photos > 0 && (
+                      <span className="rounded-md bg-sky-500/10 border border-sky-500/25 px-1.5 py-0.5 text-sky-300">
+                        {parsedBook.stats.photos} تصویر
+                      </span>
+                    )}
+                    {parsedBook.stats.tables > 0 && (
+                      <span className="rounded-md bg-purple-500/10 border border-purple-500/25 px-1.5 py-0.5 text-purple-300">
+                        {parsedBook.stats.tables} جدول
+                      </span>
+                    )}
+                    {parsedBook.stats.lists > 0 && (
+                      <span className="rounded-md bg-zinc-700/60 border border-zinc-600/40 px-1.5 py-0.5 text-zinc-200">
+                        {parsedBook.stats.lists} لیست
+                      </span>
+                    )}
+                    {parsedBook.stats.footnotes > 0 && (
+                      <span className="rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-amber-300">
+                        {parsedBook.stats.footnotes} پانویس
+                      </span>
+                    )}
+                    <span
+                      className="inline-flex items-center gap-1 rounded-md bg-zinc-800/80 border border-zinc-700 px-1.5 py-0.5 text-zinc-300"
+                      title="پالت استخراج‌شده از جلد"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ background: coverFrom }}
+                      />
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: coverTo }} />
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ background: coverAccent }}
+                      />
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -688,14 +797,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               <div className="flex justify-between text-[11px] text-zinc-300 mb-1">
                 <span>پیشرفت کل ترجمه:</span>
                 <span className="font-bold text-amber-400">
-                  {translationStats.translated} از {translationStats.total} صفحه ({translationStats.percent}%)
+                  {translationStats.translated} از {translationStats.total} صفحه (
+                  {translationStats.percent}%)
                 </span>
               </div>
               <div className="progress-track">
-                <div
-                  className="progress-fill"
-                  style={{ width: `${translationStats.percent}%` }}
-                />
+                <div className="progress-fill" style={{ width: `${translationStats.percent}%` }} />
               </div>
             </div>
 
@@ -752,7 +859,6 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
 
           {/* === Two-Column Layout: Right=Chapter+Prompt, Left=Persian Input (in RTL) === */}
           <div className="epub-grid-columns">
-
             {/* RIGHT COLUMN (In RTL): Chapter Selection + Range + Prompt Generator */}
             <div className="epub-control-card">
               <div className="card-header-bar flex items-center justify-between">
@@ -773,12 +879,15 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               {/* Chapter Chips */}
               <div className="chapter-chips-scroll">
                 {parsedBook.chapters.map((ch: any) => {
-                  const isSelected = selectedChapterOrder === ch.order
+                  const isSelected = selectedChapterOrder === ch.order;
                   const chPages = parsedBook.pages.filter(
                     (p: any) => p.pageNumber >= ch.startPage && p.pageNumber <= ch.endPage,
-                  )
-                  const isComplete = chPages.every((p: any) => p.farsi && p.farsi.trim().length > 0)
-                  const isPartial = !isComplete && chPages.some((p: any) => p.farsi && p.farsi.trim().length > 0)
+                  );
+                  const isComplete = chPages.every(
+                    (p: any) => p.farsi && p.farsi.trim().length > 0,
+                  );
+                  const isPartial =
+                    !isComplete && chPages.some((p: any) => p.farsi && p.farsi.trim().length > 0);
                   return (
                     <button
                       key={ch.order}
@@ -786,11 +895,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       onClick={() => handleSelectChapter(ch.order)}
                       className={`chapter-select-chip ${isSelected ? 'active' : ''} ${isComplete ? 'complete' : isPartial ? 'partial' : ''}`}
                     >
-                      <span className="font-semibold text-xs truncate max-w-[170px]">{ch.title}</span>
-                      <span className="chip-meta-pill">ص {ch.startPage}-{ch.endPage}</span>
-                      {isComplete && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      <span className="font-semibold text-xs truncate max-w-[170px]">
+                        {ch.title}
+                      </span>
+                      <span className="chip-meta-pill">
+                        ص {ch.startPage}-{ch.endPage}
+                      </span>
+                      {isComplete && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      )}
                     </button>
-                  )
+                  );
                 })}
               </div>
 
@@ -799,13 +914,40 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-zinc-300 font-medium">بازه دلخواه:</span>
                   <span className="text-xs text-zinc-500">از</span>
-                  <input type="number" min={1} max={parsedBook.totalPages} value={startPage} onChange={(e) => { setSelectedChapterOrder('custom'); setStartPage(Math.max(1, Number(e.target.value))) }} className="range-number-input" />
+                  <input
+                    type="number"
+                    min={1}
+                    max={parsedBook.totalPages}
+                    value={startPage}
+                    onChange={(e) => {
+                      setSelectedChapterOrder('custom');
+                      setStartPage(Math.max(1, Number(e.target.value)));
+                    }}
+                    className="range-number-input"
+                  />
                   <span className="text-xs text-zinc-500">تا</span>
-                  <input type="number" min={startPage} max={parsedBook.totalPages} value={endPage} onChange={(e) => { setSelectedChapterOrder('custom'); setEndPage(Math.min(parsedBook.totalPages, Number(e.target.value))) }} className="range-number-input" />
-                  <span className="text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">({selectedPages.length} صفحه)</span>
+                  <input
+                    type="number"
+                    min={startPage}
+                    max={parsedBook.totalPages}
+                    value={endPage}
+                    onChange={(e) => {
+                      setSelectedChapterOrder('custom');
+                      setEndPage(Math.min(parsedBook.totalPages, Number(e.target.value)));
+                    }}
+                    className="range-number-input"
+                  />
+                  <span className="text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
+                    ({selectedPages.length} صفحه)
+                  </span>
                 </div>
                 <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
-                  <input type="checkbox" checked={includeRules} onChange={(e) => setIncludeRules(e.target.checked)} className="rounded border-zinc-700 bg-zinc-800 text-amber-500 w-3.5 h-3.5" />
+                  <input
+                    type="checkbox"
+                    checked={includeRules}
+                    onChange={(e) => setIncludeRules(e.target.checked)}
+                    className="rounded border-zinc-700 bg-zinc-800 text-amber-500 w-3.5 h-3.5"
+                  />
                   <span>اصول طلایی ترجمه</span>
                 </label>
               </div>
@@ -821,11 +963,31 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   <Eye className="w-4 h-4 text-amber-400" />
                   <span>مشاهده پرامپت</span>
                 </button>
-                <button type="button" onClick={handleCopyPrompt} className="copy-prompt-primary-btn">
-                  {copiedPrompt ? (<><Check className="w-4 h-4 text-zinc-950" /><span>پرامپت کپی شد!</span></>) : (<><Copy className="w-4 h-4" /><span>کپی پرامپت آماده هوش مصنوعی ({selectedPages.length} صفحه)</span></>)}
+                <button
+                  type="button"
+                  onClick={handleCopyPrompt}
+                  className="copy-prompt-primary-btn"
+                >
+                  {copiedPrompt ? (
+                    <>
+                      <Check className="w-4 h-4 text-zinc-950" />
+                      <span>پرامپت کپی شد!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>کپی پرامپت آماده هوش مصنوعی ({selectedPages.length} صفحه)</span>
+                    </>
+                  )}
                 </button>
-                <button type="button" onClick={handleDownloadPrompt} className="download-prompt-icon-btn" title="دانلود فایل متنی پرامپت">
-                  <Download className="w-4 h-4" /><span>دانلود .txt</span>
+                <button
+                  type="button"
+                  onClick={handleDownloadPrompt}
+                  className="download-prompt-icon-btn"
+                  title="دانلود فایل متنی پرامپت"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>دانلود .txt</span>
                 </button>
               </div>
             </div>
@@ -835,7 +997,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               <div className="card-header-bar flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Send className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <h3 className="font-bold text-xs text-zinc-100">۲. ورود ترجمه فارسی هوش مصنوعی</h3>
+                  <h3 className="font-bold text-xs text-zinc-100">
+                    ۲. ورود ترجمه فارسی هوش مصنوعی
+                  </h3>
                 </div>
                 <button
                   type="button"
@@ -853,10 +1017,10 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   multiple
                   style={{ display: 'none' }}
                   onChange={(e) => {
-                    const selected = e.target.files
+                    const selected = e.target.files;
                     void handleBatchJsonFilesUpload(selected).finally(() => {
-                      e.target.value = ''
-                    })
+                      e.target.value = '';
+                    });
                   }}
                 />
               </div>
@@ -864,7 +1028,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               <textarea
                 value={persianJsonInput}
                 onChange={(e) => setPersianJsonInput(e.target.value)}
-                placeholder='کد JSON دریافتی از هوش مصنوعی را اینجا Paste کنید...'
+                placeholder="کد JSON دریافتی از هوش مصنوعی را اینجا Paste کنید..."
                 className="persian-json-textarea"
               />
 
@@ -878,13 +1042,11 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 <span>ادغام و سینک ترجمه روی صفحات</span>
               </button>
             </div>
-
           </div>
 
           {/* === Bottom Settings & Commit Card === */}
           <div className="epub-settings-bottom-card">
             <div className="epub-settings-grid">
-              
               {/* Level Selector */}
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
@@ -893,7 +1055,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 </label>
                 <div className="cefr-levels-row">
                   {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => {
-                    const isActive = bookLevel === lvl
+                    const isActive = bookLevel === lvl;
                     return (
                       <button
                         key={lvl}
@@ -903,7 +1065,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       >
                         {lvl}
                       </button>
-                    )
+                    );
                   })}
                 </div>
               </div>
@@ -914,7 +1076,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   <Tag className="w-3.5 h-3.5 text-emerald-400" />
                   <span>ژانرهای کتاب (نام ژانر را بنویسید و Enter بزنید):</span>
                 </label>
-                
+
                 <div className="genre-tag-box">
                   {bookGenres.map((genre) => (
                     <span key={genre} className="genre-tag-pill">
@@ -935,8 +1097,8 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     onChange={(e) => setGenreInputText(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ',') {
-                        e.preventDefault()
-                        handleAddGenre(genreInputText)
+                        e.preventDefault();
+                        handleAddGenre(genreInputText);
                       }
                     }}
                     placeholder="افزودن ژانر جدید..."
@@ -956,8 +1118,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 {/* Suggested Quick Genre Chips */}
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <span className="text-[11px] text-zinc-500 font-medium">پیشنهادی:</span>
-                  {['داستانی', 'فانتزی', 'ماجراجویی', 'رمان', 'کلاسیک', 'Fantasy', 'Adventure', 'Young Adult'].map((sug) => {
-                    if (bookGenres.includes(sug)) return null
+                  {[
+                    'داستانی',
+                    'فانتزی',
+                    'ماجراجویی',
+                    'رمان',
+                    'کلاسیک',
+                    'Fantasy',
+                    'Adventure',
+                    'Young Adult',
+                  ].map((sug) => {
+                    if (bookGenres.includes(sug)) return null;
                     return (
                       <button
                         key={sug}
@@ -967,17 +1138,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       >
                         + {sug}
                       </button>
-                    )
+                    );
                   })}
                 </div>
               </div>
-
             </div>
 
             {/* Bottom Actions Bar */}
             <div className="epub-bottom-actions-row">
               <div className="text-xs text-zinc-400">
-                مجموع صفحات: <strong className="text-zinc-200 font-bold">{parsedBook.totalPages}</strong> | ترجمه‌شده: <strong className="text-amber-400 font-bold">{translationStats.translated} ({translationStats.percent}%)</strong>
+                مجموع صفحات:{' '}
+                <strong className="text-zinc-200 font-bold">{parsedBook.totalPages}</strong> |
+                ترجمه‌شده:{' '}
+                <strong className="text-amber-400 font-bold">
+                  {translationStats.translated} ({translationStats.percent}%)
+                </strong>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -1011,7 +1186,6 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 </button>
               </div>
             </div>
-
           </div>
         </div>
       )}
@@ -1051,7 +1225,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 <button
                   type="button"
                   disabled={selectedPreviewPage >= parsedBook.totalPages}
-                  onClick={() => setSelectedPreviewPage((p: number) => Math.min(parsedBook.totalPages, p + 1))}
+                  onClick={() =>
+                    setSelectedPreviewPage((p: number) => Math.min(parsedBook.totalPages, p + 1))
+                  }
                   className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 disabled:opacity-30"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -1066,8 +1242,71 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               </div>
             </div>
 
-            {/* Side-by-Side Dual View */}
-            {previewPageObj && (
+            {/* Rich Block Preview with 4-Theme Switcher (or Dual Fallback) */}
+            {previewPageObj &&
+            Array.isArray(previewPageObj.meta?.blocks) &&
+            previewPageObj.meta.blocks.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2">
+                  <div className="flex items-center gap-1.5">
+                    {(['light', 'sepia', 'dark', 'high-contrast'] as ReaderTheme[]).map((t) => {
+                      const active = previewTheme === t;
+                      const labels: Record<ReaderTheme, string> = {
+                        light: 'روشن',
+                        sepia: 'سپیا',
+                        dark: 'تاریک',
+                        'high-contrast': 'کنتراست',
+                      };
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setPreviewTheme(t)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                            active
+                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                              : 'border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                          }`}
+                        >
+                          {labels[t]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={previewShowSubtitles}
+                      onChange={(e) => setPreviewShowSubtitles(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-800 text-amber-500"
+                    />
+                    <span>نمایش دوزبانه</span>
+                  </label>
+                </div>
+                <div
+                  className="isolate max-h-[62vh] overflow-y-auto rounded-2xl border p-6 sm:p-8"
+                  style={{
+                    background: THEME_STYLES[previewTheme].bg,
+                    color: THEME_STYLES[previewTheme].text,
+                    borderColor: THEME_STYLES[previewTheme].border,
+                  }}
+                >
+                  <TTSProvider>
+                    <ReaderBlocksView
+                      blocks={previewPageObj.meta.blocks}
+                      prefs={{
+                        ...DEFAULT_PREFERENCES,
+                        theme: previewTheme,
+                        showSubtitles: previewShowSubtitles,
+                        fontSize: 17,
+                      }}
+                      accent={THEME_STYLES[previewTheme].accent}
+                      pageIndex={selectedPreviewPage - 1}
+                    />
+                  </TTSProvider>
+                </div>
+              </div>
+            ) : previewPageObj ? (
               <div className="bilingual-page-dual-view" style={{ maxHeight: '65vh' }}>
                 {/* English Column (LTR) */}
                 <div className="english-column-box" dir="ltr">
@@ -1102,7 +1341,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       )}
@@ -1131,7 +1370,8 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             </div>
 
             <p className="text-xs text-zinc-400 mt-1 mb-4">
-              صفحات زیر قبلاً در سیستم ترجمه فارسی داشتند و متن ارسالی جدید با ترجمه قبلی تفاوت دارد. می‌توانید تصمیم بگیرید کدام نسخه حفظ شود:
+              صفحات زیر قبلاً در سیستم ترجمه فارسی داشتند و متن ارسالی جدید با ترجمه قبلی تفاوت دارد.
+              می‌توانید تصمیم بگیرید کدام نسخه حفظ شود:
             </p>
 
             {/* Conflict Page Tabs */}
@@ -1144,12 +1384,8 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   className={`conflict-page-tab ${activeConflictIdx === idx ? 'active' : ''}`}
                 >
                   <span>صفحه {c.pageNumber}</span>
-                  {c.action === 'overwrite' && (
-                    <span className="tag-overwrite">جایگزینی</span>
-                  )}
-                  {c.action === 'keep' && (
-                    <span className="tag-keep">حفظ قبلی</span>
-                  )}
+                  {c.action === 'overwrite' && <span className="tag-overwrite">جایگزینی</span>}
+                  {c.action === 'keep' && <span className="tag-keep">حفظ قبلی</span>}
                 </button>
               ))}
             </div>
@@ -1164,17 +1400,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       type="button"
                       onClick={() => {
                         setConflicts((prev) =>
-                          prev.map((c, idx) => (idx === activeConflictIdx ? { ...c, action: 'keep' } : c)),
-                        )
+                          prev.map((c, idx) =>
+                            idx === activeConflictIdx ? { ...c, action: 'keep' } : c,
+                          ),
+                        );
                       }}
                       className={`select-version-btn ${conflicts[activeConflictIdx].action === 'keep' ? 'active' : ''}`}
                     >
                       حفظ این نسخه
                     </button>
                   </div>
-                  <div className="diff-content-text">
-                    {conflicts[activeConflictIdx].oldFarsi}
-                  </div>
+                  <div className="diff-content-text">{conflicts[activeConflictIdx].oldFarsi}</div>
                 </div>
 
                 <div className="diff-box new-version-box">
@@ -1184,17 +1420,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       type="button"
                       onClick={() => {
                         setConflicts((prev) =>
-                          prev.map((c, idx) => (idx === activeConflictIdx ? { ...c, action: 'overwrite' } : c)),
-                        )
+                          prev.map((c, idx) =>
+                            idx === activeConflictIdx ? { ...c, action: 'overwrite' } : c,
+                          ),
+                        );
                       }}
                       className={`select-version-btn new ${conflicts[activeConflictIdx].action === 'overwrite' ? 'active' : ''}`}
                     >
                       جایگزینی با این نسخه
                     </button>
                   </div>
-                  <div className="diff-content-text">
-                    {conflicts[activeConflictIdx].newFarsi}
-                  </div>
+                  <div className="diff-content-text">{conflicts[activeConflictIdx].newFarsi}</div>
                 </div>
               </div>
             )}
@@ -1226,7 +1462,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 اعمال تصمیمات انتخابی
               </button>
             </div>
-                </div>
+          </div>
         </div>
       )}
 
@@ -1290,5 +1526,5 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
         </div>
       )}
     </div>
-  )
-}
+  );
+};

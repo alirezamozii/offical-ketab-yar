@@ -424,6 +424,7 @@ export function PracticeClient() {
 
   function markKnown() {
     if (!current) return;
+    const wasFlipped = flipped;
     setKnownIds((prev) => new Set(prev).add(current.id));
     setFlipped(true);
     // SRS review (correct)
@@ -433,12 +434,26 @@ export function PracticeClient() {
       setCelebration(current);
       setLearnedCount((c) => c + 1);
     }
+    if (wasFlipped) {
+      next();
+    }
   }
 
   function markUnknown() {
     if (!current) return;
+    const wasFlipped = flipped;
+    setKnownIds((prev) => {
+      if (!prev.has(current.id)) return prev;
+      const copy = new Set(prev);
+      copy.delete(current.id);
+      return copy;
+    });
+    setFlipped(true);
     srs.review(current.id, false);
     recordVocabReview(1);
+    if (wasFlipped) {
+      next();
+    }
   }
 
   function speak(w: string) {

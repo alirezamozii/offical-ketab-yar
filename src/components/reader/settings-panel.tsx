@@ -16,7 +16,12 @@ import {
 } from 'lucide-react';
 import { useReaderSettingsStore } from '@/lib/store/reader-settings-store';
 import { cn } from '@/lib/utils';
-import type { ReaderFontFamily, ReadingPreferences, ReaderTheme } from '@/lib/reader/types';
+import type {
+  ReaderFontFamily,
+  ReadingPreferences,
+  ReaderTheme,
+  TranslationMode,
+} from '@/lib/reader/types';
 import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
 
 interface SettingsPanelProps {
@@ -230,15 +235,31 @@ export function SettingsPanel({ prefs, onChange, theme, open, onClose }: Setting
 
           <Separator />
 
-          {/* ---- Subtitles toggle ---- */}
-          <ToggleRow
-            label="نمایش ترجمه"
-            hint="نمایش ترجمه فارسی زیر هر بند"
-            active={prefs.showSubtitles}
-            accent={s.accent}
-            border={s.border}
-            onToggle={() => onChange('showSubtitles', !prefs.showSubtitles)}
-          />
+          {/* ---- Subtitles toggle + Translation mode ---- */}
+          <div className="space-y-3">
+            <ToggleRow
+              label="نمایش ترجمه"
+              hint="نمایش ترجمه فارسی همراه متن اصلی"
+              active={prefs.showSubtitles}
+              accent={s.accent}
+              border={s.border}
+              onToggle={() => onChange('showSubtitles', !prefs.showSubtitles)}
+            />
+            {prefs.showSubtitles && (
+              <Group label="حالت نمایش ترجمه">
+                <SegmentedThree
+                  value={prefs.translationMode}
+                  onChange={(v) => onChange('translationMode', v as TranslationMode)}
+                  options={[
+                    { id: 'paragraph', label: 'پاراگرافی (پیش‌فرض)' },
+                    { id: 'sentence', label: 'خط به خط' },
+                  ]}
+                  accent={s.accent}
+                  border={s.border}
+                />
+              </Group>
+            )}
+          </div>
 
           <Separator />
 

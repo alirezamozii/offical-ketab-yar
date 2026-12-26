@@ -9,19 +9,17 @@
  * Returns: a JSON file attachment with the full book + all pages.
  */
 
-import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
-import { requireUserApi } from '@/lib/auth-session'
-import { parseGenres } from '@/lib/books-query'
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { requireUserApi } from '@/lib/auth-session';
+import { parseGenres } from '@/lib/books-query';
+import { parsePageMeta } from '@/lib/reader/page-meta';
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ slug: string }> },
-) {
-  const { slug } = await params
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
 
-  const user = await requireUserApi()
-  if (user instanceof NextResponse) return user
+  const user = await requireUserApi();
+  if (user instanceof NextResponse) return user;
 
   const book = await db.book.findUnique({
     where: { slug },
@@ -46,17 +44,14 @@ export async function GET(
       chapters: { orderBy: { order: 'asc' } },
       pages: { orderBy: { pageNumber: 'asc' } },
     },
-  })
+  });
 
   if (!book || !book.isPublished) {
-    return NextResponse.json({ error: 'Book not found' }, { status: 404 })
+    return NextResponse.json({ error: 'Book not found' }, { status: 404 });
   }
 
   if (!book.allowDownload) {
-    return NextResponse.json(
-      { error: 'این کتاب اجازه دانلود ندارد.' },
-      { status: 403 },
-    )
+    return NextResponse.json({ error: 'این کتاب اجازه دانلود ندارد.' }, { status: 403 });
   }
 
   // Log the download (best-effort so analytics hiccups don't block download)
@@ -69,8 +64,8 @@ export async function GET(
       },
     })
     .catch((err) => {
-      console.warn('[/api/books/[slug]/download] log insert failed:', err)
-    })
+      console.warn('[/api/books/[slug]/download] log insert failed:', err);
+    });
 
   const payload = {
     title: book.title,
@@ -105,12 +100,13 @@ export async function GET(
       english: p.english,
       farsi: p.farsi,
       type: p.type,
+      meta: parsePageMeta(p.meta),
     })),
     downloadedAt: new Date().toISOString(),
     downloadedBy: user.username || user.email || user.id,
-  }
+  };
 
-  const safeFilename = book.slug.replace(/[^a-zA-Z0-9_-]/g, '_') || 'book'
+  const safeFilename = book.slug.replace(/[^a-zA-Z0-9_-]/g, '_') || 'book';
   return new NextResponse(JSON.stringify(payload, null, 2), {
     status: 200,
     headers: {
@@ -118,5 +114,5 @@ export async function GET(
       'Content-Disposition': `attachment; filename="${safeFilename}.json"`,
       'Cache-Control': 'private, no-cache',
     },
-  })
+  });
 }

@@ -1,15 +1,20 @@
-import { db, isDbOffline } from '../lib/db'
-import { slugify } from '../lib/utils'
-import { parseGenres } from '../lib/books-query'
-import { lexicalToMarkdown } from '../lib/lexical-to-markdown'
-import { revalidateAuthor, revalidateBlog, revalidateBook, revalidateQuotes } from '../lib/revalidate'
+import { db, isDbOffline } from '../lib/db';
+import { slugify } from '../lib/utils';
+import { parseGenres } from '../lib/books-query';
+import { lexicalToMarkdown } from '../lib/lexical-to-markdown';
+import {
+  revalidateAuthor,
+  revalidateBlog,
+  revalidateBook,
+  revalidateQuotes,
+} from '../lib/revalidate';
 
 /**
  * Syncs an Author document from Payload CMS to Prisma's Author table.
  */
 export function mapAuthorPayloadToPrisma(doc: any) {
-  const photoUrl = doc.photo && typeof doc.photo === 'object' ? doc.photo.url || '' : ''
-  const photoBlurhash = doc.photo && typeof doc.photo === 'object' ? doc.photo.blurhash || '' : ''
+  const photoUrl = doc.photo && typeof doc.photo === 'object' ? doc.photo.url || '' : '';
+  const photoBlurhash = doc.photo && typeof doc.photo === 'object' ? doc.photo.blurhash || '' : '';
 
   return {
     slug: doc.slug?.trim() || String(doc.id || `author-${Date.now()}`),
@@ -33,41 +38,41 @@ export function mapAuthorPayloadToPrisma(doc: any) {
     website: doc.website || '',
     wikipedia: doc.wikipedia || '',
     featured: !!doc.featured,
-  }
+  };
 }
 
 /**
  * Syncs an Author document from Payload CMS to Prisma's Author table.
  */
 export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update') {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     if (!doc.name && !doc.slug) {
-      console.log(`[Sync] Author ID ${doc.id} is empty; skipping Prisma sync until named.`)
-      return
+      console.log(`[Sync] Author ID ${doc.id} is empty; skipping Prisma sync until named.`);
+      return;
     }
 
-    const data = mapAuthorPayloadToPrisma(doc)
+    const data = mapAuthorPayloadToPrisma(doc);
     const existing = await db.author.findFirst({
       where: {
         OR: [{ slug: data.slug }, { name: data.name }],
       },
-    })
+    });
 
     if (existing) {
       await db.author.update({
         where: { id: existing.id },
         data,
-      })
+      });
     } else {
       await db.author.create({
         data,
-      })
+      });
     }
-    console.log(`[Sync] Author ${data.slug} synced to Prisma successfully (${operation}).`)
-    revalidateAuthor(existing?.slug, data.slug)
+    console.log(`[Sync] Author ${data.slug} synced to Prisma successfully (${operation}).`);
+    revalidateAuthor(existing?.slug, data.slug);
   } catch (err) {
-    console.error(`[Sync Error] Failed to sync Author ${doc.slug || doc.id} to Prisma:`, err)
+    console.error(`[Sync Error] Failed to sync Author ${doc.slug || doc.id} to Prisma:`, err);
   }
 }
 
@@ -75,24 +80,25 @@ export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update
  * Deletes an Author in Prisma when deleted in Payload.
  */
 export async function deleteAuthorFromPrisma(id: string | number) {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     const existing = await db.author.findFirst({
       where: { OR: [{ id: String(id) }, { slug: String(id) }] },
-    })
+    });
     if (existing) {
-      await db.author.delete({ where: { id: existing.id } })
-      console.log(`[Sync] Author ${existing.slug} deleted from Prisma.`)
-      revalidateAuthor(existing.slug)
+      await db.author.delete({ where: { id: existing.id } });
+      console.log(`[Sync] Author ${existing.slug} deleted from Prisma.`);
+      revalidateAuthor(existing.slug);
     }
   } catch (err) {
-    console.error(`[Sync Error] Failed to delete Author ID ${id} from Prisma:`, err)
+    console.error(`[Sync Error] Failed to delete Author ID ${id} from Prisma:`, err);
   }
 }
 
 export function mapBookPayloadToPrisma(doc: any, authorId: string) {
-  const coverImageDoc = doc.coverImage && typeof doc.coverImage === 'object' ? doc.coverImage : null
-  const cleanGenres = parseGenres(doc.genres)
+  const coverImageDoc =
+    doc.coverImage && typeof doc.coverImage === 'object' ? doc.coverImage : null;
+  const cleanGenres = parseGenres(doc.genres);
   return {
     slug: doc.slug?.trim() || String(doc.id || `book-${Date.now()}`),
     title: doc.title?.trim() || 'کتاب بدون عنوان',
@@ -101,8 +107,10 @@ export function mapBookPayloadToPrisma(doc: any, authorId: string) {
     coverFrom: doc.coverFrom || '#b8956a',
     coverTo: doc.coverTo || '#6d523a',
     coverAccent: doc.coverAccent || '#f4d35e',
-    coverImageUrl: coverImageDoc?.url || '',
-    coverBlurhash: coverImageDoc?.blurhash || '',
+    coverImageUrl:
+      coverImageDoc?.url || (typeof doc.coverImageUrl === 'string' ? doc.coverImageUrl : ''),
+    coverBlurhash:
+      coverImageDoc?.blurhash || (typeof doc.coverBlurhash === 'string' ? doc.coverBlurhash : ''),
     genres: JSON.stringify(cleanGenres),
     level: doc.level || 'B1',
     language: doc.language || 'en',
@@ -114,37 +122,40 @@ export function mapBookPayloadToPrisma(doc: any, authorId: string) {
     isPublished: doc.isPublished !== false,
     publishedYear: doc.publishedYear ? Number(doc.publishedYear) : 1900,
     allowDownload: doc.allowDownload !== false,
-  }
+  };
 }
 
 /**
  * Syncs a Book document from Payload CMS to Prisma's Book table (including Chapters and BookPages).
  */
 export async function syncBookToPrisma(doc: any, operation: 'create' | 'update') {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     if (!doc.title && !doc.slug) {
-      console.log(`[Sync] Book ID ${doc.id} is empty; skipping Prisma sync until populated.`)
-      return
+      console.log(`[Sync] Book ID ${doc.id} is empty; skipping Prisma sync until populated.`);
+      return;
     }
 
-    const authorPayloadId = typeof doc.author === 'object' && doc.author ? String(doc.author.id) : String(doc.author || '')
-    const authorPayloadSlug = typeof doc.author === 'object' && doc.author ? doc.author.slug : ''
-    const authorPayloadName = typeof doc.author === 'object' && doc.author ? doc.author.name : ''
+    const authorPayloadId =
+      typeof doc.author === 'object' && doc.author
+        ? String(doc.author.id)
+        : String(doc.author || '');
+    const authorPayloadSlug = typeof doc.author === 'object' && doc.author ? doc.author.slug : '';
+    const authorPayloadName = typeof doc.author === 'object' && doc.author ? doc.author.name : '';
 
     const authorOrFilters = [
       ...(authorPayloadId ? [{ id: authorPayloadId }] : []),
       ...(authorPayloadSlug ? [{ slug: authorPayloadSlug }] : []),
       ...(authorPayloadName ? [{ name: authorPayloadName }] : []),
-    ]
+    ];
 
     let prismaAuthor =
       authorOrFilters.length > 0
         ? await db.author.findFirst({ where: { OR: authorOrFilters } })
-        : null
+        : null;
 
     if (!prismaAuthor) {
-      prismaAuthor = await db.author.findFirst()
+      prismaAuthor = await db.author.findFirst();
       if (!prismaAuthor) {
         prismaAuthor = await db.author.create({
           data: {
@@ -152,52 +163,53 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
             name: 'Editorial Team',
             nameFa: 'تیم تحریریه',
           },
-        })
+        });
       }
     }
 
-    const data = mapBookPayloadToPrisma(doc, prismaAuthor.id)
+    const data = mapBookPayloadToPrisma(doc, prismaAuthor.id);
 
     const existingBook = await db.book.findFirst({
       where: {
         OR: [{ slug: data.slug }, { title: data.title }],
       },
       select: { id: true, slug: true },
-    })
+    });
 
     // Deduplicate page numbers defensively so createMany never fails on a duplicate constraint
-    const seenPages = new Set<number>()
+    const seenPages = new Set<number>();
     const normalizedPages: Array<{
-      pageNumber: number
-      english: string
-      farsi: string
-      type: string
-      meta: string
+      pageNumber: number;
+      english: string;
+      farsi: string;
+      type: string;
+      meta: string;
     }> = (Array.isArray(doc.pages) ? (doc.pages as Record<string, unknown>[]) : [])
       .filter((p) => Boolean(p && typeof p === 'object'))
       .map((p, idx: number) => {
-        const parsedNum = Number(p.pageNumber)
-        const pageNumber = Number.isFinite(parsedNum) && parsedNum > 0 ? Math.floor(parsedNum) : idx + 1
+        const parsedNum = Number(p.pageNumber);
+        const pageNumber =
+          Number.isFinite(parsedNum) && parsedNum > 0 ? Math.floor(parsedNum) : idx + 1;
         return {
           pageNumber,
           english: String(p.english ?? ''),
           farsi: String(p.farsi ?? ''),
           type: String(p.type || 'text'),
           meta: typeof p.meta === 'string' ? p.meta : JSON.stringify(p.meta || {}),
-        }
+        };
       })
       .filter((p) => {
-        if (seenPages.has(p.pageNumber)) return false
-        seenPages.add(p.pageNumber)
-        return true
-      })
+        if (seenPages.has(p.pageNumber)) return false;
+        seenPages.add(p.pageNumber);
+        return true;
+      });
 
     const normalizedChapters: Array<{
-      title: string
-      titleFa: string
-      slug: string
-      order: number
-      startPage: number
+      title: string;
+      titleFa: string;
+      slug: string;
+      order: number;
+      startPage: number;
     }> = (Array.isArray(doc.chapters) ? (doc.chapters as Record<string, unknown>[]) : [])
       .filter((c) => Boolean(c && typeof c === 'object' && c.title))
       .map((c, idx: number) => ({
@@ -205,47 +217,75 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
         titleFa: String(c.titleFa ?? ''),
         slug: String(c.slug || slugify(String(c.title)) || `chapter-${idx + 1}`),
         order: Number.isFinite(Number(c.order)) ? Number(c.order) : idx,
-        startPage: Number.isFinite(Number(c.startPage)) && Number(c.startPage) > 0 ? Number(c.startPage) : 1,
-      }))
+        startPage:
+          Number.isFinite(Number(c.startPage)) && Number(c.startPage) > 0 ? Number(c.startPage) : 1,
+      }));
 
-    // Atomic transaction so a failure never leaves the book with 0 chapters/pages
+    // Atomic transaction with stable upsert-by-key (preserves existing row IDs
+    // instead of wiping & recreating every chapter/page on every edit).
     await db.$transaction(async (tx) => {
-      let targetBookId: string
+      let targetBookId: string;
       if (existingBook) {
         const updated = await tx.book.update({
           where: { id: existingBook.id },
           data,
-        })
-        targetBookId = updated.id
+        });
+        targetBookId = updated.id;
       } else {
         const created = await tx.book.create({
           data,
-        })
-        targetBookId = created.id
+        });
+        targetBookId = created.id;
       }
 
-      await tx.chapter.deleteMany({ where: { bookId: targetBookId } })
-      if (normalizedChapters.length > 0) {
-        await tx.chapter.createMany({
-          data: normalizedChapters.map((c) => ({ ...c, bookId: targetBookId })),
-        })
+      const chapterSlugs = normalizedChapters.map((c) => c.slug);
+      await tx.chapter.deleteMany({
+        where: {
+          bookId: targetBookId,
+          ...(chapterSlugs.length > 0 ? { slug: { notIn: chapterSlugs } } : {}),
+        },
+      });
+      for (const c of normalizedChapters) {
+        await tx.chapter.upsert({
+          where: { bookId_slug: { bookId: targetBookId, slug: c.slug } },
+          update: {
+            title: c.title,
+            titleFa: c.titleFa,
+            order: c.order,
+            startPage: c.startPage,
+          },
+          create: { ...c, bookId: targetBookId },
+        });
       }
 
-      await tx.bookPage.deleteMany({ where: { bookId: targetBookId } })
-      if (normalizedPages.length > 0) {
-        await tx.bookPage.createMany({
-          data: normalizedPages.map((p) => ({ ...p, bookId: targetBookId })),
-        })
+      const pageNumbers = normalizedPages.map((p) => p.pageNumber);
+      await tx.bookPage.deleteMany({
+        where: {
+          bookId: targetBookId,
+          ...(pageNumbers.length > 0 ? { pageNumber: { notIn: pageNumbers } } : {}),
+        },
+      });
+      for (const p of normalizedPages) {
+        await tx.bookPage.upsert({
+          where: { bookId_pageNumber: { bookId: targetBookId, pageNumber: p.pageNumber } },
+          update: {
+            english: p.english,
+            farsi: p.farsi,
+            type: p.type,
+            meta: p.meta,
+          },
+          create: { ...p, bookId: targetBookId },
+        });
       }
-    })
+    });
 
-    console.log(`[Sync] Book ${data.slug} synced to Prisma successfully (${operation}).`)
-    revalidateBook(data.slug, prismaAuthor.slug)
+    console.log(`[Sync] Book ${data.slug} synced to Prisma successfully (${operation}).`);
+    revalidateBook(data.slug, prismaAuthor.slug);
     if (existingBook && existingBook.slug !== data.slug) {
-      revalidateBook(existingBook.slug)
+      revalidateBook(existingBook.slug);
     }
   } catch (err) {
-    console.error(`[Sync Error] Failed to sync Book ${doc.slug || doc.id} to Prisma:`, err)
+    console.error(`[Sync Error] Failed to sync Book ${doc.slug || doc.id} to Prisma:`, err);
   }
 }
 
@@ -253,49 +293,49 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
  * Deletes a Book in Prisma when deleted in Payload.
  */
 export async function deleteBookFromPrisma(id: string | number) {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     const existing = await db.book.findFirst({
       where: { OR: [{ id: String(id) }, { slug: String(id) }] },
       include: { author: { select: { slug: true } } },
-    })
+    });
     if (existing) {
       await db.book.delete({
         where: { id: existing.id },
-      })
-      console.log(`[Sync] Book ${existing.slug} deleted from Prisma.`)
-      revalidateBook(existing.slug, existing.author?.slug)
+      });
+      console.log(`[Sync] Book ${existing.slug} deleted from Prisma.`);
+      revalidateBook(existing.slug, existing.author?.slug);
     }
   } catch (err) {
-    console.error(`[Sync Error] Failed to delete Book ID ${id} from Prisma:`, err)
+    console.error(`[Sync Error] Failed to delete Book ID ${id} from Prisma:`, err);
   }
 }
 
 async function resolveBlogAuthorId(doc: any): Promise<string> {
-  const authorDoc = doc.author && typeof doc.author === 'object' ? doc.author : null
+  const authorDoc = doc.author && typeof doc.author === 'object' ? doc.author : null;
 
   if (authorDoc?.email) {
     const userRow = await db.user.findUnique({
       where: { email: authorDoc.email },
       select: { id: true },
-    })
-    if (userRow) return userRow.id
+    });
+    if (userRow) return userRow.id;
   } else if (typeof doc.author === 'string' && doc.author) {
     const userById = await db.user.findUnique({
       where: { id: doc.author },
       select: { id: true },
-    })
-    if (userById) return userById.id
+    });
+    if (userById) return userById.id;
   }
 
   const defaultUser = await db.user.findFirst({
     where: { role: { in: ['OWNER', 'ADMIN'] } },
     select: { id: true },
-  })
-  if (defaultUser) return defaultUser.id
+  });
+  if (defaultUser) return defaultUser.id;
 
-  const anyUser = await db.user.findFirst({ select: { id: true } })
-  if (anyUser) return anyUser.id
+  const anyUser = await db.user.findFirst({ select: { id: true } });
+  if (anyUser) return anyUser.id;
 
   const editorial = await db.user.create({
     data: {
@@ -304,21 +344,21 @@ async function resolveBlogAuthorId(doc: any): Promise<string> {
       role: 'ADMIN',
     },
     select: { id: true },
-  })
-  return editorial.id
+  });
+  return editorial.id;
 }
 
 export function extractBlogContent(doc: any): string {
   if (doc.content && typeof doc.content === 'object' && doc.content.root) {
-    return lexicalToMarkdown(doc.content)
+    return lexicalToMarkdown(doc.content);
   }
-  return lexicalToMarkdown(String(doc.content || ''))
+  return lexicalToMarkdown(String(doc.content || ''));
 }
 
 export function mapBlogPostPayloadToPrisma(doc: any, authorId: string, textContent: string) {
-  const coverDoc = doc.cover && typeof doc.cover === 'object' ? doc.cover : null
-  const slug = doc.slug?.trim() || String(doc.id || `post-${Date.now()}`)
-  const title = doc.title?.trim() || 'پیش‌نویس بدون عنوان'
+  const coverDoc = doc.cover && typeof doc.cover === 'object' ? doc.cover : null;
+  const slug = doc.slug?.trim() || String(doc.id || `post-${Date.now()}`);
+  const title = doc.title?.trim() || 'پیش‌نویس بدون عنوان';
 
   return {
     slug,
@@ -332,28 +372,32 @@ export function mapBlogPostPayloadToPrisma(doc: any, authorId: string, textConte
     published: doc._status === 'published' || doc.published === true,
     publishedAt: doc.publishedAt ? new Date(doc.publishedAt) : null,
     viewCount: Number(doc.viewCount) || 0,
-  }
+  };
 }
 
 /**
  * Syncs a BlogPost document from Payload CMS to Prisma's BlogPost table.
  */
 export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'update') {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     if (!doc.title && !doc.slug) {
-      console.log(`[Sync] BlogPost ID ${doc.id} has no title/slug yet; skipping Prisma sync until populated.`)
-      return
+      console.log(
+        `[Sync] BlogPost ID ${doc.id} has no title/slug yet; skipping Prisma sync until populated.`,
+      );
+      return;
     }
 
-    const prismaAuthorId = await resolveBlogAuthorId(doc)
+    const prismaAuthorId = await resolveBlogAuthorId(doc);
     if (!prismaAuthorId) {
-      console.error(`[Sync Error] No user available in Prisma to assign as author of BlogPost ${doc.slug || doc.id}.`)
-      return
+      console.error(
+        `[Sync Error] No user available in Prisma to assign as author of BlogPost ${doc.slug || doc.id}.`,
+      );
+      return;
     }
 
-    const textContent = extractBlogContent(doc)
-    const data = mapBlogPostPayloadToPrisma(doc, prismaAuthorId, textContent)
+    const textContent = extractBlogContent(doc);
+    const data = mapBlogPostPayloadToPrisma(doc, prismaAuthorId, textContent);
 
     await db.blogPost.upsert({
       where: { id: String(doc.id) },
@@ -362,11 +406,11 @@ export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'upda
         id: String(doc.id),
         ...data,
       },
-    })
-    console.log(`[Sync] BlogPost ${data.slug} synced to Prisma successfully (${operation}).`)
-    revalidateBlog(data.slug)
+    });
+    console.log(`[Sync] BlogPost ${data.slug} synced to Prisma successfully (${operation}).`);
+    revalidateBlog(data.slug);
   } catch (err) {
-    console.error(`[Sync Error] Failed to sync BlogPost ${doc.slug || doc.id} to Prisma:`, err)
+    console.error(`[Sync Error] Failed to sync BlogPost ${doc.slug || doc.id} to Prisma:`, err);
   }
 }
 
@@ -374,16 +418,16 @@ export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'upda
  * Deletes a BlogPost in Prisma when deleted in Payload.
  */
 export async function deleteBlogPostFromPrisma(id: string | number) {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     const deleted = await db.blogPost.delete({
       where: { id: String(id) },
       select: { slug: true },
-    })
-    console.log(`[Sync] BlogPost ID ${id} deleted from Prisma.`)
-    revalidateBlog(deleted.slug)
+    });
+    console.log(`[Sync] BlogPost ID ${id} deleted from Prisma.`);
+    revalidateBlog(deleted.slug);
   } catch (err) {
-    console.error(`[Sync Error] Failed to delete BlogPost ID ${id} from Prisma:`, err)
+    console.error(`[Sync Error] Failed to delete BlogPost ID ${id} from Prisma:`, err);
   }
 }
 
@@ -391,11 +435,11 @@ export async function deleteBlogPostFromPrisma(id: string | number) {
  * Syncs a Quote document from Payload CMS to Prisma's Quote table.
  */
 export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update') {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     if (!doc.text && !doc.slug) {
-      console.log(`[Sync] Quote ID ${doc.id} is empty; skipping Prisma sync until populated.`)
-      return
+      console.log(`[Sync] Quote ID ${doc.id} is empty; skipping Prisma sync until populated.`);
+      return;
     }
 
     const data = {
@@ -410,7 +454,7 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
       length: doc.length || 'متوسط',
       displayOrder: Number(doc.displayOrder) || 0,
       isActive: doc.isActive !== false,
-    }
+    };
 
     await db.quote.upsert({
       where: { id: String(doc.id) },
@@ -419,11 +463,11 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
         id: String(doc.id),
         ...data,
       },
-    })
-    console.log(`[Sync] Quote ${data.slug} synced to Prisma successfully (${operation}).`)
-    revalidateQuotes()
+    });
+    console.log(`[Sync] Quote ${data.slug} synced to Prisma successfully (${operation}).`);
+    revalidateQuotes();
   } catch (err) {
-    console.error(`[Sync Error] Failed to sync Quote ${doc.slug || doc.id} to Prisma:`, err)
+    console.error(`[Sync Error] Failed to sync Quote ${doc.slug || doc.id} to Prisma:`, err);
   }
 }
 
@@ -431,14 +475,14 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
  * Deletes a Quote in Prisma when deleted in Payload.
  */
 export async function deleteQuoteFromPrisma(id: string | number) {
-  if (isDbOffline()) return
+  if (isDbOffline()) return;
   try {
     await db.quote.delete({
       where: { id: String(id) },
-    })
-    console.log(`[Sync] Quote ID ${id} deleted from Prisma.`)
-    revalidateQuotes()
+    });
+    console.log(`[Sync] Quote ID ${id} deleted from Prisma.`);
+    revalidateQuotes();
   } catch (err) {
-    console.error(`[Sync Error] Failed to delete Quote ID ${id} from Prisma:`, err)
+    console.error(`[Sync Error] Failed to delete Quote ID ${id} from Prisma:`, err);
   }
 }

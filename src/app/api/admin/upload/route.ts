@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { requireAdminApi } from '@/lib/auth-session'
-import { db } from '@/lib/db'
-import { logAuditAction } from '@/lib/audit'
-import { getClientIpHash } from '@/lib/rate-limit'
-import { writeFile, mkdir, unlink } from 'fs/promises'
-import { join } from 'path'
-import { randomUUID } from 'crypto'
-import sharp from 'sharp'
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminApi } from '@/lib/auth-session';
+import { db } from '@/lib/db';
+import { logAuditAction } from '@/lib/audit';
+import { getClientIpHash } from '@/lib/rate-limit';
+import { writeFile, mkdir, unlink } from 'fs/promises';
+import { join } from 'path';
+import { randomUUID } from 'crypto';
+import sharp from 'sharp';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -15,9 +15,9 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/webp',
   'image/avif',
   'image/gif',
-])
+]);
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 // 10 MB
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 /**
  * Admin Image Upload Endpoint
@@ -29,63 +29,92 @@ const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 // 10 MB
  */
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireAdminApi()
-    if (user instanceof NextResponse) return user
+    const user = await requireAdminApi();
+    if (user instanceof NextResponse) return user;
 
-    const formData = await req.formData()
-    const file = formData.get('file') as File | null
+    const formData = await req.formData();
+    const file = formData.get('file') as File | null;
 
     if (!file || !(file instanceof File)) {
-      return NextResponse.json(
-        { error: 'فایل تصویر ارسال نشده است.' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'فایل تصویر ارسال نشده است.' }, { status: 400 });
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
       return NextResponse.json(
         { error: 'حجم تصویر نباید بیشتر از ۱۰ مگابایت باشد.' },
-        { status: 400 }
-      )
+        { status: 400 },
+      );
     }
 
-    const mimeType = file.type.toLowerCase()
+    const mimeType = file.type.toLowerCase();
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       return NextResponse.json(
         { error: 'فرمت فایل پشتیبانی نمی‌شود. فقط تصاویر مجاز هستند.' },
-        { status: 400 }
-      )
+        { status: 400 },
+      );
     }
 
-    const bytes = await file.arrayBuffer()
-    let image: { data: Buffer; info: sharp.OutputInfo }
+    const bytes = await file.arrayBuffer();
+    const rawBuffer = Buffer.from(bytes);
+    let image: { data: Buffer; info: sharp.OutputInfo };
+    let mediumBuf: Buffer;
+    let smallBuf: Buffer;
+    let blurhash = '';
     try {
-      image = await sharp(Buffer.from(bytes), { limitInputPixels: 40_000_000 })
+      image = await sharp(rawBuffer, { limitInputPixels: 40_000_000 })
         .rotate()
         .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 85 })
-        .toBuffer({ resolveWithObject: true })
+        .toBuffer({ resolveWithObject: true });
+      mediumBuf = await sharp(image.data)
+        .resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 82 })
+        .toBuffer();
+      smallBuf = await sharp(image.data)
+        .resize({ width: 420, height: 420, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 78 })
+        .toBuffer();
+      const tiny = await sharp(image.data)
+        .resize({ width: 20, height: 20, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 45 })
+        .toBuffer();
+      blurhash = `data:image/webp;base64,${tiny.toString('base64')}`;
     } catch {
-      return NextResponse.json({ error: 'محتوای فایل یک تصویر معتبر نیست.' }, { status: 400 })
+      return NextResponse.json({ error: 'محتوای فایل یک تصویر معتبر نیست.' }, { status: 400 });
     }
 
-    const filename = `${randomUUID()}.webp`
+    const baseId = randomUUID();
+    const filename = `${baseId}.webp`;
+    const mediumName = `${baseId}-md.webp`;
+    const smallName = `${baseId}-sm.webp`;
 
-    const uploadDir = join(process.cwd(), 'public', 'uploads')
-    await mkdir(uploadDir, { recursive: true })
+    const uploadDir = join(process.cwd(), 'public', 'uploads');
+    await mkdir(uploadDir, { recursive: true });
 
-    const filepath = join(uploadDir, filename)
-    await writeFile(filepath, image.data, { flag: 'wx' })
+    const filepath = join(uploadDir, filename);
+    const mediumPath = join(uploadDir, mediumName);
+    const smallPath = join(uploadDir, smallName);
+    await Promise.all([
+      writeFile(filepath, image.data, { flag: 'wx' }),
+      writeFile(mediumPath, mediumBuf, { flag: 'wx' }),
+      writeFile(smallPath, smallBuf, { flag: 'wx' }),
+    ]);
 
-    const publicUrl = `/uploads/${filename}`
+    const publicUrl = `/uploads/${filename}`;
+    const mediumUrl = `/uploads/${mediumName}`;
+    const smallUrl = `/uploads/${smallName}`;
 
-    let asset: { id: string }
+    let asset: { id: string };
     try {
       asset = await db.imageAsset.create({
         data: {
           userId: user.id,
           filename,
           originalUrl: publicUrl,
+          largeUrl: publicUrl,
+          mediumUrl,
+          smallUrl,
+          blurhash,
           mimeType: 'image/webp',
           sizeBytes: image.data.length,
           width: image.info.width,
@@ -93,32 +122,41 @@ export async function POST(req: NextRequest) {
           alt: file.name.slice(0, 240),
         },
         select: { id: true },
-      })
+      });
     } catch (error) {
-      await unlink(filepath).catch(() => {})
-      throw error
+      await Promise.all([
+        unlink(filepath).catch(() => {}),
+        unlink(mediumPath).catch(() => {}),
+        unlink(smallPath).catch(() => {}),
+      ]);
+      throw error;
     }
 
-    const ipHash = await getClientIpHash(req)
+    const ipHash = await getClientIpHash(req);
     await logAuditAction({
       actorId: user.id,
       action: 'ADMIN_IMAGE_UPLOAD',
       target: asset.id,
       details: { filename, url: publicUrl, sizeBytes: image.data.length },
       ipHash,
-    }).catch((error) => console.error('[/api/admin/upload] Audit log failed:', error))
+    }).catch((error) => console.error('[/api/admin/upload] Audit log failed:', error));
 
     return NextResponse.json({
       success: true,
       url: publicUrl,
+      mediumUrl,
+      smallUrl,
+      blurhash,
+      width: image.info.width,
+      height: image.info.height,
       assetId: asset.id,
       filename,
-    })
+    });
   } catch (err) {
-    console.error('[/api/admin/upload] Upload error:', err)
+    console.error('[/api/admin/upload] Upload error:', err);
     return NextResponse.json(
       { error: 'خطا در آپلود تصویر. لطفاً دوباره تلاش کنید.' },
-      { status: 500 }
-    )
+      { status: 500 },
+    );
   }
 }

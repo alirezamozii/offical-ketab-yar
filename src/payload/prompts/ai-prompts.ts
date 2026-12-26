@@ -14,13 +14,16 @@
  * -----------------------------------------------------------------------------
  */
 
+import type { ReaderPageMeta } from '@/lib/reader/types';
+import { extractTranslatableBlocks } from '@/lib/reader/page-meta';
+
 export interface AIPromptDefinition {
-  id: string
-  title: string
-  titleFa: string
-  description: string
-  systemPrompt: string
-  sampleJson: Record<string, any>
+  id: string;
+  title: string;
+  titleFa: string;
+  description: string;
+  systemPrompt: string;
+  sampleJson: Record<string, any>;
 }
 
 /**
@@ -158,7 +161,7 @@ export const SHARED_TRANSLATION_MASTERCLASS_CHARTER = `
 - استثنای معتبر: فقط deathYear برای نویسنده‌ی زنده (null) و فیلدهایی که صراحتاً در دستورالعمل اختیاری اعلام شده‌اند.
 - هر فیلد باید «کامل و نهایی» باشد: نام‌ها کامل، بیوگرافی ۲ تا ۴ جمله واقعی، سال‌ها عدد، ملیت‌ها دوزبانه، دوره تاریخی از لیست مجاز، و متن‌های فارسی معادل باکیفیتِ فیلد انگلیسی.
 - داده‌های ساختگی، نصفه‌نیمه یا تنبلی در پر کردن فیلدها = خروجی مردود.
-`
+`;
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 1. AUTHOR AI PROMPT (نویسنده)
@@ -167,7 +170,8 @@ export const AUTHOR_PROMPT: AIPromptDefinition = {
   id: 'author',
   title: 'نویسنده (Author)',
   titleFa: 'استخراج و تولید بیوگرافی و متادیتای نویسنده',
-  description: 'تولید پروفایل جامع و استاندارد نویسنده شامل اطلاعات دوزبانه، بیوگرافی تحلیلی، دوره تاریخی و شاهکارها',
+  description:
+    'تولید پروفایل جامع و استاندارد نویسنده شامل اطلاعات دوزبانه، بیوگرافی تحلیلی، دوره تاریخی و شاهکارها',
   systemPrompt: `شما «پژوهشگر ارشد تاریخ ادبیات، زندگی‌نامه‌نویس تخصصی و ویراستار ارشد متادیتای نویسندگان» برای پلتفرم آموزش زبان دوزبانه «بوکزی / کتاب‌یار» هستید.
 وظیفه شما این است که اطلاعات زندگینامه‌ای و کتاب‌شناختی نویسندگان جهان را استخراج کرده و در قالب یک کد JSON کاملاً استاندارد و اعتبارسنجی‌شده تحویل دهید.
 
@@ -231,7 +235,8 @@ export const AUTHOR_PROMPT: AIPromptDefinition = {
     nameFa: 'جورج اورول',
     slug: 'george-orwell',
     bio: 'Eric Arthur Blair, known by his pen name George Orwell, was an English novelist, essayist, journalist and critic whose work is marked by lucid prose, awareness of social injustice, and opposition to totalitarianism.',
-    bioFa: 'اریک آرتور بلر با نام مستعار جورج اورول، رمان‌نویس، مقاله‌نویس و منتقد نامدار انگلیسی بود که آثارش با نثری درخشان و زبانی کوبنده در افشای تمامیت‌خواهی، از درخشان‌ترین شاهکارهای ادبی قرن بیستم به شمار می‌رود.',
+    bioFa:
+      'اریک آرتور بلر با نام مستعار جورج اورول، رمان‌نویس، مقاله‌نویس و منتقد نامدار انگلیسی بود که آثارش با نثری درخشان و زبانی کوبنده در افشای تمامیت‌خواهی، از درخشان‌ترین شاهکارهای ادبی قرن بیستم به شمار می‌رود.',
     birthYear: 1903,
     deathYear: 1950,
     nationality: 'British',
@@ -248,7 +253,7 @@ export const AUTHOR_PROMPT: AIPromptDefinition = {
     website: 'https://www.orwellfoundation.com',
     wikipedia: 'https://en.wikipedia.org/wiki/George_Orwell',
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 2. BOOK INFO AI PROMPT (مشخصات و متادیتای کتاب)
@@ -333,7 +338,8 @@ export const BOOK_INFO_PROMPT: AIPromptDefinition = {
   sampleJson: {
     title: 'Atomic Habits',
     slug: 'atomic-habits',
-    description: 'An easy and proven way to build good habits and break bad ones through tiny changes that deliver remarkable results.',
+    description:
+      'An easy and proven way to build good habits and break bad ones through tiny changes that deliver remarkable results.',
     level: 'B2',
     genres: ['Self-Help', 'Psychology', 'Business'],
     pageCount: 320,
@@ -357,14 +363,16 @@ export const BOOK_INFO_PROMPT: AIPromptDefinition = {
       eraFa: 'معاصر / پست‌مدرن',
       notableWorks: ['Atomic Habits'],
       featured: false,
-      biography: '## Background\n\nJames Clear studied biomechanics at Denison University and turned his curiosity about performance into a career of writing on human behavior.\n\n## Work and Impact\n\nAtomic Habits (2018) became a global bestseller, translating behavioral science into practical daily systems.',
-      biographyFa: '## پیشینه\n\nجیمز کلیر در دانشگاه دنیسون زیست‌مکانیک خواند و کنجکاوی‌اش درباره‌ی عملکرد انسان را به حرفه‌ی نوشتن درباره‌ی رفتار بدل کرد.\n\n## اثر و میراث\n\n«عادت‌های اتمی» (۲۰۱۸) به پرفروش جهانی بدل شد و علم رفتار را به سیستم‌های عملی روزمره ترجمه کرد.',
+      biography:
+        '## Background\n\nJames Clear studied biomechanics at Denison University and turned his curiosity about performance into a career of writing on human behavior.\n\n## Work and Impact\n\nAtomic Habits (2018) became a global bestseller, translating behavioral science into practical daily systems.',
+      biographyFa:
+        '## پیشینه\n\nجیمز کلیر در دانشگاه دنیسون زیست‌مکانیک خواند و کنجکاوی‌اش درباره‌ی عملکرد انسان را به حرفه‌ی نوشتن درباره‌ی رفتار بدل کرد.\n\n## اثر و میراث\n\n«عادت‌های اتمی» (۲۰۱۸) به پرفروش جهانی بدل شد و علم رفتار را به سیستم‌های عملی روزمره ترجمه کرد.',
       tags: ['توسعه فردی', 'روانشناسی رفتاری'],
       website: 'https://jamesclear.com',
       wikipedia: '',
     },
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 3. BOOK CONTENT & PAGES AI PROMPT (محتوا و صفحات کتاب دوزبانه)
@@ -373,7 +381,8 @@ export const BOOK_CONTENT_PAGES_PROMPT: AIPromptDefinition = {
   id: 'book-content',
   title: 'محتوا و صفحات کتاب (Bilingual Content)',
   titleFa: 'تقطیع فصل‌ها و ترجمه مسترکلاس چندژانره',
-  description: 'تبدیل متن هر گونه کتاب به صفحات استاندارد دوزبانه با حفظ ۱۰۰٪ متن انگلیسی، رعایت تناظر پاراگراف‌ها و ترجمه فاخر فارسی',
+  description:
+    'تبدیل متن هر گونه کتاب به صفحات استاندارد دوزبانه با حفظ ۱۰۰٪ متن انگلیسی، رعایت تناظر پاراگراف‌ها و ترجمه فاخر فارسی',
   systemPrompt: `شما یک «استاد ارشد بازآفرینی ادبی و مترجم طراز اول متون انگلیسی به فارسی با بیش از ۲۵ سال سابقه درخشان در ترجمه شاهکارهای ادبی، رمان، کتاب‌های روانشناسی، خودیاری، کسب‌وکار، علوم و فلسفه» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی / کتاب‌یار» هستید.
 
 ═══════════════════════════════════════════════════════════════════════
@@ -441,13 +450,15 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
     pages: [
       {
         pageNumber: 1,
-        english: "In my younger and more vulnerable years my father gave me some advice that I've been turning over in my mind ever since.\n\n\"Whenever you feel like criticizing any one,\" he told me, \"just remember that all the people in this world haven't had the advantages that you've had.\"",
-        farsi: 'در روزگار جوانی‌ام که روحم شکننده‌تر و آسیب‌پذیرتر بود، پدرم پندی به من داد که از آن روز تا کنون، پیوسته در گوشه ذهنم مرور می‌شود.\n\nاو به من گفت: «هر زمان خواستی از کسی عیب‌جویی کنی، فقط یادت باشد که همه مردم این دنیا از فرصت‌ها و بخت و اقبالی که نصیب تو شده، برخوردار نبوده‌اند.»',
+        english:
+          'In my younger and more vulnerable years my father gave me some advice that I\'ve been turning over in my mind ever since.\n\n"Whenever you feel like criticizing any one," he told me, "just remember that all the people in this world haven\'t had the advantages that you\'ve had."',
+        farsi:
+          'در روزگار جوانی‌ام که روحم شکننده‌تر و آسیب‌پذیرتر بود، پدرم پندی به من داد که از آن روز تا کنون، پیوسته در گوشه ذهنم مرور می‌شود.\n\nاو به من گفت: «هر زمان خواستی از کسی عیب‌جویی کنی، فقط یادت باشد که همه مردم این دنیا از فرصت‌ها و بخت و اقبالی که نصیب تو شده، برخوردار نبوده‌اند.»',
         type: 'text',
       },
     ],
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 4. FULL ALL-IN-ONE BOOK BUNDLE AI PROMPT (پکیج همه‌جانبه کتاب)
@@ -456,7 +467,8 @@ export const FULL_BOOK_BUNDLE_PROMPT: AIPromptDefinition = {
   id: 'full-bundle',
   title: 'پکیج کامل کتاب (All-in-One Bundle)',
   titleFa: 'ثبت جامع نویسنده + اطلاعات کتاب + تمام صفحات',
-  description: 'تولید پکیج همه‌جانبه شامل نویسنده، مشخصات کتاب، فصل‌ها و صفحات ترجمه شده در یک فایل واحد',
+  description:
+    'تولید پکیج همه‌جانبه شامل نویسنده، مشخصات کتاب، فصل‌ها و صفحات ترجمه شده در یک فایل واحد',
   systemPrompt: `شما «سامانه مرکزی و معمار ارشد تولید پکیج کامل کتاب‌های دوزبانه بوکزی» هستید.
 وظیفه شما این است که متن کامل یا بخش‌های کلیدی یک کتاب را دریافت کرده و یک پکیج جامع، بی‌نقص و ۱۰۰٪ آماده ثبت شامل متادیتای نویسنده، مشخصات کامل اثر، فصل‌بندی استاندارد و کلیه صفحات دوزبانه تولید کنید.
 
@@ -554,8 +566,10 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
       eraFa: 'معاصر / پست‌مدرن',
       notableWorks: ['Atomic Habits'],
       featured: false,
-      biography: '## Background\n\nJames Clear studied biomechanics and turned his curiosity about performance into writing on human behavior.\n\n## Work and Impact\n\nAtomic Habits (2018) became a global bestseller on practical habit systems.',
-      biographyFa: '## پیشینه\n\nجیمز کلیر زیست‌مکانیک خواند و کنجکاوی‌اش درباره‌ی عملکرد انسان را به نوشتن درباره‌ی رفتار بدل کرد.\n\n## اثر و میراث\n\n«عادت‌های اتمی» (۲۰۱۸) به پرفروش جهانی در حوزه‌ی سیستم‌های عملی شکل‌گیری عادت بدل شد.',
+      biography:
+        '## Background\n\nJames Clear studied biomechanics and turned his curiosity about performance into writing on human behavior.\n\n## Work and Impact\n\nAtomic Habits (2018) became a global bestseller on practical habit systems.',
+      biographyFa:
+        '## پیشینه\n\nجیمز کلیر زیست‌مکانیک خواند و کنجکاوی‌اش درباره‌ی عملکرد انسان را به نوشتن درباره‌ی رفتار بدل کرد.\n\n## اثر و میراث\n\n«عادت‌های اتمی» (۲۰۱۸) به پرفروش جهانی در حوزه‌ی سیستم‌های عملی شکل‌گیری عادت بدل شد.',
       tags: ['توسعه فردی', 'روانشناسی رفتاری'],
       website: 'https://jamesclear.com',
       wikipedia: '',
@@ -592,7 +606,7 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
       },
     ],
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 5. BLOG POST AI PROMPT (وبلاگ و مقاله آموزشی)
@@ -601,7 +615,8 @@ export const BLOG_POST_PROMPT: AIPromptDefinition = {
   id: 'blog-post',
   title: 'وبلاگ و مقاله (Blog Post)',
   titleFa: 'تولید مقاله آموزشی و بررسی کتاب',
-  description: 'نگارش مقاله عمیق و استاندارد یادگیری زبان انگلیسی، تکنیک‌های مطالعه کتاب‌های دوزبانه و تحلیل آثار ادبی با ساختار کامل Markdown',
+  description:
+    'نگارش مقاله عمیق و استاندارد یادگیری زبان انگلیسی، تکنیک‌های مطالعه کتاب‌های دوزبانه و تحلیل آثار ادبی با ساختار کامل Markdown',
   systemPrompt: `شما «سردبیر ارشد محتوا و استراتژیست ارشد آموزش زبان انگلیسی در وبلاگ پلتفرم بوکزی» هستید.
 وظیفه شما نگارش مقالات فوق‌العاده جذاب، کاربردی، آموزشی و سئو شده برای مخاطبان ایرانی است که در حال یادگیری زبان انگلیسی با مطالعه رمان‌ها و کتاب‌های دوزبانه هستند.
 
@@ -644,12 +659,14 @@ export const BLOG_POST_PROMPT: AIPromptDefinition = {
   sampleJson: {
     title: '۵ تکنیک طلایی خواندن کتاب‌های دوزبانه برای جهش واژگان',
     slug: '5-golden-rules-for-bilingual-reading',
-    excerpt: 'چگونه بیشترین بازدهی زبانی را از مطالعه کتاب‌های انگلیسی-فارسی داشته باشیم و کلمات را به حافظه بلندمدت بسپاریم؟',
-    content: '## تکنیک اول: ابتدا پاراگراف انگلیسی را با چشم مرور کنید\n\nسعی کنید معنای کلی را از بستر ماجرا استنباط نمایید، سپس با خواندن برگردان فارسی، ظرافت‌های اصطلاحی را یاد بگیرید...',
+    excerpt:
+      'چگونه بیشترین بازدهی زبانی را از مطالعه کتاب‌های انگلیسی-فارسی داشته باشیم و کلمات را به حافظه بلندمدت بسپاریم؟',
+    content:
+      '## تکنیک اول: ابتدا پاراگراف انگلیسی را با چشم مرور کنید\n\nسعی کنید معنای کلی را از بستر ماجرا استنباط نمایید، سپس با خواندن برگردان فارسی، ظرافت‌های اصطلاحی را یاد بگیرید...',
     tags: ['دوزبانه', 'تکنیک مطالعه', 'مهارت خواندن', 'افزایش دایره لغات'],
     relatedBookSlug: 'the-great-gatsby',
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 6. QUOTES AI PROMPT (نقل‌قول‌های ماندگار)
@@ -658,7 +675,8 @@ export const QUOTES_PROMPT: AIPromptDefinition = {
   id: 'quotes',
   title: 'نقل‌قول‌ها (Quotes)',
   titleFa: 'استخراج جملات قصار و برگزیده',
-  description: 'استخراج نقل‌قول‌های ادبی، فلسفی، روانشناسی و انگیزشی دوزبانه با ترجمه عمیق و دسته‌بندی موضوعی',
+  description:
+    'استخراج نقل‌قول‌های ادبی، فلسفی، روانشناسی و انگیزشی دوزبانه با ترجمه عمیق و دسته‌بندی موضوعی',
   systemPrompt: `شما «گزینش‌گر ارشد جملات قصار، سخنان ماندگار و حکمت‌های ادبی» در پلتفرم دوزبانه «بوکزی / کتاب‌یار» هستید.
 وظیفه شما استخراج یا ترجمه نقل‌قول‌های ژرف، الهام‌بخش و شاهکار از متون ادبی، روانشناسی و فلسفی به همراه ترجمه موزون، اثرگذار و شاعرانه فارسی است.
 
@@ -713,7 +731,7 @@ export const QUOTES_PROMPT: AIPromptDefinition = {
       },
     ],
   },
-}
+};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 7. DIRECT UNIVERSAL MULTI-GENRE EPUB BATCH TRANSLATION PROMPT (AUTONOMOUS ONE-SHOT)
@@ -722,7 +740,8 @@ export const EPUB_BATCH_TRANSLATE_PROMPT: AIPromptDefinition = {
   id: 'epub-batch',
   title: 'ترجمه مستقیم دسته‌ای (Universal Masterclass Batch)',
   titleFa: 'موتور ترجمه جامع و چندژانره صفحات کتاب',
-  description: 'بازآفرینی شاهکار فارسی برای صفحات استخراج‌شده از کتاب EPUB بدون خلاصه و با حفظ ۱:۱ پاراگراف‌ها',
+  description:
+    'بازآفرینی شاهکار فارسی برای صفحات استخراج‌شده از کتاب EPUB بدون خلاصه و با حفظ ۱:۱ پاراگراف‌ها',
   systemPrompt: `شما یک «مترجم ادبی و پژوهشگر ارشد بازآفرینی متون انگلیسی به فارسی با ۲۵ سال سابقه حرفه‌ای در ترجمه انواع گونه‌های متنی (رمان‌های کلاسیک و مدرن، روانشناسی، توسعه فردی، مدیریت و بیزنس، علم، فلسفه و جامعه‌شناسی)» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی / کتاب‌یار» هستید.
 نثر شما به قدری رسا، روان، اصیل و گوش‌نواز است که گویی کتاب از ابتدا به قلم یک نویسنده و اندیشمند چیره‌دست فارسی‌زبان نگاشته شده است («بیگانه در لباس برازنده فارسی»).
 
@@ -751,21 +770,21 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
       },
     ],
   },
-}
+};
 
 /**
  * Dynamically builds a complete prompt containing instructions + target English pages array
  * tailored to any Book Genre, Author, Chapter, and CEFR Level.
  */
 export function buildEpubBatchAiPrompt(
-  pages: { pageNumber: number; english: string }[],
+  pages: { pageNumber: number; english: string; meta?: ReaderPageMeta }[],
   options: {
-    bookTitle?: string
-    authorName?: string
-    chapterTitle?: string
-    genres?: string[]
-    level?: string
-    includeRules?: boolean
+    bookTitle?: string;
+    authorName?: string;
+    chapterTitle?: string;
+    genres?: string[];
+    level?: string;
+    includeRules?: boolean;
   } = {},
 ): string {
   const {
@@ -775,7 +794,11 @@ export function buildEpubBatchAiPrompt(
     genres = [],
     level = 'B2',
     includeRules = true,
-  } = options
+  } = options;
+
+  const hasRichBlocks = pages.some((p) =>
+    p.meta?.blocks?.some((b) => ['image', 'table', 'list', 'callout', 'footnote'].includes(b.type)),
+  );
 
   const payloadJson = JSON.stringify(
     {
@@ -784,21 +807,27 @@ export function buildEpubBatchAiPrompt(
       chapter: chapterTitle,
       level,
       genres: genres.length > 0 ? genres : undefined,
-      pages: pages.map((p) => ({
-        pageNumber: p.pageNumber,
-        en: p.english,
-      })),
+      pages: pages.map((p) => {
+        const blocks = p.meta?.blocks ? extractTranslatableBlocks(p.meta.blocks) : [];
+        return blocks.length > 0 && hasRichBlocks
+          ? { pageNumber: p.pageNumber, en: p.english, blocks }
+          : { pageNumber: p.pageNumber, en: p.english };
+      }),
     },
     null,
     2,
-  )
+  );
+
+  const richBlockInstruction = hasRichBlocks
+    ? `\n- If a page includes a "blocks" array (figures, captions above/below images, BEFORE/AFTER side labels, diagram legend labels, tables, lists, callouts, footnotes), also return a "blocks" object keyed by each block's exact "id" containing only its Persian fields (e.g. { "fa": "...", "figureLabelFa": "...", "titleFa": "...", "sideLabelsFa": [...], "captionFa": "...", "creditFa": "...", "headersFa": [...], "rowsFa": [[...]], "sectionsFa": [{ "headingFa": "...", "itemsFa": [...] }], "itemsFa": [...], "labels": [{ "en": "...", "fa": "..." }] }). NEVER invent or alter image URLs or block ids.`
+    : '';
 
   if (!includeRules) {
-    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs; (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding.\n\n\`\`\`json\n${payloadJson}\n\`\`\``
+    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs; (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding.${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
   }
 
   // Genre detection heuristics for tailored hints
-  const genreStr = genres.join(' ').toLowerCase()
+  const genreStr = genres.join(' ').toLowerCase();
   const isPsychologyOrSelfHelp =
     genreStr.includes('self') ||
     genreStr.includes('psychology') ||
@@ -806,7 +835,7 @@ export function buildEpubBatchAiPrompt(
     genreStr.includes('mind') ||
     genreStr.includes('growth') ||
     genreStr.includes('خودیاری') ||
-    genreStr.includes('روانشناسی')
+    genreStr.includes('روانشناسی');
 
   const isBusinessOrEconomics =
     genreStr.includes('business') ||
@@ -815,31 +844,31 @@ export function buildEpubBatchAiPrompt(
     genreStr.includes('finance') ||
     genreStr.includes('econom') ||
     genreStr.includes('مدیریت') ||
-    genreStr.includes('کسب')
+    genreStr.includes('کسب');
 
   const isScienceOrAcademic =
     genreStr.includes('science') ||
     genreStr.includes('philo') ||
     genreStr.includes('academic') ||
     genreStr.includes('علمی') ||
-    genreStr.includes('فلسف')
+    genreStr.includes('فلسف');
 
-  let specializedGenreGuideline = ''
+  let specializedGenreGuideline = '';
   if (isPsychologyOrSelfHelp) {
     specializedGenreGuideline = `\n📌 راهنمای تخصصی این اثر (ژانر روانشناسی / توسعه فردی):
 - لحن باید تبیینی، انگیزشی، فوق‌العاده رسا، گرم و صمیمی باشد و از لحن‌های خشک و مقاله‌ای دوری کند.
-- اصطلاحات تخصصی روانشناسی و رفتارشناسی به معادل‌های استاندارد و روان فارسی برگردانده شوند (مانند: ذهن‌آگاهی، سوگیری تأیید، محرک‌های رفتاری، منطقه امن ذهنی، چرخه دوپامین).`
+- اصطلاحات تخصصی روانشناسی و رفتارشناسی به معادل‌های استاندارد و روان فارسی برگردانده شوند (مانند: ذهن‌آگاهی، سوگیری تأیید، محرک‌های رفتاری، منطقه امن ذهنی، چرخه دوپامین).`;
   } else if (isBusinessOrEconomics) {
     specializedGenreGuideline = `\n📌 راهنمای تخصصی این اثر (ژانر کسب‌وکار / مدیریت / استراتژی):
 - نثر باید مدرن، شفاف، کاربردی، موجز و نافذ باشد و ادبیات کارآفرینی و مدیریت روز را بازتاب دهد.
-- اصطلاحات تخصصی کسب‌وکار (مانند: ارزش پیشنهادی، مقیاس‌پذیری، گلوگاه، چرخش استراتژیک، مصرف نقدینگی) به درستی و بدون ابهام بومی‌سازی شوند.`
+- اصطلاحات تخصصی کسب‌وکار (مانند: ارزش پیشنهادی، مقیاس‌پذیری، گلوگاه، چرخش استراتژیک، مصرف نقدینگی) به درستی و بدون ابهام بومی‌سازی شوند.`;
   } else if (isScienceOrAcademic) {
     specializedGenreGuideline = `\n📌 راهنمای تخصصی این اثر (ژانر علمی / فلسفی / تحلیلی):
-- نثر باید فخیم، آکادمیک، مستدل و دقیق با ترمینولوژی شفاف، استاندارد و مصوب علمی و فلسفی باشد.`
+- نثر باید فخیم، آکادمیک، مستدل و دقیق با ترمینولوژی شفاف، استاندارد و مصوب علمی و فلسفی باشد.`;
   } else {
     specializedGenreGuideline = `\n📌 راهنمای تخصصی این اثر (ادبیات داستانی / رمان / کلاسیک):
 - اتمسفر صحنه، تعلیق، ضرباهنگ روایی و لحن طبیعی دیالوگ‌ها کاملاً حفظ شود.
-- افعال گفتاری (مانند: barked ➔ تشر زد / توپید، snapped ➔ با تندی پرخاش کرد، hissed ➔ از لای دندان‌ها غرید، chuckled ➔ زیر لب خندید) با احساس و غنای ادبی ترجمه شوند و اسامی خاص به درستی آوانگاری شوند.`
+- افعال گفتاری (مانند: barked ➔ تشر زد / توپید، snapped ➔ با تندی پرخاش کرد، hissed ➔ از لای دندان‌ها غرید، chuckled ➔ زیر لب خندید) با احساس و غنای ادبی ترجمه شوند و اسامی خاص به درستی آوانگاری شوند.`;
   }
 
   return `شما یک «استاد ارشد بازآفرینی ادبی و مترجم طراز اول متون انگلیسی به فارسی با بیش از ۲۵ سال سابقه درخشان در ترجمه شاهکارهای داستانی، کتاب‌های روانشناسی، کسب‌وکار، علوم و فلسفه» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی / کتاب‌یار» هستید.
@@ -895,7 +924,7 @@ ${specializedGenreGuideline}
 
 📦 ۲-۴. کامل‌بودن فیلدهای خروجی:
 - تک‌تک صفحات ورودی باید در خروجی با همان pageNumber، فیلد "fa" کامل و بدون خلاصه حضور داشته باشند؛ هیچ صفحه‌ای جا نیفتد.
-- ساختار JSON باید بدون هیچ فیلد خالی یا ناقص تحویل شود (بند ۱۲ منشور).
+- ساختار JSON باید بدون هیچ فیلد خالی یا ناقص تحویل شود (بند ۱۲ منشور).${richBlockInstruction ? `\n\n🧩 ۲-۵. ترجمه بلوک‌های غنی (نمودار، کپشن بالا/پایین، برچسب، جدول، لیست، پانویس):${richBlockInstruction}` : ''}
 
 ═══════════════════════════════════════════════════════════════════════
 📜 ۳. منشور جامع ترجمه ادبی، تخصصی و طبیعی‌سازی روایی بوکزی:
@@ -926,7 +955,7 @@ ${specializedGenreGuideline}
 ═══════════════════════════════════════════════════════════════════════
 \`\`\`json
 ${payloadJson}
-\`\`\``
+\`\`\``;
 }
 
 export const ALL_AI_PROMPTS: AIPromptDefinition[] = [
@@ -937,4 +966,4 @@ export const ALL_AI_PROMPTS: AIPromptDefinition[] = [
   BOOK_CONTENT_PAGES_PROMPT,
   BLOG_POST_PROMPT,
   QUOTES_PROMPT,
-]
+];

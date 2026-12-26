@@ -23,6 +23,12 @@ import { Button } from '@/components/ui/button';
 import { AudioWaveBars } from '@/components/reader/audio-wave-bars';
 import { useReader } from '@/components/reader/reader-context';
 import { useTTSContext } from '@/hooks/tts-provider';
+import {
+  extractReadablePageBlocks,
+  inferTTSNavMode,
+  inferTTSPhraseSize,
+  locateSelectionInBlocks,
+} from '@/lib/reader/tts-navigation';
 import { Loader2, Square, Volume2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -46,28 +52,61 @@ export function ReaderAudioControls({ text, lang, className }: ReaderAudioContro
       return;
     }
 
+    // Always inspect the LIVE DOM selection so we NEVER accidentally speak
+    // a stale selection after the user clicked away to deselect.
+    const liveSelection =
+      typeof window !== 'undefined' ? (window.getSelection()?.toString() ?? '').trim() : '';
+    const activeSelection = liveSelection || '';
+    const pageIndex = activeSelection
+      ? (selectedLocation?.pageIndex ?? currentParagraph)
+      : currentParagraph;
+    const page = book.pages[pageIndex];
     let textToSpeak = '';
     let langToSpeak: 'en' | 'fa' = lang ?? (currentLanguage === 'farsi' ? 'fa' : 'en');
-    let contextToPass: { pageIndex?: number; pairId?: string } | undefined = undefined;
+    let contextToPass: Parameters<typeof tts.speak>[3];
 
-    // 1. If user selected a specific text, prioritize speaking that text
+    // 1. If explicit override text OR a live selection exists, infer intent (word vs phrase/paragraph)
     if (text) {
-      textToSpeak = text;
-      contextToPass = selectedLocation ?? { pageIndex: currentParagraph };
-    } else if (selectedText && selectedText.trim().length > 0) {
-      textToSpeak = selectedText.trim();
+      textToSpeak = text.trim();
+      const isFa = /[\u0600-\u06FF]/.test(textToSpeak);
+      langToSpeak = lang ?? (isFa ? 'fa' : 'en');
+      const navMode = inferTTSNavMode(textToSpeak);
+      const blocks = extractReadablePageBlocks(page, isFa ? 'farsi' : 'english');
+      const located = locateSelectionInBlocks(blocks, textToSpeak, selectedLocation?.blockId);
+      contextToPass = {
+        ...selectedLocation,
+        pageIndex,
+        navMode,
+        blockId: selectedLocation?.blockId ?? located.blockId,
+        paragraphIdx: located.paragraphIdx,
+        wordCursor: located.wordCursor,
+        phraseSize: navMode === 'phrase' ? inferTTSPhraseSize(textToSpeak) : undefined,
+      };
+    } else if (activeSelection.length > 0) {
+      textToSpeak = activeSelection;
       const isFa = /[\u0600-\u06FF]/.test(textToSpeak);
       langToSpeak = isFa ? 'fa' : 'en';
-      contextToPass = selectedLocation ?? { pageIndex: currentParagraph };
+      const navMode = inferTTSNavMode(textToSpeak);
+      const blocks = extractReadablePageBlocks(page, isFa ? 'farsi' : 'english');
+      const located = locateSelectionInBlocks(blocks, textToSpeak, selectedLocation?.blockId);
+      contextToPass = {
+        ...selectedLocation,
+        pageIndex,
+        navMode,
+        blockId: selectedLocation?.blockId ?? located.blockId,
+        paragraphIdx: located.paragraphIdx,
+        wordCursor: located.wordCursor,
+        phraseSize: navMode === 'phrase' ? inferTTSPhraseSize(textToSpeak) : undefined,
+      };
     } else {
-      // 2. When no text is selected, read the current page from the beginning
-      const page = book.pages[currentParagraph];
-      textToSpeak =
-        page?.items
-          ?.map((it) => (currentLanguage === 'farsi' ? it.farsi : it.english))
-          .filter(Boolean)
-          .join('\n\n') || '';
-      contextToPass = { pageIndex: currentParagraph };
+      // 2. When nothing is live-selected, ALWAYS read the current page from the beginning!
+      const blocks = extractReadablePageBlocks(book.pages[currentParagraph], currentLanguage);
+      textToSpeak = blocks.map((b) => b.text).join('\n\n');
+      contextToPass = {
+        pageIndex: currentParagraph,
+        navMode: 'page',
+        paragraphIdx: 0,
+      };
     }
 
     if (!textToSpeak) return;

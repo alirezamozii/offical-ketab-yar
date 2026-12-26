@@ -2,6 +2,9 @@ export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast';
 
 export type ReaderLanguage = 'english' | 'farsi';
 
+/** Translation display mode when subtitles are enabled. */
+export type TranslationMode = 'paragraph' | 'sentence';
+
 /** Horizontal width of the reading column. */
 export type ColumnWidth = 'narrow' | 'normal' | 'wide';
 
@@ -14,15 +17,207 @@ export type ReadingLayout = 'continuous' | 'paginated';
 /** Font family for the reading column. */
 export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans';
 
+export type ImagePresentation = 'diagram' | 'photo' | 'cover' | 'logo' | 'divider';
+
+export type InlineRun =
+  | { type: 'text'; text: string }
+  | { type: 'bold'; text: string }
+  | { type: 'italic'; text: string }
+  | { type: 'code'; text: string }
+  | { type: 'sup'; text: string; refId?: string }
+  | { type: 'sub'; text: string }
+  | { type: 'link'; text: string; href: string };
+
+export interface DiagramLabelPair {
+  en: string;
+  fa?: string;
+}
+
+export interface OcrWordBox {
+  text: string;
+  /** Normalized percentages (0..100) relative to natural image dimensions */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface OcrLineBox {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  words: OcrWordBox[];
+  fa?: string;
+}
+
+export interface TableSection {
+  headingEn: string;
+  headingFa?: string;
+  itemsEn: string[];
+  itemsFa?: string[];
+  itemsRunsEn?: InlineRun[][];
+  itemsRunsFa?: InlineRun[][];
+}
+
+export type ReaderBlock =
+  | {
+      id: string;
+      type: 'heading';
+      level: 1 | 2 | 3 | 4 | 5 | 6;
+      english: string;
+      farsi?: string;
+      runsEn?: InlineRun[];
+      runsFa?: InlineRun[];
+    }
+  | {
+      id: string;
+      type: 'paragraph';
+      english: string;
+      farsi?: string;
+      runsEn?: InlineRun[];
+      runsFa?: InlineRun[];
+      leadIn?: boolean;
+    }
+  | {
+      id: string;
+      type: 'image';
+      url: string;
+      alt: string;
+      /** Label above the image, e.g. "FIGURE 1" */
+      figureLabel?: string;
+      figureLabelFa?: string;
+      /** Optional title/heading directly above the image */
+      titleEn?: string;
+      titleFa?: string;
+      /** Optional side-by-side labels above a comparison image, e.g. ["BEFORE", "AFTER"] */
+      sideLabelsEn?: string[];
+      sideLabelsFa?: string[];
+      /** Caption / explanation below the image */
+      captionEn?: string;
+      captionFa?: string;
+      /** Attribution / credit line below caption */
+      creditEn?: string;
+      creditFa?: string;
+      /** Optional glossary for text baked inside raster diagrams */
+      labels?: DiagramLabelPair[];
+      /** Precomputed Apple-Live-Text-style selectable OCR bounding boxes (0..100%) */
+      ocrLines?: OcrLineBox[];
+      width?: number;
+      height?: number;
+      aspectRatio?: number;
+      blurhash?: string;
+      presentation: ImagePresentation;
+      hasLightBg: boolean;
+      isMonochrome: boolean;
+      isTransparent?: boolean;
+      maxWidthPct?: number;
+      /** Original filename inside the EPUB (for matching/dedup) */
+      sourceHref?: string;
+    }
+  | {
+      id: string;
+      type: 'table';
+      tableLabel?: string;
+      tableLabelFa?: string;
+      titleEn?: string;
+      titleFa?: string;
+      captionEn?: string;
+      captionFa?: string;
+      creditEn?: string;
+      creditFa?: string;
+      headersEn?: string[];
+      headersFa?: string[];
+      rowsEn: string[][];
+      rowsFa?: string[][];
+      /** Structured grouped card-table sections (for EPUB div.table layouts) */
+      sections?: TableSection[];
+      borderless?: boolean;
+    }
+  | {
+      id: string;
+      type: 'list';
+      ordered: boolean;
+      titleEn?: string;
+      titleFa?: string;
+      itemsEn: string[];
+      itemsFa?: string[];
+      itemsRunsEn?: InlineRun[][];
+      itemsRunsFa?: InlineRun[][];
+    }
+  | {
+      id: string;
+      type: 'quote';
+      english: string;
+      farsi?: string;
+      attributionEn?: string;
+      attributionFa?: string;
+    }
+  | {
+      id: string;
+      type: 'callout';
+      variant?: 'summary' | 'tip' | 'note' | 'law' | 'epigraph';
+      titleEn?: string;
+      titleFa?: string;
+      itemsEn: string[];
+      itemsFa?: string[];
+      itemsRunsEn?: InlineRun[][];
+      itemsRunsFa?: InlineRun[][];
+    }
+  | {
+      id: string;
+      type: 'code';
+      content: string;
+      language?: string;
+    }
+  | {
+      id: string;
+      type: 'footnote';
+      refId: string;
+      label: string;
+      english: string;
+      farsi?: string;
+    }
+  | {
+      id: string;
+      type: 'divider';
+      style?: 'dots' | 'line' | 'stars';
+    };
+
+export interface ReaderPageMeta {
+  version?: number;
+  chapterOrder?: number;
+  chapterTitle?: string;
+  printPage?: string;
+  blocks?: ReaderBlock[];
+  [key: string]: unknown;
+}
+
+export type BilingualItemType =
+  | 'text'
+  | 'heading'
+  | 'image'
+  | 'quote'
+  | 'table'
+  | 'list'
+  | 'callout'
+  | 'code'
+  | 'footnote'
+  | 'divider'
+  | 'mixed';
+
 export interface BilingualItem {
   english: string;
   farsi: string;
-  type: 'text' | 'heading';
+  type: BilingualItemType;
+  meta?: ReaderPageMeta;
 }
 
 export interface ReaderPage {
   pageNumber: number;
   items: BilingualItem[];
+  meta?: ReaderPageMeta;
 }
 
 export interface ReaderBook {
@@ -70,6 +265,8 @@ export interface Highlight {
    * the other language ("هایلایت دوزبانه").
    */
   pairIds?: string[];
+  /** Stable block id inside `ReaderPage.meta.blocks` (scopes multi-paragraph pages). */
+  blockId?: string;
   /** Index of the `BilingualItem` within `ReaderPage.items` (defaults to 0). */
   itemIndex?: number;
   /** Counterpart text in the other language (joined mirror sentences). */
@@ -101,6 +298,8 @@ export interface ReadingPreferences {
   letterSpacing: number;
   theme: ReaderTheme;
   showSubtitles: boolean;
+  /** Paragraph-by-paragraph (default) vs. interleaved sentence/line-by-line translation. */
+  translationMode: TranslationMode;
   language: ReaderLanguage;
   /** seconds between auto-scroll advances (5–60) */
   autoScrollInterval: number;
@@ -124,6 +323,7 @@ export const DEFAULT_PREFERENCES: ReadingPreferences = {
   letterSpacing: 0,
   theme: 'sepia',
   showSubtitles: true,
+  translationMode: 'paragraph',
   language: 'english',
   autoScrollInterval: 15,
   columnWidth: 'normal',

@@ -1,6 +1,12 @@
 'use client';
 
 import { ErrorBoundary } from '@/components/error-boundary';
+import {
+  extractReadablePageBlocks,
+  inferTTSNavMode,
+  inferTTSPhraseSize,
+  locateSelectionInBlocks,
+} from '@/lib/reader/tts-navigation';
 import { useReader } from '@/components/reader/reader-context';
 import type { QuoteStudioModalProps } from '@/components/quotes/quote-studio-modal';
 import { useTTSActions } from '@/hooks/tts-provider';
@@ -197,13 +203,24 @@ export function ReaderOverlays() {
             onQuoteStudio={handleOpenQuoteFromSelection}
             onSpeak={() => {
               if (!selectedText) return;
-              const isFa = /[\u0600-\u06FF]/.test(selectedText);
-              void tts.speak(
-                selectedText,
-                isFa ? 'fa' : 'en',
-                undefined,
-                selectedLocation ?? undefined,
+              const clean = selectedText.trim();
+              const isFa = /[\u0600-\u06FF]/.test(clean);
+              const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+              const navMode = inferTTSNavMode(clean);
+              const blocks = extractReadablePageBlocks(
+                book.pages[pageIdx],
+                isFa ? 'farsi' : 'english',
               );
+              const located = locateSelectionInBlocks(blocks, clean, selectedLocation?.blockId);
+              void tts.speak(clean, isFa ? 'fa' : 'en', undefined, {
+                ...selectedLocation,
+                pageIndex: pageIdx,
+                navMode,
+                blockId: selectedLocation?.blockId ?? located.blockId,
+                paragraphIdx: located.paragraphIdx,
+                wordCursor: located.wordCursor,
+                phraseSize: navMode === 'phrase' ? inferTTSPhraseSize(clean) : undefined,
+              });
               setShowTextMenu(false);
             }}
             onAIChat={() => {
@@ -312,9 +329,11 @@ export function ReaderOverlays() {
                 if (hlId) {
                   if (hlJumpTimerRef.current) clearTimeout(hlJumpTimerRef.current);
                   hlJumpTimerRef.current = setTimeout(() => {
-                    document
-                      .querySelector(`[data-hl-id="${hlId}"], [data-hl-pair-for="${hlId}"]`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const el =
+                      document.querySelector(
+                        `[data-hl-id="${hlId}"], [data-hl-pair-for="${hlId}"]`,
+                      ) ?? document.querySelector(`[data-paragraph-index="${p}"]`);
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }, 450);
                 }
               }}

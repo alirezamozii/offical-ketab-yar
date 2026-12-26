@@ -52,7 +52,7 @@ export function ReaderToolbar() {
     prefs,
     update,
     currentLanguage,
-    pageHlCount,
+    highlights,
     setShowChapters,
     setShowSearch,
     setShowSettings,
@@ -239,12 +239,12 @@ export function ReaderToolbar() {
                 className="h-9 w-9 p-0 justify-center"
               >
                 <Highlighter className="h-4 w-4" />
-                {pageHlCount > 0 && (
+                {highlights.length > 0 && (
                   <span
                     className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white shadow-sm"
                     style={{ background: themeStyle.accent }}
                   >
-                    {toPersianDigits(pageHlCount)}
+                    {toPersianDigits(highlights.length)}
                   </span>
                 )}
               </ReaderIconButton>
@@ -542,7 +542,7 @@ export function ReaderToolbar() {
                 <MoreToolButton
                   icon={<Highlighter className="h-5 w-5" />}
                   label="نشان‌ها"
-                  badge={pageHlCount > 0 ? toPersianDigits(pageHlCount) : undefined}
+                  badge={highlights.length > 0 ? toPersianDigits(highlights.length) : undefined}
                   onClick={() =>
                     runAfterSheetClose(() => {
                       setShowHighlights(true);

@@ -83,3 +83,6 @@ test-db.ts
 *.html
 public/media/
 
+# Runtime TTS audio cache
+/.cache/
+
