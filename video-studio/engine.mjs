@@ -1,31 +1,32 @@
 /**
- * Bookzi Video Studio — Core Compositor & Capture Engine (v2.0)
+ * Bookzi Video Studio — Core Compositor & Capture Engine (v3.0)
  *
- * Cross-platform (Linux container, macOS, Windows).
- * Two-pass zero-jitter architecture:
- *   Pass 1: Capture clean, unzoomed, cursor-less 1920x1080 plates from the real
- *           Bookzi app (with Demo Fixtures injected & Next.js dev badge removed).
- *   Pass 2: Render a deterministic 1920x1080 @ 30fps editorial stage using
- *           damped springs, Cubic Bézier matte-black cursor, 3D perspective tilts,
- *           isolated floating UI cards, live Light→Dark circular wave, and
- *           Vazirmatn kinetic Persian typography (zero foreign blue!).
- *   Audio:  Calls sfx.py for 48kHz stereo mastered soundtrack + pitch-varied SFX
- *           (or auto-blends assets/music/trailer-beat.mp3 if placed by the user!).
+ * Cross-platform (Windows, macOS, Linux) — tuned for local PC rendering.
+ * Modular architecture:
+ *   • core/*    — motion physics, timeline, 3D camera, 14 transitions, typography, element cropper, audio cues
+ *   • capture/* — clean 1080p plate capture + real DOM element slice/rect extractor
+ *   • preview/* — interactive browser studio (scrub, aspect toggle, drag-to-crop, Web Audio SFX)
+ *   • sfx.py    — 48kHz stereo mastering engine (15 organic SFX, 5 moods, ducking, WAV stems)
  */
 
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BRAND, W, H, FPS } from './config/brand.mjs';
+import { BRAND } from './config/brand.mjs';
+import { resolveRenderProfile } from './config/presets.mjs';
 import { buildLocalStorageSeedScript } from './config/mock-data.mjs';
 
-export { W, H, FPS, BRAND };
+export { BRAND };
+export const W = 1920;
+export const H = 1080;
+export const FPS = 30;
 
 export const STUDIO_DIR = import.meta.dirname;
 export const PROJECT_ROOT = path.resolve(STUDIO_DIR, '..');
 export const OUT_DIR = path.join(STUDIO_DIR, 'output');
 export const PLATES_DIR = path.join(STUDIO_DIR, '.plates');
+export const ELEMENTS_DIR = path.join(STUDIO_DIR, '.elements');
 export const ICON_PATH = path.join(PROJECT_ROOT, 'public', 'icons', 'icon-512.png');
 export const FONT_PATH = path.join(PROJECT_ROOT, 'public', 'fonts', 'Vazirmatn[wght].woff2');
 export const COVER_ATOMIC_PATH = path.join(PROJECT_ROOT, 'public', 'covers', 'atomic-habits.webp');
@@ -36,41 +37,34 @@ export const CURSOR_CLICK_PATH = path.join(STUDIO_DIR, 'assets', 'cursor-click.p
 export const CUSTOM_MUSIC_PATH = path.join(STUDIO_DIR, 'assets', 'music', 'trailer-beat.mp3');
 export const SFX_SCRIPT = path.join(STUDIO_DIR, 'sfx.py');
 
+export const DEFAULT_PLATES_LIST = [
+  { key: 'home-light', url: '/', theme: 'light', scrollY: 0, waitMs: 1800 },
+  { key: 'home-dark', url: '/', theme: 'dark', scrollY: 0, waitMs: 1200 },
+  { key: 'library-dark', url: '/library', theme: 'dark', scrollY: 0, waitMs: 1800 },
+  { key: 'library-light', url: '/library', theme: 'light', scrollY: 0, waitMs: 1200 },
+  { key: 'book-detail-top', url: '/books/atomic-habits', theme: 'dark', scrollY: 0, waitMs: 1800 },
+  { key: 'book-detail-scroll', url: '/books/atomic-habits', theme: 'dark', scrollY: 620, waitMs: 900 },
+  { key: 'reader-light', url: '/books/read/atomic-habits', theme: 'light', scrollY: 0, waitMs: 2200 },
+  { key: 'reader-dark', url: '/books/read/atomic-habits', theme: 'dark', scrollY: 0, waitMs: 1200 },
+  { key: 'quotes-dark', url: '/quotes', theme: 'dark', scrollY: 0, waitMs: 1600 },
+  { key: 'leaderboard-dark', url: '/leaderboard', theme: 'dark', scrollY: 0, waitMs: 1600 },
+  { key: 'dashboard-dark', url: '/dashboard', theme: 'dark', scrollY: 0, waitMs: 1600 },
+  { key: 'vocab-dark', url: '/vocabulary', theme: 'dark', scrollY: 0, waitMs: 1600 },
+  { key: 'stats-dark', url: '/stats', theme: 'dark', scrollY: 0, waitMs: 1600 },
+];
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const clamp01 = (v) => Math.max(0, Math.min(1, v));
-export const lerp = (a, b, t) => a + (b - a) * t;
-export const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-export const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-export const easeOutExpo = (t) => (t === 1 ? 1 : 1 - Math.pow(2, -10 * t));
-export const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
-
-/** Critically-damped-like soft spring overshoot curve (Remotion feel!) */
-export function springEase(t, stiffness = 7.5, damping = 0.78) {
-  const x = clamp01(t);
-  if (x === 0 || x === 1) return x;
-  const omega = stiffness;
-  const decay = Math.exp(-damping * omega * x);
-  const cos = Math.cos(omega * Math.sqrt(Math.max(0.05, 1 - damping * damping)) * x);
-  return 1 - decay * cos;
-}
-
-/** Smooth human Cubic Bézier cursor trajectory between two points */
-export function bezierPoint(p0, p1, t, arcPx = 58) {
-  const u = easeInOutCubic(clamp01(t));
-  const dx = p1.x - p0.x;
-  const dy = p1.y - p0.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const curve = Math.min(arcPx, len * 0.16);
-  const c1 = { x: p0.x + dx * 0.28 + nx * curve, y: p0.y + dy * 0.28 + ny * curve };
-  const c2 = { x: p0.x + dx * 0.72 + nx * curve * 0.55, y: p0.y + dy * 0.72 + ny * curve * 0.55 };
-  const m = 1 - u;
-  return {
-    x: m * m * m * p0.x + 3 * m * m * u * c1.x + 3 * m * u * u * c2.x + u * u * u * p1.x,
-    y: m * m * m * p0.y + 3 * m * m * u * c1.y + 3 * m * u * u * c2.y + u * u * u * p1.y,
-  };
-}
+// Re-export core motion helpers for full backward compatibility
+export {
+  clamp01,
+  lerp,
+  easeInOutCubic,
+  easeOutCubic,
+  easeOutExpo,
+  easeInOutQuart,
+  springEase,
+  bezierPoint,
+} from './core/motion.mjs';
 
 export function detectChromiumPath() {
   const candidates = [
@@ -86,7 +80,7 @@ export function detectChromiumPath() {
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
-  throw new Error(`No Chromium/Chrome binary found. Checked: ${candidates.join(', ')}`);
+  throw new Error(`No Chromium/Chrome binary found. Set CHROME_PATH or install Chrome. Checked: ${candidates.join(', ')}`);
 }
 
 export function detectPythonCmd() {
@@ -112,39 +106,70 @@ class CDP {
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const entry = this.pending.get(msg.id);
+        clearTimeout(entry.timer);
         this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
-        else resolve(msg.result);
+        if (msg.error) entry.reject(new Error(JSON.stringify(msg.error)));
+        else entry.resolve(msg.result);
       }
     };
+    ws.onclose = () => {
+      for (const [, entry] of this.pending) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error('CDP WebSocket closed'));
+      }
+      this.pending.clear();
+    };
+    ws.onerror = (err) => {
+      for (const [, entry] of this.pending) {
+        clearTimeout(entry.timer);
+        entry.reject(err instanceof Error ? err : new Error('CDP WebSocket error'));
+      }
+      this.pending.clear();
+    };
   }
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 25000) {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
     });
   }
 }
 
-async function launchBrowser(port, userDataTag, startUrl = 'about:blank') {
+export async function launchBrowser(port, userDataTag, startUrl = 'about:blank', viewport = { width: W, height: H, deviceScaleFactor: 1 }) {
   const chromePath = detectChromiumPath();
-  const userData = path.join(os.tmpdir(), `bookzi-vs-${userDataTag}-${port}`);
+  const userData = path.join(os.tmpdir(), `bookzi-vs-${userDataTag}-${port}-${Date.now()}`);
   fs.mkdirSync(userData, { recursive: true });
   const isShell = chromePath.includes('headless-shell');
   const args = [
     ...(isShell ? [] : ['--headless=new']),
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userData}`,
-    `--window-size=${W},${H}`,
+    `--window-size=${viewport.width},${viewport.height}`,
     '--disable-gpu-sandbox',
     '--no-sandbox',
     '--disable-dev-shm-usage',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
+    '--mute-audio',
     '--no-first-run',
     '--no-default-browser-check',
     '--hide-scrollbars',
-    '--force-device-scale-factor=1',
+    `--force-device-scale-factor=${viewport.deviceScaleFactor || 1}`,
     '--disable-blink-features=AutomationControlled',
     startUrl,
   ];
@@ -163,7 +188,8 @@ async function launchBrowser(port, userDataTag, startUrl = 'about:blank') {
     await sleep(200);
   }
   if (!wsUrl) {
-    proc.kill();
+    try { proc.kill('SIGKILL'); } catch {}
+    try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}
     throw new Error('Could not connect to Chromium CDP on port ' + port);
   }
   const ws = new WebSocket(wsUrl);
@@ -174,7 +200,12 @@ async function launchBrowser(port, userDataTag, startUrl = 'about:blank') {
   const cdp = new CDP(ws);
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: viewport.width,
+    height: viewport.height,
+    deviceScaleFactor: viewport.deviceScaleFactor || 1,
+    mobile: false,
+  });
   return {
     proc,
     ws,
@@ -182,11 +213,13 @@ async function launchBrowser(port, userDataTag, startUrl = 'about:blank') {
     async close() {
       try { ws.close(); } catch {}
       try { proc.kill('SIGTERM'); } catch {}
+      await sleep(100);
+      try { proc.kill('SIGKILL'); } catch {}
+      try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}
     },
   };
 }
 
-/** Check if localhost:3000 is reachable */
 export async function isServerUp(baseUrl = 'http://localhost:3000') {
   try {
     const controller = new AbortController();
@@ -199,92 +232,13 @@ export async function isServerUp(baseUrl = 'http://localhost:3000') {
   }
 }
 
-/**
- * Pass 1: Capture clean, high-res 1920x1080 real app plates from localhost:3000.
- * Plates are cached inside video-studio/.plates/ so you can re-cut & tweak
- * timing/audio/typography instantaneously without re-crawling unless you pass --recapture.
- */
-export async function captureAppPlates(baseUrl = 'http://localhost:3000', force = false) {
-  fs.mkdirSync(PLATES_DIR, { recursive: true });
-  const wanted = [
-    { key: 'home-light', url: '/', theme: 'light', scrollY: 0, waitMs: 2200 },
-    { key: 'home-dark', url: '/', theme: 'dark', scrollY: 0, waitMs: 1200 },
-    { key: 'library-dark', url: '/library', theme: 'dark', scrollY: 0, waitMs: 2200 },
-    { key: 'library-light', url: '/library', theme: 'light', scrollY: 0, waitMs: 1200 },
-    { key: 'book-detail-top', url: '/books/atomic-habits', theme: 'dark', scrollY: 0, waitMs: 2200 },
-    { key: 'book-detail-scroll', url: '/books/atomic-habits', theme: 'dark', scrollY: 620, waitMs: 900 },
-    { key: 'reader-light', url: '/books/read/atomic-habits', theme: 'light', scrollY: 0, waitMs: 2400 },
-    { key: 'reader-dark', url: '/books/read/atomic-habits', theme: 'dark', scrollY: 0, waitMs: 1200 },
-    { key: 'quotes-dark', url: '/quotes', theme: 'dark', scrollY: 0, waitMs: 1800 },
-    { key: 'leaderboard-dark', url: '/leaderboard', theme: 'dark', scrollY: 0, waitMs: 1800 },
-    { key: 'dashboard-dark', url: '/dashboard', theme: 'dark', scrollY: 0, waitMs: 1800 },
-    { key: 'vocab-dark', url: '/vocabulary', theme: 'dark', scrollY: 0, waitMs: 1800 },
-    { key: 'stats-dark', url: '/stats', theme: 'dark', scrollY: 0, waitMs: 1800 },
-  ];
-
-  const allCached = wanted.every((w) => fs.existsSync(path.join(PLATES_DIR, `${w.key}.jpg`)));
-  if (allCached && !force) {
-    console.log('✓ Using cached real app plates from video-studio/.plates/ (pass --recapture to refresh)');
-    return loadPlates();
-  }
-
-  const up = await isServerUp(baseUrl);
-  if (!up) {
-    console.log('⚠ Local server not responding on ' + baseUrl + ' — using editorial vector UI plates where missing.');
-    return loadPlates();
-  }
-
-  console.log('📸 Capturing clean 1920x1080 real Bookzi plates (no cursor, no dev badge)...');
-  const seedScript = buildLocalStorageSeedScript();
-  const browser = await launchBrowser(9232, 'plates', baseUrl + '/');
-  try {
-    await sleep(2600);
-    for (const item of wanted) {
-      const outPath = path.join(PLATES_DIR, `${item.key}.jpg`);
-      if (!force && fs.existsSync(outPath)) continue;
-      const fullUrl = baseUrl + item.url;
-      await browser.cdp.send('Page.navigate', { url: fullUrl });
-      await sleep(item.waitMs);
-      await browser.cdp.send('Runtime.evaluate', {
-        expression: `
-          ${seedScript}
-          (() => {
-            if (${JSON.stringify(item.theme)} === 'dark') {
-              document.documentElement.classList.add('dark');
-              try { localStorage.setItem('theme', 'dark'); } catch {}
-            } else {
-              document.documentElement.classList.remove('dark');
-              try { localStorage.setItem('theme', 'light'); } catch {}
-            }
-            const id = '__bz_capture_clean';
-            if (!document.getElementById(id)) {
-              const st = document.createElement('style');
-              st.id = id;
-              st.textContent = '* { cursor: none !important; } nextjs-portal, #__next-build-watcher, [data-nextjs-toast], [data-nextjs-dialog-overlay], [data-next-badge-root], [data-nextjs-dev-tools-button] { display: none !important; visibility: hidden !important; opacity: 0 !important; }';
-              document.head.appendChild(st);
-            }
-            window.scrollTo(0, ${item.scrollY});
-          })();
-        `,
-      });
-      await sleep(450);
-      const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, fromSurface: true });
-      fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
-      console.log(`   ✓ captured ${item.key}.jpg`);
-    }
-  } finally {
-    await browser.close();
-  }
-  return loadPlates();
-}
-
 export function loadPlates() {
   const plates = {};
   if (fs.existsSync(PLATES_DIR)) {
     for (const f of fs.readdirSync(PLATES_DIR)) {
-      if (f.endsWith('.jpg') || f.endsWith('.png')) {
-        const key = f.replace(/\.(jpg|png)$/, '');
-        const mime = f.endsWith('.png') ? 'image/png' : 'image/jpeg';
+      if (f.endsWith('.jpg') || f.endsWith('.png') || f.endsWith('.webp')) {
+        const key = f.replace(/\.(jpg|png|webp)$/, '');
+        const mime = f.endsWith('.png') ? 'image/png' : f.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
         plates[key] = fileToDataUri(path.join(PLATES_DIR, f), mime);
       }
     }
@@ -292,8 +246,85 @@ export function loadPlates() {
   return plates;
 }
 
-/** Write the self-contained Bookzi Editorial Stage HTML file for Pass 2 rendering */
-function writeStageHtml(stagePath, assets) {
+export function loadSlices() {
+  const slices = {};
+  if (fs.existsSync(ELEMENTS_DIR)) {
+    for (const f of fs.readdirSync(ELEMENTS_DIR)) {
+      if (f.endsWith('.png') || f.endsWith('.webp')) {
+        const key = f.replace(/\.(png|webp)$/, '');
+        const mime = f.endsWith('.webp') ? 'image/webp' : 'image/png';
+        slices[key] = fileToDataUri(path.join(ELEMENTS_DIR, f), mime);
+      }
+    }
+  }
+  return slices;
+}
+
+/** Legacy-compatible clean plate capture helper (delegates safely with per-route timeouts) */
+export async function captureAppPlates(baseUrl = 'http://localhost:3000', force = false, opts = {}) {
+  fs.mkdirSync(PLATES_DIR, { recursive: true });
+  const skipSet = new Set(opts.skip || []);
+  const targets = DEFAULT_PLATES_LIST.filter((w) => !skipSet.has(w.key));
+  const allCached = targets.every((w) => fs.existsSync(path.join(PLATES_DIR, `${w.key}.jpg`)));
+  if (allCached && !force) {
+    console.log('✓ Using cached plates from video-studio/.plates/');
+    return loadPlates();
+  }
+  const up = await isServerUp(baseUrl);
+  if (!up) {
+    console.log('⚠ Local server offline — continuing with cached plates & editorial motion stage.');
+    return loadPlates();
+  }
+  const seedScript = buildLocalStorageSeedScript();
+  const browser = await launchBrowser(9232, 'plates', baseUrl + '/');
+  try {
+    await sleep(1400);
+    for (const item of targets) {
+      const outPath = path.join(PLATES_DIR, `${item.key}.jpg`);
+      if (!force && fs.existsSync(outPath)) continue;
+      try {
+        await browser.cdp.send('Page.navigate', { url: baseUrl + item.url }, 18000);
+        await sleep(Math.min(item.waitMs, 1600));
+        await browser.cdp.send('Runtime.evaluate', {
+          expression: `
+            ${seedScript}
+            (async () => {
+              if (${JSON.stringify(item.theme)} === 'dark') {
+                document.documentElement.classList.add('dark');
+                try { localStorage.setItem('theme', 'dark'); } catch {}
+              } else {
+                document.documentElement.classList.remove('dark');
+                try { localStorage.setItem('theme', 'light'); } catch {}
+              }
+              if (!document.getElementById('__bz_capture_clean')) {
+                const st = document.createElement('style');
+                st.id = '__bz_capture_clean';
+                st.textContent = 'html, body { scroll-behavior: auto !important; } * { cursor: none !important; transition-duration: 0s !important; } nextjs-portal, #__next-build-watcher, [data-nextjs-toast], [data-nextjs-dialog-overlay], [data-next-badge-root], [data-nextjs-dev-tools-button], button[aria-label*="Next.js"] { display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
+                document.head.appendChild(st);
+              }
+              try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1200))]); } catch {}
+              window.scrollTo({ top: ${item.scrollY}, left: 0, behavior: 'instant' });
+            })();
+          `,
+          awaitPromise: true,
+        }, 14000);
+        await sleep(280);
+        const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 90, fromSurface: true }, 18000);
+        fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
+        console.log(`   ✓ captured ${item.key}.jpg`);
+      } catch (err) {
+        console.warn(`   ⚠ skipped ${item.key}.jpg (${err?.message || err})`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  return loadPlates();
+}
+
+/** Write self-contained Bookzi Editorial Stage HTML supporting multi-aspect, asset hydration & slices */
+function writeStageHtml(stagePath, assets, profile) {
+  const { designWidth: DW, designHeight: DH, stageFrame, captionBottomPx, captionFontPx, kickerTopPx, kickerSidePx } = profile;
   const html = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -307,8 +338,8 @@ function writeStageHtml(stagePath, assets) {
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    width: ${W}px;
-    height: ${H}px;
+    width: ${DW}px;
+    height: ${DH}px;
     overflow: hidden;
     background: ${BRAND.dark.bgDeep};
     font-family: 'BookziVazir', system-ui, -apple-system, sans-serif;
@@ -317,16 +348,12 @@ function writeStageHtml(stagePath, assets) {
   }
   #stage {
     position: relative;
-    width: ${W}px;
-    height: ${H}px;
+    width: ${DW}px;
+    height: ${DH}px;
     overflow: hidden;
     perspective: 1850px;
     background: radial-gradient(circle at 50% 42%, #241c15 0%, #14100c 58%, #0c0907 100%);
   }
-  .abs { position: absolute; inset: 0; pointer-events: none; }
-  .center { display: flex; align-items: center; justify-content: center; }
-
-  /* Subtle animated warm paper grain texture (zero flat digital slop) */
   #grain {
     position: absolute; inset: 0; pointer-events: none; opacity: 0.035; z-index: 900;
     background-image:
@@ -334,104 +361,72 @@ function writeStageHtml(stagePath, assets) {
       radial-gradient(circle at 78% 72%, rgba(0,0,0,0.8) 0.6px, transparent 1.2px);
     background-size: 16px 16px, 21px 21px;
   }
-
-  /* Soft ambient glow orbs (strictly warm bronze-gold, ZERO blue!) */
   #ambientGlow {
     position: absolute; inset: -10%; pointer-events: none; z-index: 2;
     background:
       radial-gradient(ellipse 52% 42% at 22% 24%, rgba(184,149,106,0.16), transparent 68%),
       radial-gradient(ellipse 46% 38% at 80% 78%, rgba(138,104,71,0.14), transparent 70%);
   }
-
-  /* Full-screen warm paper or dark scene canvas */
   #sceneBg {
     position: absolute; inset: 0; z-index: 1;
     background: radial-gradient(circle at 50% 42%, #fbf9f5 0%, #f1ece3 62%, #e4dace 100%);
     opacity: 0;
   }
-
-  /* Primary 3D Camera Browser Frame */
   #camWrap {
     position: absolute; inset: 0; z-index: 10;
     display: flex; align-items: center; justify-content: center;
-    transform-style: preserve-3d;
-    opacity: 0;
+    transform-style: preserve-3d; opacity: 0;
   }
   #browserCard {
     position: relative;
-    width: 1680px;
-    height: 945px;
-    border-radius: 26px;
+    width: ${stageFrame.width}px;
+    height: ${stageFrame.height}px;
+    border-radius: ${stageFrame.radius}px;
     overflow: hidden;
     background: #15110e;
     border: 1px solid rgba(205, 184, 154, 0.24);
-    box-shadow:
-      0 42px 110px rgba(0,0,0,0.62),
-      0 14px 36px rgba(0,0,0,0.38),
-      inset 0 1px 0 rgba(255,250,240,0.18);
+    box-shadow: 0 42px 110px rgba(0,0,0,0.62), 0 14px 36px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,250,240,0.18);
     transform-origin: center center;
     will-change: transform, opacity;
   }
-  #browserCard img.plate {
+  #browserCard img.plate, #plateOverlayWrap img.plate {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: top center;
-    display: block;
+    object-fit: cover; object-position: top center; display: block;
   }
   #plateOverlayWrap {
     position: absolute; inset: 0; z-index: 12;
     clip-path: circle(0% at 8% 4%);
   }
-  #plateOverlayWrap img.plate {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: top center;
-    display: block;
+  #uiLayer { position: absolute; inset: 0; z-index: 40; pointer-events: none; transform-style: preserve-3d; }
+  #titleLayer { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; pointer-events: none; }
+  #topKicker {
+    position: absolute; top: ${kickerTopPx}px; right: ${kickerSidePx}px; z-index: 72;
+    font-size: 20px; font-weight: 600; color: rgba(236, 230, 219, 0.74);
+    letter-spacing: -0.01em; opacity: 0; text-shadow: 0 2px 12px rgba(0,0,0,0.5);
   }
-
-  /* Custom stage content layer (isolated 3D UI cards, kinetic typography, mockups) */
-  #uiLayer {
-    position: absolute; inset: 0; z-index: 40; pointer-events: none;
-    transform-style: preserve-3d;
-  }
-
-  /* Bottom soft scrim caption (NO clunky floating box!) */
   #captionScrim {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 225px; z-index: 70;
-    background: linear-gradient(to top, rgba(14,11,8,0.82) 0%, rgba(14,11,8,0.36) 54%, rgba(14,11,8,0) 100%);
+    position: absolute; left: 0; right: 0; bottom: 0; height: ${captionBottomPx + 185}px; z-index: 70;
+    background: linear-gradient(to top, rgba(14,11,8,0.88) 0%, rgba(14,11,8,0.42) 54%, rgba(14,11,8,0) 100%);
     display: flex; align-items: flex-end; justify-content: center;
-    padding-bottom: 44px; opacity: 0;
+    padding: 0 48px ${captionBottomPx}px; opacity: 0;
   }
   #captionText {
-    font-size: 32px; font-weight: 700; color: #faf6f0;
-    letter-spacing: -0.015em;
-    text-shadow: 0 2px 22px rgba(0,0,0,0.52);
+    font-size: ${captionFontPx}px; font-weight: 700; color: #faf6f0; text-align: center;
+    letter-spacing: -0.015em; text-shadow: 0 2px 22px rgba(0,0,0,0.52);
     display: flex; align-items: center; gap: 16px;
   }
   #captionAccent {
     width: 10px; height: 10px; border-radius: 50%;
     background: linear-gradient(135deg, #dfcaa7, #b8956a);
-    box-shadow: 0 0 12px rgba(184,149,106,0.7);
-    flex-shrink: 0;
+    box-shadow: 0 0 12px rgba(184,149,106,0.7); flex-shrink: 0;
   }
-
-  /* Top subtle act kicker (pure editorial typography, zero pill box!) */
-  #topKicker {
-    position: absolute; top: 38px; right: 56px; z-index: 72;
-    font-size: 20px; font-weight: 600; color: rgba(236, 230, 219, 0.72);
-    letter-spacing: -0.01em; opacity: 0;
-    text-shadow: 0 2px 12px rgba(0,0,0,0.5);
-  }
-
-  /* Subtle warm transition flash (beat-sync whip) */
   #beatFlash {
     position: absolute; inset: 0; z-index: 80; pointer-events: none; opacity: 0;
-    background: radial-gradient(circle at 50% 50%, rgba(205,184,154,0.22), transparent 68%);
+    background: radial-gradient(circle at 50% 50%, rgba(213,184,136,0.28), transparent 68%);
   }
-
-  /* Official Bookzi Matte-Black Rounded Pointer Cursor */
   #bzRipple {
     position: absolute; top: 0; left: 0; width: 70px; height: 70px; border-radius: 50%;
-    border: 2.5px solid ${BRAND.cursor.rippleColor};
-    background: ${BRAND.cursor.rippleFill};
+    border: 2.5px solid ${BRAND.cursor.rippleColor}; background: ${BRAND.cursor.rippleFill};
     transform: translate3d(-300px, -300px, 0) translate(-50%, -50%) scale(0.2);
     opacity: 0; z-index: 95;
   }
@@ -439,33 +434,18 @@ function writeStageHtml(stagePath, assets) {
     position: absolute; top: 0; left: 0; width: ${BRAND.cursor.sizePx}px; height: auto;
     transform: translate3d(-300px, -300px, 0) translate(-${BRAND.cursor.hotspotX}px, -${BRAND.cursor.hotspotY}px) scale(1);
     transform-origin: ${BRAND.cursor.hotspotX}px ${BRAND.cursor.hotspotY}px;
-    filter: ${BRAND.cursor.shadowDark};
-    opacity: 0; z-index: 100;
-    will-change: transform, opacity;
+    filter: ${BRAND.cursor.shadowDark}; opacity: 0; z-index: 100; will-change: transform, opacity;
   }
-  #bzCursor img {
-    width: 100%; height: auto; display: block;
-  }
-
-  /* Split-Word / Hook / Outro Layer */
-  #titleLayer {
-    position: absolute; inset: 0; z-index: 60;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    opacity: 0; pointer-events: none;
-  }
-
-  /* Utility styles for floating UI cards */
+  #bzCursor img { width: 100%; height: auto; display: block; }
   .bz-card {
     background: linear-gradient(160deg, rgba(35,29,24,0.96) 0%, rgba(22,18,14,0.96) 100%);
-    border: 1px solid rgba(205, 184, 154, 0.28);
-    border-radius: 24px;
+    border: 1px solid rgba(205, 184, 154, 0.28); border-radius: 24px;
     box-shadow: 0 36px 90px rgba(0,0,0,0.58), 0 0 0 1px rgba(255,250,240,0.05) inset;
     color: #ece6db;
   }
   .bz-card-light {
     background: linear-gradient(160deg, #fdfcfa 0%, #f3eee5 100%);
-    border: 1px solid rgba(135, 92, 39, 0.2);
-    border-radius: 24px;
+    border: 1px solid rgba(135, 92, 39, 0.2); border-radius: 24px;
     box-shadow: 0 32px 80px rgba(58,43,32,0.22), 0 0 0 1px rgba(255,255,255,0.8) inset;
     color: #2f251b;
   }
@@ -476,16 +456,12 @@ function writeStageHtml(stagePath, assets) {
 <div id="stage">
   <div id="sceneBg"></div>
   <div id="ambientGlow"></div>
-
   <div id="camWrap">
     <div id="browserCard">
       <img id="plateBase" class="plate" src="" alt="" />
-      <div id="plateOverlayWrap">
-        <img id="plateOverlay" class="plate" src="" alt="" />
-      </div>
+      <div id="plateOverlayWrap"><img id="plateOverlay" class="plate" src="" alt="" /></div>
     </div>
   </div>
-
   <div id="uiLayer"></div>
   <div id="titleLayer"></div>
   <div id="topKicker"></div>
@@ -495,13 +471,28 @@ function writeStageHtml(stagePath, assets) {
   <div id="bzCursor"><img id="bzCursorImg" src="${assets.cursorNormal}" alt="" /></div>
   <div id="grain"></div>
 </div>
-
 <script>
 window.BZ_ASSETS = ${JSON.stringify(assets)};
+window.__BZ_CACHE = { ui: null, title: null, bg: null };
+function __bzHydrate(root) {
+  if (!root) return;
+  root.querySelectorAll('img[data-bz-asset]').forEach((img) => {
+    const k = img.getAttribute('data-bz-asset');
+    if (k && window.BZ_ASSETS[k]) img.src = window.BZ_ASSETS[k];
+  });
+  root.querySelectorAll('img[data-bz-plate]').forEach((img) => {
+    const k = img.getAttribute('data-bz-plate');
+    if (k && window.BZ_ASSETS.plates[k]) img.src = window.BZ_ASSETS.plates[k];
+  });
+  root.querySelectorAll('img[data-bz-slice]').forEach((img) => {
+    const k = img.getAttribute('data-bz-slice');
+    if (k && window.BZ_ASSETS.slices && window.BZ_ASSETS.slices[k]) img.src = window.BZ_ASSETS.slices[k];
+  });
+}
 window.BZ_API = {
   setBg(css, opacity = 1) {
     const el = document.getElementById('sceneBg');
-    if (css) el.style.background = css;
+    if (css && window.__BZ_CACHE.bg !== css) { el.style.background = css; window.__BZ_CACHE.bg = css; }
     el.style.opacity = String(opacity);
   },
   setGlow(opacity = 1, shiftX = 0, shiftY = 0) {
@@ -509,36 +500,27 @@ window.BZ_API = {
     el.style.opacity = String(opacity);
     el.style.transform = 'translate3d(' + shiftX + 'px,' + shiftY + 'px,0)';
   },
-  setBrowser({ opacity = 0, plate = '', overlayPlate = '', overlayClip = 'circle(0% at 8% 4%)', scale = 1, tx = 0, ty = 0, rx = 0, ry = 0, rz = 0, scrollPct = 0, innerScale = 1, innerX = 50, innerY = 50, radius = 26, width = 1680, height = 945, borderAlpha = 0.24 }) {
+  setBrowser({ opacity = 0, plate = '', overlayPlate = '', overlayClip = 'circle(0% at 8% 4%)', scale = 1, tx = 0, ty = 0, rx = 0, ry = 0, rz = 0, scrollPct = 0, innerScale = 1, innerX = 50, innerY = 50, radius = ${stageFrame.radius}, width = ${stageFrame.width}, height = ${stageFrame.height}, borderAlpha = 0.24 }) {
     const wrap = document.getElementById('camWrap');
     const card = document.getElementById('browserCard');
     const base = document.getElementById('plateBase');
     const ovWrap = document.getElementById('plateOverlayWrap');
     const ov = document.getElementById('plateOverlay');
-
     wrap.style.opacity = String(opacity);
     if (opacity <= 0.002) return;
-
     card.style.width = width + 'px';
     card.style.height = height + 'px';
     card.style.borderRadius = radius + 'px';
     card.style.borderColor = 'rgba(205,184,154,' + borderAlpha + ')';
     card.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) rotateX(' + rx + 'deg) rotateY(' + ry + 'deg) rotateZ(' + rz + 'deg) scale(' + scale + ')';
-
     if (plate && window.BZ_ASSETS.plates[plate]) {
-      if (base.dataset.key !== plate) {
-        base.src = window.BZ_ASSETS.plates[plate];
-        base.dataset.key = plate;
-      }
+      if (base.dataset.key !== plate) { base.src = window.BZ_ASSETS.plates[plate]; base.dataset.key = plate; }
       base.style.objectPosition = '50% ' + scrollPct + '%';
       base.style.transformOrigin = innerX + '% ' + innerY + '%';
       base.style.transform = 'scale(' + innerScale + ')';
     }
     if (overlayPlate && window.BZ_ASSETS.plates[overlayPlate]) {
-      if (ov.dataset.key !== overlayPlate) {
-        ov.src = window.BZ_ASSETS.plates[overlayPlate];
-        ov.dataset.key = overlayPlate;
-      }
+      if (ov.dataset.key !== overlayPlate) { ov.src = window.BZ_ASSETS.plates[overlayPlate]; ov.dataset.key = overlayPlate; }
       ov.style.objectPosition = '50% ' + scrollPct + '%';
       ov.style.transformOrigin = innerX + '% ' + innerY + '%';
       ov.style.transform = 'scale(' + innerScale + ')';
@@ -549,18 +531,28 @@ window.BZ_API = {
     }
   },
   setUI(html) {
-    document.getElementById('uiLayer').innerHTML = html || '';
+    const next = html || '';
+    if (window.__BZ_CACHE.ui === next) return;
+    window.__BZ_CACHE.ui = next;
+    const el = document.getElementById('uiLayer');
+    el.innerHTML = next;
+    if (next) __bzHydrate(el);
   },
   setTitle(html, opacity = 1) {
     const el = document.getElementById('titleLayer');
-    el.innerHTML = html || '';
+    const next = html || '';
+    if (window.__BZ_CACHE.title !== next) {
+      window.__BZ_CACHE.title = next;
+      el.innerHTML = next;
+      if (next) __bzHydrate(el);
+    }
     el.style.opacity = String(opacity);
   },
   setKicker(text, opacity = 0, dark = true) {
     const el = document.getElementById('topKicker');
-    el.textContent = text || '';
+    if (el.textContent !== (text || '')) el.textContent = text || '';
     el.style.opacity = String(opacity);
-    el.style.color = dark ? 'rgba(236,230,219,0.72)' : 'rgba(51,41,31,0.68)';
+    el.style.color = dark ? 'rgba(236,230,219,0.74)' : 'rgba(51,41,31,0.68)';
     el.style.textShadow = dark ? '0 2px 12px rgba(0,0,0,0.48)' : 'none';
   },
   setCaption(text, opacity = 0, yOffset = 0, lightMode = false) {
@@ -568,10 +560,10 @@ window.BZ_API = {
     const txt = document.getElementById('captionText');
     const str = document.getElementById('captionStr');
     if (!text || opacity <= 0.002) { scrim.style.opacity = '0'; return; }
-    str.textContent = text;
+    if (str.textContent !== text) str.textContent = text;
     scrim.style.background = lightMode
       ? 'linear-gradient(to top, rgba(241,236,227,0.92) 0%, rgba(241,236,227,0.48) 56%, rgba(241,236,227,0) 100%)'
-      : 'linear-gradient(to top, rgba(14,11,8,0.86) 0%, rgba(14,11,8,0.42) 54%, rgba(14,11,8,0) 100%)';
+      : 'linear-gradient(to top, rgba(14,11,8,0.88) 0%, rgba(14,11,8,0.44) 54%, rgba(14,11,8,0) 100%)';
     txt.style.color = lightMode ? '#2b2218' : '#faf6f0';
     txt.style.textShadow = lightMode ? 'none' : '0 2px 22px rgba(0,0,0,0.52)';
     txt.style.transform = 'translate3d(0,' + yOffset + 'px,0)';
@@ -584,10 +576,7 @@ window.BZ_API = {
     const cur = document.getElementById('bzCursor');
     const img = document.getElementById('bzCursorImg');
     const targetSrc = clicking ? window.BZ_ASSETS.cursorClick : window.BZ_ASSETS.cursorNormal;
-    if (img.dataset.click !== String(clicking)) {
-      img.src = targetSrc;
-      img.dataset.click = String(clicking);
-    }
+    if (img.dataset.click !== String(clicking)) { img.src = targetSrc; img.dataset.click = String(clicking); }
     cur.style.filter = mode === 'light' ? ${JSON.stringify(BRAND.cursor.shadowLight)} : ${JSON.stringify(BRAND.cursor.shadowDark)};
     cur.style.opacity = String(opacity);
     cur.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) translate(-${BRAND.cursor.hotspotX}px,-${BRAND.cursor.hotspotY}px) rotate(' + tilt.toFixed(2) + 'deg) scale(' + scale.toFixed(3) + ')';
@@ -607,20 +596,71 @@ window.BZ_API = {
 }
 
 /**
- * Create a Video Studio compositor session.
- * Renders deterministic 1920x1080 @ 30fps frames -> H.264 MP4 + mastered audio + WebP/PNG thumbnails.
+ * Re-synthesize audio & remux an existing raw MP4 (instant sound iteration without re-rendering frames!).
+ */
+export async function remuxAudioOnly(slug, { mood = 'trailer', stems = false, audioBitrate = '192k' } = {}) {
+  const outEvents = path.join(os.tmpdir(), `bookzi-events-${slug}.json`);
+  const outRaw = path.join(os.tmpdir(), `bookzi-raw-${slug}.mp4`);
+  const outWav = path.join(os.tmpdir(), `bookzi-audio-${slug}.wav`);
+  const outVideo = path.join(OUT_DIR, `${slug}.mp4`);
+  if (!fs.existsSync(outEvents) || !fs.existsSync(outRaw)) {
+    throw new Error(`No cached raw render found for "${slug}". Run render first.`);
+  }
+  const evData = JSON.parse(fs.readFileSync(outEvents, 'utf-8'));
+  evData.energy = mood;
+  fs.writeFileSync(outEvents, JSON.stringify(evData, null, 2));
+
+  const pyArgs = [SFX_SCRIPT, outEvents, outWav, ...(stems ? ['--stems'] : [])];
+  await new Promise((resolve, reject) => {
+    const py = spawn(detectPythonCmd(), pyArgs, { stdio: 'inherit' });
+    py.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`sfx.py exited ${code}`))));
+  });
+
+  const hasCustomMusic = fs.existsSync(CUSTOM_MUSIC_PATH);
+  const duration = Number(evData.duration || 10);
+  const muxArgs = hasCustomMusic
+    ? [
+        '-y', '-i', outRaw, '-i', CUSTOM_MUSIC_PATH, '-i', outWav,
+        '-filter_complex', `[1:a]volume=0.68,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, duration - 2.4).toFixed(2)}:d=2.4[m];[2:a]volume=1.0[s];[m][s]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.92[a]`,
+        '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', audioBitrate, '-shortest', '-movflags', '+faststart', outVideo,
+      ]
+    : ['-y', '-i', outRaw, '-i', outWav, '-c:v', 'copy', '-c:a', 'aac', '-b:a', audioBitrate, '-shortest', '-movflags', '+faststart', outVideo];
+
+  await new Promise((resolve, reject) => {
+    const mx = spawn('ffmpeg', muxArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    mx.stderr.on('data', (d) => { err += d.toString(); });
+    mx.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg mux failed:\n${err}`))));
+  });
+  return { outVideo, outWav, stems };
+}
+
+/**
+ * Create a Bookzi Video Studio v3.0 Compositor session.
+ * Supports aspect presets (16:9/9:16/1:1/4:5), quality tiers (draft/hd/master/4k),
+ * custom FPS, mood scores, WAV stems, and zero-base64 asset/slice hydration.
  */
 export async function createCompositor(slug, opts = {}) {
   const {
     recapture = false,
+    skipPlates = false,
     baseUrl = 'http://localhost:3000',
     beatDropSec = BRAND.audio.beatDropSec,
     bpm = BRAND.audio.bpm,
     energy = 'trailer',
+    aspect = '16:9',
+    quality = 'hd',
+    fps: fpsOverride = null,
+    stems = false,
+    suffix = '',
   } = opts;
 
+  const profile = resolveRenderProfile(aspect, quality, fpsOverride);
+  const outSlug = suffix ? `${slug}-${suffix}` : aspect !== '16:9' ? `${slug}-${aspect.replace(':', 'x')}` : slug;
+
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const plates = await captureAppPlates(baseUrl, recapture);
+  const plates = skipPlates ? loadPlates() : await captureAppPlates(baseUrl, recapture);
+  const slices = loadSlices();
 
   const assets = {
     font: fileToDataUri(FONT_PATH, 'font/woff2'),
@@ -631,40 +671,33 @@ export async function createCompositor(slug, opts = {}) {
     cursorNormal: fileToDataUri(CURSOR_NORMAL_PATH, 'image/png'),
     cursorClick: fileToDataUri(CURSOR_CLICK_PATH, 'image/png'),
     plates,
+    slices,
   };
 
-  const stagePath = path.join(os.tmpdir(), `bookzi-stage-${slug}.html`);
-  writeStageHtml(stagePath, assets);
+  const stagePath = path.join(os.tmpdir(), `bookzi-stage-${outSlug}.html`);
+  writeStageHtml(stagePath, assets, profile);
 
-  const outVideo = path.join(OUT_DIR, `${slug}.mp4`);
-  const outThumbPng = path.join(OUT_DIR, `${slug}-thumb.png`);
-  const outThumbWebp = path.join(OUT_DIR, `${slug}-thumb.webp`);
-  const outRaw = path.join(os.tmpdir(), `bookzi-raw-${slug}.mp4`);
-  const outEvents = path.join(os.tmpdir(), `bookzi-events-${slug}.json`);
-  const outWav = path.join(os.tmpdir(), `bookzi-audio-${slug}.wav`);
+  const outVideo = path.join(OUT_DIR, `${outSlug}.mp4`);
+  const outThumbPng = path.join(OUT_DIR, `${outSlug}-thumb.png`);
+  const outThumbWebp = path.join(OUT_DIR, `${outSlug}-thumb.webp`);
+  const outRaw = path.join(os.tmpdir(), `bookzi-raw-${outSlug}.mp4`);
+  const outEvents = path.join(os.tmpdir(), `bookzi-events-${outSlug}.json`);
+  const outWav = path.join(os.tmpdir(), `bookzi-audio-${outSlug}.wav`);
 
   const hasCustomMusic = fs.existsSync(CUSTOM_MUSIC_PATH);
-  const browser = await launchBrowser(9234, `render-${slug}`, `file://${stagePath}`);
-
-  // Wait for embedded font to finish loading cleanly
-  await browser.cdp.send('Runtime.evaluate', {
-    expression: `document.fonts.ready.then(() => true)`,
-    awaitPromise: true,
+  const browser = await launchBrowser(9234, `render-${outSlug}`, `file://${stagePath}`, {
+    width: profile.designWidth,
+    height: profile.designHeight,
+    deviceScaleFactor: profile.deviceScaleFactor,
   });
-  await sleep(180);
+
+  await browser.cdp.send('Runtime.evaluate', { expression: `document.fonts.ready.then(() => true)`, awaitPromise: true });
+  await sleep(160);
 
   const ff = spawn('ffmpeg', [
-    '-y',
-    '-f', 'image2pipe',
-    '-vcodec', 'mjpeg',
-    '-framerate', String(FPS),
-    '-i', '-',
-    '-c:v', 'libx264',
-    '-preset', 'fast',
-    '-profile:v', 'high',
-    '-crf', '18',
-    '-pix_fmt', 'yuv420p',
-    outRaw,
+    '-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(profile.fps), '-i', '-',
+    '-c:v', 'libx264', '-preset', profile.x264Preset, '-profile:v', 'high', '-crf', String(profile.crf),
+    '-pix_fmt', 'yuv420p', outRaw,
   ], { stdio: ['pipe', 'ignore', 'pipe'] });
   let ffErr = '';
   ff.stderr.on('data', (d) => { ffErr += d.toString(); });
@@ -675,11 +708,14 @@ export async function createCompositor(slug, opts = {}) {
   const studio = {
     assets,
     plates,
+    slices,
+    profile,
+    fps: profile.fps,
     outVideo,
     outThumbPng,
     outThumbWebp,
     get frameCount() { return frameCount; },
-    get currentTime() { return frameCount / FPS; },
+    get currentTime() { return frameCount / profile.fps; },
 
     sfx(type, extra = {}) {
       events.push({ type, time: this.currentTime, ...extra });
@@ -687,25 +723,29 @@ export async function createCompositor(slug, opts = {}) {
     sfxAt(timeSec, type, extra = {}) {
       events.push({ type, time: timeSec, ...extra });
     },
+    pushSfxEvents(list = []) {
+      for (const ev of list) events.push(ev);
+    },
     async eval(expr) {
-      const r = await browser.cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true });
-      if (r?.exceptionDetails) {
-        console.warn('Stage JS warning:', r.exceptionDetails.text);
-      }
+      const r = await browser.cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true }, 15000);
+      if (r?.exceptionDetails) console.warn('Stage JS warning:', r.exceptionDetails.text);
       return r?.result?.value;
     },
     async saveThumb() {
-      const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true }, 20000);
       fs.writeFileSync(outThumbPng, Buffer.from(data, 'base64'));
       try {
-        execFileSync('ffmpeg', ['-y', '-i', outThumbPng, '-c:v', 'libwebp', '-quality', '88', outThumbWebp], { stdio: 'ignore' });
+        execFileSync('ffmpeg', ['-y', '-i', outThumbPng, '-c:v', 'libwebp', '-quality', '90', outThumbWebp], { stdio: 'ignore' });
       } catch {}
     },
     async frame() {
-      const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, fromSurface: true });
+      const { data } = await browser.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: profile.jpegQuality, fromSurface: true }, 20000);
       const buf = Buffer.from(data, 'base64');
       if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
       frameCount++;
+      if (frameCount % (profile.fps * 5) === 0) {
+        console.log(`   ⋯ rendered ${frameCount} frames (${(frameCount / profile.fps).toFixed(1)}s)`);
+      }
     },
     async frames(count, fn) {
       for (let i = 0; i < count; i++) {
@@ -721,7 +761,7 @@ export async function createCompositor(slug, opts = {}) {
       });
       await browser.close();
 
-      const duration = frameCount / FPS;
+      const duration = frameCount / profile.fps;
       fs.writeFileSync(outEvents, JSON.stringify({
         duration,
         beatDropSec,
@@ -731,58 +771,45 @@ export async function createCompositor(slug, opts = {}) {
         events,
       }, null, 2));
 
-      const pythonCmd = detectPythonCmd();
-      await new Promise((resolve, reject) => {
-        const py = spawn(pythonCmd, [SFX_SCRIPT, outEvents, outWav], { stdio: 'inherit' });
-        py.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`sfx.py exited ${code}`))));
-      });
+      if (energy === 'none') {
+        fs.copyFileSync(outRaw, outVideo);
+      } else {
+        const pythonCmd = detectPythonCmd();
+        const pyArgs = [SFX_SCRIPT, outEvents, outWav, ...(stems ? ['--stems'] : [])];
+        await new Promise((resolve, reject) => {
+          const py = spawn(pythonCmd, pyArgs, { stdio: 'inherit' });
+          py.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`sfx.py exited ${code}`))));
+        });
 
-      // Mux video + mastered audio (automatically mixes user's custom trailer-beat.mp3 if provided!)
-      const muxArgs = hasCustomMusic
-        ? [
-            '-y',
-            '-i', outRaw,
-            '-i', CUSTOM_MUSIC_PATH,
-            '-i', outWav,
-            '-filter_complex', `[1:a]volume=0.68,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, duration - 2.4).toFixed(2)}:d=2.4[m];[2:a]volume=1.0[s];[m][s]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.92[a]`,
-            '-map', '0:v:0',
-            '-map', '[a]',
-            '-c:v', 'copy',
-            '-c:a', 'aac',
-            '-b:a', '192k',
-            '-shortest',
-            '-movflags', '+faststart',
-            outVideo,
-          ]
-        : [
-            '-y',
-            '-i', outRaw,
-            '-i', outWav,
-            '-c:v', 'copy',
-            '-c:a', 'aac',
-            '-b:a', '192k',
-            '-shortest',
-            '-movflags', '+faststart',
-            outVideo,
-          ];
+        const muxArgs = hasCustomMusic
+          ? [
+              '-y', '-i', outRaw, '-i', CUSTOM_MUSIC_PATH, '-i', outWav,
+              '-filter_complex', `[1:a]volume=0.68,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0, duration - 2.4).toFixed(2)}:d=2.4[m];[2:a]volume=1.0[s];[m][s]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.92[a]`,
+              '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', profile.audioBitrate, '-shortest', '-movflags', '+faststart', outVideo,
+            ]
+          : ['-y', '-i', outRaw, '-i', outWav, '-c:v', 'copy', '-c:a', 'aac', '-b:a', profile.audioBitrate, '-shortest', '-movflags', '+faststart', outVideo];
 
-      await new Promise((resolve, reject) => {
-        const mx = spawn('ffmpeg', muxArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
-        let err = '';
-        mx.stderr.on('data', (d) => { err += d.toString(); });
-        mx.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg mux failed:\n${err}`))));
-      });
+        await new Promise((resolve, reject) => {
+          const mx = spawn('ffmpeg', muxArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+          let err = '';
+          mx.stderr.on('data', (d) => { err += d.toString(); });
+          mx.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg mux failed:\n${err}`))));
+        });
+      }
 
       const stats = fs.statSync(outVideo);
       return {
-        slug,
+        slug: outSlug,
         frames: frameCount,
+        fps: profile.fps,
+        resolution: `${profile.outputWidth}×${profile.outputHeight}`,
         duration,
         sizeMB: (stats.size / (1024 * 1024)).toFixed(2),
         outVideo,
         outThumbPng,
         outThumbWebp,
         usedCustomMusic: hasCustomMusic,
+        stemsExported: stems,
       };
     },
   };
