@@ -113,8 +113,8 @@ export function buildOverlayJs(iconB64, fontB64, cursorNormalB64, cursorClickB64
   cursor.id = '__bz_cursor';
   cursor.style.cssText = \`
     position:fixed;top:0;left:0;width:54px;height:54px;
-    transform:translate3d(-200px,-200px,0) translate(-20px,-18px) scale(1);
-    transform-origin:20px 18px;
+    transform:translate3d(-200px,-200px,0) translate(-21.1px,-17.6px) scale(1);
+    transform-origin:21.1px 17.6px;
     filter:drop-shadow(0 0 2.5px rgba(255,255,255,0.95)) drop-shadow(0 0 12px rgba(205,184,154,0.68)) drop-shadow(0 8px 18px rgba(0,0,0,0.42));
     opacity:0;
   \`;
@@ -153,7 +153,7 @@ export function buildOverlayJs(iconB64, fontB64, cursorNormalB64, cursorClickB64
         if (img.getAttribute('src') !== target) img.setAttribute('src', target);
       }
       cursor.style.opacity = String(opacity);
-      cursor.style.transform = \`translate3d(\${x}px,\${y}px,0) translate(-20px,-18px) scale(\${scale})\`;
+      cursor.style.transform = \`translate3d(\${x}px,\${y}px,0) translate(-21.1px,-17.6px) scale(\${scale})\`;
     },
     setRipple(x, y, p) {
       if (p <= 0 || p >= 1) { ripple.style.opacity = '0'; return; }
