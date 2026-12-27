@@ -183,6 +183,29 @@ def add_impact(buf_l, buf_r, start_s, amp=0.38):
     add_filtered_noise(buf_l, buf_r, start_s, 0.16, amp * 0.35, 0.08, 0.03, hp_alpha=0.02, pan_start=0.0, pan_end=0.0, shape=1.1)
 
 
+
+def add_bubble(buf_l, buf_r, start_s, pitch=1.0, amp=0.34, pan=0.0):
+    """Addx 00:00 crisp hollow water-drop / bubble pop."""
+    add_damped_tone(buf_l, buf_r, start_s, 0.055, 240.0 * pitch, 890.0 * pitch, amp * 0.78, pan=pan, decay=11.0, attack_s=0.002)
+    add_damped_tone(buf_l, buf_r, start_s + 0.004, 0.032, 920.0 * pitch, 1340.0 * pitch, amp * 0.24, pan=pan, decay=15.0, attack_s=0.002)
+
+
+def add_clink(buf_l, buf_r, start_s, pitch=1.0, amp=0.20, pan=0.0):
+    """Addx 00:03 delicate warm ceramic/glass ping."""
+    add_damped_tone(buf_l, buf_r, start_s, 0.22, 2180.0 * pitch, 2170.0 * pitch, amp * 0.55, pan=pan, decay=12.0, attack_s=0.001, harmonics=[(2.76, 0.22)])
+
+
+def add_swish(buf_l, buf_r, start_s, dur_s=0.22, amp=0.24):
+    """Addx 00:02 tight fast air swish."""
+    add_filtered_noise(buf_l, buf_r, start_s, dur_s, amp, 0.05, 0.34, hp_alpha=0.06, pan_start=-0.35, pan_end=0.35, shape=1.3)
+
+
+def add_confetti_pop(buf_l, buf_r, start_s, amp=0.30):
+    """LangEase 00:13 celebratory cork/pop + warm shimmer."""
+    add_damped_tone(buf_l, buf_r, start_s, 0.06, 220.0, 980.0, amp * 0.85, pan=0.0, decay=10.0, attack_s=0.0015)
+    add_filtered_noise(buf_l, buf_r, start_s + 0.01, 0.14, amp * 0.45, 0.12, 0.36, hp_alpha=0.14, pan_start=-0.3, pan_end=0.3, shape=1.2)
+    add_success(buf_l, buf_r, start_s + 0.03, pitch=1.12, amp=amp * 0.72)
+
 def main():
     if len(sys.argv) < 3:
         print("Usage: python sfx.py <events.json> <out.wav>", file=sys.stderr)
@@ -253,6 +276,20 @@ def main():
 
         elif kind == "riser":
             add_riser(buf_l, buf_r, t, dur_s=float(ev.get("dur", 0.85)), amp=0.22 * vol)
+
+        elif kind == "bubble":
+            frac = ((pop_idx * 0.6180339887) % 1.0) - 0.5
+            pop_idx += 1
+            add_bubble(buf_l, buf_r, t, pitch=1.0 + frac * 0.16, amp=0.34 * vol, pan=frac * 0.22)
+
+        elif kind == "clink":
+            add_clink(buf_l, buf_r, t, pitch=1.0, amp=0.20 * vol)
+
+        elif kind == "swish":
+            add_swish(buf_l, buf_r, t, dur_s=float(ev.get("dur", 0.22)), amp=0.24 * vol)
+
+        elif kind == "confetti_pop":
+            add_confetti_pop(buf_l, buf_r, t, amp=0.30 * vol)
 
         elif kind == "impact":
             add_impact(buf_l, buf_r, t, amp=0.38 * vol)

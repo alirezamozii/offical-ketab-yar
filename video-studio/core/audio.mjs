@@ -106,6 +106,7 @@ export async function masterAndMux({
   useMusic = true,
   musicVolume = 0.42,
   musicStart = 0,
+  musicDelaySec = 0,
 }) {
   const id = `${Date.now()}-${Math.floor(Math.random() * 1e5)}`;
   const eventsPath = path.join(os.tmpdir(), `vs-events-${id}.json`);
@@ -151,17 +152,20 @@ export async function masterAndMux({
   const mixLabels = ['[asfx]'];
 
   if (musicIdx >= 0) {
-    const fadeOutStart = Math.max(0, duration - 2.6).toFixed(2);
+    const delayMs = Math.max(0, Math.round(musicDelaySec * 1000));
+    const musicPlayDur = Math.max(0.5, duration - musicDelaySec);
+    const fadeOutStart = Math.max(0, musicPlayDur - 2.4).toFixed(2);
     const duckExpr = clipInputs.length
-      ? clipInputs.map(({ clip }) => `between(t,${Math.max(0, clip.timeSec - 0.15).toFixed(2)},${(clip.timeSec + 2.2).toFixed(2)})`).join('+')
+      ? clipInputs.map(({ clip }) => `between(t,${Math.max(0, clip.timeSec - musicDelaySec - 0.15).toFixed(2)},${Math.max(0, clip.timeSec - musicDelaySec + 2.2).toFixed(2)})`).join('+')
       : '';
     const volFilter = duckExpr
-      ? `volume='if(${duckExpr},${(musicVolume * 0.32).toFixed(3)},${musicVolume.toFixed(3)})':eval=frame`
+      ? `volume='if(${duckExpr},${(musicVolume * 0.30).toFixed(3)},${musicVolume.toFixed(3)})':eval=frame`
       : `volume=${musicVolume.toFixed(3)}`;
+    const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
 
     filters.push(
-      `[${musicIdx}:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,` +
-        `afade=t=in:st=0:d=0.9,afade=t=out:st=${fadeOutStart}:d=2.6,${volFilter}[amusic]`,
+      `[${musicIdx}:a]atrim=0:${musicPlayDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
+        `afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=2.4,${volFilter}${delayFilter}[amusic]`,
     );
     mixLabels.push('[amusic]');
   }
@@ -179,9 +183,8 @@ export async function masterAndMux({
     filters.push(`[asfx]alimiter=limit=0.95[aout]`);
   }
 
-  fs.writeFileSync(filterPath, filters.join(';\n'), 'utf8');
   muxArgs.push(
-    '-filter_complex_script', filterPath,
+    '-filter_complex', filters.join(';'),
     '-map', '0:v', '-map', '[aout]',
     '-c:v', 'copy',
     '-c:a', 'aac', '-b:a', '256k',

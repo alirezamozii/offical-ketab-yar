@@ -1474,13 +1474,5 @@ html[data-theme-wave]::view-transition-group(root) {
   pointer-events: none !important;
 }
 
-/* ---------- Zero-DOM-mutation CSS Custom Highlight API ----------
-   Paints saved reader highlights directly over React-managed text nodes
-   without ever calling Range.surroundContents() or Node.normalize(),
-   completely eliminating React NotFoundError: removeChild crashes during TTS. */
-::highlight(bookzi-hl-yellow) { background-color: rgba(251, 209, 32, 0.42); }
-::highlight(bookzi-hl-orange) { background-color: rgba(252, 156, 74, 0.42); }
-::highlight(bookzi-hl-gold)   { background-color: rgba(202, 172, 105, 0.42); }
-::highlight(bookzi-hl-green)  { background-color: rgba(34, 197, 94, 0.36); }
-::highlight(bookzi-hl-pink)   { background-color: rgba(244, 114, 182, 0.40); }
-::highlight(bookzi-hl-blue)   { background-color: rgba(56, 189, 248, 0.38); }
+/* CSS Custom Highlight API rules moved to public/highlights.css
+   so Turbopack/Lightning CSS does not emit ::highlight() parse warnings. */

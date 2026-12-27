@@ -209,6 +209,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
+        <link rel="stylesheet" href="/highlights.css" />
         <script
           id="theme-init"
           dangerouslySetInnerHTML={{

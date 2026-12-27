@@ -10,6 +10,41 @@ function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+function narrowCounterpartToPhrase(
+  sourceSentence: string,
+  selectedPhrase: string,
+  counterpartSentence: string,
+): string {
+  const src = normalizeWhitespace(sourceSentence);
+  const sel = normalizeWhitespace(selectedPhrase);
+  const tgt = normalizeWhitespace(counterpartSentence);
+  if (!src || !sel || !tgt) return tgt;
+
+  // If the user selected most of the sentence, return the full counterpart sentence.
+  const ratio = sel.length / src.length;
+  if (ratio >= 0.78) return tgt;
+
+  const startIdx = src.indexOf(sel);
+  if (startIdx < 0) return tgt;
+
+  const startRatio = startIdx / src.length;
+  const endRatio = (startIdx + sel.length) / src.length;
+
+  // Split counterpart into words with approximate character ratios
+  const words = tgt.split(/\s+/).filter(Boolean);
+  if (words.length <= 3) return tgt;
+
+  // Map EN/FA character span proportionally to target word indices
+  let startWord = Math.floor(startRatio * words.length);
+  let endWord = Math.ceil(endRatio * words.length);
+
+  // Clamp & guarantee at least 1 word (and preserve tight phrase focus)
+  startWord = Math.max(0, Math.min(words.length - 1, startWord));
+  endWord = Math.max(startWord + 1, Math.min(words.length, endWord));
+
+  return words.slice(startWord, endWord).join(' ');
+}
+
 function getPairSides(
   pair: MatchedSentencePair,
   primaryLang: ReaderLanguage,
@@ -81,6 +116,15 @@ export function resolveBilingualCounterpart({
       const pairIdSet = new Set(pairIds);
       const matched = pairs.filter((p) => pairIdSet.has(p.id));
       if (matched.length > 0) {
+        if (matched.length === 1) {
+          const sides = getPairSides(matched[0], primaryLang, selectionIsFa);
+          const narrowed = narrowCounterpartToPhrase(
+            sides.source,
+            normSelection,
+            sides.counterpart,
+          );
+          if (narrowed) return narrowed;
+        }
         const directParts = matched
           .map((p) => getPairSides(p, primaryLang, selectionIsFa).counterpart.trim())
           .filter(Boolean);
