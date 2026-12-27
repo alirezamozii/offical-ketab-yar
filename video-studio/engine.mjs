@@ -7,6 +7,8 @@ export const PROJECT_ROOT = path.resolve(import.meta.dirname, '..');
 export const OUT_DIR = path.join(import.meta.dirname, 'output');
 export const ICON_PATH = path.join(PROJECT_ROOT, 'public', 'icons', 'icon-512.png');
 export const FONT_PATH = path.join(PROJECT_ROOT, 'public', 'fonts', 'Vazirmatn[wght].woff2');
+export const CURSOR_NORMAL_PATH = path.join(import.meta.dirname, 'assets', 'cursor-normal.png');
+export const CURSOR_CLICK_PATH = path.join(import.meta.dirname, 'assets', 'cursor-click.png');
 export const SFX_SCRIPT = path.join(import.meta.dirname, 'sfx.py');
 export const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 
@@ -34,9 +36,11 @@ const CURSOR_SVG = `
   </g>
 </svg>`.trim();
 
-export function buildOverlayJs(iconB64, fontB64) {
+export function buildOverlayJs(iconB64, fontB64, cursorNormalB64, cursorClickB64) {
   const iconUri = `data:image/png;base64,${iconB64}`;
   const fontUri = `data:font/woff2;base64,${fontB64}`;
+  const curNormalUri = `data:image/png;base64,${cursorNormalB64}`;
+  const curClickUri = `data:image/png;base64,${cursorClickB64}`;
   return `
 (() => {
   // Always hide Next.js dev indicator badge & overlays
@@ -104,16 +108,17 @@ export function buildOverlayJs(iconB64, fontB64) {
   \`;
   root.appendChild(ripple);
 
-  // Custom matte-black rounded cursor (NO CSS transition so frame-by-frame capture never jitters!)
+  // Custom matte-black rounded PNG cursor with strong soft white edge + warm bronze glow
   const cursor = document.createElement('div');
   cursor.id = '__bz_cursor';
   cursor.style.cssText = \`
-    position:fixed;top:0;left:0;width:46px;height:46px;
-    transform:translate3d(-200px,-200px,0) translate(-9px,-6px) scale(1);
-    transform-origin:9px 6px;
+    position:fixed;top:0;left:0;width:54px;height:54px;
+    transform:translate3d(-200px,-200px,0) translate(-20px,-18px) scale(1);
+    transform-origin:20px 18px;
+    filter:drop-shadow(0 0 2.5px rgba(255,255,255,0.95)) drop-shadow(0 0 12px rgba(205,184,154,0.68)) drop-shadow(0 8px 18px rgba(0,0,0,0.42));
     opacity:0;
   \`;
-  cursor.innerHTML = \`${CURSOR_SVG}\`;
+  cursor.innerHTML = \`<img id="__bz_cursor_img" src="${curNormalUri}" data-normal="${curNormalUri}" data-click="${curClickUri}" style="width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;" />\`;
   root.appendChild(cursor);
 
   // Fullscreen editorial Intro / Outro card (Addx Studio warm paper & dark sepia)
@@ -140,9 +145,15 @@ export function buildOverlayJs(iconB64, fontB64) {
   document.documentElement.appendChild(root);
 
   window.__bz = {
-    setCursor(x, y, opacity = 1, scale = 1) {
+    setCursor(x, y, opacity = 1, scale = 1, clicking = false) {
+      const img = document.getElementById('__bz_cursor_img');
+      if (img) {
+        const useClick = clicking || scale < 0.95;
+        const target = useClick ? img.dataset.click : img.dataset.normal;
+        if (img.getAttribute('src') !== target) img.setAttribute('src', target);
+      }
       cursor.style.opacity = String(opacity);
-      cursor.style.transform = \`translate3d(\${x}px,\${y}px,0) translate(-9px,-6px) scale(\${scale})\`;
+      cursor.style.transform = \`translate3d(\${x}px,\${y}px,0) translate(-20px,-18px) scale(\${scale})\`;
     },
     setRipple(x, y, p) {
       if (p <= 0 || p >= 1) { ripple.style.opacity = '0'; return; }
@@ -218,7 +229,9 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
 
   const iconB64 = fs.readFileSync(ICON_PATH).toString('base64');
   const fontB64 = fs.readFileSync(FONT_PATH).toString('base64');
-  const overlayJs = buildOverlayJs(iconB64, fontB64);
+  const cursorNormalB64 = fs.readFileSync(CURSOR_NORMAL_PATH).toString('base64');
+  const cursorClickB64 = fs.readFileSync(CURSOR_CLICK_PATH).toString('base64');
+  const overlayJs = buildOverlayJs(iconB64, fontB64, cursorNormalB64, cursorClickB64);
 
   const port = 9224;
   const userData = path.join(os.tmpdir(), `bookzi-studio-${slug}`);
