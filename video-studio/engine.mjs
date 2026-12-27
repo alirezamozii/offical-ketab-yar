@@ -284,6 +284,7 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
   ff.stderr.on('data', (d) => { ffErr += d.toString(); });
 
   const events = [];
+  const audioCues = [];
   let frameCount = 0;
 
   const studio = {
@@ -294,8 +295,38 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
     sfx(type, extra = {}) {
       events.push({ type, time: this.currentTime, ...extra });
     },
+    recordAudio(url, time = this.currentTime) {
+      if (url && typeof url === 'string') {
+        audioCues.push({ url, time });
+      }
+    },
     async inject() {
       await cdp.send('Runtime.evaluate', { expression: overlayJs });
+      await cdp.send('Runtime.evaluate', {
+        expression: `(() => {
+          if (window.__bz_audio_hooked) return;
+          window.__bz_audio_hooked = true;
+          window.__bz_audio_log = [];
+          const origPlay = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function (...args) {
+            try {
+              const src = this.currentSrc || this.src || '';
+              if (src) window.__bz_audio_log.push({ url: src, t: performance.now() });
+            } catch {}
+            return origPlay.apply(this, args);
+          };
+        })()`,
+      });
+    },
+    async collectAudio() {
+      try {
+        const list = await this.eval(`(() => { const a = window.__bz_audio_log || []; window.__bz_audio_log = []; return a; })()`);
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            if (item?.url) audioCues.push({ url: item.url, time: this.currentTime });
+          }
+        }
+      } catch {}
     },
     async eval(expr) {
       const r = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true });
@@ -324,6 +355,7 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
       }
     },
     async finish() {
+      await this.collectAudio();
       ff.stdin.end();
       await new Promise((resolve, reject) => {
         ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg raw failed: ${ffErr}`))));
@@ -332,7 +364,7 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
       chrome.kill();
 
       const duration = frameCount / FPS;
-      fs.writeFileSync(outEvents, JSON.stringify({ duration, events }, null, 2));
+      fs.writeFileSync(outEvents, JSON.stringify({ duration, events, audioCues }, null, 2));
 
       // Generate warm pitch-varied SFX + ambient bed
       await new Promise((resolve, reject) => {
@@ -340,25 +372,52 @@ export async function createStudio(slug, startUrl = 'http://localhost:3000/') {
         py.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`sfx.py failed (${code})`))));
       });
 
-      // Mux crisp video + warm audio into final MP4
+      // Download any captured real app audio clips so we can mix them at their exact timestamps
+      const extraAudio = [];
+      for (let i = 0; i < audioCues.length; i++) {
+        const cue = audioCues[i];
+        try {
+          if (cue.url.startsWith('http://') || cue.url.startsWith('https://')) {
+            const res = await fetch(cue.url);
+            if (!res.ok) continue;
+            const buf = Buffer.from(await res.arrayBuffer());
+            const ext = cue.url.includes('.wav') ? 'wav' : 'mp3';
+            const filePath = path.join(os.tmpdir(), `bookzi-cue-${slug}-${i}.${ext}`);
+            fs.writeFileSync(filePath, buf);
+            extraAudio.push({ filePath, delayMs: Math.max(0, Math.round(cue.time * 1000)) });
+          } else if (cue.url.startsWith('data:audio/')) {
+            const b64 = cue.url.split(',')[1];
+            if (!b64) continue;
+            const filePath = path.join(os.tmpdir(), `bookzi-cue-${slug}-${i}.mp3`);
+            fs.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+            extraAudio.push({ filePath, delayMs: Math.max(0, Math.round(cue.time * 1000)) });
+          }
+        } catch (err) {
+          console.warn('audio cue fetch failed:', cue.url.slice(0, 60), err.message);
+        }
+      }
+
+      // Mux crisp video + warm SFX bed + real captured app audio clips into final MP4
+      const muxArgs = ['-y', '-i', outRaw, '-i', outWav];
+      for (const clip of extraAudio) muxArgs.push('-i', clip.filePath);
+
+      if (extraAudio.length > 0) {
+        const filters = extraAudio.map((c, idx) => `[${idx + 2}:a]adelay=${c.delayMs}|${c.delayMs},volume=1.0[a${idx}]`);
+        const mixInputs = ['[1:a]', ...extraAudio.map((_, idx) => `[a${idx}]`)].join('');
+        filters.push(`${mixInputs}amix=inputs=${extraAudio.length + 1}:duration=first:dropout_transition=0[aout]`);
+        muxArgs.push('-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[aout]');
+      }
+
+      muxArgs.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', outVideo);
+
       await new Promise((resolve, reject) => {
-        const mx = spawn('ffmpeg', [
-          '-y',
-          '-i', outRaw,
-          '-i', outWav,
-          '-c:v', 'copy',
-          '-c:a', 'aac',
-          '-b:a', '192k',
-          '-shortest',
-          '-movflags', '+faststart',
-          outVideo
-        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        const mx = spawn('ffmpeg', muxArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
         let err = '';
         mx.stderr.on('data', (d) => { err += d.toString(); });
         mx.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg mux failed: ${err}`))));
       });
 
-      return { frames: frameCount, duration, outVideo, outThumb };
+      return { frames: frameCount, duration, outVideo, outThumb, audioClips: extraAudio.length };
     }
   };
 
