@@ -1,4 +1,5 @@
 import ZAI from 'z-ai-web-dev-sdk';
+import type { WordFormInfo } from '@/lib/dictionary/word-form';
 
 let cached: ZAI | null = null;
 
@@ -48,6 +49,10 @@ export interface DictionaryResult {
   meanings?: Array<{ pos: string; definitionEn: string; example?: string }>;
   /** Direct MP3 pronunciation (Free Dictionary API) or the internal TTS route. */
   audioUrl?: string | null;
+  /** Instant singular/plural/verb-form metadata for the clicked word. */
+  wordForm?: WordFormInfo | null;
+  /** Provider used for the primary translation (e.g. proton-translate, google-translate). */
+  translationProvider?: string;
 }
 
 export interface TranslateResult {

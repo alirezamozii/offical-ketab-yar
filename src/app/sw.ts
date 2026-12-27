@@ -96,7 +96,8 @@ const BOOK_CONTENT_MATCHER = ({ url }: { url: URL }) =>
   // Caching this is what makes a previously-opened book readable offline.
   /^\/api\/books\/[^/]+\/pages/.test(url.pathname);
 
-const DICTIONARY_MATCHER = ({ url }: { url: URL }) => url.pathname === '/api/dictionary';
+const DICTIONARY_MATCHER = ({ url }: { url: URL }) =>
+  url.pathname === '/api/dictionary' && url.searchParams.get('stream') !== '1';
 
 const TTS_AUDIO_MATCHER = ({ url, request }: { url: URL; request: Request }) =>
   url.origin === self.location.origin && url.pathname === '/api/tts' && request.method === 'GET';

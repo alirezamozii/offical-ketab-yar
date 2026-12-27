@@ -9,10 +9,13 @@ import {
   lookupLocalDict,
   lookupMyMemory,
   normalizeLookupWord,
+  type GoogleTranslateResult,
+  type LocalDictResult,
   type PersianMeaningGroup,
 } from '@/lib/dictionary/free-lookup';
+import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
 
-export type { PersianMeaningGroup };
+export type { PersianMeaningGroup, WordFormInfo };
 
 /**
  * POST /api/dictionary
@@ -79,6 +82,7 @@ const DictionarySchema = z.object({
     .max(MAX_CONTEXT_CHARS, `زمینه نمی‌تواند بیشتر از ${MAX_CONTEXT_CHARS} کاراکتر باشد.`)
     .optional()
     .or(z.literal('')),
+  stream: z.boolean().optional(),
 });
 
 // ── Tier 3: Free Dictionary API (dictionaryapi.dev) ────────────────────────
@@ -367,6 +371,152 @@ function deduplicateMeanings(
   return meanings;
 }
 
+interface MergedSourcesInput {
+  cleanWord: string;
+  wordForm: WordFormInfo | null;
+  local: LocalDictResult | null;
+  google: GoogleTranslateResult | null;
+  contextGoogle: GoogleTranslateResult | null;
+  freeApi: FreeDictResult | null;
+  datamuse: DatamuseResult | null;
+  wiktionary: WiktionaryResult | null;
+  fallbackTranslation?: string;
+}
+
+function buildMergedPayload(input: MergedSourcesInput): {
+  payload: Record<string, unknown>;
+  isRich: boolean;
+  translation: string;
+  partOfSpeech: string;
+  phonetic: string;
+} {
+  const {
+    cleanWord,
+    wordForm,
+    local,
+    google,
+    contextGoogle,
+    freeApi,
+    datamuse,
+    wiktionary,
+    fallbackTranslation = '',
+  } = input;
+
+  // Priority: Google Translate/dict (free, keyless) → local 50k/DB → MyMemory
+  const googleText =
+    google?.primaryTranslation?.trim() ||
+    google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian?.trim() ||
+    '';
+  const localText = local?.persian?.trim() || '';
+  const translation = googleText || localText || fallbackTranslation.trim();
+  const translationProvider = googleText
+    ? google?.persianMeaningsByPos?.length
+      ? 'google-dict'
+      : 'google-translate'
+    : localText
+      ? 'local'
+      : fallbackTranslation.trim()
+        ? 'mymemory'
+        : '';
+
+  const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
+
+  const meanings = deduplicateMeanings(freeApi?.meanings, wiktionary?.extraMeanings);
+  const synonymsSet = new Set<string>([
+    ...(freeApi?.synonyms || []),
+    ...(datamuse?.synonyms || []),
+  ]);
+  synonymsSet.delete(cleanWord.toLowerCase());
+  const antonymsSet = new Set<string>([
+    ...(freeApi?.antonyms || []),
+    ...(datamuse?.antonyms || []),
+  ]);
+  antonymsSet.delete(cleanWord.toLowerCase());
+  const relatedSet = new Set<string>([
+    ...(datamuse?.relatedWords || []),
+    ...(google?.relatedWords || []),
+  ]);
+  relatedSet.delete(cleanWord.toLowerCase());
+
+  const partOfSpeech = (
+    google?.persianMeaningsByPos?.[0]?.partOfSpeech ||
+    local?.pos ||
+    freeApi?.meanings?.[0]?.pos ||
+    datamuse?.primaryPos ||
+    meanings[0]?.pos ||
+    ''
+  ).trim();
+
+  const phonetic = (
+    freeApi?.phonetic ||
+    local?.phonetic ||
+    (google?.romanization ? `/${google.romanization}/` : '') ||
+    ''
+  ).trim();
+
+  const difficultyLevel = determineDifficultyLevel(cleanWord, datamuse?.frequencyScore);
+  const frequencyBand = determineFrequencyBand(datamuse?.frequencyScore, difficultyLevel);
+
+  const persianMeaningsByPos = google?.persianMeaningsByPos || [];
+  const synonyms = Array.from(synonymsSet).slice(0, 8);
+  const antonyms = Array.from(antonymsSet).slice(0, 8);
+  const relatedWords = Array.from(relatedSet).slice(0, 8);
+  const definition =
+    freeApi?.meanings?.[0]?.definitionEn ||
+    wiktionary?.extraMeanings?.[0]?.definitionEn ||
+    datamuse?.primaryDef ||
+    '';
+
+  const hasTranslator = Boolean(googleText || google?.persianMeaningsByPos?.length);
+  const isRich =
+    hasTranslator &&
+    (persianMeaningsByPos.length > 0 ||
+      meanings.length > 0 ||
+      synonyms.length > 0 ||
+      antonyms.length > 0 ||
+      Boolean(definition));
+
+  const payload: Record<string, unknown> = {
+    word: cleanWord,
+    wordForm,
+    translation,
+    persian: translation, // backwards-compat alias
+    ...(translationProvider ? { translationProvider } : {}),
+    ...(contextTranslation ? { contextTranslation } : {}),
+    persianMeaningsByPos,
+    partOfSpeech,
+    pos: partOfSpeech, // backwards-compat alias
+    phonetic,
+    audioUrl: freeApi?.audioUrl || `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`,
+    definition,
+    example: freeApi?.meanings?.[0]?.example || wiktionary?.extraMeanings?.[0]?.example || '',
+    meanings,
+    synonyms,
+    antonyms,
+    relatedWords,
+    difficultyLevel,
+    frequencyBand,
+    etymology: wiktionary?.etymology || freeApi?.origin || '',
+    source:
+      [
+        local ? 'local' : null,
+        google?.persianMeaningsByPos?.length
+          ? 'google-dict'
+          : google?.primaryTranslation || contextGoogle?.primaryTranslation
+            ? 'google-translate'
+            : null,
+        freeApi ? 'api' : null,
+        datamuse ? 'datamuse' : null,
+        wiktionary ? 'wiktionary' : null,
+        !googleText && !localText && fallbackTranslation.trim() ? 'mymemory' : null,
+      ]
+        .filter(Boolean)
+        .join('+') || 'free-network',
+  };
+
+  return { payload, isRich, translation, partOfSpeech, phonetic };
+}
+
 // ── Main handler ───────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
   const blocked = await aiRateLimit(req, { anonLimit: 60, authLimit: 200, name: 'dictionary' });
@@ -375,20 +525,296 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBody(req, DictionarySchema);
   if (!parsed.ok) return parsed.response;
 
-  const { word, context } = parsed.data;
+  const { word, context, stream: streamBodyFlag } = parsed.data;
+  const reqUrl = new URL(req.url);
+  const wantStream = Boolean(streamBodyFlag) || reqUrl.searchParams.get('stream') === '1';
+
   const cleanWord = normalizeLookupWord(word) || word.trim();
   const cleanContext = (context || '').trim();
   const hasDistinctContext =
     cleanContext.length > 0 && cleanContext.toLowerCase() !== cleanWord.toLowerCase();
+  const wordForm = analyzeWordForm(cleanWord);
+  const ttsAudioUrl = `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`;
   const cacheKey = `${cleanWord.toLowerCase()}::${hasDistinctContext ? cleanContext.slice(0, 100).toLowerCase() : ''}`;
 
   // Tier 0: hot in-memory cache
   const cached = memGet(cacheKey);
   if (cached) {
+    if (wantStream) {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `${JSON.stringify({ type: 'init', word: cleanWord, wordForm, audioUrl: cached.audioUrl || ttsAudioUrl })}\n`,
+            ),
+          );
+          controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'done', payload: cached })}\n`));
+          controller.close();
+        },
+      });
+      return new Response(body, {
+        headers: {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
     return NextResponse.json(cached, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
   }
 
-  // Tier 1 + Tiers 2-5 + optional Google context sentence translation all run in parallel
+  // ── Streaming progressive NDJSON mode (?stream=1) ────────────────────────
+  if (wantStream) {
+    const encoder = new TextEncoder();
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        let closed = false;
+        const emit = (event: Record<string, unknown>) => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          } catch {
+            closed = true;
+          }
+        };
+
+        // 1. Emit instantly (0ms): word, singular/plural/form badge, and ready-to-play audio URL
+        emit({
+          type: 'init',
+          word: cleanWord,
+          wordForm,
+          audioUrl: ttsAudioUrl,
+        });
+
+        let local: LocalDictResult | null = null;
+        let google: GoogleTranslateResult | null = null;
+        let contextGoogle: GoogleTranslateResult | null = null;
+        let freeApi: FreeDictResult | null = null;
+        let datamuse: DatamuseResult | null = null;
+        let wiktionary: WiktionaryResult | null = null;
+
+        const tasks: Array<Promise<unknown>> = [
+          lookupLocalDict(cleanWord)
+            .then((res) => {
+              local = res;
+              emit({ type: 'local', local: res });
+            })
+            .catch(() => emit({ type: 'local', local: null })),
+
+          // Free Google Translate / dict (structured multi-meaning groups + primary translation)
+          lookupGoogleTranslate(cleanWord, 'en', 'fa')
+            .then((res) => {
+              google = res;
+              emit({
+                type: 'google',
+                translation:
+                  res?.primaryTranslation ||
+                  res?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian ||
+                  '',
+                persianMeaningsByPos: res?.persianMeaningsByPos || [],
+                relatedWords: res?.relatedWords || [],
+                romanization: res?.romanization || '',
+                partOfSpeech: res?.persianMeaningsByPos?.[0]?.partOfSpeech || '',
+              });
+            })
+            .catch(() =>
+              emit({
+                type: 'google',
+                translation: '',
+                persianMeaningsByPos: [],
+                relatedWords: [],
+                romanization: '',
+                partOfSpeech: '',
+              }),
+            ),
+
+          // Free Dictionary API (English definitions, IPA phonetic, MP3 audio, examples)
+          lookupFreeDictionaryApi(cleanWord)
+            .then((res) => {
+              freeApi = res;
+              emit({
+                type: 'freeApi',
+                meanings: res?.meanings || [],
+                phonetic: res?.phonetic || '',
+                audioUrl: res?.audioUrl || null,
+                synonyms: res?.synonyms || [],
+                antonyms: res?.antonyms || [],
+                etymology: res?.origin || '',
+                partOfSpeech: res?.meanings?.[0]?.pos || '',
+              });
+            })
+            .catch(() =>
+              emit({
+                type: 'freeApi',
+                meanings: [],
+                phonetic: '',
+                audioUrl: null,
+                synonyms: [],
+                antonyms: [],
+                etymology: '',
+                partOfSpeech: '',
+              }),
+            ),
+
+          // Datamuse (synonyms, antonyms, related words, CEFR/frequency)
+          lookupDatamuse(cleanWord)
+            .then((res) => {
+              datamuse = res;
+              const diff = determineDifficultyLevel(cleanWord, res?.frequencyScore);
+              const freq = determineFrequencyBand(res?.frequencyScore, diff);
+              emit({
+                type: 'datamuse',
+                synonyms: res?.synonyms || [],
+                antonyms: res?.antonyms || [],
+                relatedWords: res?.relatedWords || [],
+                difficultyLevel: diff,
+                frequencyBand: freq,
+                primaryDef: res?.primaryDef || '',
+                primaryPos: res?.primaryPos || '',
+              });
+            })
+            .catch(() =>
+              emit({
+                type: 'datamuse',
+                synonyms: [],
+                antonyms: [],
+                relatedWords: [],
+                difficultyLevel: determineDifficultyLevel(cleanWord),
+                frequencyBand: determineFrequencyBand(undefined, determineDifficultyLevel(cleanWord)),
+                primaryDef: '',
+                primaryPos: '',
+              }),
+            ),
+
+          // Wiktionary REST (deeper definitions)
+          lookupWiktionary(cleanWord)
+            .then((res) => {
+              wiktionary = res;
+              emit({
+                type: 'wiktionary',
+                meanings: res?.extraMeanings || [],
+                etymology: res?.etymology || '',
+              });
+            })
+            .catch(() => emit({ type: 'wiktionary', meanings: [], etymology: '' })),
+        ];
+
+        if (hasDistinctContext) {
+          tasks.push(
+            lookupGoogleTranslate(cleanContext.slice(0, 350), 'en', 'fa')
+              .then((res) => {
+                contextGoogle = res;
+                if (res?.primaryTranslation) {
+                  emit({
+                    type: 'context',
+                    contextTranslation: res.primaryTranslation,
+                    provider: 'google-translate',
+                  });
+                }
+              })
+              .catch(() => {}),
+          );
+        }
+
+        await Promise.allSettled(tasks);
+
+        let fallbackTranslation = '';
+        const mergedPre = buildMergedPayload({
+          cleanWord,
+          wordForm,
+          local,
+          google,
+          contextGoogle,
+          freeApi,
+          datamuse,
+          wiktionary,
+        });
+
+        if (!mergedPre.translation) {
+          fallbackTranslation = await lookupMyMemory(cleanWord);
+          if (fallbackTranslation) {
+            emit({ type: 'fallback', translation: fallbackTranslation, provider: 'mymemory' });
+          }
+        }
+
+        const hasAny = Boolean(
+          local ||
+            google ||
+            freeApi ||
+            wiktionary ||
+            datamuse ||
+            mergedPre.translation ||
+            fallbackTranslation,
+        );
+
+        if (hasAny) {
+          const finalMerged = buildMergedPayload({
+            cleanWord,
+            wordForm,
+            local,
+            google,
+            contextGoogle,
+            freeApi,
+            datamuse,
+            wiktionary,
+            fallbackTranslation,
+          });
+          if (finalMerged.isRich) memSet(cacheKey, finalMerged.payload);
+          if (!local && finalMerged.translation) {
+            void autoCacheDictionaryEntry(
+              cleanWord,
+              finalMerged.translation,
+              finalMerged.partOfSpeech,
+              finalMerged.phonetic,
+            );
+          }
+          emit({ type: 'done', payload: finalMerged.payload });
+        } else {
+          const aiRes = await aiDictionary(cleanWord, context ?? '');
+          if (aiRes) {
+            if (aiRes.translation) {
+              void autoCacheDictionaryEntry(
+                cleanWord,
+                aiRes.translation,
+                aiRes.partOfSpeech || '',
+                aiRes.phonetic || '',
+              );
+            }
+            const aiPayload = {
+              ...aiRes,
+              wordForm,
+              persian: aiRes.translation,
+              pos: aiRes.partOfSpeech,
+              translationProvider: 'ai',
+              source: 'ai',
+            };
+            emit({ type: 'done', payload: aiPayload });
+          } else {
+            emit({
+              type: 'error',
+              error: 'تعریف یافت نشد. لطفاً دوباره تلاش کنید یا کلمه را با املای درست وارد کنید.',
+            });
+          }
+        }
+
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  }
+
+  // ── Standard JSON mode (backwards-compatible) ────────────────────────────
   const [localRes, googleRes, freeApiRes, datamuseRes, wiktionaryRes, contextRes] =
     await Promise.allSettled([
       lookupLocalDict(cleanWord),
@@ -407,125 +833,60 @@ export async function POST(req: NextRequest) {
   const datamuse = datamuseRes.status === 'fulfilled' ? datamuseRes.value : null;
   const wiktionary = wiktionaryRes.status === 'fulfilled' ? wiktionaryRes.value : null;
   const contextGoogle = contextRes.status === 'fulfilled' ? contextRes.value : null;
-  const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
 
-  // Persian translation priority: Google Translate/dict (clean, structured) →
-  // local 50k/DB → MyMemory fallback (only when both above are empty).
-  let translation =
-    google?.primaryTranslation ||
-    google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian ||
-    local?.persian ||
-    '';
-  if (!translation) {
-    translation = await lookupMyMemory(cleanWord);
+  let fallbackTranslation = '';
+  const initialMerged = buildMergedPayload({
+    cleanWord,
+    wordForm,
+    local,
+    google,
+    contextGoogle,
+    freeApi,
+    datamuse,
+    wiktionary,
+  });
+
+  if (!initialMerged.translation) {
+    fallbackTranslation = await lookupMyMemory(cleanWord);
   }
 
-  if (local || google || freeApi || wiktionary || datamuse || translation) {
-    const meanings = deduplicateMeanings(freeApi?.meanings, wiktionary?.extraMeanings);
-    const synonymsSet = new Set<string>([
-      ...(freeApi?.synonyms || []),
-      ...(datamuse?.synonyms || []),
-    ]);
-    synonymsSet.delete(cleanWord.toLowerCase());
-    const antonymsSet = new Set<string>([
-      ...(freeApi?.antonyms || []),
-      ...(datamuse?.antonyms || []),
-    ]);
-    antonymsSet.delete(cleanWord.toLowerCase());
-    const relatedSet = new Set<string>([
-      ...(datamuse?.relatedWords || []),
-      ...(google?.relatedWords || []),
-    ]);
-    relatedSet.delete(cleanWord.toLowerCase());
+  if (
+    local ||
+    google ||
+    freeApi ||
+    wiktionary ||
+    datamuse ||
+    initialMerged.translation ||
+    fallbackTranslation
+  ) {
+    const finalMerged = buildMergedPayload({
+      cleanWord,
+      wordForm,
+      local,
+      google,
+      contextGoogle,
+      freeApi,
+      datamuse,
+      wiktionary,
+      fallbackTranslation,
+    });
 
-    const partOfSpeech = (
-      google?.persianMeaningsByPos?.[0]?.partOfSpeech ||
-      local?.pos ||
-      freeApi?.meanings?.[0]?.pos ||
-      datamuse?.primaryPos ||
-      meanings[0]?.pos ||
-      ''
-    ).trim();
-
-    const phonetic = (
-      freeApi?.phonetic ||
-      local?.phonetic ||
-      (google?.romanization ? `/${google.romanization}/` : '') ||
-      ''
-    ).trim();
-
-    const difficultyLevel = determineDifficultyLevel(cleanWord, datamuse?.frequencyScore);
-    const frequencyBand = determineFrequencyBand(datamuse?.frequencyScore, difficultyLevel);
-
-    const persianMeaningsByPos = google?.persianMeaningsByPos || [];
-    const synonyms = Array.from(synonymsSet).slice(0, 8);
-    const antonyms = Array.from(antonymsSet).slice(0, 8);
-    const relatedWords = Array.from(relatedSet).slice(0, 8);
-    const definition =
-      freeApi?.meanings?.[0]?.definitionEn ||
-      wiktionary?.extraMeanings?.[0]?.definitionEn ||
-      datamuse?.primaryDef ||
-      '';
-
-    // Only cache responses that include a real Google Translate / structured
-    // result so transient timeouts never pin stale local abbreviations.
-    const hasGoogle = Boolean(google?.primaryTranslation || google?.persianMeaningsByPos?.length);
-    const isRich =
-      hasGoogle &&
-      (persianMeaningsByPos.length > 0 ||
-        meanings.length > 0 ||
-        synonyms.length > 0 ||
-        antonyms.length > 0 ||
-        Boolean(definition));
-    const payload: Record<string, unknown> = {
-      word: cleanWord,
-      translation,
-      persian: translation, // backwards-compat alias
-      ...(contextTranslation ? { contextTranslation } : {}),
-      persianMeaningsByPos: google?.persianMeaningsByPos || [],
-      partOfSpeech,
-      pos: partOfSpeech, // backwards-compat alias
-      phonetic,
-      audioUrl: freeApi?.audioUrl || `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`,
-      definition,
-      example: freeApi?.meanings?.[0]?.example || wiktionary?.extraMeanings?.[0]?.example || '',
-      meanings,
-      synonyms,
-      antonyms,
-      relatedWords,
-      difficultyLevel,
-      frequencyBand,
-      etymology: wiktionary?.etymology || freeApi?.origin || '',
-      source:
-        [
-          local ? 'local' : null,
-          google?.persianMeaningsByPos?.length
-            ? 'google-dict'
-            : google?.primaryTranslation || contextTranslation
-              ? 'google-translate'
-              : null,
-          freeApi ? 'api' : null,
-          datamuse ? 'datamuse' : null,
-          wiktionary ? 'wiktionary' : null,
-        ]
-          .filter(Boolean)
-          .join('+') || 'free-network',
-    };
-
-    if (isRich) memSet(cacheKey, payload);
+    if (finalMerged.isRich) memSet(cacheKey, finalMerged.payload);
 
     // Persist the resolved translation for cold-start lookups
-    if (!local && translation) {
-      void autoCacheDictionaryEntry(cleanWord, translation, partOfSpeech, phonetic);
+    if (!local && finalMerged.translation) {
+      void autoCacheDictionaryEntry(
+        cleanWord,
+        finalMerged.translation,
+        finalMerged.partOfSpeech,
+        finalMerged.phonetic,
+      );
     }
 
-    return NextResponse.json(payload, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
+    return NextResponse.json(finalMerged.payload, {
+      headers: { 'Cache-Control': DICT_CACHE_CONTROL },
+    });
   }
-
-  // ── Degraded-response guard ───────────────────────────────────────────────
-  // We have *something* (e.g. only a bare translation) but no structured
-  // content: serve it without caching it, so a transient upstream outage
-  // (dictionaryapi.dev 530s regularly) doesn't pin a hollow payload for days.
 
   // Tier 7: AI fallback — rare phrases/idioms the free sources don't know
   const result = await aiDictionary(cleanWord, context ?? '');
@@ -547,8 +908,10 @@ export async function POST(req: NextRequest) {
 
   const aiPayload = {
     ...result,
+    wordForm,
     persian: result.translation,
     pos: result.partOfSpeech,
+    translationProvider: 'ai',
     source: 'ai',
   };
   return NextResponse.json(aiPayload, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });

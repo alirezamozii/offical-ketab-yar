@@ -13,6 +13,7 @@ import { AudioWaveBars } from '@/components/reader/audio-wave-bars';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { DictionaryResult, PersianMeaningGroup } from '@/lib/ai';
+import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeftRight,
@@ -105,10 +106,102 @@ function freqColor(band: string): string {
 type DictPayload = DictionaryResult & {
   persian?: string;
   contextTranslation?: string;
+  contextProvider?: string;
   pos?: string;
   audioUrl?: string | null;
   source?: string;
+  wordForm?: WordFormInfo | null;
+  translationProvider?: string;
 };
+
+interface PendingSections {
+  translation: boolean;
+  context: boolean;
+  persianMeanings: boolean;
+  definitions: boolean;
+  chips: boolean;
+  meta: boolean;
+}
+
+const ALL_DONE: PendingSections = {
+  translation: false,
+  context: false,
+  persianMeanings: false,
+  definitions: false,
+  chips: false,
+  meta: false,
+};
+
+function wordFormColor(kind?: WordFormInfo['kind']): string {
+  switch (kind) {
+    case 'plural':
+      return '#7c5cbf'; // violet
+    case 'verb-ing':
+    case 'verb-past':
+    case 'verb-3sg':
+      return '#2f6f8f'; // slate blue
+    case 'comparative':
+    case 'superlative':
+      return '#b8884a'; // amber
+    case 'adverb':
+      return '#4d7c5a'; // sage green
+    case 'possessive':
+      return '#a8523c'; // terracotta
+    case 'phrase':
+      return '#6b7280'; // neutral
+    default:
+      return '#4d7c5a'; // singular / base
+  }
+}
+
+function providerLabelFa(provider?: string): string {
+  switch (provider) {
+    case 'google-dict':
+      return 'دیکشنری گوگل';
+    case 'google-translate':
+      return 'گوگل';
+    case 'local':
+      return 'آفلاین';
+    case 'mymemory':
+      return 'MyMemory';
+    case 'ai':
+      return 'هوش مصنوعی';
+    default:
+      return '';
+  }
+}
+
+function mergeUniqueStrings(
+  existing: string[] | undefined,
+  incoming: string[] | undefined,
+  excludeLower: string,
+  max = 8,
+): string[] {
+  const set = new Set<string>(existing || []);
+  for (const item of incoming || []) {
+    const clean = item?.trim();
+    if (clean && clean.toLowerCase() !== excludeLower) set.add(clean);
+  }
+  set.delete(excludeLower);
+  return Array.from(set).slice(0, max);
+}
+
+type DictMeaning = NonNullable<DictionaryResult['meanings']>[number];
+
+function mergeUniqueMeanings(
+  existing: DictMeaning[] | undefined,
+  incoming: DictMeaning[] | undefined,
+): DictMeaning[] {
+  const list = [...(existing || [])];
+  for (const m of incoming || []) {
+    if (!m?.definitionEn) continue;
+    const key = m.definitionEn.toLowerCase();
+    if (!list.some((item) => item.definitionEn.toLowerCase() === key)) {
+      list.push(m);
+    }
+  }
+  return list;
+}
 
 const CACHE_KEY = 'bz-dict-cache-v2';
 const CACHE_MAX = 400;
@@ -156,7 +249,7 @@ interface SavedVocabEntry {
   createdAt?: string;
 }
 
-// ── State hook: cached-first lookup with background refresh ────────────────
+// ── State hook: instant word-form/audio + progressive NDJSON streaming ─────
 export function useWordPopupState(
   wordProp: string,
   context?: string,
@@ -167,6 +260,8 @@ export function useWordPopupState(
   const [word, setWord] = useState(wordProp);
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<DictPayload | null>(null);
+  const [pending, setPending] = useState<PendingSections>(ALL_DONE);
+  const [isUpgradingTranslation, setIsUpgradingTranslation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   /** Words visited through chip navigation — enables the back button. */
@@ -214,63 +309,487 @@ export function useWordPopupState(
     stopAudio();
   }, [wordProp, stopAudio]);
 
+  const hasDistinctContext = useMemo(() => {
+    const cleanWord = word.trim().toLowerCase();
+    const cleanCtx = (context || '').trim().toLowerCase();
+    return Boolean(cleanCtx && cleanCtx !== cleanWord);
+  }, [word, context]);
+
   useEffect(() => {
     const clean = word.trim();
     if (!clean) {
       setLoading(false);
       setResult(null);
+      setPending(ALL_DONE);
+      setIsUpgradingTranslation(false);
       return;
     }
     let active = true;
     const id = ++requestId.current;
     const ctrl = new AbortController();
+    const lowerWord = clean.toLowerCase();
+    const cleanCtx = (context || '').trim();
+    const distinctCtx = Boolean(cleanCtx && cleanCtx.toLowerCase() !== lowerWord);
+    const instantForm = analyzeWordForm(clean);
+    const ttsUrl = `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
 
     // Instant paint from the client cache…
     const cached = cacheGet(clean);
     if (cached) {
-      setResult(cached.payload);
+      setResult({
+        ...cached.payload,
+        wordForm: cached.payload.wordForm ?? instantForm,
+        audioUrl: cached.payload.audioUrl || ttsUrl,
+      });
       setError(null);
       setLoading(false);
+      setIsUpgradingTranslation(false);
+      setPending(
+        distinctCtx && !cached.payload.contextTranslation
+          ? { ...ALL_DONE, context: true }
+          : ALL_DONE,
+      );
     } else {
-      setResult(null);
+      // 0ms immediate skeleton shell with word-form & playable TTS URL ready right away
+      setResult({
+        word: clean,
+        wordForm: instantForm,
+        audioUrl: ttsUrl,
+        translation: '',
+        persian: '',
+        partOfSpeech: '',
+        pos: '',
+        phonetic: '',
+        definition: '',
+        example: '',
+        meanings: [],
+        persianMeaningsByPos: [],
+        synonyms: [],
+        antonyms: [],
+        relatedWords: [],
+      });
+      setPending({
+        translation: true,
+        context: distinctCtx,
+        persianMeanings: true,
+        definitions: true,
+        chips: true,
+        meta: true,
+      });
+      setIsUpgradingTranslation(false);
       setLoading(true);
       setError(null);
     }
 
-    const needsContextRefresh = Boolean(context?.trim()) && !cached?.payload.contextTranslation;
+    const needsContextRefresh = distinctCtx && !cached?.payload.contextTranslation;
 
-    // …then refresh in the background (skipped while the entry is fresh).
+    // …then stream each source progressively (skipped while the cache entry is fresh).
     if (!cached || Date.now() - cached.at > FRESH_MS || needsContextRefresh) {
-      if (!cached) setLoading(true);
-      fetch('/api/dictionary', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ word: clean, context }),
-        signal: ctrl.signal,
-      })
-        .then(async (r) => {
-          const data = await r.json().catch(() => ({}));
-          if (!r.ok || data.error) {
-            throw new Error(data.error || 'اطلاعات واژه یافت نشد.');
+      const isFreshBackground = Boolean(cached);
+      let receivedContent = Boolean(cached);
+
+      // Mutable draft scoped to this lookup request so out-of-order events merge reliably
+      const draft: DictPayload = cached
+        ? { ...cached.payload, wordForm: cached.payload.wordForm ?? instantForm }
+        : {
+            word: clean,
+            wordForm: instantForm,
+            audioUrl: ttsUrl,
+            translation: '',
+            persian: '',
+            partOfSpeech: '',
+            pos: '',
+            phonetic: '',
+            definition: '',
+            example: '',
+            meanings: [],
+            persianMeaningsByPos: [],
+            synonyms: [],
+            antonyms: [],
+            relatedWords: [],
+          };
+
+      let localTranslation = '';
+      let googleTranslation = '';
+      let fallbackTranslation = '';
+      let googleSettled = false;
+      let freeApiSettled = false;
+      let wiktionarySettled = false;
+      const sourceTags = new Set<string>();
+
+      const recomputeTranslation = () => {
+        const nextText = googleTranslation || localTranslation || fallbackTranslation;
+        if (!nextText) return;
+        const nextProvider = googleTranslation
+          ? draft.persianMeaningsByPos?.length
+            ? 'google-dict'
+            : 'google-translate'
+          : localTranslation
+            ? 'local'
+            : 'mymemory';
+        draft.translation = nextText;
+        draft.persian = nextText;
+        draft.translationProvider = nextProvider;
+      };
+
+      const flushDraft = () => {
+        if (!active || id !== requestId.current) return;
+        draft.source = Array.from(sourceTags).join('+');
+        setResult({ ...draft });
+      };
+
+      const handleEvent = (ev: Record<string, unknown>) => {
+        if (!active || id !== requestId.current) return;
+        const type = typeof ev.type === 'string' ? ev.type : '';
+
+        if (type === 'init') {
+          if (ev.wordForm && !draft.wordForm) {
+            draft.wordForm = ev.wordForm as WordFormInfo;
           }
-          return data as DictPayload;
-        })
-        .then((data) => {
-          if (!active || id !== requestId.current) return;
-          if (data.source && /google|ai/.test(data.source)) {
-            cacheSet(clean, data);
+          if (typeof ev.audioUrl === 'string' && ev.audioUrl && !draft.audioUrl) {
+            draft.audioUrl = ev.audioUrl;
           }
-          setResult(data);
-        })
-        .catch((err) => {
+          flushDraft();
+          return;
+        }
+
+        if (type === 'local') {
+          const local = ev.local as {
+            persian?: string;
+            pos?: string;
+            phonetic?: string;
+          } | null;
+          if (local) {
+            sourceTags.add('local');
+            if (local.persian?.trim()) {
+              localTranslation = local.persian.trim();
+              receivedContent = true;
+              recomputeTranslation();
+              if (!isFreshBackground) {
+                setPending((p) => ({ ...p, translation: false }));
+                setIsUpgradingTranslation(!googleSettled);
+              }
+            }
+            if (local.pos && !draft.partOfSpeech) {
+              draft.partOfSpeech = local.pos;
+              draft.pos = local.pos;
+            }
+            if (local.phonetic && !draft.phonetic) {
+              draft.phonetic = local.phonetic;
+            }
+            flushDraft();
+          }
+          return;
+        }
+
+        if (type === 'google') {
+          googleSettled = true;
+          const t = typeof ev.translation === 'string' ? ev.translation.trim() : '';
+          const groups = Array.isArray(ev.persianMeaningsByPos)
+            ? (ev.persianMeaningsByPos as PersianMeaningGroup[])
+            : [];
+          const rel = Array.isArray(ev.relatedWords) ? (ev.relatedWords as string[]) : [];
+          const rom = typeof ev.romanization === 'string' ? ev.romanization.trim() : '';
+          const gPos = typeof ev.partOfSpeech === 'string' ? ev.partOfSpeech.trim() : '';
+
+          if (groups.length > 0) {
+            draft.persianMeaningsByPos = groups;
+            sourceTags.add('google-dict');
+            receivedContent = true;
+          } else if (t) {
+            sourceTags.add('google-translate');
+          }
+          if (t) {
+            googleTranslation = t;
+            receivedContent = true;
+          }
+          if (gPos && !draft.partOfSpeech) {
+            draft.partOfSpeech = gPos;
+            draft.pos = gPos;
+          }
+          if (rom && !draft.phonetic) {
+            draft.phonetic = `/${rom}/`;
+          }
+          if (rel.length > 0) {
+            draft.relatedWords = mergeUniqueStrings(draft.relatedWords, rel, lowerWord);
+          }
+
+          recomputeTranslation();
+          setIsUpgradingTranslation(false);
+          if (!isFreshBackground) {
+            setPending((p) => ({
+              ...p,
+              persianMeanings: false,
+              translation: googleTranslation || localTranslation ? false : p.translation,
+            }));
+          }
+          flushDraft();
+          return;
+        }
+
+        if (type === 'context') {
+          const ctxText =
+            typeof ev.contextTranslation === 'string' ? ev.contextTranslation.trim() : '';
+          if (ctxText) {
+            draft.contextTranslation = ctxText;
+            receivedContent = true;
+            setPending((p) => ({ ...p, context: false }));
+            flushDraft();
+          }
+          return;
+        }
+
+        if (type === 'freeApi') {
+          freeApiSettled = true;
+          const incomingMeanings = Array.isArray(ev.meanings) ? (ev.meanings as DictMeaning[]) : [];
+          const incomingPhonetic = typeof ev.phonetic === 'string' ? ev.phonetic.trim() : '';
+          const incomingAudio = typeof ev.audioUrl === 'string' ? ev.audioUrl.trim() : '';
+          const incomingSyn = Array.isArray(ev.synonyms) ? (ev.synonyms as string[]) : [];
+          const incomingAnt = Array.isArray(ev.antonyms) ? (ev.antonyms as string[]) : [];
+          const incomingEty = typeof ev.etymology === 'string' ? ev.etymology.trim() : '';
+          const incomingPos = typeof ev.partOfSpeech === 'string' ? ev.partOfSpeech.trim() : '';
+
+          if (incomingMeanings.length > 0 || incomingPhonetic || incomingSyn.length > 0) {
+            sourceTags.add('api');
+            receivedContent = true;
+          }
+          if (incomingMeanings.length > 0) {
+            draft.meanings = mergeUniqueMeanings(draft.meanings, incomingMeanings);
+            if (!draft.definition) draft.definition = incomingMeanings[0].definitionEn;
+            if (!draft.example && incomingMeanings[0].example) {
+              draft.example = incomingMeanings[0].example;
+            }
+          }
+          if (incomingPhonetic) {
+            draft.phonetic = incomingPhonetic;
+          }
+          if (incomingAudio) {
+            draft.audioUrl = incomingAudio;
+          }
+          if (incomingPos && !draft.partOfSpeech) {
+            draft.partOfSpeech = incomingPos;
+            draft.pos = incomingPos;
+          }
+          if (incomingSyn.length > 0) {
+            draft.synonyms = mergeUniqueStrings(draft.synonyms, incomingSyn, lowerWord);
+          }
+          if (incomingAnt.length > 0) {
+            draft.antonyms = mergeUniqueStrings(draft.antonyms, incomingAnt, lowerWord);
+          }
+          if (incomingEty && !draft.etymology) {
+            draft.etymology = incomingEty;
+          }
+          if (!isFreshBackground) {
+            setPending((p) => ({
+              ...p,
+              definitions: incomingMeanings.length > 0 ? false : wiktionarySettled ? false : p.definitions,
+            }));
+          }
+          flushDraft();
+          return;
+        }
+
+        if (type === 'datamuse') {
+          const incomingSyn = Array.isArray(ev.synonyms) ? (ev.synonyms as string[]) : [];
+          const incomingAnt = Array.isArray(ev.antonyms) ? (ev.antonyms as string[]) : [];
+          const incomingRel = Array.isArray(ev.relatedWords) ? (ev.relatedWords as string[]) : [];
+          const diff =
+            typeof ev.difficultyLevel === 'string'
+              ? (ev.difficultyLevel as DictionaryResult['difficultyLevel'])
+              : undefined;
+          const freq =
+            typeof ev.frequencyBand === 'string'
+              ? (ev.frequencyBand as DictionaryResult['frequencyBand'])
+              : undefined;
+          const pDef = typeof ev.primaryDef === 'string' ? ev.primaryDef.trim() : '';
+          const pPos = typeof ev.primaryPos === 'string' ? ev.primaryPos.trim() : '';
+
+          if (incomingSyn.length || incomingAnt.length || incomingRel.length || diff) {
+            sourceTags.add('datamuse');
+            receivedContent = true;
+          }
+          if (incomingSyn.length) {
+            draft.synonyms = mergeUniqueStrings(draft.synonyms, incomingSyn, lowerWord);
+          }
+          if (incomingAnt.length) {
+            draft.antonyms = mergeUniqueStrings(draft.antonyms, incomingAnt, lowerWord);
+          }
+          if (incomingRel.length) {
+            draft.relatedWords = mergeUniqueStrings(draft.relatedWords, incomingRel, lowerWord);
+          }
+          if (diff) draft.difficultyLevel = diff;
+          if (freq) draft.frequencyBand = freq;
+          if (pDef && !draft.definition) draft.definition = pDef;
+          if (pPos && !draft.partOfSpeech) {
+            draft.partOfSpeech = pPos;
+            draft.pos = pPos;
+          }
+          if (!isFreshBackground) {
+            setPending((p) => ({
+              ...p,
+              chips: false,
+              meta: false,
+              definitions: freeApiSettled && wiktionarySettled ? false : p.definitions,
+            }));
+          }
+          flushDraft();
+          return;
+        }
+
+        if (type === 'wiktionary') {
+          wiktionarySettled = true;
+          const incomingMeanings = Array.isArray(ev.meanings) ? (ev.meanings as DictMeaning[]) : [];
+          const incomingEty = typeof ev.etymology === 'string' ? ev.etymology.trim() : '';
+          if (incomingMeanings.length > 0) {
+            sourceTags.add('wiktionary');
+            receivedContent = true;
+            draft.meanings = mergeUniqueMeanings(draft.meanings, incomingMeanings);
+            if (!draft.definition) draft.definition = incomingMeanings[0].definitionEn;
+            if (!draft.example && incomingMeanings[0].example) {
+              draft.example = incomingMeanings[0].example;
+            }
+          }
+          if (incomingEty && !draft.etymology) {
+            draft.etymology = incomingEty;
+          }
+          if (!isFreshBackground) {
+            setPending((p) => ({
+              ...p,
+              definitions: incomingMeanings.length > 0 || freeApiSettled ? false : p.definitions,
+            }));
+          }
+          flushDraft();
+          return;
+        }
+
+        if (type === 'fallback') {
+          const t = typeof ev.translation === 'string' ? ev.translation.trim() : '';
+          if (t && !googleTranslation && !localTranslation) {
+            fallbackTranslation = t;
+            sourceTags.add('mymemory');
+            receivedContent = true;
+            recomputeTranslation();
+            setIsUpgradingTranslation(false);
+            if (!isFreshBackground) setPending((p) => ({ ...p, translation: false }));
+            flushDraft();
+          }
+          return;
+        }
+
+        if (type === 'done' && ev.payload && typeof ev.payload === 'object') {
+          const finalData = ev.payload as DictPayload;
+          const merged: DictPayload = {
+            ...finalData,
+            wordForm: finalData.wordForm ?? draft.wordForm ?? instantForm,
+            audioUrl: finalData.audioUrl || draft.audioUrl || ttsUrl,
+          };
+          if (merged.source && /google|ai/.test(merged.source)) {
+            cacheSet(clean, merged);
+          }
+          setResult(merged);
+          setPending(ALL_DONE);
+          setIsUpgradingTranslation(false);
+          setLoading(false);
+          return;
+        }
+
+        if (type === 'error') {
+          const msg =
+            typeof ev.error === 'string' && ev.error.trim()
+              ? ev.error
+              : 'اطلاعات واژه یافت نشد.';
+          if (!receivedContent && !isFreshBackground) {
+            setError(msg);
+          }
+          setPending(ALL_DONE);
+          setIsUpgradingTranslation(false);
+          setLoading(false);
+        }
+      };
+
+      (async () => {
+        try {
+          const r = await fetch('/api/dictionary?stream=1', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ word: clean, context, stream: true }),
+            signal: ctrl.signal,
+          });
+          if (!r.ok) {
+            const errJson = await r.json().catch(() => ({}));
+            throw new Error(errJson.error || 'اطلاعات واژه یافت نشد.');
+          }
+
+          const contentType = r.headers.get('content-type') || '';
+          if (!r.body || contentType.includes('application/json')) {
+            const data = (await r.json().catch(() => ({}))) as DictPayload & { error?: string };
+            if (!active || id !== requestId.current) return;
+            if (data.error) throw new Error(data.error);
+            if (data.source && /google|ai/.test(data.source)) {
+              cacheSet(clean, data);
+            }
+            setResult({
+              ...data,
+              wordForm: data.wordForm ?? instantForm,
+              audioUrl: data.audioUrl || ttsUrl,
+            });
+            setPending(ALL_DONE);
+            setIsUpgradingTranslation(false);
+            return;
+          }
+
+          const reader = r.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!active || id !== requestId.current) {
+              try {
+                await reader.cancel();
+              } catch {}
+              return;
+            }
+            buffer += decoder.decode(value, { stream: true });
+            let nlIdx = buffer.indexOf('\n');
+            while (nlIdx !== -1) {
+              const line = buffer.slice(0, nlIdx).trim();
+              buffer = buffer.slice(nlIdx + 1);
+              if (line) {
+                try {
+                  handleEvent(JSON.parse(line) as Record<string, unknown>);
+                } catch {
+                  // Ignore malformed stream chunks safely
+                }
+              }
+              nlIdx = buffer.indexOf('\n');
+            }
+          }
+
+          const tail = buffer.trim();
+          if (tail) {
+            try {
+              handleEvent(JSON.parse(tail) as Record<string, unknown>);
+            } catch {}
+          }
+        } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') return;
-          if (active && id === requestId.current && !cached) {
-            setError(err.message || 'خطا در دریافت اطلاعات دیکشنری.');
+          if (active && id === requestId.current && !cached && !receivedContent) {
+            setError(
+              err instanceof Error && err.message
+                ? err.message
+                : 'خطا در دریافت اطلاعات دیکشنری.',
+            );
           }
-        })
-        .finally(() => {
-          if (active && id === requestId.current) setLoading(false);
-        });
+        } finally {
+          if (active && id === requestId.current) {
+            setPending(ALL_DONE);
+            setIsUpgradingTranslation(false);
+            setLoading(false);
+          }
+        }
+      })();
     }
 
     return () => {
@@ -278,6 +797,8 @@ export function useWordPopupState(
       ctrl.abort();
     };
   }, [word, context, retryNonce]);
+
+  const resultAudioUrl = result?.audioUrl;
 
   const speak = useCallback(
     (overrideWord?: string) => {
@@ -290,8 +811,8 @@ export function useWordPopupState(
         overrideWord && overrideWord.trim().toLowerCase() !== word.trim().toLowerCase(),
       );
       const targetAudioUrl =
-        !useOverride && result?.audioUrl
-          ? result.audioUrl
+        !useOverride && resultAudioUrl
+          ? resultAudioUrl
           : `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
       try {
         const audio = new Audio(targetAudioUrl);
@@ -321,7 +842,7 @@ export function useWordPopupState(
         stopAudio();
       }
     },
-    [word, result?.audioUrl, stopAudio],
+    [word, resultAudioUrl, stopAudio],
   );
 
   // Load saved vocabulary entries for this book whenever the dictionary opens
@@ -465,9 +986,18 @@ export function useWordPopupState(
     setRetryNonce((n) => n + 1);
   }, []);
 
+  const wordForm = useMemo(
+    () => result?.wordForm ?? analyzeWordForm(word),
+    [result?.wordForm, word],
+  );
+
   return {
     word,
+    wordForm,
+    hasDistinctContext,
     loading,
+    pending,
+    isUpgradingTranslation,
     savingVocab,
     isSaved,
     bookVocab,
@@ -552,7 +1082,11 @@ export function WordPopupDictionary({
 // ── Shared body (mobile drawer / desktop dialog) ───────────────────────────
 function DictionaryBody({
   word,
+  wordForm,
+  hasDistinctContext,
   loading,
+  pending,
+  isUpgradingTranslation,
   savingVocab,
   isSaved,
   bookVocab,
@@ -573,7 +1107,11 @@ function DictionaryBody({
   isMobile,
 }: {
   word: string;
+  wordForm: WordFormInfo | null;
+  hasDistinctContext: boolean;
   loading: boolean;
+  pending: PendingSections;
+  isUpgradingTranslation: boolean;
   savingVocab: boolean;
   isSaved: boolean;
   bookVocab: SavedVocabEntry[];
@@ -649,7 +1187,13 @@ function DictionaryBody({
       .catch(() => {});
   }
 
-  const showSkeleton = loading && !result;
+  const hasAnyChips =
+    (result?.synonyms?.length ?? 0) > 0 ||
+    (result?.antonyms?.length ?? 0) > 0 ||
+    (result?.relatedWords?.length ?? 0) > 0;
+  const canSaveVocab = Boolean(word.trim() && (displayTranslation || result?.definition));
+  const contextLabel = 'ترجمه گوگل در جمله:';
+  const transProviderLabel = providerLabelFa(result?.translationProvider);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -698,15 +1242,30 @@ function DictionaryBody({
 
             {/* Word + phonetic + POS */}
             <div className="min-w-0">
-              <h3
-                className="truncate text-xl font-extrabold tracking-tight sm:text-2xl"
-                dir="ltr"
-                lang="en"
-              >
-                {word || 'دیکشنری'}
-              </h3>
-              {(result?.phonetic || displayPos) && (
-                <p className="flex items-center gap-1.5 text-xs opacity-75">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3
+                  className="truncate text-xl font-extrabold tracking-tight sm:text-2xl"
+                  dir="ltr"
+                  lang="en"
+                >
+                  {word || 'دیکشنری'}
+                </h3>
+                {wordForm && (
+                  <span
+                    className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+                    style={{
+                      background: wordFormColor(wordForm.kind) + '1c',
+                      color: wordFormColor(wordForm.kind),
+                      border: `1px solid ${wordFormColor(wordForm.kind)}44`,
+                    }}
+                    title="نوع واژه (تشخیص فوری)"
+                  >
+                    {wordForm.labelFa}
+                  </span>
+                )}
+              </div>
+              {result?.phonetic || displayPos ? (
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs opacity-75">
                   {result?.phonetic && (
                     <span className="font-mono" dir="ltr" lang="en">
                       {result.phonetic}
@@ -718,7 +1277,13 @@ function DictionaryBody({
                     </span>
                   )}
                 </p>
-              )}
+              ) : pending.definitions && word.trim() ? (
+                <div
+                  className="mt-1 h-3 w-24 animate-pulse rounded-full opacity-20"
+                  style={{ background: s.accent }}
+                  aria-hidden
+                />
+              ) : null}
             </div>
           </div>
 
@@ -733,18 +1298,55 @@ function DictionaryBody({
           </Button>
         </div>
 
-        {/* CEFR + frequency badges */}
-        {result && (result.difficultyLevel || result.frequencyBand) && (
+        {/* Instant root/singular link + CEFR & frequency badges */}
+        {(wordForm?.baseWord ||
+          result?.difficultyLevel ||
+          result?.frequencyBand ||
+          (pending.meta && word.trim())) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5 ps-1">
-            {result.difficultyLevel && (
+            {wordForm?.baseWord && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (wordForm.baseWord) navigateToWord(wordForm.baseWord);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition-transform hover:scale-105 active:scale-95"
+                style={{
+                  background: s.accent + '18',
+                  color: s.accent,
+                  border: `1px solid ${s.accent}44`,
+                }}
+                title={`مشاهده معنی شکل پایه: ${wordForm.baseWord}`}
+              >
+                <span dir="rtl">{wordForm.noteFa?.split(':')[0] || 'ریشه'}:</span>
+                <span dir="ltr" lang="en" className="font-mono underline underline-offset-2">
+                  {wordForm.baseWord}
+                </span>
+              </button>
+            )}
+            {result?.difficultyLevel && (
               <Badge color={levelColor(result.difficultyLevel)} title="سطح استاندارد CEFR">
                 {LEVEL_SHORT[result.difficultyLevel] || result.difficultyLevel}
               </Badge>
             )}
-            {result.frequencyBand && (
+            {result?.frequencyBand && (
               <Badge color={freqColor(result.frequencyBand)} title="میزان کاربرد در زبان انگلیسی">
                 {FREQ_LABEL[result.frequencyBand] || result.frequencyBand}
               </Badge>
+            )}
+            {pending.meta && !result?.difficultyLevel && !result?.frequencyBand && word.trim() && (
+              <>
+                <div
+                  className="h-6 w-20 animate-pulse rounded-full opacity-15"
+                  style={{ background: s.accent }}
+                  aria-hidden
+                />
+                <div
+                  className="h-6 w-16 animate-pulse rounded-full opacity-15"
+                  style={{ background: s.accent }}
+                  aria-hidden
+                />
+              </>
             )}
           </div>
         )}
@@ -893,9 +1495,7 @@ function DictionaryBody({
           <>
             {!word && !loading && <EmptyState />}
 
-            {showSkeleton && <SkeletonContent accent={s.accent} />}
-
-            {error && !loading && !result && (
+            {error && !loading && !displayTranslation && !result?.definition && (
               <div className="py-8 text-center">
                 <p className="text-sm opacity-80">{error}</p>
                 <Button variant="outline" size="sm" onClick={retry} className="mt-3">
@@ -904,18 +1504,16 @@ function DictionaryBody({
               </div>
             )}
 
-            {result && !showSkeleton && (
-              <motion.div
-                key={result.word}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18 }}
-                className="space-y-5"
-              >
-                {/* Primary Persian translation hero */}
-                {displayTranslation && (
-                  <div className="space-y-2">
-                    <button
+            {word.trim() && !(error && !loading && !displayTranslation && !result?.definition) && (
+              <div className="space-y-5">
+                {/* 1. Primary Persian translation hero — arrives first */}
+                <div className="space-y-2">
+                  {displayTranslation ? (
+                    <motion.button
+                      key={`tr-${word}`}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16 }}
                       type="button"
                       onClick={copyTranslation}
                       className="group flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-start shadow-xs transition-transform active:scale-[0.99]"
@@ -925,155 +1523,251 @@ function DictionaryBody({
                       }}
                       title="کپی ترجمه"
                     >
-                      <p
-                        className="text-lg font-bold leading-relaxed sm:text-xl"
-                        dir="rtl"
-                        lang="fa"
-                      >
-                        {displayTranslation}
-                      </p>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className="text-lg font-bold leading-relaxed sm:text-xl"
+                          dir="rtl"
+                          lang="fa"
+                        >
+                          {displayTranslation}
+                        </p>
+                        {(transProviderLabel || isUpgradingTranslation) && (
+                          <p className="mt-1 flex items-center gap-1.5 text-[10px] opacity-60">
+                            {transProviderLabel && <span>منبع: {transProviderLabel}</span>}
+                            {isUpgradingTranslation && (
+                              <span className="animate-pulse">• در حال بررسی ترجمه دقیق‌تر…</span>
+                            )}
+                          </p>
+                        )}
+                      </div>
                       <span
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-50 transition-opacity group-hover:opacity-100"
                         style={{ background: s.accent + '18', color: s.accent }}
                       >
                         {copied ? <Check className="h-4 w-4" /> : <Copy className="h-3.5 w-3.5" />}
                       </span>
-                    </button>
-                    {result.contextTranslation && (
-                      <div
-                        className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
-                        style={{ borderColor: s.border }}
-                        dir="rtl"
-                        lang="fa"
-                      >
-                        <span className="font-semibold opacity-70" style={{ color: s.muted }}>
-                          ترجمه گوگل در جمله:{' '}
-                        </span>
-                        <span style={{ color: s.text }}>{result.contextTranslation}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Persian multi-meanings grouped by POS (Google dict) */}
-                {persianGroups.length > 0 && (
-                  <Section label="معانی فارسی" accent={s.accent} icon={BookOpen}>
-                    <div className="space-y-3">
-                      {persianGroups.map((group) => (
-                        <PersianMeaningRow
-                          key={group.partOfSpeech}
-                          group={group}
-                          accent={s.accent}
+                    </motion.button>
+                  ) : pending.translation ? (
+                    <div
+                      className="flex h-16 items-center justify-between rounded-2xl border px-4"
+                      style={{ borderColor: s.accent + '30', background: s.accent + '0c' }}
+                      aria-hidden
+                    >
+                      <div className="w-2/3 space-y-2">
+                        <div
+                          className="h-4 w-3/4 animate-pulse rounded-full opacity-30"
+                          style={{ background: s.accent }}
                         />
-                      ))}
+                        <div
+                          className="h-2.5 w-28 animate-pulse rounded-full opacity-15"
+                          style={{ background: s.accent }}
+                        />
+                      </div>
+                      <div
+                        className="h-8 w-8 animate-pulse rounded-full opacity-15"
+                        style={{ background: s.accent }}
+                      />
                     </div>
-                  </Section>
-                )}
+                  ) : null}
 
-                {/* English definitions grouped by POS */}
-                {defsByPos.length > 0 && (
-                  <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
-                    <div className="space-y-3">
-                      {defsByPos.map(([pos, defs]) => (
-                        <div key={pos || 'x'} className="space-y-2">
-                          {pos && <PosTag pos={pos} accent={s.accent} />}
-                          <ol className="space-y-2" dir="ltr" lang="en">
-                            {defs.map((d, i) => (
-                              <li
-                                key={i}
-                                className="rounded-xl border p-3 text-sm leading-relaxed"
-                                style={{ borderColor: s.border }}
-                              >
-                                {d.definitionEn}
-                                {d.example && (
-                                  <p
-                                    className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
-                                    style={{ borderColor: s.accent }}
-                                  >
-                                    “{d.example}”
-                                  </p>
-                                )}
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      ))}
-                    </div>
-                  </Section>
-                )}
-
-                {/* Fallback single definition when no grouped meanings exist */}
-                {!defsByPos.length && result.definition && (
-                  <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
-                    <p className="text-sm leading-relaxed" dir="ltr" lang="en">
-                      {result.definition}
-                    </p>
-                  </Section>
-                )}
-
-                {/* Synonyms */}
-                {result.synonyms && result.synonyms.length > 0 && (
-                  <Section
-                    label="مترادف‌ها"
-                    accent={s.accent}
-                    icon={ArrowLeftRight}
-                    hint="برای مشاهده کلیک کنید"
-                  >
-                    <WordChips
-                      words={result.synonyms}
-                      onClick={navigateToWord}
-                      accent={s.accent}
-                      border={s.border}
-                      tone="syn"
+                  {/* Context sentence translation */}
+                  {result?.contextTranslation ? (
+                    <motion.div
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16 }}
+                      className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
+                      style={{ borderColor: s.border }}
+                      dir="rtl"
+                      lang="fa"
+                    >
+                      <span className="font-semibold opacity-70" style={{ color: s.muted }}>
+                        {contextLabel}{' '}
+                      </span>
+                      <span style={{ color: s.text }}>{result.contextTranslation}</span>
+                    </motion.div>
+                  ) : hasDistinctContext && pending.context ? (
+                    <div
+                      className="h-10 animate-pulse rounded-xl opacity-15"
+                      style={{ background: s.accent }}
+                      aria-hidden
                     />
-                  </Section>
-                )}
+                  ) : null}
+                </div>
 
-                {/* Antonyms */}
-                {result.antonyms && result.antonyms.length > 0 && (
-                  <Section
-                    label="متضادها"
-                    accent={s.accent}
-                    icon={ArrowLeftRight}
-                    hint="برای مشاهده کلیک کنید"
+                {/* 2. Persian multi-meanings grouped by POS (Google dict) */}
+                {persianGroups.length > 0 ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
                   >
-                    <WordChips
-                      words={result.antonyms}
-                      onClick={navigateToWord}
-                      accent={s.accent}
-                      border={s.border}
-                      tone="ant"
-                    />
-                  </Section>
-                )}
+                    <Section label="معانی فارسی" accent={s.accent} icon={BookOpen}>
+                      <div className="space-y-3">
+                        {persianGroups.map((group) => (
+                          <PersianMeaningRow
+                            key={group.partOfSpeech}
+                            group={group}
+                            accent={s.accent}
+                          />
+                        ))}
+                      </div>
+                    </Section>
+                  </motion.div>
+                ) : pending.persianMeanings ? (
+                  <SectionSkeleton label="معانی فارسی" accent={s.accent} variant="chips" />
+                ) : null}
 
-                {/* Related words */}
-                {result.relatedWords && result.relatedWords.length > 0 && (
-                  <Section
-                    label="واژه‌های مرتبط"
-                    accent={s.accent}
-                    icon={Network}
-                    hint="برای مشاهده کلیک کنید"
+                {/* 3. English definitions grouped by POS */}
+                {defsByPos.length > 0 ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
                   >
-                    <WordChips
-                      words={result.relatedWords}
-                      onClick={navigateToWord}
+                    <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
+                      <div className="space-y-3">
+                        {defsByPos.map(([pos, defs]) => (
+                          <div key={pos || 'x'} className="space-y-2">
+                            {pos && <PosTag pos={pos} accent={s.accent} />}
+                            <ol className="space-y-2" dir="ltr" lang="en">
+                              {defs.map((d, i) => (
+                                <li
+                                  key={i}
+                                  className="rounded-xl border p-3 text-sm leading-relaxed"
+                                  style={{ borderColor: s.border }}
+                                >
+                                  {d.definitionEn}
+                                  {d.example && (
+                                    <p
+                                      className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
+                                      style={{ borderColor: s.accent }}
+                                    >
+                                      “{d.example}”
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        ))}
+                      </div>
+                    </Section>
+                  </motion.div>
+                ) : result?.definition ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
+                      <p className="text-sm leading-relaxed" dir="ltr" lang="en">
+                        {result.definition}
+                      </p>
+                    </Section>
+                  </motion.div>
+                ) : pending.definitions ? (
+                  <SectionSkeleton
+                    label="English definitions"
+                    accent={s.accent}
+                    variant="cards"
+                    ltr
+                  />
+                ) : null}
+
+                {/* 4. Synonyms / Antonyms / Related words */}
+                {result?.synonyms && result.synonyms.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Section
+                      label="مترادف‌ها"
                       accent={s.accent}
-                      border={s.border}
-                      tone="rel"
-                    />
-                  </Section>
+                      icon={ArrowLeftRight}
+                      hint="برای مشاهده کلیک کنید"
+                    >
+                      <WordChips
+                        words={result.synonyms}
+                        onClick={navigateToWord}
+                        accent={s.accent}
+                        border={s.border}
+                        tone="syn"
+                      />
+                    </Section>
+                  </motion.div>
                 )}
 
-                {/* Etymology */}
-                {result.etymology && result.etymology.trim() && (
-                  <Section label="ریشه‌شناسی" accent={s.accent} icon={History} ltr>
-                    <p className="text-xs italic leading-relaxed opacity-80" dir="ltr" lang="en">
-                      {result.etymology}
-                    </p>
-                  </Section>
+                {result?.antonyms && result.antonyms.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Section
+                      label="متضادها"
+                      accent={s.accent}
+                      icon={ArrowLeftRight}
+                      hint="برای مشاهده کلیک کنید"
+                    >
+                      <WordChips
+                        words={result.antonyms}
+                        onClick={navigateToWord}
+                        accent={s.accent}
+                        border={s.border}
+                        tone="ant"
+                      />
+                    </Section>
+                  </motion.div>
                 )}
-              </motion.div>
+
+                {result?.relatedWords && result.relatedWords.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Section
+                      label="واژه‌های مرتبط"
+                      accent={s.accent}
+                      icon={Network}
+                      hint="برای مشاهده کلیک کنید"
+                    >
+                      <WordChips
+                        words={result.relatedWords}
+                        onClick={navigateToWord}
+                        accent={s.accent}
+                        border={s.border}
+                        tone="rel"
+                      />
+                    </Section>
+                  </motion.div>
+                )}
+
+                {pending.chips && !hasAnyChips && (
+                  <SectionSkeleton
+                    label="مترادف‌ها و واژه‌های مرتبط"
+                    accent={s.accent}
+                    variant="chips"
+                  />
+                )}
+
+                {/* 5. Etymology */}
+                {result?.etymology && result.etymology.trim() && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Section label="ریشه‌شناسی" accent={s.accent} icon={History} ltr>
+                      <p className="text-xs italic leading-relaxed opacity-80" dir="ltr" lang="en">
+                        {result.etymology}
+                      </p>
+                    </Section>
+                  </motion.div>
+                )}
+              </div>
             )}
           </>
         )}
@@ -1085,9 +1779,13 @@ function DictionaryBody({
         style={{ borderColor: s.border, background: s.bg }}
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-[10px] opacity-50" title={result?.source}>
-              {result?.source ? `منابع: ${result.source}` : 'دیکشنری هوشمند بوکزی'}
+              {loading
+                ? 'در حال تکمیل اطلاعات…'
+                : result?.source
+                  ? `منابع: ${result.source}`
+                  : 'دیکشنری هوشمند بوکزی'}
             </span>
             {word.trim() && (
               <a
@@ -1097,6 +1795,7 @@ function DictionaryBody({
                 className="shrink-0 text-[10px] font-medium opacity-60 underline-offset-2 hover:opacity-100 hover:underline"
                 style={{ color: s.accent }}
                 dir="ltr"
+                title="باز کردن Google Translate"
               >
                 Google Translate
               </a>
@@ -1106,8 +1805,8 @@ function DictionaryBody({
             <Button
               size="sm"
               onClick={addToVocab}
-              disabled={!result || loading || savingVocab}
-              className="group/vocab gap-1.5 rounded-xl px-4 font-bold shadow transition-colors duration-200"
+              disabled={!canSaveVocab || savingVocab}
+              className="group/vocab shrink-0 gap-1.5 rounded-xl px-4 font-bold shadow transition-colors duration-200"
               style={
                 isSaved
                   ? { background: '#15803d', color: '#fff' }
@@ -1149,39 +1848,48 @@ function EmptyState() {
   );
 }
 
-function SkeletonContent({ accent }: { accent: string }) {
+function SectionSkeleton({
+  label,
+  accent,
+  variant,
+  ltr,
+}: {
+  label: string;
+  accent: string;
+  variant: 'chips' | 'cards';
+  ltr?: boolean;
+}) {
   return (
-    <div className="space-y-5" aria-hidden>
-      <div className="h-16 animate-pulse rounded-2xl" style={{ background: accent + '14' }} />
-      <div className="space-y-2.5">
+    <div className="space-y-2" aria-hidden>
+      <div className="flex items-center gap-1.5" dir={ltr ? 'ltr' : undefined}>
         <div
-          className="h-3.5 w-24 animate-pulse rounded-full opacity-20"
+          className="h-3.5 w-3.5 animate-pulse rounded-full opacity-20"
           style={{ background: accent }}
         />
-        <div className="flex gap-1.5">
+        <span className="text-xs font-bold uppercase tracking-wide opacity-45">{label}</span>
+      </div>
+      {variant === 'chips' ? (
+        <div className="flex flex-wrap gap-1.5" dir={ltr ? 'ltr' : 'rtl'}>
           {['w-20', 'w-16', 'w-24', 'w-14'].map((w, i) => (
             <div
               key={i}
-              className={cn('h-8 animate-pulse rounded-full opacity-15', w)}
+              className={cn('h-7 animate-pulse rounded-full opacity-15', w)}
               style={{ background: accent }}
             />
           ))}
         </div>
-      </div>
-      <div className="space-y-2.5">
-        <div
-          className="h-3.5 w-28 animate-pulse rounded-full opacity-20"
-          style={{ background: accent }}
-        />
-        {[0, 1].map((i) => (
+      ) : (
+        <div className="space-y-2">
           <div
-            key={i}
-            className="h-16 animate-pulse rounded-xl opacity-10"
+            className="h-14 animate-pulse rounded-xl opacity-12"
             style={{ background: accent }}
           />
-        ))}
-      </div>
-      <p className="pt-1 text-center text-xs opacity-60">در حال دریافت بهترین معنی از چند منبع…</p>
+          <div
+            className="h-12 animate-pulse rounded-xl opacity-10"
+            style={{ background: accent }}
+          />
+        </div>
+      )}
     </div>
   );
 }
