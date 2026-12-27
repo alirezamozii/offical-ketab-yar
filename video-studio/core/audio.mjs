@@ -1,9 +1,6 @@
 /**
- * Bookzi Video Studio — Audio Engine (v5.0)
- * 1. Downloads YouTube soundtrack via yt-dlp into assets/music/trailer-music.mp3
- * 2. Generates organic 48kHz stereo SFX via core/sfx.py (ZERO synthetic drone!)
- * 3. Mixes SFX + real music + captured in-app audio clips with smooth fades,
- *    auto-ducking, and soft master limiter in FFmpeg.
+ * Video Studio v18.0 — Cinema Audio Engine
+ * (4-Layer Guaranteed Phrase/Word Pronunciation + Underwater Low-Pass Reverb Ducking)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,6 +20,114 @@ export function findPythonCmd() {
     if (r.status === 0) return cmd;
   }
   return 'python';
+}
+
+export function probeAudioDuration(filePath, fallbackSec = 1.45) {
+  if (!filePath || !fs.existsSync(filePath)) return fallbackSec;
+  try {
+    const r = spawnSync(
+      'ffprobe',
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath],
+      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' },
+    );
+    const val = parseFloat(String(r.stdout || '').trim());
+    if (Number.isFinite(val) && val > 0.15 && val < 30) return Number(val.toFixed(3));
+  } catch {}
+  return fallbackSec;
+}
+
+async function tryFetchAudioToFile(url, outPath, timeoutMs = 8000) {
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1200) return null;
+    if (ct.includes('text/html') || ct.includes('application/json')) return null;
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, buf);
+    return outPath;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 4-layer guaranteed pronunciation resolver for single words OR full phrases (e.g. "Like we do it.")!
+ */
+export async function resolveWordPronunciation(phrase, outDir, localBaseUrl = 'http://localhost:3000') {
+  fs.mkdirSync(outDir, { recursive: true });
+  const slug = String(phrase || 'phrase').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const mp3Path = path.join(outDir, `${slug}.mp3`);
+  const wavPath = path.join(outDir, `${slug}.wav`);
+
+  if (fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 1500) return mp3Path;
+  if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4000) return wavPath;
+
+  const q = encodeURIComponent(phrase);
+
+  // Layer 1: Bookzi's own running /api/tts endpoint
+  const localCandidates = [
+    `${localBaseUrl}/api/tts?text=${q}&lang=en`,
+    `${localBaseUrl}/api/tts?word=${q}`,
+    `${localBaseUrl}/api/tts?q=${q}`,
+    `${localBaseUrl}/api/tts?text=${q}`,
+  ];
+  for (const u of localCandidates) {
+    const ok = await tryFetchAudioToFile(u, mp3Path, 5000);
+    if (ok) {
+      console.log(`   🎙️ تلفظ [${phrase}] مستقیم از /api/tts بوکزی گرفته شد.`);
+      return ok;
+    }
+  }
+
+  // Layer 2: Python edge-tts (studio neural British English voice)
+  const py = findPythonCmd();
+  const rEdge = spawnSync(
+    py,
+    ['-m', 'edge_tts', '--voice', 'en-GB-RyanNeural', '--rate=-5%', '--text', phrase, '--write-media', mp3Path],
+    { stdio: 'pipe', timeout: 14000 },
+  );
+  if (rEdge.status === 0 && fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 1500) {
+    console.log(`   🎙️ تلفظ [${phrase}] با edge-tts (British Neural) ساخته شد.`);
+    return mp3Path;
+  }
+
+  // Layer 3: Google TTS / DictionaryAPI studio pronunciation MP3
+  const webCandidates = [
+    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-GB&q=${q}`,
+    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${q}`,
+  ];
+  if (!phrase.trim().includes(' ')) {
+    webCandidates.unshift(
+      `https://api.dictionaryapi.dev/media/pronunciations/en/${slug}-uk.mp3`,
+      `https://api.dictionaryapi.dev/media/pronunciations/en/${slug}-us.mp3`,
+    );
+  }
+  for (const u of webCandidates) {
+    const ok = await tryFetchAudioToFile(u, mp3Path, 7000);
+    if (ok) {
+      console.log(`   🎙️ تلفظ [${phrase}] با کیفیت استودیویی دانلود شد.`);
+      return ok;
+    }
+  }
+
+  // Layer 4: 100% offline Windows System.Speech synthesizer fallback (NEVER silent!)
+  if (process.platform === 'win32') {
+    const safePhrase = String(phrase).replace(/'/g, '');
+    const safeOut = wavPath.replace(/'/g, "''");
+    const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = -1; $s.SetOutputToWaveFile('${safeOut}'); $s.Speak('${safePhrase}'); $s.Dispose();`;
+    const rWin = spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'pipe', timeout: 12000 });
+    if (rWin.status === 0 && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4000) {
+      console.log(`   🎙️ تلفظ [${phrase}] با موتور صوتی ویندوز (آفلاین) ساخته شد.`);
+      return wavPath;
+    }
+  }
+
+  return null;
 }
 
 export function findYtDlp() {
@@ -58,10 +163,6 @@ export function downloadMusic(url = DEFAULT_MUSIC_URL, outName = 'trailer-music.
   const ytdlp = findYtDlp();
   if (!ytdlp) {
     console.error('❌ yt-dlp روی سیستم نصب نیست.');
-    console.error('   برای نصب سریع یکی از دستورات زیر را بزن:');
-    console.error('   • ویندوز:      winget install yt-dlp.yt-dlp   یا   pip install yt-dlp');
-    console.error('   • مک/لینوکس:   pip install yt-dlp');
-    console.error(`   یا دستی فایل MP3 را اینجا بگذار: ${outFile}`);
     process.exit(1);
   }
 
@@ -84,7 +185,7 @@ export function downloadMusic(url = DEFAULT_MUSIC_URL, outName = 'trailer-music.
   );
 
   if (dl.status !== 0 || !fs.existsSync(outFile)) {
-    console.error('❌ دانلود موزیک با خطا مواجه شد. اتصال اینترنت/فیلترشکن و FFmpeg را چک کن.');
+    console.error('❌ دانلود موزیک با خطا مواجه شد.');
     process.exit(dl.status || 1);
   }
 
@@ -93,9 +194,6 @@ export function downloadMusic(url = DEFAULT_MUSIC_URL, outName = 'trailer-music.
   return outFile;
 }
 
-/**
- * Generates organic SFX WAV and muxes video + SFX + real music + optional app audio clips.
- */
 export async function masterAndMux({
   rawVideoPath,
   outVideoPath,
@@ -104,14 +202,14 @@ export async function masterAndMux({
   appAudioClips = [],
   musicPath = null,
   useMusic = true,
-  musicVolume = 0.42,
+  musicVolume = 0.45,
   musicStart = 0,
   musicDelaySec = 0,
+  musicRampSec = 0,
 }) {
   const id = `${Date.now()}-${Math.floor(Math.random() * 1e5)}`;
   const eventsPath = path.join(os.tmpdir(), `vs-events-${id}.json`);
   const sfxWavPath = path.join(os.tmpdir(), `vs-sfx-${id}.wav`);
-  const filterPath = path.join(os.tmpdir(), `vs-mix-${id}.txt`);
 
   fs.writeFileSync(eventsPath, JSON.stringify({ duration, events: sfxEvents }, null, 2));
 
@@ -123,10 +221,9 @@ export async function masterAndMux({
 
   const musicFile = useMusic && process.env.NO_MUSIC !== '1' ? findMusicFile(musicPath) : null;
   if (useMusic && !musicFile) {
-    console.log('ℹ️  موزیک در assets/music/trailer-music.mp3 پیدا نشد — فقط با ساندافکت ارگانیک میکس می‌شود.');
-    console.log('    برای دانلود خودکار موزیک یوتیوب بزن: node video-studio/cli.mjs music');
+    console.log('ℹ️  موزیک در assets/music/trailer-music.mp3 پیدا نشد — فقط با ساندافکت میکس می‌شود.');
   } else if (musicFile) {
-    console.log(`🎵 میکس با موزیک واقعی: ${path.basename(musicFile)} (vol=${musicVolume})`);
+    console.log(`🎵 میکس سینمایی با موزیک واقعی: ${path.basename(musicFile)} (vol=${musicVolume}, start=${musicStart}s)`);
   }
 
   const muxArgs = ['-y', '-i', rawVideoPath, '-i', sfxWavPath];
@@ -154,26 +251,62 @@ export async function masterAndMux({
   if (musicIdx >= 0) {
     const delayMs = Math.max(0, Math.round(musicDelaySec * 1000));
     const musicPlayDur = Math.max(0.5, duration - musicDelaySec);
-    const fadeOutStart = Math.max(0, musicPlayDur - 2.4).toFixed(2);
-    const duckExpr = clipInputs.length
-      ? clipInputs.map(({ clip }) => `between(t,${Math.max(0, clip.timeSec - musicDelaySec - 0.15).toFixed(2)},${Math.max(0, clip.timeSec - musicDelaySec + 2.2).toFixed(2)})`).join('+')
-      : '';
-    const volFilter = duckExpr
-      ? `volume='if(${duckExpr},${(musicVolume * 0.30).toFixed(3)},${musicVolume.toFixed(3)})':eval=frame`
-      : `volume=${musicVolume.toFixed(3)}`;
+    const fadeOutStart = Math.max(0, musicPlayDur - 1.8).toFixed(2);
+    const ramp = Number(musicRampSec) || 0;
+    const rampStart = Math.max(0.4, ramp - 1.5);
+    const baseVolExpr = ramp > rampStart + 0.35
+      ? `(${musicVolume.toFixed(3)}*(if(lt(t,${rampStart.toFixed(2)}),0.20,if(lt(t,${ramp.toFixed(2)}),0.20+0.80*pow((t-${rampStart.toFixed(2)})/${(ramp - rampStart).toFixed(2)},1.35),1.0))))`
+      : `${musicVolume.toFixed(3)}`;
     const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
 
-    filters.push(
-      `[${musicIdx}:a]atrim=0:${musicPlayDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
-        `afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=2.4,${volFilter}${delayFilter}[amusic]`,
-    );
-    mixLabels.push('[amusic]');
+    if (clipInputs.length > 0) {
+      // Goosebumps cinema effect: dry full-spectrum music sweeps into muffled underwater low-pass + lush reverb
+      // right as Bookzi Dictionary speaks "Like we do it.", then opens back wide cleanly!
+      const dipWinExprs = clipInputs.map(({ clip }) => {
+        const d = Math.max(1.05, Number(clip.durationSec) || 1.35);
+        const t0 = Math.max(0.45, clip.timeSec - musicDelaySec);
+        const inS = Math.max(0, t0 - 0.38).toFixed(3);
+        const holdS = Math.max(0.05, t0 - 0.04).toFixed(3);
+        const holdE = (t0 + d + 0.16).toFixed(3);
+        const outE = (t0 + d + 0.78).toFixed(3);
+        return (
+          `if(between(t,${inS},${holdS}),(t-${inS})/0.34,` +
+          `if(between(t,${holdS},${holdE}),1.0,` +
+          `if(between(t,${holdE},${outE}),1.0-(t-${holdE})/0.62,0.0)))`
+        );
+      });
+      const duckAmt = dipWinExprs.length === 1 ? dipWinExprs[0] : `min(1.0,${dipWinExprs.join('+')})`;
+
+      filters.push(
+        `[${musicIdx}:a]atrim=0:${musicPlayDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
+        `afade=t=in:st=0:d=0.45:curve=qsin,afade=t=out:st=${fadeOutStart}:d=1.7,asplit=2[mbase_dry][mbase_wet]`,
+      );
+      filters.push(
+        `[mbase_dry]volume='${baseVolExpr}*(1.0-0.94*(${duckAmt}))':eval=frame${delayFilter}[amusic_dry]`,
+      );
+      filters.push(
+        `[mbase_wet]lowpass=f=460:p=2,aecho=0.82:0.86:48|96:0.35|0.22,` +
+        `volume='${baseVolExpr}*(0.35*(${duckAmt}))':eval=frame${delayFilter}[amusic_wet]`,
+      );
+      mixLabels.push('[amusic_dry]', '[amusic_wet]');
+    } else {
+      const volFilter = ramp > 0.2 ? `volume='${baseVolExpr}':eval=frame` : `volume=${musicVolume.toFixed(3)}`;
+      filters.push(
+        `[${musicIdx}:a]atrim=0:${musicPlayDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
+        `afade=t=in:st=0:d=0.45:curve=qsin,afade=t=out:st=${fadeOutStart}:d=1.7,${volFilter}${delayFilter}[amusic]`,
+      );
+      mixLabels.push('[amusic]');
+    }
   }
 
   for (let i = 0; i < clipInputs.length; i++) {
     const { idx: cIdx, clip } = clipInputs[i];
     const delayMs = Math.max(0, Math.round(clip.timeSec * 1000));
-    filters.push(`[${cIdx}:a]adelay=${delayMs}|${delayMs},volume=1.08[aapp${i}]`);
+    filters.push(
+      `[${cIdx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,` +
+      `highpass=f=95,equalizer=f=3100:t=q:w=1.4:g=3.4,aecho=0.85:0.62:26:0.17,` +
+      `volume=1.42,adelay=${delayMs}|${delayMs}[aapp${i}]`,
+    );
     mixLabels.push(`[aapp${i}]`);
   }
 
@@ -198,6 +331,9 @@ export async function masterAndMux({
     ff.stderr.on('data', (d) => { err += d.toString(); });
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg mux failed: ${err}`))));
   });
+
+  try { fs.unlinkSync(eventsPath); } catch {}
+  try { fs.unlinkSync(sfxWavPath); } catch {}
 
   return { musicUsed: musicFile ? path.basename(musicFile) : null };
 }

@@ -1,129 +1,93 @@
 #!/usr/bin/env node
 /**
- * Video Studio v7.0 — Live-Video Modular CLI
+ * Video Studio v18.0 — True 120fps Beat-Locked Cinema Trailer CLI
  *
  * Commands:
- *   node video-studio/cli.mjs doctor
- *   node video-studio/cli.mjs music [youtube-url]
- *   node video-studio/cli.mjs record <project> [--url=http://localhost:3000] [--fps=30]
- *   node video-studio/cli.mjs render <project> <storyboard> [--fps=30] [--scene=N] [--qa] [--no-music]
- *   node video-studio/cli.mjs all <project> <storyboard> [--url=http://localhost:3000] [--fps=30]
+ *   node cli.mjs all    [--project=bookzi] [--url=http://localhost:3000] [--fps=120] [--rec-fps=60] [--qa]
+ *   node cli.mjs record [--project=bookzi] [--url=http://localhost:3000] [--rec-fps=60]
+ *   node cli.mjs render [--project=bookzi] [--fps=120] [--qa] [--no-music] [--music=path.mp3]
+ *   node cli.mjs music  [--url=https://youtu.be/SgmuplXU2iY]
  */
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { downloadMusic } from './core/audio.mjs';
-import { findChrome, recordProjectClips } from './core/recorder.mjs';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { recordOneTakeJourney } from './core/recorder.mjs';
 import { renderStoryboard } from './core/compositor.mjs';
+import { downloadMusic, DEFAULT_MUSIC_URL } from './core/audio.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STUDIO_ROOT = __dirname;
 
 function parseArgs(argv) {
-  const pos = [];
+  const cmd = argv[2] || 'help';
   const flags = {};
-  for (const a of argv) {
-    if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split('=');
-      flags[k] = v === undefined ? true : v;
-    } else {
-      pos.push(a);
+  for (const arg of argv.slice(3)) {
+    if (arg.startsWith('--')) {
+      const [k, ...rest] = arg.slice(2).split('=');
+      flags[k] = rest.length ? rest.join('=') : true;
     }
   }
-  return { pos, flags };
+  return { cmd, flags };
 }
 
-async function loadProject(projectName) {
-  const projectDir = path.join(STUDIO_ROOT, 'projects', projectName);
-  const configPath = path.join(projectDir, 'project.config.mjs');
-  if (!fs.existsSync(configPath)) throw new Error(`پروژه «${projectName}» پیدا نشد: ${configPath}`);
-  const mod = await import(pathToFileURL(configPath).href);
-  return { projectDir, projectConfig: mod.default };
-}
-
-async function loadStoryboard(projectDir, name) {
-  const file = path.join(projectDir, name.endsWith('.mjs') ? name : `${name}.mjs`);
-  if (!fs.existsSync(file)) throw new Error(`استوری‌برد پیدا نشد: ${file}`);
-  const mod = await import(pathToFileURL(file).href);
-  return mod.default;
-}
-
-function runDoctor() {
-  console.log('🩺 بررسی سیستم استودیو ویدیو (نسخه ۷.۰ — ضبط ویدیوی زنده واقعی):\n');
-  const checks = [
-    ['Node.js', () => process.version],
-    ['Chrome / Edge', () => findChrome()],
-    ['FFmpeg', () => execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }).split('\n')[0]],
-    ['Python 3', () => execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['--version'], { encoding: 'utf8' }).trim()],
-    ['yt-dlp (برای موزیک)', () => execFileSync('yt-dlp', ['--version'], { encoding: 'utf8' }).trim()],
-  ];
-  for (const [label, fn] of checks) {
-    try { console.log(`  ✅ ${label.padEnd(22)} : ${fn()}`); }
-    catch { console.log(`  ⚠️  ${label.padEnd(22)} : پیدا نشد`); }
-  }
-  const musicExists = fs.existsSync(path.join(STUDIO_ROOT, 'assets', 'music', 'trailer-music.m4a'));
-  console.log(`  ${musicExists ? '✅' : 'ℹ️ '} ${'موزیک تریلر'.padEnd(22)} : ${musicExists ? 'آماده است' : 'هنوز دانلود نشده (اجرا کن: node video-studio/cli.mjs music)'}`);
+async function loadProject(projectId) {
+  const projectDir = path.join(__dirname, 'projects', projectId);
+  const cfgPath = path.join(projectDir, 'project.config.mjs');
+  const sbPath = path.join(projectDir, 'trailer-90s.mjs');
+  const projectConfig = (await import(pathToFileURL(cfgPath).href)).default;
+  const storyboard = (await import(pathToFileURL(sbPath).href)).default;
+  return { projectDir, projectConfig, storyboard };
 }
 
 async function main() {
-  const { pos, flags } = parseArgs(process.argv.slice(2));
-  const cmd = pos[0] || 'help';
+  const { cmd, flags } = parseArgs(process.argv);
+  const projectId = String(flags.project || 'bookzi');
 
-  if (cmd === 'doctor') return runDoctor();
-  if (cmd === 'music') {
-    const out = downloadMusic(pos[1]);
-    console.log(`✅ موزیک آماده شد: ${out}`);
+  if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
+    console.log(`
+🎬 Video Studio v18.0 — موتور تریلر سینمایی 120fps (قفل چندنقطه‌ای روی لیریک و ضرب موزیک)
+
+دستورها:
+  node cli.mjs all    [--url=http://localhost:3000] [--fps=120]  ضبط کامل + ۹ کارت + رندر 120fps
+  node cli.mjs record [--url=http://localhost:3000]              ضبط تک‌برداشت 1080p + عکاسی ۹ فیچر
+  node cli.mjs render [--fps=120] [--qa] [--no-music]            رندر سینمایی 120fps + میکس صوتی
+  node cli.mjs music  [--url=...]                                دانلود موزیک پس‌زمینه
+
+موک دیتا (جدا از پروژه اصلی):
+  projects/bookzi/mock-data.mjs   تنظیم تمام آمار، اچیومنت‌ها و لیدربرد ۹ نفره
+  apply-mock-data.bat             اجرای کروم ایزوله با موک دیتا
+  clear-mock-data.bat             پاک‌سازی کامل پروفایل و کش موک دیتا
+`);
     return;
   }
 
+  if (cmd === 'music') {
+    const url = typeof flags.url === 'string' ? flags.url : DEFAULT_MUSIC_URL;
+    downloadMusic(url, 'trailer-music.mp3');
+    return;
+  }
+
+  const { projectDir, projectConfig, storyboard } = await loadProject(projectId);
+  const renderFps = Math.max(15, Math.min(120, Number(flags.fps) || 120));
+  const recFps = Math.max(30, Math.min(60, Number(flags['rec-fps']) || 60));
+  const baseUrl = typeof flags.url === 'string' ? flags.url : projectConfig.defaultBaseUrl;
+
   if (cmd === 'record' || cmd === 'all') {
-    const projectName = pos[1] || 'bookzi';
-    const { projectDir, projectConfig } = await loadProject(projectName);
-    await recordProjectClips({
-      projectConfig,
-      projectDir,
-      baseUrl: flags.url,
-      fps: flags.fps ? Number(flags.fps) : 30,
-    });
-    if (cmd === 'record') return;
+    await recordOneTakeJourney({ projectConfig, projectDir, baseUrl, fps: recFps });
   }
 
   if (cmd === 'render' || cmd === 'all') {
-    const projectName = pos[1] || 'bookzi';
-    const sbName = pos[2] || 'trailer-90s';
-    const { projectDir, projectConfig } = await loadProject(projectName);
-    const storyboard = await loadStoryboard(projectDir, sbName);
-    const res = await renderStoryboard({
+    await renderStoryboard({
       projectConfig,
       projectDir,
       storyboard,
-      fps: flags.fps ? Number(flags.fps) : (Number(process.env.FPS) || 30),
-      onlyScene: flags.scene !== undefined ? Number(flags.scene) : null,
-      previewFramesDir: flags.qa ? path.join(STUDIO_ROOT, 'output', 'qa-frames') : null,
+      fps: renderFps,
       useMusic: !flags['no-music'],
+      musicPath: typeof flags.music === 'string' ? flags.music : null,
+      saveQaFrames: Boolean(flags.qa),
     });
-    console.log('\n✅ ویدیوی نهایی با موفقیت رندر شد!');
-    console.log(`   🎥 فایل ویدیو : ${res.outVideo}`);
-    console.log(`   🖼️  تامبنیل    : ${res.outThumb}`);
-    console.log(`   ⏱️  مدت‌زمان  : ${res.duration.toFixed(1)}s (${res.frames} فریم)`);
-    console.log(`   🎵 موزیک     : ${res.musicUsed ? 'میکس‌شده با موزیک یوتیوب + ساندافکت ارگانیک' : 'فقط ساندافکت ارگانیک (برای دانلود موزیک: node video-studio/cli.mjs music)'}`);
-    return;
   }
-
-  console.log(`
-🎬 استودیو ویدیوی زنده بوکزی (Video Studio v7.0)
-
-دستورها:
-  node video-studio/cli.mjs doctor
-  node video-studio/cli.mjs music
-  node video-studio/cli.mjs record bookzi
-  node video-studio/cli.mjs render bookzi trailer-90s [--fps=30] [--qa]
-  node video-studio/cli.mjs all bookzi trailer-90s
-`);
 }
 
 main().catch((err) => {
-  console.error('\n❌ خطا:', err.message);
+  console.error('\n❌ خطا:', err?.message || err);
   process.exit(1);
 });

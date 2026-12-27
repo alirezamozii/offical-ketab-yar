@@ -206,6 +206,40 @@ def add_confetti_pop(buf_l, buf_r, start_s, amp=0.30):
     add_filtered_noise(buf_l, buf_r, start_s + 0.01, 0.14, amp * 0.45, 0.12, 0.36, hp_alpha=0.14, pan_start=-0.3, pan_end=0.3, shape=1.2)
     add_success(buf_l, buf_r, start_s + 0.03, pitch=1.12, amp=amp * 0.72)
 
+def add_select_tick(buf_l, buf_r, start_s, amp=0.22):
+    """Crisp soft tactile tick for word-by-word text selection."""
+    add_filtered_noise(buf_l, buf_r, start_s, 0.018, amp * 0.72, 0.24, 0.46, hp_alpha=0.18, pan_start=0.0, pan_end=0.0, shape=0.9)
+    add_damped_tone(buf_l, buf_r, start_s, 0.036, 980.0, 520.0, amp * 0.36, pan=0.0, decay=15.0, attack_s=0.001)
+
+
+def add_card_fly(buf_l, buf_r, start_s, pitch=1.0, amp=0.26):
+    """Silky 3D card fly-in whoosh + crisp glass snap."""
+    add_filtered_noise(buf_l, buf_r, start_s, 0.26, amp * 0.85, 0.04, 0.26, hp_alpha=0.05, pan_start=-0.32, pan_end=0.32, shape=1.4)
+    add_damped_tone(buf_l, buf_r, start_s + 0.09, 0.14, 420.0 * pitch, 240.0 * pitch, amp * 0.42, pan=0.0, decay=10.5, attack_s=0.003)
+    add_clink(buf_l, buf_r, start_s + 0.10, pitch=pitch * 0.92, amp=amp * 0.38)
+
+
+def add_bento_reveal(buf_l, buf_r, start_s, amp=0.32):
+    """Warm expansive sub swell + golden harmonic bloom for 3x3 Bento Wall reveal."""
+    add_impact(buf_l, buf_r, start_s, amp=amp * 0.68)
+    for idx, freq in enumerate([293.66, 440.0, 587.33, 880.0]):
+        add_damped_tone(buf_l, buf_r, start_s + idx * 0.035, 0.92, freq, freq * 0.998, amp * 0.28, pan=-0.28 + idx * 0.18, decay=3.4, attack_s=0.02, harmonics=[(2.0, 0.10)])
+
+
+def add_sparkle(buf_l, buf_r, start_s, amp=0.26):
+    """Bright golden kinetic burst chime for Act 4 Chorus #2 beats."""
+    add_damped_tone(buf_l, buf_r, start_s, 0.18, 92.0, 44.0, amp * 0.55, pan=0.0, decay=7.5, attack_s=0.004)
+    for idx, freq in enumerate([880.0, 1174.66, 1760.0]):
+        add_damped_tone(buf_l, buf_r, start_s + idx * 0.028, 0.46, freq, freq, amp * (0.34 - idx * 0.06), pan=-0.2 + idx * 0.2, decay=5.8, attack_s=0.005)
+
+
+def add_chime(buf_l, buf_r, start_s, amp=0.30):
+    """Warm resonant signature brand outro chime."""
+    notes = [(261.63, -0.25, 0.0), (392.0, 0.22, 0.04), (523.25, -0.10, 0.08), (659.25, 0.14, 0.12), (783.99, 0.0, 0.16)]
+    for freq, pan, offset in notes:
+        add_damped_tone(buf_l, buf_r, start_s + offset, 1.35, freq, freq * 0.999, amp * 0.36, pan=pan, decay=2.8, attack_s=0.014, harmonics=[(2.0, 0.14)])
+
+
 def main():
     if len(sys.argv) < 3:
         print("Usage: python sfx.py <events.json> <out.wav>", file=sys.stderr)
@@ -228,6 +262,7 @@ def main():
     type_idx = 0
     pop_idx = 0
     success_idx = 0
+    card_idx = 0
 
     for ev in data.get("events", []):
         kind = ev.get("type", "")
@@ -290,6 +325,23 @@ def main():
 
         elif kind == "confetti_pop":
             add_confetti_pop(buf_l, buf_r, t, amp=0.30 * vol)
+
+        elif kind == "select_tick":
+            add_select_tick(buf_l, buf_r, t, amp=0.22 * vol)
+
+        elif kind == "card_fly":
+            pitch = 0.94 + min(0.28, card_idx * 0.032)
+            card_idx += 1
+            add_card_fly(buf_l, buf_r, t, pitch=pitch, amp=0.26 * vol)
+
+        elif kind == "bento_reveal":
+            add_bento_reveal(buf_l, buf_r, t, amp=0.32 * vol)
+
+        elif kind == "sparkle":
+            add_sparkle(buf_l, buf_r, t, amp=0.26 * vol)
+
+        elif kind == "chime":
+            add_chime(buf_l, buf_r, t, amp=0.30 * vol)
 
         elif kind == "impact":
             add_impact(buf_l, buf_r, t, amp=0.38 * vol)

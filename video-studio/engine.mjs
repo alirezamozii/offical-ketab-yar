@@ -14,7 +14,7 @@ export const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chro
 
 export const W = 1920;
 export const H = 1080;
-export const FPS = 30;
+export const FPS = Number(process.env.FPS) || 120;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const clamp01 = (v) => Math.max(0, Math.min(1, v));

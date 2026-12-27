@@ -1,198 +1,56 @@
 /**
- * Bookzi (بوکزی) — Fast, High-Energy Live-Video Trailer Storyboard (v7.0)
+ * Bookzi (بوکزی) — v18.0 Exact Millisecond Beat-Locked Storyboard
  *
- * - ZERO cringe intro — opens straight into fast zig-zag kinetic typography!
- * - ZERO fake UI & ZERO static screenshots — 100% REAL live recorded Bookzi video clips!
- * - Story flow:
- *   1) Fast Zig-Zag Kinetic Opener (0:00 – 0:03.6)
- *   2) REAL Home Page -> Live Light-to-Dark Theme Toggle Click -> Enter Library
- *   3) REAL Library -> Energetic Browse -> Open Atomic Habits
- *   4) REAL Book Detail -> Smooth Scroll -> Click «شروع مطالعه»
- *   5) REAL Reader -> Select & Highlight Passage -> Open REAL AI Panel -> Live Answer
- *   6) REAL Reader -> Click Word -> Open REAL Dictionary -> Pronunciation & Save to Vocab
- *   7) REAL Vocabulary Page (Seeded & Rich!) -> Interactive Cards
- *   8) REAL Quotes Studio & Leaderboard
- *   9) Rapid Cascading Stack Finale (All real clips fly in from top/bottom/left/right stacking on beat!)
- *  10) Sweeping Sparkle 3-Beat Climax: «بخوان. بشنو. مسلط شو.»
- *  11) Grand Bookzi Reveal: «بوکزی — زیست‌بومِ کتاب‌های دوزبانه» (ONLY AT THE END!)
- *
- * Tight energetic runtime: ~46.5s (snappy LangEase trailer tempo — zero slow dragging!)
+ * Mathematically locked to trailer-music.mp3 (exact loop duration = 33.096s):
+ *   Act 1 (4.170s)   curiosity_zigzag — 00.000s -> 04.170s (Countdown -> Drop #1!)
+ *   Act 2 (33.096s)  one_take_cinema  — 04.170s -> 37.266s (Pinned @ 17.15s "If you want it, you gotta prove it"
+ *                                       & @ 25.45s Dictionary speaks "Like we do it." -> Drop #2 @ 37.266s!)
+ *   Act 3 (13.030s)  feature_cards    — 37.266s -> 50.296s (9 Level-99 Feature Cards + 3x3 Bento Wall)
+ *   Act 4 (5.000s)   kinetic_climax   — 50.296s -> 55.296s (Exact Chorus #2 hits: 50.30s / 52.05s / 54.00s!)
+ *   Act 5 (5.154s)   brand_outro      — 55.296s -> 60.450s (Logo + radial-masked "LIKE WEEEEEE DOOOOOOO IT!" @ 55.946s -> 58.30s!)
  */
+
 export default {
-  slug: 'bookzi-trailer-v7',
-  bpm: 124,
-  musicDelaySec: 0, // Energetic music right from beat 1!
-  scenes: [
-    // 1) FAST ZIG-ZAG KINETIC OPENER (0:00 – 0:03.6) — Straight to the point, ZERO cringe!
+  id: 'bookzi-trailer-v18',
+  musicVolume: 0.45,
+  musicStart: 0,
+  act2EndTargetSec: 37.266,
+
+  acts: [
     {
-      id: '01-zigzag-opener',
-      type: 'kinetic_zigzag',
-      mode: 'light',
-      duration: 3.6,
-      noFadeIn: true,
-      nodes: [
-        { text: 'کتاب انگلیسی.', x: 1440, y: 270, at: 0.10, size: 54 },
-        { text: 'بدون سرگردونی بین دیکشنری‌ها.', x: 640, y: 520, at: 0.95, size: 46 },
-        { text: 'با صوت، زیرنویس و هوش مصنوعی.', x: 1260, y: 790, at: 1.85, size: 50, accent: true },
+      type: 'curiosity_zigzag',
+      duration: 4.170,
+      snapAt: 2.25,
+      words: [
+        { text: 'آخرین بار کِی', x: 0.72, y: 0.27, t: 0.14, size: 74, dotOffsetY: 72, sfx: 'bubble' },
+        { text: 'یه کتاب انگلیسی رو', x: 0.30, y: 0.48, t: 0.88, size: 68, dotOffsetY: 72, sfx: 'swish' },
+        { text: 'بدون جنگ با دیکشنری', x: 0.56, y: 0.72, t: 1.54, size: 58, dotOffsetY: 72, accent: true, sfx: 'type' },
       ],
+      punchline1: 'تا صفحه‌ی آخر خوندی؟',
+      punchline2: 'بیا قلقش رو عوض کنیم.',
     },
-
-    // 2) REAL HOME PAGE -> CLICK #theme-toggle (LIGHT -> DARK!) -> CLICK LIBRARY
     {
-      id: '02-home-theme-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 4.5,
-      clipId: 'home-theme-to-library',
-      speed: 1.25,
-      title: 'از صفحه اصلی با یک کلیک به حالت شب و کتابخانه',
-      startRotY: -10,
-      endRotY: 0,
-      startRotX: 5,
-      endRotX: 0,
-      sfx: [{ type: 'whoosh', at: 0.0, dur: 0.3 }],
+      type: 'one_take_cinema',
+      duration: 33.096,
     },
-
-    // 3) REAL LIBRARY -> BROWSE & OPEN ATOMIC HABITS
     {
-      id: '03-library-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 4.2,
-      clipId: 'library-to-book',
-      speed: 1.3,
-      title: 'کتابخانه‌ی سطح‌بندی‌شده از A1 تا C2',
-      startRotY: 9,
-      endRotY: 0,
-      startRotX: 4,
-      endRotX: 0,
-      sfx: [{ type: 'swish', at: 0.0, dur: 0.28 }],
+      type: 'feature_cards',
+      duration: 13.030,
+      bentoDuration: 3.130,
+      bentoHeadlineHtml: 'یه دنیای کامل برای <span>عاشق‌های داستان</span>',
     },
-
-    // 4) REAL BOOK DETAIL -> SMOOTH SCROLL -> CLICK START READING
     {
-      id: '04-book-detail-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 4.8,
-      clipId: 'book-detail-scroll',
-      speed: 1.35,
-      title: 'جزئیات کامل، سطح زبان و شروع مطالعه',
-      startRotY: -8,
-      endRotY: 0,
-      startRotX: 4,
-      endRotX: 0,
-      sfx: [{ type: 'page_turn', at: 0.1 }],
-    },
-
-    // 5) REAL READER -> HIGHLIGHT PASSAGE -> REAL AI CHAT PANEL LIVE ANSWER!
-    {
-      id: '05-reader-highlight-ai',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 7.2,
-      clipId: 'reader-highlight-and-ai',
-      speed: 1.2,
-      title: 'هایلایت کن و همان‌جا از هوش مصنوعی بپرس',
-      startRotY: 7,
-      endRotY: 0,
-      startRotX: 3,
-      endRotX: 0,
-      zoom: { at: 2.5, dur: 1.6, from: 1.0, to: 1.08, fx: 0.25, fy: 0.5 },
-      sfx: [
-        { type: 'whoosh_deep', at: 0.0, dur: 0.35 },
-        { type: 'ai_sparkle', at: 4.2, vol: 0.85 },
-      ],
-    },
-
-    // 6) REAL READER -> REAL DICTIONARY POPUP -> PRONUNCIATION + SAVE TO VOCAB!
-    {
-      id: '06-reader-dictionary-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 5.0,
-      clipId: 'reader-dictionary-save',
-      speed: 1.25,
-      title: 'معنی، تلفظ و ذخیره در واژگان با یک کلیک',
-      startRotY: -8,
-      endRotY: 0,
-      startRotX: 4,
-      endRotX: 0,
-      sfx: [
-        { type: 'bubble', at: 0.15, vol: 0.9 },
-        { type: 'success', at: 3.6, vol: 0.9 },
-      ],
-    },
-
-    // 7) REAL VOCABULARY PAGE (POPULATED WITH REAL WORDS!)
-    {
-      id: '07-vocabulary-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 4.2,
-      clipId: 'vocabulary-live',
-      speed: 1.3,
-      title: 'واژگان ذخیره‌شده و تمرین هوشمند',
-      startRotY: 8,
-      endRotY: 0,
-      startRotX: 4,
-      endRotX: 0,
-      sfx: [{ type: 'swish', at: 0.0, dur: 0.28 }],
-    },
-
-    // 8) REAL QUOTES STUDIO & LEADERBOARD
-    {
-      id: '08-quotes-leaderboard-live',
-      type: 'live_video_3d',
-      mode: 'dark',
-      duration: 4.2,
-      clipId: 'quotes-and-leaderboard',
-      speed: 1.35,
-      title: 'کارت نقل‌قول دوزبانه و جدول رتبه‌بندی',
-      startRotY: -7,
-      endRotY: 0,
-      startRotX: 3,
-      endRotX: 0,
-      sfx: [{ type: 'whoosh', at: 0.0, dur: 0.28 }],
-    },
-
-    // 9) RAPID CASCADING STACK FINALE (Real clips fly in from top/bottom/left/right stacking on beat!)
-    {
-      id: '09-cascade-stack',
-      type: 'cascade_stack',
-      mode: 'dark',
-      duration: 3.4,
-      banner: 'همه‌چیز در یک زیست‌بوم زنده',
-      layers: [
-        { clipId: 'home-theme-to-library', from: 'top', at: 0.05, x: -70, y: -35, rot: -4 },
-        { clipId: 'library-to-book', from: 'right', at: 0.45, x: 75, y: 20, rot: 4 },
-        { clipId: 'book-detail-scroll', from: 'bottom', at: 0.85, x: -55, y: 35, rot: -3 },
-        { clipId: 'reader-highlight-and-ai', from: 'left', at: 1.25, x: 55, y: -20, rot: 3 },
-        { clipId: 'reader-dictionary-save', from: 'top', at: 1.65, x: -20, y: 10, rot: -2 },
-        { clipId: 'vocabulary-live', from: 'bottom', at: 2.05, x: 0, y: 0, rot: 0 },
-      ],
-    },
-
-    // 10) SWEEPING SPARKLE 3-BEAT CLIMAX («بخوان. بشنو. مسلط شو.»)
-    {
-      id: '10-kinetic-climax',
       type: 'kinetic_climax',
-      mode: 'dark',
-      duration: 2.8,
-      words: ['بخوان.', 'بشنو.', 'مسلط شو.'],
+      duration: 5.000,
+      beats: ['داستانت رو.', 'راحت.', 'زندگی کن.'],
+      // Exact local beat edges matching 50.296s ("If you want it"), 52.046s ("You gotta prove it"), 53.996s ("Like we do it")!
+      beatTimes: [0.0, 1.75, 3.70, 5.00],
     },
-
-    // 11) GRAND BOOKZI REVEAL — ONLY AT THE VERY END!
     {
-      id: '11-brand-outro',
       type: 'brand_outro',
-      mode: 'dark',
-      duration: 4.0,
-      noFadeOut: true,
-      sfx: [
-        { type: 'impact', at: 0.02, vol: 1.0 },
-        { type: 'theme', at: 0.08, vol: 0.9 },
-      ],
+      duration: 5.154,
+      // Starts at 55.296s + 0.650s = 55.946s (EXACT start of final stretched "LIKE WEEEEEEE DOOOOOOO IT!!")
+      lyricStartLocal: 0.650,
     },
   ],
 };

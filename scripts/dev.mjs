@@ -151,24 +151,7 @@ if (isPostgresUp) {
   }
 }
 
-// 2b. Ensure offline SQLite dictionary DB exists (non-blocking background build)
-const offlineDictPath = path.resolve('data', 'dictionary', 'bookzi-offline.db')
-const offlineDictScript = path.resolve('scripts', 'build-offline-dict.py')
-if (!fs.existsSync(offlineDictPath) && fs.existsSync(offlineDictScript)) {
-  try {
-    console.log('📚 Offline dictionary DB missing — building in background...')
-    const dictBuilder = spawn('python3', [offlineDictScript], {
-      detached: true,
-      stdio: 'ignore',
-    })
-    dictBuilder.on('error', () => {})
-    dictBuilder.unref()
-  } catch {
-    // Optional background warm-up; online fallback remains active
-  }
-}
-
-// 3. Launch Next.js dev server
+// 2b. Launch Next.js dev server first so port 3000 comes up with full CPU/RAM
 // Set PAYLOAD_CI=true so Drizzle's push auto-accepts new table prompts
 console.log('⚡ Starting Next.js dev server on port 3000...\n')
 const nodeOptions = [
@@ -178,8 +161,9 @@ const nodeOptions = [
   .filter(Boolean)
   .join(' ')
 
+const devPort = Number(process.env.PORT || '3000')
 const nextBin = path.resolve('node_modules', 'next', 'dist', 'bin', 'next')
-const devProcess = spawn(process.execPath, [nextBin, 'dev', '-H', '0.0.0.0', '-p', process.env.PORT || '3000'], {
+const devProcess = spawn(process.execPath, [nextBin, 'dev', '-H', '0.0.0.0', '-p', String(devPort)], {
   stdio: ['ignore', 'inherit', 'inherit'],
   env: {
     ...process.env,
@@ -188,6 +172,46 @@ const devProcess = spawn(process.execPath, [nextBin, 'dev', '-H', '0.0.0.0', '-p
     NODE_OPTIONS: nodeOptions,
   },
 })
+
+// 3. Ensure offline SQLite dictionary DB exists AFTER port 3000 is accepting traffic
+//    (non-blocking background warm-up; avoids CPU/RAM contention during cold boot)
+const offlineDictPath = path.resolve('data', 'dictionary', 'bookzi-offline.db')
+const offlineDictScript = path.resolve('scripts', 'build-offline-dict.py')
+if (!fs.existsSync(offlineDictPath) && fs.existsSync(offlineDictScript)) {
+  const waitForServer = async () => {
+    for (let i = 0; i < 60; i++) {
+      const up = await new Promise((resolve) => {
+        const s = net.createConnection({ port: devPort, host: '127.0.0.1', timeout: 400 }, () => {
+          s.destroy()
+          resolve(true)
+        })
+        s.on('error', () => resolve(false))
+        s.on('timeout', () => {
+          s.destroy()
+          resolve(false)
+        })
+      })
+      if (up) return true
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    return false
+  }
+
+  void waitForServer().then((up) => {
+    if (!up || fs.existsSync(offlineDictPath)) return
+    try {
+      console.log('📚 Offline dictionary DB missing — building in background...')
+      const dictBuilder = spawn('python3', [offlineDictScript], {
+        detached: true,
+        stdio: 'ignore',
+      })
+      dictBuilder.on('error', () => {})
+      dictBuilder.unref()
+    } catch {
+      // Optional background warm-up; online fallback remains active
+    }
+  })
+}
 
 // Forward termination signals to child
 for (const sig of ['SIGINT', 'SIGTERM']) {

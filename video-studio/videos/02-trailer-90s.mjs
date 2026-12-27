@@ -20,7 +20,7 @@ if (!secret) throw new Error('NEXTAUTH_SECRET is required');
 const token = await encode({
   token: {
     id: 'u_demo_alireza',
-    name: 'علیرضا محمدی',
+    name: 'علیرضا کارگر',
     email: 'alireza@bookzi.ir',
     role: 'OWNER',
     username: 'alireza',

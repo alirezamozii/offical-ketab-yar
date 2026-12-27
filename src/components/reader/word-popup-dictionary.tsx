@@ -103,7 +103,13 @@ function freqColor(band: string): string {
 }
 
 // ── Client-side dictionary cache (localStorage, stale-while-revalidate) ────
-type DictPayload = DictionaryResult & {
+type DictPayload = Omit<
+  DictionaryResult,
+  'difficultyLevel' | 'frequencyBand' | 'etymology'
+> & {
+  difficultyLevel?: DictionaryResult['difficultyLevel'];
+  frequencyBand?: DictionaryResult['frequencyBand'];
+  etymology?: string;
   persian?: string;
   contextTranslation?: string;
   contextProvider?: string;
