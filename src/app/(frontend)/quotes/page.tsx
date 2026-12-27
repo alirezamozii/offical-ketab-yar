@@ -79,18 +79,7 @@ export default async function QuotesPage() {
     getQuoteOfTheDayFromDB(),
   ]);
   const curatedQuotes: CuratedQuote[] = quotes;
-  const quoteOfDay: CuratedQuote = quoteOfTheDay ??
-    quotes[0] ?? {
-      id: 'empty',
-      text: '',
-      textFa: '',
-      bookSlug: '',
-      bookTitle: '',
-      bookAuthor: '',
-      pageNumber: 1,
-      theme: [],
-      length: 'کوتاه',
-    };
+  const quoteOfDay: CuratedQuote | null = quoteOfTheDay ?? quotes[0] ?? null;
 
   // Include every book in the catalog so user highlights from any book
   // resolve their real title, author, and cover on /quotes.

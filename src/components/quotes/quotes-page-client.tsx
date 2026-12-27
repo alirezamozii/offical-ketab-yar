@@ -178,7 +178,7 @@ interface ReactionData {
 interface QuotesPageClientProps {
   initialQuotes: CuratedQuote[];
   initialBookLookup: Record<string, BookListItem>;
-  initialQuoteOfTheDay: CuratedQuote;
+  initialQuoteOfTheDay: CuratedQuote | null;
 }
 
 export function QuotesPageClient({
@@ -260,7 +260,7 @@ export function QuotesPageClient({
     (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => {
       setReactions((prev) => {
         const current = prev[quoteId] || {
-          likes: defaults?.likes ?? 12,
+          likes: defaults?.likes ?? 0,
           dislikes: defaults?.dislikes ?? 0,
         };
         let nextLikes = current.likes;
@@ -298,12 +298,17 @@ export function QuotesPageClient({
 
   // ---- Quote of the Day hero state ----
   const [heroIdx, setHeroIdx] = React.useState(() =>
-    Math.max(
-      0,
-      initialQuotes.findIndex((q) => q.id === initialQuoteOfTheDay.id),
-    ),
+    initialQuoteOfTheDay
+      ? Math.max(
+          0,
+          initialQuotes.findIndex((q) => q.id === initialQuoteOfTheDay.id),
+        )
+      : 0,
   );
-  const heroQuote = initialQuotes[heroIdx] ?? initialQuotes[0] ?? initialQuoteOfTheDay;
+  const heroQuote: CuratedQuote | null =
+    initialQuotes.length > 0
+      ? (initialQuotes[heroIdx] ?? initialQuotes[0] ?? initialQuoteOfTheDay)
+      : null;
 
   // ---- filters ----
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -411,8 +416,8 @@ export function QuotesPageClient({
 
     if (sort === 'popular') {
       list = list.slice().sort((a, b) => {
-        const rA = reactions[a.id]?.likes ?? 10;
-        const rB = reactions[b.id]?.likes ?? 10;
+        const rA = reactions[a.id]?.likes ?? a.likes ?? 0;
+        const rB = reactions[b.id]?.likes ?? b.likes ?? 0;
         return rB - rA;
       });
     } else if (sort === 'random') {
@@ -431,6 +436,7 @@ export function QuotesPageClient({
   }, [initialQuotes, searchQuery, theme, length, sort, shuffleSeed, reactions]);
 
   const nextHero = React.useCallback(() => {
+    if (initialQuotes.length === 0) return;
     setHeroIdx((i) => (i + 1) % initialQuotes.length);
   }, [initialQuotes.length]);
 
@@ -458,8 +464,8 @@ export function QuotesPageClient({
         </div>
       </header>
 
-      {/* ─── Quote of the Day hero ─── */}
-      {heroQuote && (
+      {/* ─── Quote of the Day hero (only when a real quote exists) ─── */}
+      {heroQuote && (heroQuote.text || heroQuote.textFa) && (
         <QuoteOfTheDayHero
           quote={heroQuote}
           book={heroQuote.bookSlug ? initialBookLookup[heroQuote.bookSlug] : undefined}
@@ -469,7 +475,12 @@ export function QuotesPageClient({
           isSaved={savedQuoteSet.has(heroQuote.id)}
           onToggleSave={() => toggleSave(heroQuote.id)}
           reaction={reactions[heroQuote.id]}
-          onVote={(type) => handleVote(heroQuote.id, type, { likes: 28, dislikes: 1 })}
+          onVote={(type) =>
+            handleVote(heroQuote.id, type, {
+              likes: heroQuote.likes ?? 0,
+              dislikes: heroQuote.dislikes ?? 0,
+            })
+          }
           toPersianDigits={toPersianDigits}
           prefersReduced={!!prefersReduced}
           heroIdx={heroIdx}
@@ -701,8 +712,8 @@ function QuoteOfTheDayHero({
   heroIdx,
   total,
 }: QuoteOfTheDayHeroProps) {
-  const likesCount = reaction?.likes ?? 28;
-  const dislikesCount = reaction?.dislikes ?? 1;
+  const likesCount = reaction?.likes ?? quote.likes ?? 0;
+  const dislikesCount = reaction?.dislikes ?? quote.dislikes ?? 0;
   const userVote = reaction?.userVote;
 
   return (
@@ -891,16 +902,18 @@ function QuoteOfTheDayHero({
               {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
             </Button>
 
-            {/* Next quote */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onNext}
-              className="gap-1 rounded-xl"
-              aria-label="کوت بعدی"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
+            {/* Next quote (only when there are multiple quotes) */}
+            {total > 1 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onNext}
+                className="gap-1 rounded-xl"
+                aria-label="کوت بعدی"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -1179,7 +1192,7 @@ function QuoteMasonry({
           book={bookLookup[q.bookSlug]}
           isSaved={savedSet.has(q.id)}
           reaction={reactions[q.id]}
-          onVote={(t) => onVote(q.id, t, { likes: 12 + (i % 15), dislikes: 0 })}
+          onVote={(t) => onVote(q.id, t, { likes: q.likes ?? 0, dislikes: q.dislikes ?? 0 })}
           onOpenStudio={() => onOpenStudio(q, bookLookup[q.bookSlug])}
           onShare={() => onShare(q)}
           onToggleSave={() => onToggleSave(q.id)}
@@ -1221,7 +1234,7 @@ function QuoteCard({
   toPersianDigits,
   index,
 }: QuoteCardProps) {
-  const likesCount = reaction?.likes ?? 12 + (index % 15);
+  const likesCount = reaction?.likes ?? quote.likes ?? 0;
   const userVote = reaction?.userVote;
 
   return (
