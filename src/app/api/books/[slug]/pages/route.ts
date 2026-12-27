@@ -14,8 +14,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { db, isDbOffline } from '@/lib/db';
+import { SEED_BOOKS } from '@/lib/data/seed-data';
 import { parsePageMeta } from '@/lib/reader/page-meta';
+import { slugify } from '@/lib/utils';
 
 const CHUNK_SIZE = 20;
 // H-12: hard upper cap on a single chunk so a malicious or buggy client
@@ -32,6 +34,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     const rawTo = Number.isFinite(parsedTo) && parsedTo > 0 ? Math.floor(parsedTo) : 0;
     const baseTo = rawTo > 0 ? rawTo : from + CHUNK_SIZE - 1;
     const to = Math.min(baseTo, from + MAX_CHUNK - 1);
+
+    if (isDbOffline()) {
+      return getSeedPagesResponse(slug, from, to);
+    }
 
     const book = await db.book.findUnique({
       where: { slug },
@@ -107,7 +113,61 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       hasMore: to < total,
     });
   } catch (err) {
-    console.error('[/api/books/[slug]/pages] GET failed:', err);
-    return NextResponse.json({ error: 'بارگذاری صفحات کتاب ناموفق بود.' }, { status: 500 });
+    console.warn('[/api/books/[slug]/pages] DB query failed, trying seed fallback:', err);
+    const { slug } = await params;
+    const url = new URL(req.url);
+    const parsedFrom = Number(url.searchParams.get('from') || '1');
+    const parsedTo = Number(url.searchParams.get('to') || '0');
+    const from = Number.isFinite(parsedFrom) ? Math.max(1, Math.floor(parsedFrom)) : 1;
+    const rawTo = Number.isFinite(parsedTo) && parsedTo > 0 ? Math.floor(parsedTo) : 0;
+    const baseTo = rawTo > 0 ? rawTo : from + CHUNK_SIZE - 1;
+    const to = Math.min(baseTo, from + MAX_CHUNK - 1);
+    return getSeedPagesResponse(slug, from, to);
   }
+}
+
+function getSeedPagesResponse(slug: string, from: number, to: number) {
+  const seed = SEED_BOOKS.find((b) => b.slug === slug);
+  if (!seed) {
+    return NextResponse.json({ error: 'Book not found' }, { status: 404 });
+  }
+  const total = seed.pages.length;
+  const slice = seed.pages.slice(from - 1, to);
+  return NextResponse.json(
+    {
+      ok: true,
+      book: {
+        slug: seed.slug,
+        title: seed.title,
+        author: seed.author,
+        authorNameFa: seed.authorFa ?? '',
+        authorSlug: slugify(seed.author),
+        level: seed.level,
+        pageCount: total,
+        coverImageUrl: seed.coverImageUrl ?? '',
+        coverBlurhash: seed.coverBlurhash ?? '',
+        allowDownload: true,
+        chapters: (seed.chapters ?? []).map((ch, idx) => ({
+          id: `${seed.slug}-ch-${ch.order}`,
+          title: ch.title,
+          titleFa: ch.titleFa,
+          slug: `chapter-${ch.order}`,
+          order: ch.order,
+          startPage: Math.min(total, idx * 10 + 1),
+        })),
+      },
+      pages: slice.map((p, idx) => ({
+        pageNumber: from + idx,
+        english: p.english,
+        farsi: p.farsi,
+        type: p.type ?? 'text',
+        meta: null,
+      })),
+      total,
+      from,
+      to,
+      hasMore: to < total,
+    },
+    { headers: { 'x-db-fallback': 'true' } },
+  );
 }

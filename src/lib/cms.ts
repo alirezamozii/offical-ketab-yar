@@ -107,14 +107,18 @@ export const getActiveQuotes = cache(async function getActiveQuotes(): Promise<C
 
 /** Fetch all quotes (including inactive) — admin panel use. */
 export async function getAllQuotes() {
-  return db.quote.findMany({
-    orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
-  })
+  return safeQuery(
+    () =>
+      db.quote.findMany({
+        orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
+    [],
+  )
 }
 
 /** Fetch a single quote by slug. */
 export async function getQuoteBySlug(slug: string) {
-  return db.quote.findUnique({ where: { slug } })
+  return safeQuery(() => db.quote.findUnique({ where: { slug } }), null)
 }
 
 /** Quote-of-the-day — deterministic by local date. */
@@ -168,10 +172,14 @@ export function dbAchievementToLegacy(a: {
 
 /** Fetch all active achievement defs. */
 export async function getActiveAchievementDefs(): Promise<AchievementDef[]> {
-  const rows = await db.achievementDef.findMany({
-    where: { isActive: true },
-    orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
-  })
+  const rows = await safeQuery(
+    () =>
+      db.achievementDef.findMany({
+        where: { isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
+    [],
+  )
   return rows.map(dbAchievementToLegacy)
 }
 
@@ -181,9 +189,13 @@ export async function getActiveAchievementDefs(): Promise<AchievementDef[]> {
 
 /** Fetch the periodic goals (daily/weekly/monthly) as a `GoalsConfig`. */
 export async function getGoalsConfigFromDB(): Promise<GoalsConfig> {
-  const rows = await db.goalDef.findMany({
-    where: { period: { in: ['daily', 'weekly', 'monthly'] }, isActive: true },
-  })
+  const rows = await safeQuery(
+    () =>
+      db.goalDef.findMany({
+        where: { period: { in: ['daily', 'weekly', 'monthly'] }, isActive: true },
+      }),
+    [],
+  )
   const out: GoalsConfig = {
     daily: { target: 10, unit: 'pages' },
     weekly: { target: 70, unit: 'pages' },
@@ -221,10 +233,14 @@ export function dbMilestoneToLegacy(g: {
 
 /** Fetch all active milestone defs (GoalDef rows with non-empty `kind`). */
 export async function getActiveMilestoneDefs(): Promise<MilestoneDef[]> {
-  const rows = await db.goalDef.findMany({
-    where: { kind: { not: '' }, isActive: true },
-    orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
-  })
+  const rows = await safeQuery(
+    () =>
+      db.goalDef.findMany({
+        where: { kind: { not: '' }, isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
+    [],
+  )
   return rows.map(dbMilestoneToLegacy)
 }
 
@@ -237,7 +253,7 @@ export async function getActiveMilestoneDefs(): Promise<MilestoneDef[]> {
  * Caller is responsible for typing the return (the DB stores opaque JSON).
  */
 export async function getSetting<T = unknown>(key: string): Promise<T | null> {
-  const row = await db.settingDef.findUnique({ where: { key } })
+  const row = await safeQuery(() => db.settingDef.findUnique({ where: { key } }), null)
   if (!row) return null
   try {
     return JSON.parse(row.value) as T
@@ -248,7 +264,7 @@ export async function getSetting<T = unknown>(key: string): Promise<T | null> {
 
 /** Fetch every setting in a category. */
 export async function getSettingsByCategory(category: string): Promise<Record<string, unknown>> {
-  const rows = await db.settingDef.findMany({ where: { category } })
+  const rows = await safeQuery(() => db.settingDef.findMany({ where: { category } }), [])
   const out: Record<string, unknown> = {}
   for (const r of rows) {
     try {

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { cache, TTL } from '@/lib/cache'
+import { SEED_BOOKS } from '@/lib/data/seed-data'
 
 interface Segment {
   text: string
@@ -163,6 +164,27 @@ export async function GET(req: NextRequest) {
     minRating ? `r${minRating}` : '',
     typeFilter ?? '',
   ].join(':')
+
+  if (isDbOffline()) {
+    const payload = searchSeedBooks({
+      q,
+      normalized,
+      lang,
+      genres,
+      levels,
+      minRating,
+      typeFilter,
+      offset,
+      limit,
+      startedAt,
+    })
+    return NextResponse.json(payload, {
+      headers: {
+        'Cache-Control': SEARCH_CACHE_CONTROL,
+        'x-db-fallback': 'true',
+      },
+    })
+  }
 
   try {
     const payload = await cache.wrap(cacheKey, async () => {
@@ -422,23 +444,197 @@ export async function GET(req: NextRequest) {
       headers: { 'Cache-Control': SEARCH_CACHE_CONTROL },
     })
   } catch (err) {
-    console.error('[/api/search] GET failed:', err)
-    return NextResponse.json(
-      {
-        hits: [],
-        total: 0,
-        bookCount: 0,
-        took: Math.round(
-          (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
-            startedAt,
-        ),
-        fuzzy: false,
-        offset,
-        limit,
-        error: 'جست‌وجو ناموفق بود. لطفاً دوباره تلاش کنید.',
-      } satisfies SearchResponse & { error: string },
-      { status: 500, headers: { 'Cache-Control': SEARCH_CACHE_CONTROL } },
+    console.warn('[/api/search] DB query failed, falling back to seed catalog:', err)
+    const payload = searchSeedBooks({
+      q,
+      normalized,
+      lang,
+      genres,
+      levels,
+      minRating,
+      typeFilter,
+      offset,
+      limit,
+      startedAt,
+    })
+    return NextResponse.json(payload, {
+      headers: {
+        'Cache-Control': SEARCH_CACHE_CONTROL,
+        'x-db-fallback': 'true',
+      },
+    })
+  }
+}
+
+function searchSeedBooks(params: {
+  q: string
+  normalized: string
+  lang: Lang
+  genres: string[]
+  levels: string[]
+  minRating: number
+  typeFilter: SearchHitType | null
+  offset: number
+  limit: number
+  startedAt: number
+}): SearchResponse {
+  const { normalized, lang, genres, levels, minRating, typeFilter, offset, limit, startedAt } =
+    params
+
+  const filteredBooks = SEED_BOOKS.filter((b) => {
+    if (levels.length && !levels.includes(b.level)) return false
+    if (minRating > 0 && b.rating < minRating) return false
+    if (genres.length && !genres.some((g) => b.genres.includes(g))) return false
+    return true
+  })
+
+  const pageHits: SearchHit[] = []
+  let fuzzyUsed = false
+
+  const matchPages = (predicate: (en: string, fa: string) => boolean) => {
+    for (const b of filteredBooks) {
+      const genresJson = JSON.stringify(b.genres)
+      const authorFa = b.authorFa ?? ''
+      let hitsForBook = 0
+      for (let i = 0; i < b.pages.length; i++) {
+        if (hitsForBook >= 20) break
+        const p = b.pages[i]
+        const en = p.english ?? ''
+        const fa = p.farsi ?? ''
+        if (!predicate(en.toLowerCase(), fa.toLowerCase())) continue
+
+        const enHit = lang !== 'fa' && en.toLowerCase().includes(normalized)
+        const matchType: 'english' | 'farsi' =
+          lang === 'fa' ? 'farsi' : enHit || lang === 'en' ? 'english' : 'farsi'
+        const source = matchType === 'english' ? en : fa
+        const pageScore = scoreRelevance(source, normalized)
+        const bookBoost = bookMatchBoost(b.title, b.author, authorFa, b.description, genresJson, normalized)
+        const snippet = makeSnippet(source, normalized, SNIPPET_LEN)
+        const segments = highlightSegments(snippet, normalized)
+
+        pageHits.push({
+          bookSlug: b.slug,
+          bookTitle: b.title,
+          bookAuthor: b.author,
+          coverFrom: b.coverFrom,
+          coverTo: b.coverTo,
+          coverAccent: b.coverAccent,
+          coverImageUrl: b.coverImageUrl || undefined,
+          coverImage: b.coverImage || undefined,
+          coverBlurhash: b.coverBlurhash || undefined,
+          pageNumber: i + 1,
+          snippetEn: matchType === 'english' ? snippet : '',
+          snippetFa: matchType === 'farsi' ? snippet : '',
+          segments,
+          matchType,
+          score: pageScore + bookBoost,
+          highlight: renderHighlighted(segments),
+          type: 'page',
+        })
+        hitsForBook++
+      }
+    }
+  }
+
+  matchPages((en, fa) => {
+    if (lang === 'en') return en.includes(normalized)
+    if (lang === 'fa') return fa.includes(normalized)
+    return en.includes(normalized) || fa.includes(normalized)
+  })
+
+  if (pageHits.length === 0) {
+    const tokens = normalized.split(/\s+/).filter((t) => t.length >= 2)
+    if (tokens.length > 1) {
+      fuzzyUsed = true
+      matchPages((en, fa) => {
+        if (lang === 'en') return tokens.some((t) => en.includes(t))
+        if (lang === 'fa') return tokens.some((t) => fa.includes(t))
+        return tokens.some((t) => en.includes(t) || fa.includes(t))
+      })
+    }
+  }
+
+  const slugsWithPageHits = new Set(pageHits.map((h) => h.bookSlug))
+  const synthetic: SearchHit[] = []
+  for (const b of filteredBooks) {
+    if (slugsWithPageHits.has(b.slug)) continue
+    const authorFa = b.authorFa ?? ''
+    const titleFa = b.titleFa ?? ''
+    const descriptionFa = b.descriptionFa ?? ''
+    const matchesMeta =
+      b.title.toLowerCase().includes(normalized) ||
+      titleFa.toLowerCase().includes(normalized) ||
+      b.author.toLowerCase().includes(normalized) ||
+      authorFa.toLowerCase().includes(normalized) ||
+      b.description.toLowerCase().includes(normalized) ||
+      descriptionFa.toLowerCase().includes(normalized)
+    if (!matchesMeta) continue
+
+    const boost = bookMatchBoost(
+      b.title,
+      b.author,
+      authorFa,
+      b.description,
+      JSON.stringify(b.genres),
+      normalized,
     )
+    const isAuthorHit =
+      (b.author.toLowerCase().includes(normalized) || authorFa.toLowerCase().includes(normalized)) &&
+      !b.title.toLowerCase().includes(normalized)
+    const source = b.description || b.title
+    const snippet = makeSnippet(source, normalized, SNIPPET_LEN)
+    const segments = highlightSegments(snippet, normalized)
+    synthetic.push({
+      bookSlug: b.slug,
+      bookTitle: b.title,
+      bookAuthor: b.author,
+      coverFrom: b.coverFrom,
+      coverTo: b.coverTo,
+      coverAccent: b.coverAccent,
+      coverImageUrl: b.coverImageUrl || undefined,
+      coverImage: b.coverImage || undefined,
+      coverBlurhash: b.coverBlurhash || undefined,
+      pageNumber: 0,
+      snippetEn: snippet,
+      snippetFa: '',
+      segments,
+      matchType: 'english',
+      score: boost,
+      highlight: renderHighlighted(segments),
+      type: isAuthorHit ? 'author' : 'book',
+    })
+  }
+
+  let all = [...pageHits, ...synthetic]
+  if (typeFilter) {
+    all = all.filter((h) => h.type === typeFilter)
+  }
+  all.sort((a, b) => b.score - a.score || a.pageNumber - b.pageNumber)
+
+  const grouped = new Map<string, SearchHit[]>()
+  for (const h of all) {
+    const arr = grouped.get(h.bookSlug) ?? []
+    arr.push(h)
+    grouped.set(h.bookSlug, arr)
+  }
+  const bookOrder = Array.from(grouped.entries()).sort(
+    ([, a], [, b]) => (b[0]?.score ?? 0) - (a[0]?.score ?? 0),
+  )
+  const flat: SearchHit[] = []
+  for (const [, bookHits] of bookOrder) {
+    for (const h of bookHits) flat.push(h)
+  }
+
+  return {
+    hits: flat.slice(offset, offset + limit),
+    total: flat.length,
+    bookCount: bookOrder.length,
+    took: Math.round(
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt,
+    ),
+    fuzzy: fuzzyUsed,
+    offset,
+    limit,
   }
 }
 

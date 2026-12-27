@@ -39,7 +39,7 @@ export function proxy(_request: NextRequest) {
     "media-src 'self' blob: data:",
     "object-src 'none'",
     "base-uri 'self'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self' https:",
     "form-action 'self'",
     !isDev && !isLocal && 'upgrade-insecure-requests',
   ].filter(Boolean).join('; ')

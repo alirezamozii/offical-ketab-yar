@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db } from '@/lib/db';
+import { db, isDbOffline, safeQuery } from '@/lib/db';
 import { getOrCreateGuestId } from '@/lib/session';
 import { getCurrentUser } from '@/lib/auth-session';
 import { calculateLevel } from '@/lib/gamification';
@@ -55,10 +55,14 @@ export async function GET() {
     const [defaultGoals, milestoneDefs, savedGoals] = await Promise.all([
       getGoalsConfigFromDB(),
       getActiveMilestoneDefs(),
-      db.userGoal.findMany({
-        where: userId ? { userId } : { guestId },
-        select: { period: true, target: true, unit: true },
-      }),
+      safeQuery(
+        () =>
+          db.userGoal.findMany({
+            where: userId ? { userId } : { guestId },
+            select: { period: true, target: true, unit: true },
+          }),
+        [],
+      ),
     ]);
     const goals: GoalsConfig = { ...defaultGoals };
     for (const saved of savedGoals) {
@@ -70,24 +74,24 @@ export async function GET() {
       }
     }
 
-    const [statsRow, vocabCount] = await Promise.all([
-      // H-08: use the correct unique key — userId for signed-in, guestId for
-      // anonymous. Never set both (both are @unique; setting both collides).
-      db.userStats
-        .upsert({
-          where: userId ? { userId } : { guestId },
-          update: {},
-          create: userId ? { userId } : { guestId },
-        })
-        .catch((err) => {
-          console.error('[/api/goals] userStats.upsert failed:', err);
-          return null;
-        }),
-      db.vocabulary.count({ where: ownerWhere }).catch((err) => {
-        console.error('[/api/goals] vocabulary.count failed:', err);
-        return 0;
-      }),
-    ]);
+    const [statsRow, vocabCount] = isDbOffline()
+      ? [null, 0]
+      : await Promise.all([
+          db.userStats
+            .upsert({
+              where: userId ? { userId } : { guestId },
+              update: {},
+              create: userId ? { userId } : { guestId },
+            })
+            .catch((err) => {
+              console.error('[/api/goals] userStats.upsert failed:', err);
+              return null;
+            }),
+          db.vocabulary.count({ where: ownerWhere }).catch((err) => {
+            console.error('[/api/goals] vocabulary.count failed:', err);
+            return 0;
+          }),
+        ]);
 
     const stats: GoalsServerStats = {
       ...EMPTY_SERVER_STATS,

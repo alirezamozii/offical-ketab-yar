@@ -33,12 +33,12 @@ function resolvePayloadSecret(): string {
     return configured;
   }
   const isBuildPhase = process.env.NEXT_PHASE === 'phase-production-build';
-  if (process.env.NODE_ENV === 'production' && !isBuildPhase) {
-    throw new Error(
-      'PAYLOAD_SECRET (min 16 characters) is required in production. Generate one with `openssl rand -base64 32`.',
+  if (process.env.NODE_ENV === 'production' && !isBuildPhase && process.env.DATABASE_URL) {
+    console.warn(
+      '[Payload] PAYLOAD_SECRET is not set; using an ephemeral secret. Set PAYLOAD_SECRET (min 16 chars) for persistent sessions.',
     );
   }
-  // Ephemeral random secret for local development, tests, or static build analysis only
+  // Ephemeral random secret when PAYLOAD_SECRET is not configured
   return crypto.randomBytes(32).toString('hex');
 }
 

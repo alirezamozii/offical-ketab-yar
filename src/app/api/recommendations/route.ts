@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { getEffectiveOwner } from '@/lib/session'
 import { cache, TTL } from '@/lib/cache'
 import { parseGenres } from '@/lib/books-query'
+import { seedToListItem } from '@/lib/data'
+import { SEED_BOOKS } from '@/lib/data/seed-data'
 
 /**
  * Prisma `select` projection for the recommendation candidate query —
@@ -84,6 +86,17 @@ export async function GET(req: NextRequest) {
   const limit = Number.isInteger(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 12) : 6
   const ownerKey = owner.userId ? `u:${owner.userId}` : `g:${owner.guestId}`
   const cacheKey = `rec:${ownerKey}:${limit}`
+
+  if (isDbOffline()) {
+    const books = [...SEED_BOOKS]
+      .sort((a, b) => b.rating - a.rating)
+      .slice(0, limit)
+      .map(seedToListItem)
+    return NextResponse.json(
+      { books, reason: 'top-rated' as const, topGenre: '' },
+      { headers: { 'Cache-Control': 'no-store', 'x-db-fallback': 'true' } },
+    )
+  }
 
   try {
     const payload = await cache.wrap(cacheKey, async () => {

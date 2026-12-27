@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { db, isDbOffline } from '@/lib/db';
 import { getEffectiveOwner } from '@/lib/session';
 import { calculateLevel } from '@/lib/gamification';
 import { computeAchievementStates, EMPTY_STATS, type AchievementStats } from '@/lib/achievements';
@@ -47,23 +47,25 @@ export async function GET() {
     // of truth, so admin edits to achievements propagate here without a
     // redeploy. The defs are also used to compute the achievement states
     // via the canonical `computeAchievementStates(defs, stats, map)` helper.
-    const [achievementDefs, statsRow, vocabCount] = await Promise.all([
-      getActiveAchievementDefs(),
-      db.userStats
-        .upsert({
-          where,
-          update: {},
-          create: where,
-        })
-        .catch((err) => {
-          console.error('[/api/stats] userStats.upsert failed:', err);
-          return null;
-        }),
-      db.vocabulary.count({ where }).catch((err) => {
-        console.error('[/api/stats] vocabulary.count failed:', err);
-        return 0;
-      }),
-    ]);
+    const [achievementDefs, statsRow, vocabCount] = isDbOffline()
+      ? [await getActiveAchievementDefs(), null, 0]
+      : await Promise.all([
+          getActiveAchievementDefs(),
+          db.userStats
+            .upsert({
+              where,
+              update: {},
+              create: where,
+            })
+            .catch((err) => {
+              console.error('[/api/stats] userStats.upsert failed:', err);
+              return null;
+            }),
+          db.vocabulary.count({ where }).catch((err) => {
+            console.error('[/api/stats] vocabulary.count failed:', err);
+            return 0;
+          }),
+        ]);
 
     const totalXP = statsRow?.totalXP ?? 0;
     const level = calculateLevel(totalXP);
