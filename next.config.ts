@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
     },
   },
   outputFileTracingExcludes: {
-    '*': ['node:*', 'node:inspector', 'node:crypto'],
+    '*': ['node:*', 'node:inspector', 'node:crypto', 'node:sqlite'],
   },
   serverExternalPackages: [
     'node:inspector',
@@ -56,6 +56,7 @@ const nextConfig: NextConfig = {
     'node:util',
     'node:events',
     'node:stream',
+    'node:sqlite',
   ],
   typescript: {
     ignoreBuildErrors: false,

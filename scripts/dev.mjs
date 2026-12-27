@@ -151,6 +151,23 @@ if (isPostgresUp) {
   }
 }
 
+// 2b. Ensure offline SQLite dictionary DB exists (non-blocking background build)
+const offlineDictPath = path.resolve('data', 'dictionary', 'bookzi-offline.db')
+const offlineDictScript = path.resolve('scripts', 'build-offline-dict.py')
+if (!fs.existsSync(offlineDictPath) && fs.existsSync(offlineDictScript)) {
+  try {
+    console.log('📚 Offline dictionary DB missing — building in background...')
+    const dictBuilder = spawn('python3', [offlineDictScript], {
+      detached: true,
+      stdio: 'ignore',
+    })
+    dictBuilder.on('error', () => {})
+    dictBuilder.unref()
+  } catch {
+    // Optional background warm-up; online fallback remains active
+  }
+}
+
 // 3. Launch Next.js dev server
 // Set PAYLOAD_CI=true so Drizzle's push auto-accepts new table prompts
 console.log('⚡ Starting Next.js dev server on port 3000...\n')

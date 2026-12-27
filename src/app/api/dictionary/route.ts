@@ -5,12 +5,17 @@ import { aiRateLimit } from '@/lib/rate-limit';
 import { parseBody } from '@/lib/api-validate';
 import {
   autoCacheDictionaryEntry,
+  getOfflineDictStatus,
   lookupGoogleTranslate,
   lookupLocalDict,
   lookupMyMemory,
+  lookupOfflineEnglish,
+  lookupOfflineFreqRank,
+  lookupOfflineIpa,
   normalizeLookupWord,
   type GoogleTranslateResult,
   type LocalDictResult,
+  type OfflineEnEnEntry,
   type PersianMeaningGroup,
 } from '@/lib/dictionary/free-lookup';
 import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
@@ -319,14 +324,29 @@ async function lookupWiktionary(word: string): Promise<WiktionaryResult | null> 
 }
 
 // ── Helpers: CEFR & frequency ──────────────────────────────────────────────
+function determineDifficultyFromRank(rank: number | null): DifficultyLevel | null {
+  if (!rank || rank <= 0) return null;
+  if (rank <= 1000) return 'A1';
+  if (rank <= 3000) return 'A2';
+  if (rank <= 8000) return 'B1';
+  if (rank <= 18000) return 'B2';
+  if (rank <= 35000) return 'C1';
+  return 'C2';
+}
+
 function determineDifficultyLevel(
   word: string,
   freqScore?: number,
   explicitLevel?: string,
+  offlineRank?: number | null,
 ): DifficultyLevel {
   if (explicitLevel && ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(explicitLevel.toUpperCase())) {
     return explicitLevel.toUpperCase() as DifficultyLevel;
   }
+
+  // Prefer modern 2018 spoken corpus rank (hermitdave en_50k) when available
+  const rankLevel = determineDifficultyFromRank(offlineRank ?? null);
+  if (rankLevel) return rankLevel;
 
   if (typeof freqScore === 'number' && freqScore > 0) {
     if (freqScore >= 70) return 'A1';
@@ -345,7 +365,16 @@ function determineDifficultyLevel(
   return 'C1';
 }
 
-function determineFrequencyBand(freqScore?: number, diff?: DifficultyLevel): FrequencyBand {
+function determineFrequencyBand(
+  freqScore?: number,
+  diff?: DifficultyLevel,
+  offlineRank?: number | null,
+): FrequencyBand {
+  if (offlineRank && offlineRank > 0) {
+    if (offlineRank <= 4000) return 'common';
+    if (offlineRank <= 20000) return 'uncommon';
+    return 'rare';
+  }
   if (typeof freqScore === 'number' && freqScore > 0) {
     if (freqScore >= 25) return 'common';
     if (freqScore >= 3) return 'uncommon';
@@ -354,6 +383,33 @@ function determineFrequencyBand(freqScore?: number, diff?: DifficultyLevel): Fre
   if (diff === 'A1' || diff === 'A2') return 'common';
   if (diff === 'B1' || diff === 'B2') return 'uncommon';
   return 'rare';
+}
+
+const NOISY_SYNONYMS = new Set([
+  'intensifier',
+  'nonstandard',
+  'obsolete',
+  'archaic',
+  'slang',
+  'vulgar',
+  'offensive',
+  'informal',
+]);
+
+function filterCleanSynonyms(list: string[], excludeLower: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    const clean = raw.trim();
+    const low = clean.toLowerCase();
+    if (!clean || low === excludeLower || seen.has(low) || NOISY_SYNONYMS.has(low)) continue;
+    // Skip awkward WordNet proper-noun or overly long junk
+    if (clean.length > 28) continue;
+    seen.add(low);
+    out.push(clean);
+    if (out.length >= 8) break;
+  }
+  return out;
 }
 
 function deduplicateMeanings(
@@ -375,12 +431,42 @@ interface MergedSourcesInput {
   cleanWord: string;
   wordForm: WordFormInfo | null;
   local: LocalDictResult | null;
+  offlineEn: OfflineEnEnEntry | null;
   google: GoogleTranslateResult | null;
   contextGoogle: GoogleTranslateResult | null;
   freeApi: FreeDictResult | null;
   datamuse: DatamuseResult | null;
   wiktionary: WiktionaryResult | null;
   fallbackTranslation?: string;
+}
+
+function mergePersianGroups(
+  primary: PersianMeaningGroup[] | undefined,
+  secondary: PersianMeaningGroup[] | undefined,
+): PersianMeaningGroup[] {
+  const out: PersianMeaningGroup[] = [];
+  const seen = new Set<string>();
+  for (const list of [primary || [], secondary || []]) {
+    for (const g of list) {
+      const key = (g.partOfSpeech || '').toLowerCase();
+      const translations = (g.translations || []).filter((t) => {
+        const tk = `${key}:${t.persian.trim()}`;
+        if (!t.persian.trim() || seen.has(tk)) return false;
+        seen.add(tk);
+        return true;
+      });
+      if (!translations.length) continue;
+      const existing = out.find((x) => (x.partOfSpeech || '').toLowerCase() === key);
+      if (existing) {
+        for (const t of translations) {
+          if (existing.translations.length < 6) existing.translations.push(t);
+        }
+      } else {
+        out.push({ partOfSpeech: g.partOfSpeech || '', translations: translations.slice(0, 6) });
+      }
+    }
+  }
+  return out.slice(0, 5);
 }
 
 function buildMergedPayload(input: MergedSourcesInput): {
@@ -394,6 +480,7 @@ function buildMergedPayload(input: MergedSourcesInput): {
     cleanWord,
     wordForm,
     local,
+    offlineEn,
     google,
     contextGoogle,
     freeApi,
@@ -402,34 +489,46 @@ function buildMergedPayload(input: MergedSourcesInput): {
     fallbackTranslation = '',
   } = input;
 
-  // Priority: Google Translate/dict (free, keyless) → local 50k/DB → MyMemory
+  // Priority: Offline SQLite v3.1 (164k human-grade literary dict) → Google Translate → legacy DB → MyMemory
+  const isOfflineV3 = local?.source === 'offline-fa-v3.1' && Boolean(local.persian?.trim());
   const googleText =
     google?.primaryTranslation?.trim() ||
     google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian?.trim() ||
     '';
   const localText = local?.persian?.trim() || '';
-  const translation = googleText || localText || fallbackTranslation.trim();
-  const translationProvider = googleText
-    ? google?.persianMeaningsByPos?.length
-      ? 'google-dict'
-      : 'google-translate'
-    : localText
-      ? 'local'
-      : fallbackTranslation.trim()
-        ? 'mymemory'
-        : '';
+  const translation = isOfflineV3
+    ? localText
+    : googleText || localText || fallbackTranslation.trim();
+  const translationProvider = isOfflineV3
+    ? 'offline-fa-v3.1'
+    : googleText
+      ? google?.persianMeaningsByPos?.length
+        ? 'google-dict'
+        : 'google-translate'
+      : localText
+        ? 'local'
+        : fallbackTranslation.trim()
+          ? 'mymemory'
+          : '';
 
   const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
 
-  const meanings = deduplicateMeanings(freeApi?.meanings, wiktionary?.extraMeanings);
-  const synonymsSet = new Set<string>([
-    ...(freeApi?.synonyms || []),
-    ...(datamuse?.synonyms || []),
-  ]);
-  synonymsSet.delete(cleanWord.toLowerCase());
+  const meanings = deduplicateMeanings(
+    deduplicateMeanings(freeApi?.meanings, offlineEn?.meanings),
+    wiktionary?.extraMeanings,
+  );
+  // Prioritize modern frequency-ranked synonyms (Datamuse -> FreeDict -> offline WordNet)
+  const synonyms = filterCleanSynonyms(
+    [
+      ...(datamuse?.synonyms || []),
+      ...(freeApi?.synonyms || []),
+      ...(offlineEn?.synonyms || []),
+    ],
+    cleanWord.toLowerCase(),
+  );
   const antonymsSet = new Set<string>([
-    ...(freeApi?.antonyms || []),
     ...(datamuse?.antonyms || []),
+    ...(freeApi?.antonyms || []),
   ]);
   antonymsSet.delete(cleanWord.toLowerCase());
   const relatedSet = new Set<string>([
@@ -438,36 +537,50 @@ function buildMergedPayload(input: MergedSourcesInput): {
   ]);
   relatedSet.delete(cleanWord.toLowerCase());
 
+  const isNumericOnly = /^\d+$/.test(cleanWord);
   const partOfSpeech = (
     google?.persianMeaningsByPos?.[0]?.partOfSpeech ||
     local?.pos ||
     freeApi?.meanings?.[0]?.pos ||
-    datamuse?.primaryPos ||
-    meanings[0]?.pos ||
+    (isNumericOnly ? '' : datamuse?.primaryPos) ||
+    (isNumericOnly ? '' : meanings[0]?.pos) ||
     ''
   ).trim();
 
+  const offlineIpa = lookupOfflineIpa(cleanWord);
   const phonetic = (
     freeApi?.phonetic ||
+    offlineIpa ||
     local?.phonetic ||
     (google?.romanization ? `/${google.romanization}/` : '') ||
     ''
   ).trim();
 
-  const difficultyLevel = determineDifficultyLevel(cleanWord, datamuse?.frequencyScore);
-  const frequencyBand = determineFrequencyBand(datamuse?.frequencyScore, difficultyLevel);
+  const offlineRank = lookupOfflineFreqRank(cleanWord);
+  const difficultyLevel = determineDifficultyLevel(
+    cleanWord,
+    datamuse?.frequencyScore,
+    undefined,
+    offlineRank,
+  );
+  const frequencyBand = determineFrequencyBand(datamuse?.frequencyScore, difficultyLevel, offlineRank);
 
-  const persianMeaningsByPos = google?.persianMeaningsByPos || [];
-  const synonyms = Array.from(synonymsSet).slice(0, 8);
+  const persianMeaningsByPos = mergePersianGroups(
+    isOfflineV3 ? local?.persianMeaningsByPos : google?.persianMeaningsByPos,
+    isOfflineV3 ? google?.persianMeaningsByPos : local?.persianMeaningsByPos,
+  );
   const antonyms = Array.from(antonymsSet).slice(0, 8);
   const relatedWords = Array.from(relatedSet).slice(0, 8);
   const definition =
     freeApi?.meanings?.[0]?.definitionEn ||
+    offlineEn?.meanings?.[0]?.definitionEn ||
     wiktionary?.extraMeanings?.[0]?.definitionEn ||
     datamuse?.primaryDef ||
     '';
 
-  const hasTranslator = Boolean(googleText || google?.persianMeaningsByPos?.length);
+  const hasTranslator = Boolean(
+    isOfflineV3 || googleText || google?.persianMeaningsByPos?.length,
+  );
   const isRich =
     hasTranslator &&
     (persianMeaningsByPos.length > 0 ||
@@ -476,11 +589,22 @@ function buildMergedPayload(input: MergedSourcesInput): {
       antonyms.length > 0 ||
       Boolean(definition));
 
+  const resolvedWordForm: WordFormInfo | null = local?.baseWord
+    ? {
+        kind: wordForm?.kind === 'singular' ? 'plural' : (wordForm?.kind ?? 'singular'),
+        labelFa: wordForm?.labelFa && wordForm.kind !== 'singular' ? wordForm.labelFa : 'شکل صرف‌شده',
+        baseWord: local.baseWord,
+        noteFa: wordForm?.noteFa || `پایه: ${local.baseWord}`,
+      }
+    : wordForm;
+
   const payload: Record<string, unknown> = {
     word: cleanWord,
-    wordForm,
+    wordForm: resolvedWordForm,
     translation,
     persian: translation, // backwards-compat alias
+    ...(local?.fullDefinition ? { fullDefinition: local.fullDefinition } : {}),
+    ...(local?.sections?.length ? { sections: local.sections } : {}),
     ...(translationProvider ? { translationProvider } : {}),
     ...(contextTranslation ? { contextTranslation } : {}),
     persianMeaningsByPos,
@@ -489,7 +613,11 @@ function buildMergedPayload(input: MergedSourcesInput): {
     phonetic,
     audioUrl: freeApi?.audioUrl || `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`,
     definition,
-    example: freeApi?.meanings?.[0]?.example || wiktionary?.extraMeanings?.[0]?.example || '',
+    example:
+      freeApi?.meanings?.[0]?.example ||
+      offlineEn?.meanings?.[0]?.example ||
+      wiktionary?.extraMeanings?.[0]?.example ||
+      '',
     meanings,
     synonyms,
     antonyms,
@@ -499,7 +627,8 @@ function buildMergedPayload(input: MergedSourcesInput): {
     etymology: wiktionary?.etymology || freeApi?.origin || '',
     source:
       [
-        local ? 'local' : null,
+        local?.source || (local ? 'local' : null),
+        offlineEn ? 'offline-wordset' : null,
         google?.persianMeaningsByPos?.length
           ? 'google-dict'
           : google?.primaryTranslation || contextGoogle?.primaryTranslation
@@ -508,13 +637,20 @@ function buildMergedPayload(input: MergedSourcesInput): {
         freeApi ? 'api' : null,
         datamuse ? 'datamuse' : null,
         wiktionary ? 'wiktionary' : null,
-        !googleText && !localText && fallbackTranslation.trim() ? 'mymemory' : null,
+        !isOfflineV3 && !googleText && !localText && fallbackTranslation.trim() ? 'mymemory' : null,
       ]
         .filter(Boolean)
         .join('+') || 'free-network',
   };
 
   return { payload, isRich, translation, partOfSpeech, phonetic };
+}
+
+// ── Offline dictionary status endpoint ─────────────────────────────────────
+export async function GET() {
+  return NextResponse.json(getOfflineDictStatus(), {
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }
 
 // ── Main handler ───────────────────────────────────────────────────────────
@@ -588,11 +724,32 @@ export async function POST(req: NextRequest) {
         });
 
         let local: LocalDictResult | null = null;
+        let offlineEn: OfflineEnEnEntry | null = null;
         let google: GoogleTranslateResult | null = null;
         let contextGoogle: GoogleTranslateResult | null = null;
         let freeApi: FreeDictResult | null = null;
         let datamuse: DatamuseResult | null = null;
         let wiktionary: WiktionaryResult | null = null;
+
+        // 2. Emit offline Wordset English definitions, IPA & frequency rank immediately (<1ms)
+        try {
+          offlineEn = lookupOfflineEnglish(cleanWord);
+          const initIpa = lookupOfflineIpa(cleanWord);
+          const initRank = lookupOfflineFreqRank(cleanWord);
+          const initDiff = initRank ? determineDifficultyLevel(cleanWord, undefined, undefined, initRank) : undefined;
+          const initFreq = initRank && initDiff ? determineFrequencyBand(undefined, initDiff, initRank) : undefined;
+          if (offlineEn || initIpa || initDiff) {
+            emit({
+              type: 'offlineEn',
+              meanings: offlineEn?.meanings || [],
+              synonyms: filterCleanSynonyms(offlineEn?.synonyms || [], cleanWord.toLowerCase()),
+              phonetic: initIpa || '',
+              difficultyLevel: initDiff,
+              frequencyBand: initFreq,
+              source: offlineEn ? offlineEn.source : 'offline-meta',
+            });
+          }
+        } catch {}
 
         const tasks: Array<Promise<unknown>> = [
           lookupLocalDict(cleanWord)
@@ -661,8 +818,9 @@ export async function POST(req: NextRequest) {
           lookupDatamuse(cleanWord)
             .then((res) => {
               datamuse = res;
-              const diff = determineDifficultyLevel(cleanWord, res?.frequencyScore);
-              const freq = determineFrequencyBand(res?.frequencyScore, diff);
+              const offlineRank = lookupOfflineFreqRank(cleanWord);
+              const diff = determineDifficultyLevel(cleanWord, res?.frequencyScore, undefined, offlineRank);
+              const freq = determineFrequencyBand(res?.frequencyScore, diff, offlineRank);
               emit({
                 type: 'datamuse',
                 synonyms: res?.synonyms || [],
@@ -671,7 +829,7 @@ export async function POST(req: NextRequest) {
                 difficultyLevel: diff,
                 frequencyBand: freq,
                 primaryDef: res?.primaryDef || '',
-                primaryPos: res?.primaryPos || '',
+                primaryPos: /^\d+$/.test(cleanWord) ? '' : res?.primaryPos || '',
               });
             })
             .catch(() =>
@@ -724,6 +882,7 @@ export async function POST(req: NextRequest) {
           cleanWord,
           wordForm,
           local,
+          offlineEn,
           google,
           contextGoogle,
           freeApi,
@@ -740,6 +899,7 @@ export async function POST(req: NextRequest) {
 
         const hasAny = Boolean(
           local ||
+            offlineEn ||
             google ||
             freeApi ||
             wiktionary ||
@@ -753,6 +913,7 @@ export async function POST(req: NextRequest) {
             cleanWord,
             wordForm,
             local,
+            offlineEn,
             google,
             contextGoogle,
             freeApi,
@@ -815,6 +976,8 @@ export async function POST(req: NextRequest) {
   }
 
   // ── Standard JSON mode (backwards-compatible) ────────────────────────────
+  const offlineEn = lookupOfflineEnglish(cleanWord);
+
   const [localRes, googleRes, freeApiRes, datamuseRes, wiktionaryRes, contextRes] =
     await Promise.allSettled([
       lookupLocalDict(cleanWord),
@@ -839,6 +1002,7 @@ export async function POST(req: NextRequest) {
     cleanWord,
     wordForm,
     local,
+    offlineEn,
     google,
     contextGoogle,
     freeApi,
@@ -852,6 +1016,7 @@ export async function POST(req: NextRequest) {
 
   if (
     local ||
+    offlineEn ||
     google ||
     freeApi ||
     wiktionary ||
@@ -863,6 +1028,7 @@ export async function POST(req: NextRequest) {
       cleanWord,
       wordForm,
       local,
+      offlineEn,
       google,
       contextGoogle,
       freeApi,

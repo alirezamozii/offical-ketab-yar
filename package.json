@@ -29,6 +29,7 @@
     "db:seed:blog": "npx tsx prisma/seed-blog.ts",
     "db:seed:chapters": "npx tsx prisma/seed-chapters.ts",
     "db:seed:dict": "npx tsx prisma/seed-dictionary.ts",
+    "dict:download": "python3 scripts/build-offline-dict.py",
     "db:export": "npx tsx scripts/sync-books.ts export",
     "db:import": "npx tsx scripts/sync-books.ts import",
     "payload:migrate": "npx tsx scripts/migrate-to-payload.ts",

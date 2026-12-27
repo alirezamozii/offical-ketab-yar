@@ -1,14 +1,18 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { db } from '@/lib/db';
+import {
+  getOfflineDictStatus,
+  lookupOfflineEnEn,
+  lookupOfflineEnFa,
+  lookupOfflineFreqRank,
+  lookupOfflineIpa,
+  type OfflineDictStatus,
+  type OfflineEnEnEntry,
+  type OfflineEnFaEntry,
+  type OfflinePersianMeaningGroup,
+} from '@/lib/dictionary/offline-db';
 
-export interface PersianMeaningGroup {
-  partOfSpeech: string;
-  translations: Array<{
-    persian: string;
-    backTranslations: string[];
-  }>;
-}
+export type PersianMeaningGroup = OfflinePersianMeaningGroup;
+export type { OfflineDictStatus, OfflineEnEnEntry, OfflineEnFaEntry };
 
 export interface GoogleTranslateResult {
   primaryTranslation: string;
@@ -20,8 +24,14 @@ export interface GoogleTranslateResult {
 export interface LocalDictResult {
   word: string;
   persian: string;
+  fullDefinition?: string;
+  persianMeaningsByPos?: PersianMeaningGroup[];
   pos: string;
   phonetic: string;
+  baseWord?: string;
+  matchedForm?: string;
+  sections?: string[];
+  source?: string;
 }
 
 interface GoogleDictEntry {
@@ -34,8 +44,6 @@ interface GoogleDictPos {
   entry?: GoogleDictEntry[];
 }
 
-let localEnFaDict: Record<string, string> | null = null;
-
 /** Strip wrapping punctuation when selecting a word in reader text. */
 export function normalizeLookupWord(raw: string): string {
   return raw
@@ -46,7 +54,7 @@ export function normalizeLookupWord(raw: string): string {
 
 /**
  * Strip cryptic legacy dictionary abbreviations (e.g. "گ‌. ش‌. ", "ت‌. م‌. ")
- * from bundled static en→fa entries so fallback Persian text stays clean.
+ * from older DB rows so Persian text stays clean.
  */
 export function cleanLegacyPersianMeaning(raw: string): string {
   return raw
@@ -55,54 +63,59 @@ export function cleanLegacyPersianMeaning(raw: string): string {
     .trim();
 }
 
-/** Load and query the bundled 50k en→fa dictionary with simple stem fallbacks. */
+/** Synchronous offline English→Persian lookup (backed by local SQLite DB). */
 export function getLocalPersianMeaning(word: string): string | null {
-  if (!localEnFaDict) {
-    try {
-      const p = path.join(process.cwd(), 'src', 'lib', 'dictionary', 'en-fa.json');
-      if (fs.existsSync(p)) {
-        const raw = fs.readFileSync(p, 'utf-8');
-        localEnFaDict = JSON.parse(raw);
-      }
-    } catch (err) {
-      console.error('[dictionary/free-lookup] Failed to load en-fa.json:', err);
-    }
-  }
-  if (!localEnFaDict) return null;
-  const w = normalizeLookupWord(word).toLowerCase();
-  if (!w) return null;
-  if (localEnFaDict[w]) return cleanLegacyPersianMeaning(localEnFaDict[w]);
-
-  // Basic inflection fallback for plural/verb/gerund forms not listed directly
-  const candidates: string[] = [];
-  if (w.endsWith('ies') && w.length > 4) candidates.push(`${w.slice(0, -3)}y`);
-  if (w.endsWith('es') && w.length > 3) candidates.push(w.slice(0, -2));
-  if (w.endsWith('s') && w.length > 2) candidates.push(w.slice(0, -1));
-  if (w.endsWith('ied') && w.length > 4) candidates.push(`${w.slice(0, -3)}y`);
-  if (w.endsWith('ed') && w.length > 3) candidates.push(w.slice(0, -2), w.slice(0, -1));
-  if (w.endsWith('ing') && w.length > 4) candidates.push(w.slice(0, -3), `${w.slice(0, -3)}e`);
-
-  for (const cand of candidates) {
-    if (localEnFaDict[cand]) return cleanLegacyPersianMeaning(localEnFaDict[cand]);
-  }
-  return null;
+  const hit = lookupOfflineEnFa(word);
+  return hit?.persian || null;
 }
 
+/** Offline English→English lookup (backed by Wordset/WordNet table in local SQLite DB). */
+export function lookupOfflineEnglish(word: string): OfflineEnEnEntry | null {
+  const clean = normalizeLookupWord(word);
+  if (!clean) return null;
+  return lookupOfflineEnEn(clean);
+}
+
+export { getOfflineDictStatus, lookupOfflineIpa, lookupOfflineFreqRank };
+
+/**
+ * Tier 1 instant local lookup:
+ *   1. Local indexed SQLite (`shahabahreini/English-Persian-Dictionary v3.1.0`)
+ *   2. Optional PostgreSQL `DictionaryEntry` cache if DB is connected
+ */
 export async function lookupLocalDict(word: string): Promise<LocalDictResult | null> {
   const clean = normalizeLookupWord(word);
   if (!clean) return null;
-  const wordLower = clean.toLowerCase();
-  const staticMeaning = getLocalPersianMeaning(wordLower);
-  if (staticMeaning) {
-    return { word: clean, persian: staticMeaning, pos: '', phonetic: '' };
+
+  const offlineHit = lookupOfflineEnFa(clean);
+  if (offlineHit) {
+    return {
+      word: clean,
+      persian: offlineHit.persian,
+      fullDefinition: offlineHit.fullDefinition,
+      persianMeaningsByPos: offlineHit.persianMeaningsByPos,
+      pos: offlineHit.pos,
+      phonetic: '',
+      baseWord:
+        offlineHit.headword.toLowerCase() !== clean.toLowerCase() ? offlineHit.headword : undefined,
+      matchedForm: offlineHit.matchedForm,
+      sections: offlineHit.sections,
+      source: offlineHit.source,
+    };
   }
+
   try {
+    const wordLower = clean.toLowerCase();
     const entry = await db.dictionaryEntry.findUnique({
       where: { wordLower },
       select: { word: true, persian: true, pos: true, phonetic: true },
     });
     if (!entry) return null;
-    return { ...entry, persian: cleanLegacyPersianMeaning(entry.persian) };
+    return {
+      ...entry,
+      persian: cleanLegacyPersianMeaning(entry.persian),
+      source: 'db-cache',
+    };
   } catch {
     return null;
   }
@@ -164,10 +177,11 @@ export async function lookupGoogleTranslate(
     if (Array.isArray(data.dict)) {
       const seenPersian = new Set<string>();
       for (const d of data.dict as unknown as GoogleDictPos[]) {
-        const entries = (d.entry || []).filter((e) => e.word && e.word.trim());
+        const entries = (d.entry || []).filter((e) => typeof e.word === 'string' && e.word.trim());
         if (!entries.length) continue;
         const translations = entries.slice(0, 6).flatMap((e) => {
-          const persian = e.word!.trim();
+          const persian = (e.word || '').trim();
+          if (!persian) return [];
           const key = `${d.pos || ''}:${persian}`;
           if (seenPersian.has(key)) return [];
           seenPersian.add(key);
@@ -262,7 +276,7 @@ export async function autoCacheDictionaryEntry(
 }
 
 /**
- * Resolve a Persian translation quickly using local 50k dict / DB first,
+ * Resolve a Persian translation quickly using offline SQLite v3.1 DB first,
  * then free Google Translate, then MyMemory fallback.
  */
 export async function resolveFastPersianMeaning(word: string): Promise<string> {

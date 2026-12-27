@@ -156,6 +156,8 @@ function wordFormColor(kind?: WordFormInfo['kind']): string {
 
 function providerLabelFa(provider?: string): string {
   switch (provider) {
+    case 'offline-fa-v3.1':
+      return 'آفلاین v3.1';
     case 'google-dict':
       return 'دیکشنری گوگل';
     case 'google-translate':
@@ -171,6 +173,17 @@ function providerLabelFa(provider?: string): string {
   }
 }
 
+const NOISY_SYNONYMS = new Set([
+  'intensifier',
+  'nonstandard',
+  'obsolete',
+  'archaic',
+  'slang',
+  'vulgar',
+  'offensive',
+  'informal',
+]);
+
 function mergeUniqueStrings(
   existing: string[] | undefined,
   incoming: string[] | undefined,
@@ -184,6 +197,29 @@ function mergeUniqueStrings(
   }
   set.delete(excludeLower);
   return Array.from(set).slice(0, max);
+}
+
+function mergePrioritizedSynonyms(
+  datamuseSyns: string[],
+  freeApiSyns: string[],
+  offlineSyns: string[],
+  excludeLower: string,
+  max = 8,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const bucket of [datamuseSyns, freeApiSyns, offlineSyns]) {
+    for (const raw of bucket) {
+      const clean = raw?.trim();
+      const low = clean?.toLowerCase();
+      if (!clean || low === excludeLower || seen.has(low) || NOISY_SYNONYMS.has(low)) continue;
+      if (clean.length > 28) continue;
+      seen.add(low);
+      out.push(clean);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
 }
 
 type DictMeaning = NonNullable<DictionaryResult['meanings']>[number];
@@ -410,23 +446,32 @@ export function useWordPopupState(
           };
 
       let localTranslation = '';
+      let localSource = '';
       let googleTranslation = '';
       let fallbackTranslation = '';
       let googleSettled = false;
       let freeApiSettled = false;
       let wiktionarySettled = false;
+      let offlineSynonyms: string[] = [];
+      let freeApiSynonyms: string[] = [];
+      let datamuseSynonyms: string[] = [];
       const sourceTags = new Set<string>();
 
       const recomputeTranslation = () => {
-        const nextText = googleTranslation || localTranslation || fallbackTranslation;
+        const isOfflineV3 = localSource === 'offline-fa-v3.1' && Boolean(localTranslation);
+        const nextText = isOfflineV3
+          ? localTranslation
+          : googleTranslation || localTranslation || fallbackTranslation;
         if (!nextText) return;
-        const nextProvider = googleTranslation
-          ? draft.persianMeaningsByPos?.length
-            ? 'google-dict'
-            : 'google-translate'
-          : localTranslation
-            ? 'local'
-            : 'mymemory';
+        const nextProvider = isOfflineV3
+          ? 'offline-fa-v3.1'
+          : googleTranslation
+            ? draft.persianMeaningsByPos?.length
+              ? 'google-dict'
+              : 'google-translate'
+            : localTranslation
+              ? 'local'
+              : 'mymemory';
         draft.translation = nextText;
         draft.persian = nextText;
         draft.translationProvider = nextProvider;
@@ -453,21 +498,98 @@ export function useWordPopupState(
           return;
         }
 
+        if (type === 'offlineEn') {
+          const incomingMeanings = Array.isArray(ev.meanings) ? (ev.meanings as DictMeaning[]) : [];
+          const incomingSyn = Array.isArray(ev.synonyms) ? (ev.synonyms as string[]) : [];
+          const incomingPhonetic = typeof ev.phonetic === 'string' ? ev.phonetic.trim() : '';
+          const diff =
+            typeof ev.difficultyLevel === 'string'
+              ? (ev.difficultyLevel as DictionaryResult['difficultyLevel'])
+              : undefined;
+          const freq =
+            typeof ev.frequencyBand === 'string'
+              ? (ev.frequencyBand as DictionaryResult['frequencyBand'])
+              : undefined;
+
+          if (incomingMeanings.length > 0) {
+            sourceTags.add('offline-wordset');
+            receivedContent = true;
+            draft.meanings = mergeUniqueMeanings(draft.meanings, incomingMeanings);
+            if (!draft.definition) draft.definition = incomingMeanings[0].definitionEn;
+            if (!draft.example && incomingMeanings[0].example) {
+              draft.example = incomingMeanings[0].example;
+            }
+          }
+          if (incomingPhonetic && !draft.phonetic) {
+            draft.phonetic = incomingPhonetic;
+            receivedContent = true;
+          }
+          if (diff && !draft.difficultyLevel) {
+            draft.difficultyLevel = diff;
+            receivedContent = true;
+          }
+          if (freq && !draft.frequencyBand) {
+            draft.frequencyBand = freq;
+          }
+          if (incomingSyn.length > 0) {
+            offlineSynonyms = incomingSyn;
+            draft.synonyms = mergePrioritizedSynonyms(
+              datamuseSynonyms,
+              freeApiSynonyms,
+              offlineSynonyms,
+              lowerWord,
+            );
+          }
+          if (!isFreshBackground && (incomingMeanings.length > 0 || diff || freq)) {
+            setPending((p) => ({
+              ...p,
+              definitions: incomingMeanings.length > 0 ? false : p.definitions,
+              meta: diff || freq ? false : p.meta,
+            }));
+          }
+          flushDraft();
+          return;
+        }
+
         if (type === 'local') {
           const local = ev.local as {
             persian?: string;
             pos?: string;
             phonetic?: string;
+            source?: string;
+            baseWord?: string;
+            persianMeaningsByPos?: PersianMeaningGroup[];
           } | null;
           if (local) {
-            sourceTags.add('local');
+            localSource = local.source || 'local';
+            sourceTags.add(localSource);
+            if (local.persianMeaningsByPos?.length) {
+              draft.persianMeaningsByPos = local.persianMeaningsByPos;
+              receivedContent = true;
+            }
+            if (local.baseWord) {
+              const prevForm = draft.wordForm;
+              draft.wordForm = {
+                kind: prevForm?.kind === 'singular' ? 'plural' : (prevForm?.kind ?? 'singular'),
+                labelFa:
+                  prevForm?.labelFa && prevForm.kind !== 'singular'
+                    ? prevForm.labelFa
+                    : 'شکل صرف‌شده',
+                baseWord: local.baseWord,
+                noteFa: prevForm?.noteFa || `پایه: ${local.baseWord}`,
+              };
+            }
             if (local.persian?.trim()) {
               localTranslation = local.persian.trim();
               receivedContent = true;
               recomputeTranslation();
               if (!isFreshBackground) {
-                setPending((p) => ({ ...p, translation: false }));
-                setIsUpgradingTranslation(!googleSettled);
+                setPending((p) => ({
+                  ...p,
+                  translation: false,
+                  persianMeanings: local.persianMeaningsByPos?.length ? false : p.persianMeanings,
+                }));
+                setIsUpgradingTranslation(localSource !== 'offline-fa-v3.1' && !googleSettled);
               }
             }
             if (local.pos && !draft.partOfSpeech) {
@@ -493,7 +615,36 @@ export function useWordPopupState(
           const gPos = typeof ev.partOfSpeech === 'string' ? ev.partOfSpeech.trim() : '';
 
           if (groups.length > 0) {
-            draft.persianMeaningsByPos = groups;
+            const existing = draft.persianMeaningsByPos || [];
+            if (existing.length > 0 && localSource === 'offline-fa-v3.1') {
+              const merged = [...existing];
+              const seen = new Set<string>(
+                existing.flatMap((g) =>
+                  g.translations.map((x) => `${(g.partOfSpeech || '').toLowerCase()}:${x.persian}`),
+                ),
+              );
+              for (const g of groups) {
+                const key = (g.partOfSpeech || '').toLowerCase();
+                const fresh = g.translations.filter((x) => {
+                  const tk = `${key}:${x.persian}`;
+                  if (seen.has(tk)) return false;
+                  seen.add(tk);
+                  return true;
+                });
+                if (!fresh.length) continue;
+                const match = merged.find((m) => (m.partOfSpeech || '').toLowerCase() === key);
+                if (match) {
+                  for (const f of fresh) {
+                    if (match.translations.length < 6) match.translations.push(f);
+                  }
+                } else if (merged.length < 5) {
+                  merged.push({ ...g, translations: fresh.slice(0, 6) });
+                }
+              }
+              draft.persianMeaningsByPos = merged;
+            } else {
+              draft.persianMeaningsByPos = groups;
+            }
             sourceTags.add('google-dict');
             receivedContent = true;
           } else if (t) {
@@ -571,7 +722,13 @@ export function useWordPopupState(
             draft.pos = incomingPos;
           }
           if (incomingSyn.length > 0) {
-            draft.synonyms = mergeUniqueStrings(draft.synonyms, incomingSyn, lowerWord);
+            freeApiSynonyms = incomingSyn;
+            draft.synonyms = mergePrioritizedSynonyms(
+              datamuseSynonyms,
+              freeApiSynonyms,
+              offlineSynonyms,
+              lowerWord,
+            );
           }
           if (incomingAnt.length > 0) {
             draft.antonyms = mergeUniqueStrings(draft.antonyms, incomingAnt, lowerWord);
@@ -609,7 +766,13 @@ export function useWordPopupState(
             receivedContent = true;
           }
           if (incomingSyn.length) {
-            draft.synonyms = mergeUniqueStrings(draft.synonyms, incomingSyn, lowerWord);
+            datamuseSynonyms = incomingSyn;
+            draft.synonyms = mergePrioritizedSynonyms(
+              datamuseSynonyms,
+              freeApiSynonyms,
+              offlineSynonyms,
+              lowerWord,
+            );
           }
           if (incomingAnt.length) {
             draft.antonyms = mergeUniqueStrings(draft.antonyms, incomingAnt, lowerWord);
@@ -683,7 +846,7 @@ export function useWordPopupState(
             wordForm: finalData.wordForm ?? draft.wordForm ?? instantForm,
             audioUrl: finalData.audioUrl || draft.audioUrl || ttsUrl,
           };
-          if (merged.source && /google|ai/.test(merged.source)) {
+          if (merged.source && /offline-fa-v3\.1|google|ai/.test(merged.source)) {
             cacheSet(clean, merged);
           }
           setResult(merged);
@@ -725,7 +888,7 @@ export function useWordPopupState(
             const data = (await r.json().catch(() => ({}))) as DictPayload & { error?: string };
             if (!active || id !== requestId.current) return;
             if (data.error) throw new Error(data.error);
-            if (data.source && /google|ai/.test(data.source)) {
+            if (data.source && /offline-fa-v3\.1|google|ai/.test(data.source)) {
               cacheSet(clean, data);
             }
             setResult({
