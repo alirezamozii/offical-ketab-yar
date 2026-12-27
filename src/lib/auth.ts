@@ -35,15 +35,29 @@ import { mergeGuestDataToUser } from '@/lib/merge-guest-data';
 // process.env with a console.warn so auth never hard-crashes a request.
 // See audits/08 §1 BLOCKER 2 (env validation) and the worklog R1-A entry.
 
+const warnedEnvKeys = new Set<string>();
+
 function safeEnv<T>(key: keyof typeof env, fallback: T): T {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (process.env.DB_OFFLINE === 'true' ||
+      process.env.DB_OFFLINE === '1' ||
+      !process.env.DATABASE_URL)
+  ) {
+    return fallback;
+  }
   try {
     const v = env[key];
     return (v ?? fallback) as T;
   } catch (e) {
-    console.warn(
-      `[auth] env validation failed for "${String(key)}", falling back to process.env:`,
-      e instanceof Error ? e.message : e,
-    );
+    const k = String(key);
+    if (!warnedEnvKeys.has(k)) {
+      warnedEnvKeys.add(k);
+      console.warn(
+        `[auth] env validation failed for "${k}", falling back to process.env:`,
+        e instanceof Error ? e.message : e,
+      );
+    }
     return fallback;
   }
 }

@@ -61,53 +61,58 @@ const composeCmd = (() => {
   try {
     execSync('docker compose version', { stdio: 'ignore' })
     return 'docker compose'
-  } catch {
+  } catch {}
+  try {
+    execSync('docker-compose version', { stdio: 'ignore' })
     return 'docker-compose'
-  }
+  } catch {}
+  return null
 })()
 
-// 1. Ensure Docker Postgres container is up and healthy
-try {
-  console.log('📦 Ensuring PostgreSQL Docker container is running...')
-  execSync(`${composeCmd} up -d db`, { stdio: 'inherit' })
+// 1. Ensure Docker Postgres container is up and healthy (only when Docker is available)
+if (composeCmd) {
+  try {
+    console.log('📦 Ensuring PostgreSQL Docker container is running...')
+    execSync(`${composeCmd} up -d db`, { stdio: 'inherit' })
 
-  // Wait for Postgres to be ready (healthcheck)
-  console.log('⏳ Waiting for Postgres to accept connections...')
-  let ready = false
-  for (let i = 0; i < 30; i++) {
-    try {
-      execSync(`${composeCmd} exec -T db pg_isready -U ky`, {
-        stdio: 'ignore',
-      })
-      ready = true
-      break
-    } catch {
-      // Sleep 1 second and retry
-      execSync(
-        os.platform() === 'win32'
-          ? 'ping -n 2 127.0.0.1 >nul'
-          : 'sleep 1',
-        { stdio: 'ignore' }
-      )
+    // Wait for Postgres to be ready (healthcheck)
+    console.log('⏳ Waiting for Postgres to accept connections...')
+    let ready = false
+    for (let i = 0; i < 30; i++) {
+      try {
+        execSync(`${composeCmd} exec -T db pg_isready -U ky`, {
+          stdio: 'ignore',
+        })
+        ready = true
+        break
+      } catch {
+        // Sleep 1 second and retry
+        execSync(
+          os.platform() === 'win32'
+            ? 'ping -n 2 127.0.0.1 >nul'
+            : 'sleep 1',
+          { stdio: 'ignore' }
+        )
+      }
     }
-  }
-  if (ready) {
-    console.log('✅ Postgres container is ready.\n')
-    // Ensure payload schema exists for Payload CMS isolation
-    try {
-      const dbName = process.env.POSTGRES_DB || 'bookzi'
-      execSync(`${composeCmd} exec -T db psql -U ${process.env.POSTGRES_USER || 'ky'} -d ${dbName} -c "CREATE SCHEMA IF NOT EXISTS payload;"`, {
-        stdio: 'ignore',
-      })
-      console.log('✅ Payload PostgreSQL schema verified.\n')
-    } catch {
-      // Ignored
+    if (ready) {
+      console.log('✅ Postgres container is ready.\n')
+      // Ensure payload schema exists for Payload CMS isolation
+      try {
+        const dbName = process.env.POSTGRES_DB || 'bookzi'
+        execSync(`${composeCmd} exec -T db psql -U ${process.env.POSTGRES_USER || 'ky'} -d ${dbName} -c "CREATE SCHEMA IF NOT EXISTS payload;"`, {
+          stdio: 'ignore',
+        })
+        console.log('✅ Payload PostgreSQL schema verified.\n')
+      } catch {
+        // Ignored
+      }
+    } else {
+      console.warn('⚠️ Postgres may not be fully ready yet, continuing...\n')
     }
-  } else {
-    console.warn('⚠️ Postgres may not be fully ready yet, continuing...\n')
+  } catch {
+    console.warn('⚠️ Docker compose skipped or Docker Desktop is not running.\n')
   }
-} catch (err) {
-  console.warn('⚠️ Docker compose skipped or Docker Desktop is not running.\n')
 }
 
 import net from 'node:net'

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { cache, TTL } from '@/lib/cache'
 import { parseQuery } from '@/lib/api-validate'
+import { seedToListItem } from '@/lib/data'
+import { SEED_BOOKS } from '@/lib/data/seed-data'
 import {
   BOOK_LIST_SELECT,
   type BookListRow,
@@ -39,6 +41,68 @@ const QuerySchema = z.object({
 const BOOKS_CACHE_CONTROL =
   'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
 
+function getOfflineBooks(opts: {
+  slugs?: string
+  sort: 'recent' | 'rating' | 'views' | 'title' | 'year'
+  q?: string
+  genre?: string
+  level?: string
+  limit: number
+  cursor?: string
+  paginated?: number
+}) {
+  const allItems = SEED_BOOKS.map(seedToListItem)
+  if (opts.slugs) {
+    const list = opts.slugs
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const map = new Map(allItems.map((b) => [b.slug, b]))
+    return list.map((s) => map.get(s)).filter(Boolean)
+  }
+
+  let filtered = allItems
+  if (opts.q) {
+    const needle = opts.q.toLowerCase()
+    filtered = filtered.filter(
+      (b) =>
+        b.title.toLowerCase().includes(needle) ||
+        b.description.toLowerCase().includes(needle) ||
+        b.author.toLowerCase().includes(needle),
+    )
+  }
+  if (opts.level) filtered = filtered.filter((b) => b.level === opts.level)
+  if (opts.genre) filtered = filtered.filter((b) => b.genres.includes(opts.genre!))
+
+  const sorted = [...filtered].sort((a, b) => {
+    switch (opts.sort) {
+      case 'rating':
+        return b.rating - a.rating
+      case 'views':
+        return b.viewCount - a.viewCount
+      case 'title':
+        return a.title.localeCompare(b.title)
+      case 'year':
+        return b.publishedYear - a.publishedYear || a.title.localeCompare(b.title)
+      case 'recent':
+      default:
+        return 0
+    }
+  })
+
+  const rawOffset = opts.cursor ? Number(opts.cursor) : 0
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0
+  const slice = sorted.slice(offset, offset + opts.limit + 1)
+  const hasMore = slice.length > opts.limit
+  const items = hasMore ? slice.slice(0, opts.limit) : slice
+  const nextCursor = hasMore ? String(offset + opts.limit) : null
+
+  if (opts.paginated === 1 || opts.cursor !== undefined) {
+    return { items, nextCursor, hasMore }
+  }
+  return items
+}
+
 export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url)
@@ -57,6 +121,14 @@ export async function GET(req: NextRequest) {
     const query = parseQuery(req, QuerySchema, 'پارامترهای جست‌وجو نامعتبر است.')
     if (!query.ok) return query.response
     const { slugs, sort, q, genre, level, limit, cursor, paginated } = query.data
+
+    if (isDbOffline()) {
+      const fallback = getOfflineBooks({ slugs, sort, q, genre, level, limit, cursor, paginated })
+      return NextResponse.json(fallback, {
+        status: 200,
+        headers: { 'x-db-fallback': 'true', 'Cache-Control': 'no-store' },
+      })
+    }
 
     if (slugs) {
       const list = slugs

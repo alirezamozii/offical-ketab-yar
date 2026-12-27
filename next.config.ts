@@ -37,6 +37,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   distDir: process.env.NEXT_DIST_DIR || '.next',
   output: process.env.NEXT_STANDALONE === 'true' ? 'standalone' : undefined,
   productionBrowserSourceMaps: false,
@@ -67,6 +68,7 @@ const nextConfig: NextConfig = {
 
   images: {
     formats: ['image/avif', 'image/webp'],
+    qualities: [75, 100],
     remotePatterns: [
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
