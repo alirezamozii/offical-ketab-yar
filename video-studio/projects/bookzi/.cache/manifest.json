@@ -1,0 +1,110 @@
+{
+  "projectId": "bookzi",
+  "capturedAt": "2026-12-27T15:37:07.756Z",
+  "baseUrl": "http://localhost:3000",
+  "plates": {
+    "library-light": {
+      "file": "plates\\library-light.png",
+      "width": 1920,
+      "height": 1080
+    },
+    "book-detail-light": {
+      "file": "plates\\book-detail-light.png",
+      "width": 1920,
+      "height": 2200
+    },
+    "reader-light": {
+      "file": "plates\\reader-light.png",
+      "width": 1920,
+      "height": 1080
+    },
+    "reader-dark": {
+      "file": "plates\\reader-dark.png",
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "elements": {
+    "book-card-1": {
+      "file": "elements\\book-card-1.png",
+      "x": 1380,
+      "y": 366,
+      "w": 191,
+      "h": 347,
+      "cx": 1476,
+      "cy": 540
+    },
+    "book-card-2": {
+      "file": "elements\\book-card-2.png",
+      "x": 1173,
+      "y": 366,
+      "w": 191,
+      "h": 347,
+      "cx": 1269,
+      "cy": 540
+    },
+    "book-card-3": {
+      "file": "elements\\book-card-3.png",
+      "x": 1337,
+      "y": 565,
+      "w": 234,
+      "h": 411,
+      "cx": 1454,
+      "cy": 771
+    },
+    "book-card-4": {
+      "file": "elements\\book-card-4.png",
+      "x": 1088,
+      "y": 565,
+      "w": 234,
+      "h": 411,
+      "cx": 1205,
+      "cy": 771
+    },
+    "cta-read-btn": {
+      "file": "elements\\cta-read-btn.png",
+      "x": 403,
+      "y": 504,
+      "w": 776,
+      "h": 72,
+      "cx": 791,
+      "cy": 540
+    },
+    "match-board": {
+      "file": "elements\\match-board.png",
+      "x": 0,
+      "y": 80,
+      "w": 1910,
+      "h": 1000,
+      "cx": 955,
+      "cy": 580
+    },
+    "quote-card": {
+      "file": "elements\\quote-card.png",
+      "x": -10,
+      "y": 0,
+      "w": 1920,
+      "h": 1080,
+      "cx": 950,
+      "cy": 540
+    },
+    "leaderboard-card": {
+      "file": "elements\\leaderboard-card.png",
+      "x": 0,
+      "y": -156,
+      "w": 1910,
+      "h": 1457,
+      "cx": 955,
+      "cy": 572
+    }
+  },
+  "points": {
+    "library-atomic": {
+      "x": 1476,
+      "y": 590,
+      "w": 191,
+      "h": 347
+    }
+  },
+  "audio": {}
+}

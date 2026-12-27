@@ -1,88 +1,64 @@
-# استودیو ویدیوی بوکزی (Bookzi Video Studio v3.0)
+# استودیو ویدیوی سینمایی بوکزی (Video Studio v5.0)
 
-سیستم کامل و ماژولار موشن‌گرافیک، کراپ المان‌های واقعی UI، تدوین مبتنی بر ریتم (`120/126 BPM`) و مسترینگ صوتی استریو (`48kHz`) — طراحی‌شده برای **اجرای سریع روی کامپیوتر خودتان** (بدون سنگین‌کردن `package.json` پروژه اصلی).
+موتور موشن‌گرافیک سه‌بعدی، استخراج خودکار المان‌های واقعی UI، تایپوگرافی کینتیک (ترکیب سبک **LangEase** و **Addx Studio**) و مسترینگ صوتی — کاملاً ماژولار و قابل استفاده مجدد برای **بوکزی و هر نرم‌افزار دیگری که در آینده می‌سازی**.
 
-## ۱) چک سیستم روی کامپیوتر خودت
+## چرا نسخه ۵ کاملاً با ضبط صفحه معمولی فرق دارد؟
 
+1. **معماری ۲ مرحله‌ای (استخراج واقعی UI ← کامپوزیتور سه‌بعدی)**:
+   - مرحله اول (`capture`) از کدبیس در حال اجرای خودت، هم صفحات کامل باکیفیت (از جمله صفحه بلند دیتیل کتاب برای اسکرول فوق‌نرم) و هم **المان‌های مجزای UI با دقت 2x Retina** (کارت‌های کتاب، پنجره دیکشنری، تخته بازی لغات، کارت نقل‌قول، جدول رتبه‌بندی و تلفظ صوتی واقعی) را استخراج می‌کند.
+   - مرحله دوم (`render`) تمام این المان‌های واقعی را در یک استیج سه‌بعدی `1920×1080` با **فیزیک فنری واقعی (Spring Physics)**، پنجره‌های زاویه‌دار سه‌بعدی، کارت‌های بادبزنی (Fanned 3D Cards)، کاروسل افقی با عمق میدان (Depth-of-Field Blur) و تایپوگرافی کنجکاوکننده رندر می‌کند.
+2. **ساختار واقعی تریلر ۹۰ ثانیه‌ای (۱۲ پرده)**:
+   - **پرده ۱ (۰:۰۰–۰:۱۱)**: قلاب کنجکاوکننده به سبک Addx Studio با کلمات پراکنده در فضا و کپسول متنی — **بدون هیچ نام یا لوگویی از بوکزی در ابتدا**.
+   - **پرده ۲ و ۳**: نمایش Split-Frame («کتاب انگلیسی» | کارت واقعی کتاب | «با زیرنویس فارسی») + بادبزن سه‌بعدی کارت‌های کتابخانه.
+   - **پرده ۴ تا ۶**: پنجره سه‌بعدی کتابخانه با موس انسان‌وارِ بدون پرش، اسکرول فوق‌نرم صفحه جزئیات کتاب، و دکمه مجزای «شروع مطالعه» وسط صفحه.
+   - **پرده ۷ تا ۹**: کتاب‌خوان دوزبانه + **تبدیل دایره‌ای زنده از لایت‌مود به دارک‌مود** + بیرون‌آمدن سه‌بعدی پنجره دیکشنری با تارشدن پس‌زمینه + کارت زنده تایپ‌شونده دستیار هوش مصنوعی صفحه.
+   - **پرده ۱۰ تا ۱۲**: کاروسل سه‌بعدی (۶ بازی لغت، استودیوی کارت نقل‌قول، لیدربورد) ← کلایمکس سه‌ضربی **«بخوان. بشنو. مسلط شو.»** ← رونمایی نهایی لوگو و شعار **«بوکزی — زیست‌بومِ کتاب‌های دوزبانه»** فقط در پایان.
+3. **ساند دیزاین ارگانیک + موزیک واقعی یوتیوب**:
+   - موزیک سینوسیِ مصنوعی کاملاً حذف شده است.
+   - دستور `music` صدای ویدیوی مرجع (`https://youtu.be/SgmuplXU2iY`) را دانلود و با ۱۱ افکت صوتی ارگانیک و داکینگ خودکار (برای تلفظ کلمات) میکس می‌کند.
+
+## راهنمای اجرای سریع (روی سیستم خودت)
+
+### ۱) چک سیستم
 ```bash
-node video-studio/run.mjs doctor
+node video-studio/cli.mjs doctor
 ```
 
-چک می‌کند که Node، Chrome/Chromium، FFmpeg، Python 3، فونت `Vazirmatn` و فایل‌های برند آماده باشند.
-
-## ۲) ضبط صفحات و برش خودکار المان‌های واقعی UI
-
-ابتدا برنامه را لوکال بالا بیاور (`npm run dev`)، سپس:
-
+### ۲) دانلود موزیک تریلر از یوتیوب (یک‌بار)
 ```bash
-# ضبط پلیت‌های ۱۰۸۰p + استخراج خودکار برش‌های PNG از کارت‌ها و دکمه‌ها
-node video-studio/run.mjs capture --elements
-
-# فقط صفحات مشخص (یا رد کردن یک صفحه کند)
-node video-studio/run.mjs capture --only=library-dark,quotes-dark
-node video-studio/run.mjs capture --skip=reader-light,reader-dark --elements
+node video-studio/cli.mjs music
 ```
 
-خروجی‌ها:
-- پلیت‌ها: `video-studio/.plates/*.jpg`
-- مختصات دقیق المان‌ها: `video-studio/.plates/elements.json`
-- برش‌های مستقل PNG: `video-studio/.elements/*.png`
-
-## ۳) باز کردن استودیوی پیش‌نمایش و ابزار کراپ (شبیه Remotion Studio)
-
+### ۳) بالا آوردن بوکزی و گرفتن خروجی ویدیو
+در ترمینال اول (ترجیحاً نسخه Production برای سرعت بالا و بدون آرم Dev):
 ```bash
-node video-studio/run.mjs preview
+npm run build && npm run start
 ```
-
-آدرس `http://localhost:4173` را باز کن:
-- اسکراب تایم‌لاین ۹۰ ثانیه‌ای و مشاهده ۶ پرده + ۱۴ کلیپ قابلیت‌ها
-- تغییر نسبت تصویر (`16:9`، `9:16`، `1:1`، `4:5`)، خطوط کادربندی و حاشیه امن
-- **کشیدن روی تصویر با موس برای گرفتن کد آماده `cropPlateRegion({ rect })` و `focusOnRect(rect)`**
-- پیش‌شنوایی افکت‌های صوتی (کلیک چوبی، تایپ نرم، ورق‌زدن کتاب، چایم تغییر تم، دینگ بازی، بیت‌دراپ)
-
-## ۴) رندر تریلر و ۱۴ کلیپ با هر کیفیت و ابعادی
-
+در ترمینال دوم:
+```powershell
+# ویندوز (PowerShell)
+$env:NEXTAUTH_SECRET="مقدار_کلید_از_فایل_env"
+node video-studio/cli.mjs all bookzi trailer-90s
+```
 ```bash
-# پیش‌نمایش سریع (720p · 24fps)
-node video-studio/run.mjs render 01-trailer-90s --quality=draft
-
-# مستر اصلی یوتیوب / لندینگ (1080p · 30fps)
-node video-studio/run.mjs render 01-trailer-90s --aspect=16:9 --quality=hd
-
-# رندر عمودی برای ریلز / استوری + استخراج استم‌های مجزای صدا
-node video-studio/run.mjs render 01-trailer-90s --aspect=9:16 --quality=master --mood=kinetic --stems
-
-# رندر فوق‌وضوح 4K
-node video-studio/run.mjs render 01-trailer-90s --quality=4k
-
-# رندر فقط یک پرده (مثلاً پرده ۳) یا بازه ثانیه دلخواه برای ادیت سریع
-node video-studio/run.mjs render 01-trailer-90s --act=3
-node video-studio/run.mjs render 01-trailer-90s --from=25 --to=45
-
-# رندر تکی یا دسته‌ای ۱۴ کلیپ قابلیت‌ها
-node video-studio/run.mjs render feat-02-bilingual-reader
-node video-studio/run.mjs render all-features
-
-# تغییر مود موزیک / خروجی استم صدا بدون رندر دوباره تصویر!
-node video-studio/run.mjs audio 01-trailer-90s --mood=ambient --stems
+# مک / لینوکس / Git Bash
+NEXTAUTH_SECRET="مقدار_کلید_از_فایل_env" node video-studio/cli.mjs all bookzi trailer-90s
 ```
 
-## ۵) استفاده از موسیقی دلخواه
+### دستورهای کاربردی دیگر
+- **فقط رندر دوباره بعد از تغییر متن یا زمان‌بندی (بدون نیاز به capture مجدد)**:
+  `node video-studio/cli.mjs render bookzi trailer-90s`
+- **تست فوق‌سریع فقط یک پرده (مثلاً پرده اول)**:
+  `node video-studio/cli.mjs render bookzi trailer-90s --scene=0`
+- **رندر فوق‌نرم ۶۰ فریم بر ثانیه**:
+  `node video-studio/cli.mjs render bookzi trailer-90s --fps=60`
+- **خروجی فریم‌های کنترل کیفیت هر پرده**:
+  `node video-studio/cli.mjs render bookzi trailer-90s --qa`
 
-فایل موسیقی خود را اینجا قرار بده:
+## استفاده مجدد برای نرم‌افزارهای دیگر در آینده
 
-```text
-video-studio/assets/music/trailer-beat.mp3
-```
-
-هنگام رندر به‌صورت خودکار با ۱۵ افکت صوتی ارگانیک بوکزی (`click`، `type`، `pop`، `success`، `theme`، `ai`، `whoosh`، `whoosh_deep`، `riser`، `impact`، `page_flip`، `shutter`، `heartbeat`) میکس و لیمیتر می‌شود.
-
-## ساختار ماژولار (`video-studio/`)
-
-- `config/`: توکن‌های برند (`brand.mjs`)، فیکسچرهای فارسی (`mock-data.mjs`)، پریست‌های ابعاد/کیفیت/صدا (`presets.mjs`) و سناریو (`scenes.manifest.mjs`)
-- `core/`: موتور فیزیک فنری و موس (`motion.mjs`)، تایم‌لاین و گرید بیت (`timeline.mjs`)، دوربین سه‌بعدی (`camera.mjs`)، ۱۴ ترنزیشن GPU (`transitions.mjs`)، تایپوگرافی حرکتی فارسی (`typography.mjs`)، کراپ و ماک‌آپ UI (`elements.mjs`) و صف افکت‌های صوتی (`audio-cues.mjs`)
-- `capture/extract.mjs`: ضبط پلیت و برش واقعی المان‌های DOM
-- `preview/`: پنل پیش‌نمایش و ابزار مختصات‌یاب/کراپ تحت مرورگر
-- `sfx.py`: موتور طراحی صدا و مسترینگ استریو ۴۸kHz + خروجی استم WAV
-- `videos/`: تریلر ۹۰ ثانیه‌ای + ۱۴ کلیپ اختصاصی قابلیت‌ها
-- `tests/core.test.mjs`: تست‌های واحد خودکار هسته (`node --test video-studio/tests/core.test.mjs`)
+کل موتور اصلی در `core/` کاملاً مستقل از بوکزی است. برای ساخت تریلر برای هر پروژه جدید:
+1. پوشه `video-studio/projects/bookzi/` را کپی کن و نامش را مثلاً `my-app` بگذار.
+2. در `projects/my-app/project.config.mjs` رنگ برند، شعار، مسیرها و سلکتورهای المان‌های UI آن برنامه را بنویس.
+3. در `projects/my-app/trailer-90s.mjs` پرده‌ها و متن‌های آن پروژه را تنظیم کن.
+4. اجرا کن: `node video-studio/cli.mjs all my-app trailer-90s`
