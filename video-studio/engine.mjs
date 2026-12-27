@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const PROJECT_ROOT = path.resolve(import.meta.dirname, '..', '..');
-export const OUT_DIR = path.join(PROJECT_ROOT, 'artifacts', 'showcase');
+export const PROJECT_ROOT = path.resolve(import.meta.dirname, '..');
+export const OUT_DIR = path.join(import.meta.dirname, 'output');
 export const ICON_PATH = path.join(PROJECT_ROOT, 'public', 'icons', 'icon-512.png');
 export const FONT_PATH = path.join(PROJECT_ROOT, 'public', 'fonts', 'Vazirmatn[wght].woff2');
 export const SFX_SCRIPT = path.join(import.meta.dirname, 'sfx.py');

@@ -86,3 +86,6 @@ public/media/
 # Runtime TTS audio cache
 /.cache/
 
+
+# Bookzi Video Studio rendered outputs
+video-studio/output/
