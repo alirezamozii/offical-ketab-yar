@@ -81,7 +81,6 @@ const nextConfig: NextConfig = {
   },
 
   experimental: {
-    sri: { algorithm: 'sha384' },
     serverActions: {
       bodySizeLimit: '50mb',
     },
