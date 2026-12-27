@@ -1,3 +1,5 @@
+import { DEMO_SEED_BOOKS } from './demo-books';
+
 export interface SeedPage {
   english: string;
   farsi: string;
@@ -843,6 +845,10 @@ export const SEED_BOOKS: SeedBook[] = [
     ],
   },
 ];
+
+// Offline demo catalog (Atomic Habits, Harry Potter, The Great Gatsby, The Alchemist)
+// appended after the original seed book so the real pages stay populated when the DB is offline.
+SEED_BOOKS.push(...DEMO_SEED_BOOKS);
 
 export const SEED_REVIEWS = [
   {
