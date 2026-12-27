@@ -1207,10 +1207,12 @@ body:has([data-fullscreen-route]) .site-shell-main {
 }
 
 /* ============================================================
-   INSTANT THEME SWITCHING
-   Suppress cascading CSS color/shadow/border transitions across the DOM
-   during the single paint frame of a theme change so light <-> dark
-   swaps instantaneously at 60fps without repaint storms.
+   DIRECTIONAL WAVE THEME TRANSITION
+   - Suppress cascading CSS transitions only during the single synchronous
+     snapshot commit frame inside startViewTransition.
+   - Disable the browser's default crossfade so our rolling ocean-wave
+     clip-path reveals the live new theme smoothly (top->bottom for dark,
+     bottom->top for light) with zero UI jump or flicker.
    ============================================================ */
 html.theme-switching,
 html.theme-switching *,
@@ -1219,8 +1221,32 @@ html.theme-switching *::after {
   transition: none !important;
 }
 
-/* Theme switching uses a crash-proof pure-DOM translate3d wave curtain
-   in src/hooks/use-theme-toggle.ts (zero ViewTransition GPU snapshots). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  display: block;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+html[data-theme-wave='to-dark']::view-transition-new(root) {
+  clip-path: polygon(0% -10%, 100% -10%, 100% -4%, 0% -4%);
+}
+
+html[data-theme-wave='to-light']::view-transition-new(root) {
+  clip-path: polygon(100% 112%, 0% 112%, 0% 106%, 100% 106%);
+}
+
+html[data-theme-wave]::view-transition-group(root) {
+  animation-duration: 0s;
+}
 
 /* ============================================================
    SMART GPU ANIMATION ENGINE & KEYFRAMES

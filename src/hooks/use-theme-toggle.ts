@@ -82,8 +82,6 @@ export function useThemeToggle() {
       nextTheme === 'light' || nextTheme === 'dark' ? nextTheme : 'system';
     const resolvedIsDark = resolveThemeIsDark(selected);
 
-    setThemeState(selected);
-    setResolvedTheme(resolvedIsDark ? 'dark' : 'light');
     startOrReverseThemeWave(selected, resolvedIsDark);
   }, []);
 
