@@ -894,11 +894,13 @@ export default {
       subtitle: 'ببین این هفته کی بیشتر غرقِ داستان شده و رتبه‌ت رو بکش بالا',
       waitMs: 1800,
       prepare: async (d) => {
+        // Click "ماه" (not SSR-cached "هفته") so TanStack Query fetches /api/leaderboard
+        // through our CDP mock and renders all 9 entries from mock-data.mjs natively!
         await d.eval(`(() => {
-          const tab = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'هفته');
+          const tab = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'ماه');
           if (tab) tab.click();
         })()`);
-        await d.sleep(450);
+        await d.sleep(650);
 
         // Read dynamically from LEADERBOARD_ENTRIES in ./mock-data.mjs
         // In RTL Bookzi podium: Left = #2 Silver, Center = #1 Gold, Right = #3 Bronze

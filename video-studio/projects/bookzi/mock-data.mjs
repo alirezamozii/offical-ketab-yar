@@ -395,7 +395,14 @@ export function buildNetworkMocks() {
       method: 'GET',
       matchSubstring: '/api/leaderboard',
       delayMs: 25,
-      body: SEEDED_LEADERBOARD,
+      body: (req) => {
+        let period = 'monthly';
+        try {
+          const u = new URL(req?.url || 'http://localhost:3000/api/leaderboard');
+          period = u.searchParams.get('period') || 'monthly';
+        } catch {}
+        return { ...SEEDED_LEADERBOARD, period };
+      },
     },
     {
       urlPattern: '*/api/auth/session*',
