@@ -230,7 +230,7 @@ export default {
       dragDurationMs: 3250,
       glideDurationMs: 260,
     });
-    await d.sleep(220);
+    await d.sleep(380);
 
     if (selLyric) {
       // Click PINK HIGHLIGHT right as "LIKE WE DO IT!" (#1) hits (~20.9s)!
@@ -249,7 +249,7 @@ export default {
       dragDurationMs: 620,
       glideDurationMs: 280,
     });
-    await d.sleep(220);
+    await d.sleep(380);
 
     if (selLike) {
       await d.clickSelectionAction('دیکشنری', {
@@ -937,61 +937,68 @@ export default {
             else if (t === 'بدون تغییر') n.nodeValue = '+۲ صعود';
           }
 
-          const podiumNames = Array.from(main.querySelectorAll('span, p, div, h3, h4, strong')).filter((el) => {
-            if (el.children.length > 0) return false;
-            const t = (el.textContent || '').trim();
-            const r = el.getBoundingClientRect();
-            if (r.top < 360 || r.top > 630 || r.width < 28) return false;
-            if (!/^[\\u0600-\\u06FF\\s\\u200c]{2,28}$/.test(t)) return false;
-            if (/هفته|ماه|سال|همیشه|امروز|لیدربرد|امتیاز|صفحه|سطح|رتبه|صعود|تغییر/.test(t)) return false;
-            return true;
-          });
+          const initialTxt = main.innerText || '';
+          const alreadyMocked = podiumTargets.every((t) => initialTxt.includes(t.name));
 
-          if (podiumNames.length >= 3) {
-            const top3 = podiumNames.slice(0, 3).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-            top3.forEach((nameEl, idx) => {
-              const target = podiumTargets[idx];
-              nameEl.textContent = target.name;
-              let col = nameEl.parentElement;
-              for (let d = 0; d < 4 && col && col !== main; d++) {
-                const r = col.getBoundingClientRect();
-                if (r.height > 120 && r.width < 320) break;
-                col = col.parentElement;
-              }
-              if (col) {
-                const colLeafs = Array.from(col.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
-                for (const lf of colLeafs) {
-                  const s = (lf.textContent || '').trim();
-                  if (/^[آ-ی]$/.test(s)) lf.textContent = target.initial;
-                  else if (/^[۰-۹0-9,٬]{2,7}$/.test(s) && s !== '۱' && s !== '۲' && s !== '۳') lf.textContent = target.xp;
+          if (!alreadyMocked) {
+            const podiumNames = Array.from(main.querySelectorAll('span, p, div, h3, h4, strong')).filter((el) => {
+              if (el.children.length > 0) return false;
+              const t = (el.textContent || '').trim();
+              const r = el.getBoundingClientRect();
+              if (r.top < 320 || r.top > 660 || r.width < 36) return false;
+              // Match actual full names (exclude short badges like "شما")
+              if (!/^[\\u0600-\\u06FF\\s\\u200c]{4,28}$/.test(t) || !t.includes(' ')) return false;
+              if (/هفته|ماه|سال|همیشه|امروز|لیدربرد|امتیاز|صفحه|سطح|رتبه|صعود|تغییر|شما/.test(t)) return false;
+              return true;
+            });
+
+            if (podiumNames.length >= 3) {
+              const top3 = podiumNames.slice(0, 3).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+              top3.forEach((nameEl, idx) => {
+                const target = podiumTargets[idx];
+                nameEl.textContent = target.name;
+                let col = nameEl.parentElement;
+                for (let d = 0; d < 4 && col && col !== main; d++) {
+                  const r = col.getBoundingClientRect();
+                  if (r.height > 120 && r.width < 320) break;
+                  col = col.parentElement;
                 }
+                if (col) {
+                  const colLeafs = Array.from(col.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
+                  for (const lf of colLeafs) {
+                    const s = (lf.textContent || '').trim();
+                    if (/^[آ-ی]$/.test(s)) lf.textContent = target.initial;
+                    else if (/^[۰-۹0-9,٬]{2,7}$/.test(s) && s !== '۱' && s !== '۲' && s !== '۳') lf.textContent = target.xp;
+                  }
+                }
+              });
+            }
+
+            const rows = Array.from(main.querySelectorAll('div, li')).filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.top > 630 && r.width > 420 && r.height >= 44 && r.height <= 115;
+            });
+            const uniqueRows = rows.filter((el) => !rows.some((other) => other !== el && other.contains(el)));
+            uniqueRows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            uniqueRows.slice(0, rowSpecs.length).forEach((row, idx) => {
+              const spec = rowSpecs[idx];
+              if (!spec) return;
+              const rLeafs = Array.from(row.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
+              for (const lf of rLeafs) {
+                const s = (lf.textContent || '').trim();
+                if (/^[۰-۹0-9,٬]{2,6}$/.test(s)) lf.textContent = spec.xp;
+                else if (/صفحه\\s*[۰-۹0-9]+|[۰-۹0-9]+\\s*صفحه/.test(s)) lf.textContent = spec.pages;
+                else if (/^سطح\\s*[۰-۹0-9]+/.test(s)) lf.textContent = spec.lvl;
               }
             });
           }
-
-          const rows = Array.from(main.querySelectorAll('div, li')).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.top > 630 && r.width > 420 && r.height >= 44 && r.height <= 115;
-          });
-          const uniqueRows = rows.filter((el) => !rows.some((other) => other !== el && other.contains(el)));
-          uniqueRows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-          uniqueRows.slice(0, rowSpecs.length).forEach((row, idx) => {
-            const spec = rowSpecs[idx];
-            if (!spec) return;
-            const rLeafs = Array.from(row.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
-            for (const lf of rLeafs) {
-              const s = (lf.textContent || '').trim();
-              if (/^[۰-۹0-9,٬]{2,6}$/.test(s)) lf.textContent = spec.xp;
-              else if (/صفحه\\s*[۰-۹0-9]+|[۰-۹0-9]+\\s*صفحه/.test(s)) lf.textContent = spec.pages;
-              else if (/^سطح\\s*[۰-۹0-9]+/.test(s)) lf.textContent = spec.lvl;
-            }
-          });
 
           const txt = main.innerText || '';
           return {
             first: podiumTargets[1].name,
             second: podiumTargets[0].name,
             third: podiumTargets[2].name,
+            alreadyMocked,
             okFirst: txt.includes(podiumTargets[1].name),
             okSecond: txt.includes(podiumTargets[0].name),
             okThird: txt.includes(podiumTargets[2].name),

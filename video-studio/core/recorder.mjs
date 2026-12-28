@@ -776,31 +776,50 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
         return null;
       },
 
-      // Injects a seamless, native-styled Bookzi bilingual paragraph deep down in Chapter 1
-      // so the huge half-chapter smooth scroll lands right on "If you want it, you gotta prove it. Like we do it."!
+      // Injects a seamless, native-styled Bookzi bilingual paragraph INSIDE a real chapter
+      // paragraph container (so React's onMouseUp selection toolbar triggers 100% natively!)
+      // and disables .cull-paragraph content-visibility drift so scroll distance stays exact.
       injectLyricParagraph: (enHtml, faText, muggleEnText, muggleFaText) => {
-        if (document.getElementById('__vs-lyric-para')) return true;
+        if (document.getElementById('__vs-lyric-para')) return { ok: true, alreadyInjected: true };
         const container = document.querySelector('[role="article"]') || document.querySelector('main');
-        if (!container) return false;
+        if (!container) return { ok: false, reason: 'no-container' };
 
-        // Collect all real English paragraphs in the chapter
-        const paras = Array.from(container.querySelectorAll('[data-paragraph-index], p')).filter((el) => {
+        if (!document.getElementById('__vs-no-cull')) {
+          const st = document.createElement('style');
+          st.id = '__vs-no-cull';
+          st.textContent = '.cull-paragraph { content-visibility: visible !important; contain-intrinsic-size: none !important; }';
+          document.head.appendChild(st);
+        }
+
+        // Collect ONLY real inner <p> elements inside [data-paragraph-index] so inserting
+        // right after anchor stays INSIDE ReaderBlocksView / ParagraphBlock's onMouseUp wrapper!
+        const paras = Array.from(container.querySelectorAll('[data-paragraph-index] p')).filter((el) => {
           const t = (el.innerText || '').trim();
-          return t.length > 65 && /[A-Za-z]{4,}/.test(t) && !el.closest('header, nav, aside, [role="dialog"]');
+          return t.length > 55 && /[A-Za-z]{4,}/.test(t) && !el.closest('header, nav, aside, [role="dialog"], blockquote');
         });
-        if (!paras.length) return false;
+        if (!paras.length) return { ok: false, reason: 'no-inner-p' };
 
-        // Target deep down in the chapter (~55-75% down, or at least index 8) for an epic half-chapter scroll!
-        const targetIdx = Math.min(paras.length - 1, Math.max(Math.floor(paras.length * 0.65), Math.min(10, paras.length - 1)));
-        const anchor = paras[targetIdx];
-        const sampleP = anchor.tagName === 'P' ? anchor : (anchor.querySelector('p') || anchor);
-        const cs = getComputedStyle(sampleP);
+        // Pick a crisp, cinematic half-chapter scroll target (~2200px-5200px down, never 48,000px!)
+        let anchor = null;
+        let targetIdx = -1;
+        for (let i = 0; i < paras.length; i++) {
+          const absTop = window.scrollY + paras[i].getBoundingClientRect().top;
+          if (absTop >= 2200 && absTop <= 5200) {
+            anchor = paras[i];
+            targetIdx = i;
+            break;
+          }
+        }
+        if (!anchor) {
+          targetIdx = Math.min(paras.length - 1, Math.max(2, Math.min(8, Math.floor(paras.length * 0.2))));
+          anchor = paras[targetIdx];
+        }
+        const cs = getComputedStyle(anchor);
 
         const wrap = document.createElement('div');
         wrap.id = '__vs-lyric-para';
-        wrap.setAttribute('data-paragraph-index', '999');
-        wrap.style.marginTop = '26px';
-        wrap.style.marginBottom = '28px';
+        wrap.style.marginTop = '24px';
+        wrap.style.marginBottom = '26px';
 
         const pEn = document.createElement('p');
         pEn.dir = 'ltr';
@@ -821,7 +840,7 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
         pFa.style.textAlign = 'right';
         pFa.style.paddingRight = '14px';
         pFa.style.borderRight = '2.5px solid rgba(212,179,137,0.45)';
-        pFa.style.marginBottom = '26px';
+        pFa.style.marginBottom = '24px';
         pFa.textContent = faText;
 
         wrap.appendChild(pEn);
@@ -853,44 +872,59 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
           if (muggleFaText) wrap.appendChild(pMugFa);
         }
 
+        // Insert right after the inner <p> so wrap stays inside ReaderBlocksView/ParagraphBlock's onMouseUp handler!
         anchor.insertAdjacentElement('afterend', wrap);
-        return { ok: true, injectedAfterIndex: targetIdx, totalParas: paras.length };
+        const injectedY = Math.round(window.scrollY + wrap.getBoundingClientRect().top);
+        return { ok: true, injectedAfterIndex: targetIdx, totalParas: paras.length, injectedY };
       },
 
       smoothScrollToText: async (needle, durationMs = 2400, targetViewportRatio = 0.42) => {
-        const hit = window.__VS.findTextNode(needle);
+        let hit = window.__VS.findTextNode(needle);
         if (!hit) return { ok: false, top: -1, velLog: [] };
-        const range = document.createRange();
-        range.setStart(hit.node, hit.index);
-        range.setEnd(hit.node, hit.index + needle.length);
-        let rect = range.getClientRects()[0] || range.getBoundingClientRect();
+        const measureRect = (h) => {
+          const r = document.createRange();
+          r.setStart(h.node, h.index);
+          r.setEnd(h.node, h.index + needle.length);
+          return r.getClientRects()[0] || r.getBoundingClientRect();
+        };
 
+        let rect = measureRect(hit);
         const sc = findScrollContainer(hit.parent);
         const delta = rect.top - window.innerHeight * targetViewportRatio;
         const animRes = await smoothAnimateScroll(sc, delta, durationMs);
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-        rect = range.getClientRects()[0] || range.getBoundingClientRect();
-        if (rect.top < 140 || rect.bottom > window.innerHeight - 180) {
-          await smoothAnimateScroll(null, rect.top - window.innerHeight * targetViewportRatio, 750);
+        // Up to 2 short convergence passes using the SAME scroll container sc
+        for (let pass = 0; pass < 2; pass++) {
+          hit = window.__VS.findTextNode(needle) || hit;
+          rect = measureRect(hit);
+          if (rect.top >= 160 && rect.bottom <= window.innerHeight - 200) break;
+          await smoothAnimateScroll(sc, rect.top - window.innerHeight * targetViewportRatio, 480);
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          rect = range.getClientRects()[0] || range.getBoundingClientRect();
         }
+        rect = measureRect(hit);
         return { ok: true, top: Math.round(rect.top), scrolled: animRes.scrolled, velLog: animRes.velLog };
       },
 
       selectExactText: async (needle, { dragDurationMs = 760, glideDurationMs = 460 } = {}) => {
-        const hit = window.__VS.findTextNode(needle);
+        let hit = window.__VS.findTextNode(needle);
         if (!hit) return null;
 
-        const probeRange = document.createRange();
-        probeRange.setStart(hit.node, hit.index);
-        probeRange.setEnd(hit.node, hit.index + needle.length);
+        const makeRange = (h) => {
+          const r = document.createRange();
+          r.setStart(h.node, h.index);
+          r.setEnd(h.node, h.index + needle.length);
+          return r;
+        };
+
+        let probeRange = makeRange(hit);
         let rect = probeRange.getClientRects()[0] || probeRange.getBoundingClientRect();
 
         if (rect.top < 130 || rect.bottom > window.innerHeight - 180) {
-          await window.__VS.smoothScrollToText(needle, 950, 0.42);
+          await window.__VS.smoothScrollToText(needle, 900, 0.42);
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          hit = window.__VS.findTextNode(needle) || hit;
+          probeRange = makeRange(hit);
           rect = probeRange.getClientRects()[0] || probeRange.getBoundingClientRect();
         }
         if (!rect || rect.width < 2) return null;
