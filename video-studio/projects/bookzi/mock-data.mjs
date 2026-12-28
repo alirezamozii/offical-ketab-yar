@@ -60,10 +60,10 @@ export const MOCK_STATS = {
   memberSinceIso: new Date(NOW - 410 * DAY).toISOString(),
 };
 
-// ── 3) Exact Leaderboard Order (9 users as requested: 1 Mahmoud, 2 Neda, 3 Alireza...) ──
+// ── 3) Exact Leaderboard Order (9 users as requested: 1 محمود مرادی, 2 Neda, 3 علیرضا کارگر...) ──
 export const LEADERBOARD_ENTRIES = [
   { rank: 1, ownerId: 'u1', name: 'محمود مرادی', username: 'mahmood', avatar: 'م', xpGained: 12_840, pagesRead: 712, totalXP: 104_200, level: 99, levelTitle: 'افسانه‌ای', isCurrentUser: false, rankChange: 1 },
-  { rank: 2, ownerId: 'u2', name: 'ندا حسینی', username: 'neda', avatar: 'ن', xpGained: 11_920, pagesRead: 648, totalXP: 99_800, level: 99, levelTitle: 'افسانه‌ای', isCurrentUser: false, rankChange: 0 },
+  { rank: 2, ownerId: 'u2', name: 'Neda', username: 'neda', avatar: 'N', xpGained: 11_920, pagesRead: 648, totalXP: 99_800, level: 99, levelTitle: 'افسانه‌ای', isCurrentUser: false, rankChange: 0 },
   { rank: 3, ownerId: MOCK_USER.id, name: MOCK_USER.name, username: MOCK_USER.username, avatar: MOCK_USER.initial, xpGained: 10_650, pagesRead: 584, totalXP: MOCK_STATS.totalXP, level: 99, levelTitle: 'افسانه‌ای', isCurrentUser: true, rankChange: 2 },
   { rank: 4, ownerId: 'u4', name: 'آریانا قویدل', username: 'ariana', avatar: 'آ', xpGained: 9_480, pagesRead: 512, totalXP: 84_100, level: 94, levelTitle: 'پیشرفته', isCurrentUser: false, rankChange: 1 },
   { rank: 5, ownerId: 'u5', name: 'آیسان رضایی', username: 'aysan', avatar: 'آ', xpGained: 8_720, pagesRead: 468, totalXP: 78_900, level: 89, levelTitle: 'پیشرفته', isCurrentUser: false, rankChange: -1 },

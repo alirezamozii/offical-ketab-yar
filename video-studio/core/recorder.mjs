@@ -267,7 +267,7 @@ function readEnvSecret(appRootDir) {
   return null;
 }
 
-async function tryMintNextAuthCookie(appRootDir, userProfile) {
+export async function tryMintNextAuthCookie(appRootDir, userProfile) {
   try {
     const secret = readEnvSecret(appRootDir);
     if (!secret) return null;
@@ -276,26 +276,36 @@ async function tryMintNextAuthCookie(appRootDir, userProfile) {
       path.join(appRootDir, 'node_modules', '@auth', 'core', 'jwt.js'),
     ];
     let encodeFn = null;
+    let isAuthCore = false;
     for (const c of candidates) {
       if (fs.existsSync(c)) {
         const mod = await import(pathToFileURL(c).href);
-        if (typeof mod.encode === 'function') { encodeFn = mod.encode; break; }
+        if (typeof mod.encode === 'function') {
+          encodeFn = mod.encode;
+          isAuthCore = c.includes('@auth');
+          break;
+        }
       }
     }
     if (!encodeFn) return null;
+    const uid = userProfile?.id || 'u_alireza_kargar';
     const token = await encodeFn({
       token: {
-        id: userProfile?.id || 'u_alireza_kargar',
+        sub: uid,
+        id: uid,
         name: userProfile?.name || 'علیرضا کارگر',
         email: userProfile?.email || 'alireza@bookzi.ir',
         role: 'OWNER',
         username: userProfile?.username || 'alireza',
         onboardingCompleted: true,
         englishLevel: 'C1',
-        _lastDbCheck: 0,
+        // Keep _lastDbCheck 24h in future so src/lib/auth.ts skips DB lookup for mock UID
+        // and NEVER wipes the authenticated user into "کاربر مهمان"!
+        _lastDbCheck: Date.now() + 86_400_000,
       },
       secret,
-      salt: 'next-auth.session-token',
+      // NextAuth v4 uses empty string salt; @auth/core uses cookieName
+      salt: isAuthCore ? 'next-auth.session-token' : '',
     });
     return token || null;
   } catch {
@@ -314,33 +324,46 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
         [data-next-badge-root], [data-nextjs-dev-tools-button],
         [data-pwa-install], .pwa-install-banner { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
         * { cursor: none !important; scroll-behavior: auto !important; }
+        body:not([data-vs-subtitles="on"]) .__vs-sub-fa { display: none !important; }
+        body[data-vs-subtitles="on"] .__vs-sub-fa { display: block !important; }
       \`;
       (document.head || document.documentElement).appendChild(style);
     };
 
-    // Always upgrade any guest "ورود" header button into a native-styled logged-in user pill!
+    // Keep header authenticated pill & scrub any leaked "کاربر مهمان #..." label
     const upgradeHeaderAuthPill = () => {
       const header = document.querySelector('header, nav');
-      if (!header) return;
-      const btns = Array.from(header.querySelectorAll('a, button'));
-      for (const el of btns) {
-        if (el.dataset && el.dataset.vsAuthUpgraded === '1') continue;
-        const txt = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
-        if (txt === 'ورود' || txt === 'ورود / ثبت‌نام' || txt === 'ورود به حساب') {
-          el.dataset.vsAuthUpgraded = '1';
-          el.style.display = 'inline-flex';
-          el.style.alignItems = 'center';
-          el.style.gap = '8px';
-          el.style.padding = '5px 12px 5px 10px';
-          el.style.borderRadius = '999px';
-          el.style.fontWeight = '700';
-          el.style.fontSize = '13px';
-          el.innerHTML =
-            '<span style="width:24px;height:24px;border-radius:999px;background:linear-gradient(135deg,#e2be8e,#9a6938);color:#14110e;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;flex-shrink:0;">' +
-            ${JSON.stringify(userInitial)} +
-            '</span><span style="white-space:nowrap;">' + ${JSON.stringify(userNameFa)} + '</span>';
+      if (header) {
+        const btns = Array.from(header.querySelectorAll('a, button'));
+        for (const el of btns) {
+          if (el.dataset && el.dataset.vsAuthUpgraded === '1') continue;
+          const txt = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (txt === 'ورود' || txt === 'ورود / ثبت‌نام' || txt === 'ورود به حساب') {
+            el.dataset.vsAuthUpgraded = '1';
+            el.style.display = 'inline-flex';
+            el.style.alignItems = 'center';
+            el.style.gap = '8px';
+            el.style.padding = '5px 12px 5px 10px';
+            el.style.borderRadius = '999px';
+            el.style.fontWeight = '700';
+            el.style.fontSize = '13px';
+            el.innerHTML =
+              '<span style="width:24px;height:24px;border-radius:999px;background:linear-gradient(135deg,#e2be8e,#9a6938);color:#14110e;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;flex-shrink:0;">' +
+              ${JSON.stringify(userInitial)} +
+              '</span><span style="white-space:nowrap;">' + ${JSON.stringify(userNameFa)} + '</span>';
+          }
         }
       }
+      try {
+        const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+        while (w.nextNode()) {
+          const n = w.currentNode;
+          const v = n.nodeValue || '';
+          if (v.includes('کاربر مهمان')) {
+            n.nodeValue = v.replace(/کاربر مهمان(?:\\s*#[\\d۰-۹]+)?/g, ${JSON.stringify(userNameFa)});
+          }
+        }
+      } catch {}
     };
 
     // Hook HTMLMediaElement.play AND fetch('/api/tts') for audio capture
@@ -776,9 +799,8 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
         return null;
       },
 
-      // Injects a seamless, native-styled Bookzi bilingual paragraph INSIDE a real chapter
-      // paragraph container (so React's onMouseUp selection toolbar triggers 100% natively!)
-      // and disables .cull-paragraph content-visibility drift so scroll distance stays exact.
+      // Injects a 100% native-looking .bilingual-para-block around 20-30% into the chapter,
+      // nestled cleanly between two real chapter paragraphs inside React's onMouseUp wrapper!
       injectLyricParagraph: (enHtml, faText, muggleEnText, muggleFaText) => {
         if (document.getElementById('__vs-lyric-para')) return { ok: true, alreadyInjected: true };
         const container = document.querySelector('[role="article"]') || document.querySelector('main');
@@ -791,91 +813,77 @@ function buildDirectorBootstrapScript(userNameFa = 'علیرضا کارگر', us
           document.head.appendChild(st);
         }
 
-        // Collect ONLY real inner <p> elements inside [data-paragraph-index] so inserting
-        // right after anchor stays INSIDE ReaderBlocksView / ParagraphBlock's onMouseUp wrapper!
+        // Sync subtitle visibility with Bookzi's real showSubtitles preference/DOM
+        const hasVisibleRealSub = Boolean(container.querySelector('.bilingual-para-block > div[dir="rtl"]'));
+        document.body.setAttribute('data-vs-subtitles', hasVisibleRealSub ? 'on' : 'off');
+        if (!window.__VS_SUB_OBS) {
+          window.__VS_SUB_OBS = true;
+          document.addEventListener('click', (ev) => {
+            const btn = ev.target && ev.target.closest && ev.target.closest('button[aria-label*="زیرنویس"], button[title*="زیرنویس"]');
+            if (btn) {
+              setTimeout(() => {
+                const subOn = Boolean(document.querySelector('.bilingual-para-block > div[dir="rtl"]'));
+                document.body.setAttribute('data-vs-subtitles', subOn ? 'on' : 'on');
+              }, 80);
+            }
+          }, true);
+        }
+
+        // Pick real inner <p> elements inside [data-paragraph-index] around 20% - 30% of the book/chapter
         const paras = Array.from(container.querySelectorAll('[data-paragraph-index] p')).filter((el) => {
           const t = (el.innerText || '').trim();
           return t.length > 55 && /[A-Za-z]{4,}/.test(t) && !el.closest('header, nav, aside, [role="dialog"], blockquote');
         });
         if (!paras.length) return { ok: false, reason: 'no-inner-p' };
 
-        // Pick a crisp, cinematic half-chapter scroll target (~2200px-5200px down, never 48,000px!)
-        let anchor = null;
-        let targetIdx = -1;
-        for (let i = 0; i < paras.length; i++) {
-          const absTop = window.scrollY + paras[i].getBoundingClientRect().top;
-          if (absTop >= 2200 && absTop <= 5200) {
-            anchor = paras[i];
-            targetIdx = i;
-            break;
-          }
-        }
-        if (!anchor) {
-          targetIdx = Math.min(paras.length - 1, Math.max(2, Math.min(8, Math.floor(paras.length * 0.2))));
-          anchor = paras[targetIdx];
-        }
+        const targetIdx = Math.min(paras.length - 1, Math.max(2, Math.round(paras.length * 0.25)));
+        const anchor = paras[targetIdx];
+        const anchorBlock = anchor.closest('.bilingual-para-block') || anchor;
         const cs = getComputedStyle(anchor);
+        const existingSub = container.querySelector('.bilingual-para-block > div[dir="rtl"]');
+        const subBorderColor = existingSub ? getComputedStyle(existingSub).borderInlineStartColor : '#d4b389';
 
-        const wrap = document.createElement('div');
-        wrap.id = '__vs-lyric-para';
-        wrap.style.marginTop = '24px';
-        wrap.style.marginBottom = '26px';
+        const makeNativeBlock = (id, en, fa) => {
+          const blk = document.createElement('div');
+          if (id) blk.id = id;
+          blk.className = 'bilingual-para-block transition-all duration-150';
 
-        const pEn = document.createElement('p');
-        pEn.dir = 'ltr';
-        pEn.style.fontFamily = cs.fontFamily;
-        pEn.style.fontSize = cs.fontSize;
-        pEn.style.lineHeight = cs.lineHeight;
-        pEn.style.color = cs.color;
-        pEn.style.textAlign = 'left';
-        pEn.style.marginBottom = '10px';
-        pEn.textContent = enHtml;
+          const pEn = document.createElement('p');
+          pEn.className = 'mb-0 text-inherit transition-colors';
+          pEn.dir = 'ltr';
+          pEn.style.fontFamily = cs.fontFamily;
+          pEn.style.fontSize = cs.fontSize;
+          pEn.style.lineHeight = cs.lineHeight;
+          pEn.style.color = cs.color;
+          pEn.style.textAlign = 'justify';
+          pEn.textContent = en;
+          blk.appendChild(pEn);
 
-        const pFa = document.createElement('p');
-        pFa.dir = 'rtl';
-        pFa.style.fontFamily = 'Vazirmatn, system-ui, sans-serif';
-        pFa.style.fontSize = '17px';
-        pFa.style.lineHeight = '1.9';
-        pFa.style.color = '#b89f82';
-        pFa.style.textAlign = 'right';
-        pFa.style.paddingRight = '14px';
-        pFa.style.borderRight = '2.5px solid rgba(212,179,137,0.45)';
-        pFa.style.marginBottom = '24px';
-        pFa.textContent = faText;
+          if (fa) {
+            const subDiv = document.createElement('div');
+            subDiv.className = '__vs-sub-fa mt-2.5 text-[0.88em] transition-all duration-200';
+            subDiv.dir = 'rtl';
+            subDiv.style.borderInlineStart = '3px solid ' + (subBorderColor || '#d4b389');
+            subDiv.style.paddingInlineStart = '0.85rem';
+            subDiv.style.lineHeight = cs.lineHeight;
+            subDiv.style.opacity = '0.8';
+            subDiv.textContent = fa;
+            blk.appendChild(subDiv);
+          }
+          return blk;
+        };
 
-        wrap.appendChild(pEn);
-        wrap.appendChild(pFa);
-
+        const wrap1 = makeNativeBlock('__vs-lyric-para', enHtml, faText);
+        // Insert inside the real .space-y-6 / ParagraphBlock wrapper so it inherits exact Bookzi margins + onMouseUp!
+        anchorBlock.insertAdjacentElement('afterend', wrap1);
         if (muggleEnText) {
-          const pMugEn = document.createElement('p');
-          pMugEn.dir = 'ltr';
-          pMugEn.style.fontFamily = cs.fontFamily;
-          pMugEn.style.fontSize = cs.fontSize;
-          pMugEn.style.lineHeight = cs.lineHeight;
-          pMugEn.style.color = cs.color;
-          pMugEn.style.textAlign = 'left';
-          pMugEn.style.marginBottom = '10px';
-          pMugEn.textContent = muggleEnText;
-
-          const pMugFa = document.createElement('p');
-          pMugFa.dir = 'rtl';
-          pMugFa.style.fontFamily = 'Vazirmatn, system-ui, sans-serif';
-          pMugFa.style.fontSize = '17px';
-          pMugFa.style.lineHeight = '1.9';
-          pMugFa.style.color = '#b89f82';
-          pMugFa.style.textAlign = 'right';
-          pMugFa.style.paddingRight = '14px';
-          pMugFa.style.borderRight = '2.5px solid rgba(212,179,137,0.32)';
-          pMugFa.textContent = muggleFaText || '';
-
-          wrap.appendChild(pMugEn);
-          if (muggleFaText) wrap.appendChild(pMugFa);
+          const wrap2 = makeNativeBlock('__vs-muggle-para', muggleEnText, muggleFaText || '');
+          wrap1.insertAdjacentElement('afterend', wrap2);
         }
 
-        // Insert right after the inner <p> so wrap stays inside ReaderBlocksView/ParagraphBlock's onMouseUp handler!
-        anchor.insertAdjacentElement('afterend', wrap);
-        const injectedY = Math.round(window.scrollY + wrap.getBoundingClientRect().top);
-        return { ok: true, injectedAfterIndex: targetIdx, totalParas: paras.length, injectedY };
+        const pct = Math.round(((targetIdx + 1) / paras.length) * 100);
+        const injectedY = Math.round(window.scrollY + wrap1.getBoundingClientRect().top);
+        return { ok: true, injectedAfterIndex: targetIdx, totalParas: paras.length, pct: pct + '%', injectedY };
       },
 
       smoothScrollToText: async (needle, durationMs = 2400, targetViewportRatio = 0.42) => {
@@ -1259,8 +1267,20 @@ export async function recordOneTakeJourney({ projectConfig, projectDir, baseUrl,
       },
       capturePlayedAudio: async (name, fallbackPhrase = null, startedAtSec = null, pinGlobalSec = null) => {
         const anchorT = startedAtSec ?? nowSec();
-        await sleep(240);
-        // Prefer deterministic high-quality pronunciation of our exact target phrase so it's NEVER wrong or silent!
+        await sleep(360);
+        // 1) Prefer the ACTUAL /api/tts audio just played by Bookzi's Dictionary UI in the browser!
+        try {
+          const captured = await director.eval('window.__VS && window.__VS.fetchLastAudioAsBase64()');
+          if (captured && captured.b64 && captured.b64.length > 1500) {
+            const outPath = path.join(audioDir, `${name}_bookzi_app.${captured.ext || 'mp3'}`);
+            fs.writeFileSync(outPath, Buffer.from(captured.b64, 'base64'));
+            const dur = probeAudioDuration(outPath, 1.35);
+            console.log(`   🎙️ صدای واقعی پخش‌شده از اپ بوکزی [${fallbackPhrase || name}] ضبط شد (${dur}s).`);
+            director.recordAudioClip(outPath, dur, name, anchorT, pinGlobalSec);
+            return { filePath: outPath, durationSec: dur };
+          }
+        } catch {}
+        // 2) Fallback: call Bookzi's exact /api/tts (en-US-AvaMultilingualNeural) directly
         if (fallbackPhrase) {
           const resolved = await resolveWordPronunciation(fallbackPhrase, audioDir, url);
           if (resolved && fs.existsSync(resolved)) {
@@ -1269,16 +1289,6 @@ export async function recordOneTakeJourney({ projectConfig, projectDir, baseUrl,
             return { filePath: resolved, durationSec: dur };
           }
         }
-        try {
-          const captured = await director.eval('window.__VS && window.__VS.fetchLastAudioAsBase64()');
-          if (captured && captured.b64 && captured.b64.length > 400) {
-            const outPath = path.join(audioDir, `${name}.${captured.ext || 'mp3'}`);
-            fs.writeFileSync(outPath, Buffer.from(captured.b64, 'base64'));
-            const dur = probeAudioDuration(outPath, 1.35);
-            director.recordAudioClip(outPath, dur, name, anchorT, pinGlobalSec);
-            return { filePath: outPath, durationSec: dur };
-          }
-        } catch {}
         console.warn(`   ⚠️ فایل تلفظ برای [${name}] پیدا نشد!`);
         return null;
       },

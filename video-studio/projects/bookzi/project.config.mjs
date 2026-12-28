@@ -204,7 +204,9 @@ export default {
           inViewportOnly: true,
         },
       );
+      await d.eval(`document.body.setAttribute('data-vs-subtitles', 'on')`);
     } else {
+      await d.eval(`document.body.setAttribute('data-vs-subtitles', 'on')`);
       await d.sleep(450);
     }
 
@@ -900,12 +902,16 @@ export default {
           const tab = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'ماه');
           if (tab) tab.click();
         })()`);
-        await d.sleep(650);
+        for (let i = 0; i < 16; i++) {
+          await d.sleep(150);
+          const ready = await d.eval(`(document.querySelector('main')?.innerText || '').includes(${JSON.stringify(LEADERBOARD_ENTRIES[0].name)})`);
+          if (ready) break;
+        }
 
         // Read dynamically from LEADERBOARD_ENTRIES in ./mock-data.mjs
         // In RTL Bookzi podium: Left = #2 Silver, Center = #1 Gold, Right = #3 Bronze
         const me = LEADERBOARD_ENTRIES.find((u) => u.isCurrentUser) || LEADERBOARD_ENTRIES[2];
-        const podiumLeft = LEADERBOARD_ENTRIES[1];   // #2 ندا حسینی
+        const podiumLeft = LEADERBOARD_ENTRIES[1];   // #2 Neda
         const podiumCenter = LEADERBOARD_ENTRIES[0]; // #1 محمود مرادی
         const podiumRight = LEADERBOARD_ENTRIES[2];  // #3 علیرضا کارگر
         const rowSpecs = LEADERBOARD_ENTRIES.slice(3, 9).map((u) => ({
@@ -948,16 +954,18 @@ export default {
               const t = (el.textContent || '').trim();
               const r = el.getBoundingClientRect();
               if (r.top < 320 || r.top > 660 || r.width < 36) return false;
-              // Match actual full names (exclude short badges like "شما")
-              if (!/^[\\u0600-\\u06FF\\s\\u200c]{4,28}$/.test(t) || !t.includes(' ')) return false;
+              // Match actual full names (including Neda or Persian names, excluding short badges like "شما")
+              if (!(/^[\\u0600-\\u06FF\\s\\u200c]{4,28}$/.test(t) && t.includes(' ')) && !/^[A-Za-z][A-Za-z\\s]{2,20}$/.test(t)) return false;
               if (/هفته|ماه|سال|همیشه|امروز|لیدربرد|امتیاز|صفحه|سطح|رتبه|صعود|تغییر|شما/.test(t)) return false;
               return true;
             });
 
             if (podiumNames.length >= 3) {
-              const top3 = podiumNames.slice(0, 3).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+              // In RTL grid-cols-3 [top3[1], top3[0], top3[2]]: rightmost = #2, center = #1, leftmost = #3
+              const top3 = podiumNames.slice(0, 3).sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left);
+              const rtlOrderTargets = [podiumTargets[0], podiumTargets[1], podiumTargets[2]];
               top3.forEach((nameEl, idx) => {
-                const target = podiumTargets[idx];
+                const target = rtlOrderTargets[idx];
                 nameEl.textContent = target.name;
                 let col = nameEl.parentElement;
                 for (let d = 0; d < 4 && col && col !== main; d++) {
@@ -969,7 +977,7 @@ export default {
                   const colLeafs = Array.from(col.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
                   for (const lf of colLeafs) {
                     const s = (lf.textContent || '').trim();
-                    if (/^[آ-ی]$/.test(s)) lf.textContent = target.initial;
+                    if (/^[آ-یA-Za-z]$/.test(s)) lf.textContent = target.initial;
                     else if (/^[۰-۹0-9,٬]{2,7}$/.test(s) && s !== '۱' && s !== '۲' && s !== '۳') lf.textContent = target.xp;
                   }
                 }

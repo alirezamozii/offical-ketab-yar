@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectWebSocket, findChrome, sleep } from '../core/recorder.mjs';
+import { connectWebSocket, findChrome, sleep, tryMintNextAuthCookie } from '../core/recorder.mjs';
 import {
   MOCK_STATS,
   MOCK_USER,
@@ -173,13 +173,29 @@ async function launchMockBrowser(baseUrl) {
     }
   });
 
+  await send('Network.enable');
+  const appRootDir = path.resolve(STUDIO_ROOT, '..');
+  const sessionJwt = await tryMintNextAuthCookie(appRootDir, MOCK_USER);
+  if (sessionJwt) {
+    const parsedUrl = new URL(baseUrl);
+    for (const cookieName of ['next-auth.session-token', 'authjs.session-token']) {
+      await send('Network.setCookie', {
+        name: cookieName,
+        value: sessionJwt,
+        domain: parsedUrl.hostname,
+        path: '/',
+        httpOnly: true,
+        sameSite: 'Lax',
+      }).catch(() => {});
+    }
+  }
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: seedScript });
   await send('Fetch.enable', {
     patterns: networkMocks.map((m) => ({ urlPattern: m.urlPattern, requestStage: 'Request' })),
   });
-  // Reload once so the initial page gets BOTH localStorage seed + mocked APIs immediately
+  // Reload once so the initial page gets NextAuth session + localStorage seed + mocked APIs immediately
   await send('Page.navigate', { url: `${baseUrl}/dashboard` });
 
   await new Promise((resolve) => {

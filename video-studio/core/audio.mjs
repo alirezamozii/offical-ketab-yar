@@ -36,17 +36,18 @@ export function probeAudioDuration(filePath, fallbackSec = 1.45) {
   return fallbackSec;
 }
 
-async function tryFetchAudioToFile(url, outPath, timeoutMs = 8000) {
+async function tryFetchAudioToFile(url, outPath, timeoutMs = 18000, fetchInit = {}) {
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', ...(fetchInit.headers || {}) },
+      ...fetchInit,
     });
     if (!res.ok) return null;
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 1200) return null;
-    if (ct.includes('text/html') || ct.includes('application/json')) return null;
+    if (buf.length < 1500) return null;
+    if (ct.includes('text/html') || ct.includes('application/json') || !ct.includes('audio')) return null;
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, buf);
     return outPath;
@@ -56,50 +57,59 @@ async function tryFetchAudioToFile(url, outPath, timeoutMs = 8000) {
 }
 
 /**
- * 4-layer guaranteed pronunciation resolver for single words OR full phrases (e.g. "Like we do it.")!
+ * Resolves pronunciation using Bookzi's own /api/tts English voice (en-US-AvaMultilingualNeural) first!
  */
 export async function resolveWordPronunciation(phrase, outDir, localBaseUrl = 'http://localhost:3000') {
   fs.mkdirSync(outDir, { recursive: true });
   const slug = String(phrase || 'phrase').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const mp3Path = path.join(outDir, `${slug}.mp3`);
-  const wavPath = path.join(outDir, `${slug}.wav`);
+  // Fresh v18 cache key so stale wrong-engine .mp3 files (e.g. Google TTS) are NEVER reused!
+  const mp3Path = path.join(outDir, `${slug}_bookzi_ava.mp3`);
+  const wavPath = path.join(outDir, `${slug}_bookzi_ava.wav`);
 
-  if (fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 1500) return mp3Path;
+  if (fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 2000) return mp3Path;
   if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4000) return wavPath;
 
   const q = encodeURIComponent(phrase);
 
-  // Layer 1: Bookzi's own running /api/tts endpoint
-  const localCandidates = [
-    `${localBaseUrl}/api/tts?text=${q}&lang=en`,
-    `${localBaseUrl}/api/tts?word=${q}`,
-    `${localBaseUrl}/api/tts?q=${q}`,
-    `${localBaseUrl}/api/tts?text=${q}`,
-  ];
-  for (const u of localCandidates) {
-    const ok = await tryFetchAudioToFile(u, mp3Path, 5000);
-    if (ok) {
-      console.log(`   🎙️ تلفظ [${phrase}] مستقیم از /api/tts بوکزی گرفته شد.`);
-      return ok;
-    }
+  // Layer 1A: Bookzi's own POST /api/tts (exact en-US-AvaMultilingualNeural voice)
+  const postOk = await tryFetchAudioToFile(`${localBaseUrl}/api/tts`, mp3Path, 20000, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text: phrase,
+      lang: 'en',
+      voice: 'en-US-AvaMultilingualNeural',
+      speed: 1.0,
+    }),
+  });
+  if (postOk) {
+    console.log(`   🎙️ تلفظ [${phrase}] مستقیم با صدای رسمی بوکزی (POST /api/tts · Ava) ساخته شد.`);
+    return postOk;
   }
 
-  // Layer 2: Python edge-tts (studio neural British English voice)
+  // Layer 1B: Bookzi's own GET /api/tts?text=...&lang=en
+  const getOk = await tryFetchAudioToFile(`${localBaseUrl}/api/tts?text=${q}&lang=en`, mp3Path, 20000);
+  if (getOk) {
+    console.log(`   🎙️ تلفظ [${phrase}] مستقیم از GET /api/tts بوکزی گرفته شد.`);
+    return getOk;
+  }
+
+  // Layer 2: Python edge-tts using Bookzi's exact English voice (en-US-AvaMultilingualNeural)
   const py = findPythonCmd();
   const rEdge = spawnSync(
     py,
-    ['-m', 'edge_tts', '--voice', 'en-GB-RyanNeural', '--rate=-5%', '--text', phrase, '--write-media', mp3Path],
-    { stdio: 'pipe', timeout: 14000 },
+    ['-m', 'edge_tts', '--voice', 'en-US-AvaMultilingualNeural', '--text', phrase, '--write-media', mp3Path],
+    { stdio: 'pipe', timeout: 18000 },
   );
-  if (rEdge.status === 0 && fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 1500) {
-    console.log(`   🎙️ تلفظ [${phrase}] با edge-tts (British Neural) ساخته شد.`);
+  if (rEdge.status === 0 && fs.existsSync(mp3Path) && fs.statSync(mp3Path).size > 2000) {
+    console.log(`   🎙️ تلفظ [${phrase}] با موتور edge-tts (صدای Ava بوکزی) ساخته شد.`);
     return mp3Path;
   }
 
-  // Layer 3: Google TTS / DictionaryAPI studio pronunciation MP3
+  // Layer 3: Google TTS / DictionaryAPI pronunciation fallback (last resort only)
   const webCandidates = [
-    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-GB&q=${q}`,
     `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${q}`,
+    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-GB&q=${q}`,
   ];
   if (!phrase.trim().includes(' ')) {
     webCandidates.unshift(
