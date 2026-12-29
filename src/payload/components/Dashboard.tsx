@@ -1,4 +1,3 @@
-import { Gutter } from '@payloadcms/ui/elements/Gutter'
 import { DashboardClient } from './DashboardClient'
 import { fetchStats, searchUsers, getCurrentAdminRole } from './actions'
 import { getBookListForEditingAction } from './content-actions'
@@ -21,15 +20,14 @@ export const Dashboard = async () => {
   ])
 
   return (
-    <div dir="rtl" className="py-5">
-      <Gutter>
-        <DashboardClient
-          initialStats={initialStats}
-          initialUsers={initialUsers}
-          initialBooks={initialBooks}
-          currentAdminRole={currentAdminRole}
-        />
-      </Gutter>
+    <div dir="rtl" className="min-h-screen w-full">
+      <DashboardClient
+        initialStats={initialStats}
+        initialUsers={initialUsers}
+        initialBooks={initialBooks}
+        currentAdminRole={currentAdminRole}
+      />
     </div>
   )
 }
+

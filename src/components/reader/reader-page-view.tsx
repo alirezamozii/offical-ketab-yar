@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
+import { parseInlineTokens } from '@/lib/reader/rich-inline-format';
 import { Fragment, memo, useMemo } from 'react';
 
 interface ParagraphBlockProps {
@@ -292,6 +293,48 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     sentencePairs,
   ]);
 
+  const renderFormattedText = (raw: string) => {
+    if (!raw || (!raw.includes('*') && !raw.includes('==') && !raw.includes('[['))) {
+      return raw;
+    }
+    const nodes = parseInlineTokens(raw);
+    if (nodes.length === 1 && nodes[0].type === 'text') return raw;
+    return nodes.map((node, idx) => {
+      switch (node.type) {
+        case 'bold':
+          return <strong key={idx}>{node.value}</strong>;
+        case 'italic':
+          return <em key={idx}>{node.value}</em>;
+        case 'highlight':
+          return (
+            <mark
+              key={idx}
+              className="rounded px-1 py-0.5 text-inherit"
+              style={{ background: `color-mix(in srgb, ${accent} 24%, transparent)` }}
+            >
+              {node.value}
+            </mark>
+          );
+        case 'vocab':
+          return (
+            <span
+              key={idx}
+              data-bz-vocab="true"
+              className="font-semibold"
+              style={{
+                borderBottom: `2px dotted ${accent}`,
+                color: accent,
+              }}
+            >
+              {node.value}
+            </span>
+          );
+        default:
+          return node.value;
+      }
+    });
+  };
+
   // Render a matched sentence as a hoverable span, with word-by-word active
   // highlighting when TTS is speaking this block.
   const renderSentence = (
@@ -303,7 +346,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     if (!isSpeakingSide || targetWordInParagraph < 0) {
       return (
         <span data-pair-id={pairId} className="rounded">
-          {text}
+          {renderFormattedText(text)}
         </span>
       );
     }
@@ -312,7 +355,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     const sentenceStart = startWordOffset;
     const sentenceEnd = startWordOffset + sentenceWordCount - 1;
 
-    // Fast path: if the active word is not in this sentence, render plain text with zero span overhead
+    // Fast path: if the active word is not in this sentence, render formatted text with zero word-span overhead
     if (
       sentenceWordCount === 0 ||
       targetWordInParagraph < sentenceStart ||
@@ -320,7 +363,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     ) {
       return (
         <span data-pair-id={pairId} className="rounded">
-          {text}
+          {renderFormattedText(text)}
         </span>
       );
     }

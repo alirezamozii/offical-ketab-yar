@@ -3,21 +3,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  BookMarked,
   BookOpen,
   Check,
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
+  FileText,
   FileUp,
   Layers,
   Quote,
   RefreshCw,
   Sparkles,
-  UserPen,
-  FileText,
-  BookMarked,
   Upload,
+  UserPen,
 } from 'lucide-react'
 import { ALL_AI_PROMPTS, type AIPromptDefinition } from '@/payload/prompts/ai-prompts'
 import {
@@ -35,7 +36,20 @@ import {
 } from '@/payload/components/content-actions'
 import { EpubBatchStudio } from './EpubBatchStudio'
 import { WordBookEditor } from './WordBookEditor'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { formatFaNumber, validateImportedJson } from '@/lib/admin-helpers'
+import { cn } from '@/lib/utils'
 
 type StudioSection = 'prompts' | 'epub' | 'reader'
 
@@ -53,12 +67,15 @@ export interface ContentStudioProps {
   initialSection?: StudioSection
   initialBookSlug?: string
   onSectionChange?: (section: StudioSection) => void
+  /** Hide redundant internal section tabs when rendered inside AdminAppShell. */
+  hideSectionTabs?: boolean
 }
 
 export const ContentStudio: React.FC<ContentStudioProps> = ({
   initialSection = 'prompts',
   initialBookSlug = '',
   onSectionChange,
+  hideSectionTabs = false,
 }) => {
   const [section, setSection] = useState<StudioSection>(initialSection)
   const [selectedPromptId, setSelectedPromptId] = useState<string>(ALL_AI_PROMPTS[0].id)
@@ -239,7 +256,9 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
       }
       setImportResult({
         success: res.success,
-        message: res.success ? 'اطلاعات با موفقیت ثبت و همگام‌سازی شد.' : 'ثبت اطلاعات با خطا مواجه شد.',
+        message: res.success
+          ? 'اطلاعات با موفقیت ثبت و همگام‌سازی شد.'
+          : 'ثبت اطلاعات با خطا مواجه شد.',
         details: res.log,
         bookSlug: res.bookSlug,
       })
@@ -283,112 +302,133 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     }
   }
 
+  const sectionHeading =
+    section === 'epub'
+      ? {
+          title: 'استودیو EPUB',
+          subtitle: 'بارگذاری فایل کتاب، بازبینی ساختار، ترجمه دسته‌ای و انتشار در بوکزی',
+        }
+      : section === 'prompts'
+        ? {
+            title: 'پرامپت‌ها و درون‌ریزی JSON',
+            subtitle: 'قالب‌های استاندارد تولید محتوا و ثبت اعتبارسنجی‌شده در پایگاه داده',
+          }
+        : null
+
   return (
-    <div dir="rtl" className="space-y-6">
-      {/* Studio Sub-navigation & Sync Utilities */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="بخش‌های استودیوی محتوا"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl border p-1"
-          style={{
-            borderColor: 'var(--bz-border)',
-            background: 'var(--bz-card)',
-          }}
-        >
-          {[
-            { id: 'prompts' as const, label: 'پرامپت‌ها و درون‌ریزی JSON', icon: Sparkles },
-            { id: 'epub' as const, label: 'استودیو EPUB', icon: FileUp },
-            { id: 'reader' as const, label: 'ویرایش در کتاب‌خوان', icon: BookOpen },
-          ].map((tab) => {
-            const Icon = tab.icon
-            const active = section === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => switchSection(tab.id)}
-                className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
-                style={
-                  active
-                    ? { background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }
-                    : { color: 'var(--bz-fg)' }
-                }
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSyncDb}
-            disabled={syncingDb}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
-            style={{
-              borderColor: 'var(--bz-border)',
-              background: 'var(--bz-card)',
-              color: 'var(--bz-fg)',
-            }}
+    <div dir="rtl" className="space-y-5">
+      {/* Header & Sync Utilities */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {!hideSectionTabs ? (
+          <div
+            role="tablist"
+            aria-label="بخش‌های استودیوی محتوا"
+            className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-border/60 bg-card p-1 shadow-sm"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncingDb ? 'animate-spin' : ''}`} />
-            <span>همگام‌سازی دیتابیس</span>
-          </button>
+            {[
+              { id: 'prompts' as const, label: 'پرامپت‌ها و درون‌ریزی JSON', icon: Sparkles },
+              { id: 'epub' as const, label: 'استودیو EPUB', icon: FileUp },
+              { id: 'reader' as const, label: 'ویرایش در کتاب‌خوان', icon: BookOpen },
+            ].map((tab) => {
+              const Icon = tab.icon
+              const active = section === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchSection(tab.id)}
+                  className={cn(
+                    'inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors',
+                    active
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : sectionHeading ? (
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+              {sectionHeading.title}
+            </h1>
+            <p className="mt-1 text-xs text-muted-foreground">{sectionHeading.subtitle}</p>
+          </div>
+        ) : (
+          <div />
+        )}
 
-          {mockBooksCount > 0 && (
-            <button
+        {section !== 'reader' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
               type="button"
-              onClick={handleToggleMockup}
-              disabled={togglingMockup}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
-              style={{
-                borderColor: mockupEnabled ? 'var(--bz-primary)' : 'var(--bz-border)',
-                background: mockupEnabled ? 'var(--bz-primary-soft)' : 'var(--bz-card)',
-                color: mockupEnabled ? 'var(--bz-primary)' : 'var(--bz-fg)',
-              }}
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSyncDb()}
+              disabled={syncingDb}
+              className="h-9 gap-1.5 rounded-xl border-border/70 bg-card text-xs"
             >
-              <span>
+              <RefreshCw className={cn('h-3.5 w-3.5', syncingDb && 'animate-spin')} />
+              <span>همگام‌سازی دیتابیس</span>
+            </Button>
+
+            {mockBooksCount > 0 && (
+              <Button
+                type="button"
+                variant={mockupEnabled ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => void handleToggleMockup()}
+                disabled={togglingMockup}
+                className={cn(
+                  'h-9 rounded-xl text-xs',
+                  mockupEnabled && 'border border-primary/40 bg-primary/10 text-primary',
+                )}
+              >
                 {mockupEnabled ? 'حالت نمایشی فعال' : 'حالت نمایشی غیرفعال'} ·{' '}
                 {formatFaNumber(mockBooksCount)}
-              </span>
-            </button>
-          )}
-        </div>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {syncNotice && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium"
-          style={{
-            borderColor: syncNotice.ok ? 'var(--bz-success)' : 'var(--bz-danger)',
-            background: syncNotice.ok ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
-            color: 'var(--bz-fg)',
-          }}
+        <Alert
+          variant={syncNotice.ok ? 'default' : 'destructive'}
+          className={cn(
+            'rounded-2xl border px-4 py-3',
+            syncNotice.ok
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
+              : 'border-destructive/40 bg-destructive/10 text-foreground',
+          )}
         >
           {syncNotice.ok ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           ) : (
-            <AlertCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-danger)' }} />
+            <AlertCircle className="h-4 w-4 text-destructive" />
           )}
-          <span>{syncNotice.text}</span>
-        </div>
+          <AlertDescription className="text-xs font-medium text-foreground">
+            {syncNotice.text}
+          </AlertDescription>
+        </Alert>
       )}
 
       {/* SECTION 1: Prompts & JSON Importer */}
       {section === 'prompts' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           {/* Prompt Picker Sidebar */}
-          <aside className="bz-admin-card p-3 xl:col-span-4">
-            <h2 className="mb-3 px-2 text-xs font-semibold" style={{ color: 'var(--bz-muted-fg)' }}>
-              انتخاب قالب پرامپت و درون‌ریزی
-            </h2>
-            <div className="space-y-1.5">
+          <Card className="h-fit rounded-2xl border-border/60 bg-card py-0 shadow-sm xl:col-span-4">
+            <CardHeader className="border-b border-border/50 px-4 py-3.5">
+              <CardTitle className="text-xs font-bold text-muted-foreground">
+                انتخاب قالب پرامپت
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1.5 p-3">
               {ALL_AI_PROMPTS.map((prompt) => {
                 const Icon = PROMPT_ICONS[prompt.id] || FileCode2
                 const active = prompt.id === selectedPromptId
@@ -400,71 +440,66 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                       setSelectedPromptId(prompt.id)
                       setImportResult(null)
                     }}
-                    className="flex w-full items-start gap-3 rounded-xl border p-3 text-right transition-colors"
-                    style={{
-                      borderColor: active ? 'var(--bz-primary)' : 'transparent',
-                      background: active ? 'var(--bz-primary-soft)' : 'transparent',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className={cn(
+                      'flex w-full items-start gap-3 rounded-xl border p-3 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                      active
+                        ? 'border-primary/40 bg-primary/10'
+                        : 'border-transparent hover:bg-muted/60',
+                    )}
                   >
                     <Icon
-                      className="mt-0.5 h-4 w-4 shrink-0"
+                      className={cn(
+                        'mt-0.5 h-4 w-4 shrink-0',
+                        active ? 'text-primary' : 'text-muted-foreground',
+                      )}
                     />
                     <span className="min-w-0 flex-1">
                       <span
-                        className="block text-sm font-semibold"
-                        style={{ color: active ? 'var(--bz-primary)' : 'var(--bz-fg)' }}
+                        className={cn(
+                          'block text-sm font-semibold',
+                          active ? 'text-primary' : 'text-foreground',
+                        )}
                       >
                         {prompt.title}
                       </span>
-                      <span
-                        className="mt-0.5 block text-xs leading-relaxed"
-                        style={{ color: 'var(--bz-muted-fg)' }}
-                      >
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
                         {prompt.titleFa}
                       </span>
                     </span>
                   </button>
                 )
               })}
-            </div>
-          </aside>
+            </CardContent>
+          </Card>
 
           {/* Prompt Details + JSON Validator & Importer */}
           <div className="space-y-5 xl:col-span-8">
-            {/* Active Prompt Card */}
-            <section className="bz-admin-card p-5">
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b border-border/50 p-5">
+                <div className="space-y-1">
+                  <CardTitle className="text-base font-bold text-foreground">
                     {activePrompt.title}
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
+                  </CardTitle>
+                  <CardDescription className="text-xs leading-relaxed text-muted-foreground">
                     {activePrompt.description}
-                  </p>
+                  </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={downloadPromptFile}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-8 gap-1.5 rounded-lg text-xs"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>دانلود فایل</span>
-                  </button>
-                  <button
+                    <span>دانلود</span>
+                  </Button>
+                  <Button
                     type="button"
+                    size="sm"
                     onClick={() => void copyText(activePrompt.systemPrompt, 'prompt')}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-opacity hover:opacity-90"
-                    style={{
-                      background: 'var(--bz-primary)',
-                      color: 'var(--bz-primary-fg)',
-                    }}
+                    className="h-8 gap-1.5 rounded-lg text-xs"
                   >
                     {copiedKey === 'prompt' ? (
                       <Check className="h-3.5 w-3.5" />
@@ -472,68 +507,53 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                       <Copy className="h-3.5 w-3.5" />
                     )}
                     <span>{copiedKey === 'prompt' ? 'کپی شد' : 'کپی پرامپت'}</span>
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </CardHeader>
+              <CardContent className="space-y-4 p-5">
+                <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-7 text-foreground">
+                  {activePrompt.systemPrompt}
+                </div>
 
-              <div
-                className="max-h-72 overflow-y-auto rounded-xl border p-4 text-xs leading-7 whitespace-pre-wrap"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-surface-subtle)',
-                  color: 'var(--bz-fg)',
-                }}
-              >
-                {activePrompt.systemPrompt}
-              </div>
-
-              <details className="mt-4 rounded-xl border" style={{ borderColor: 'var(--bz-border)' }}>
-                <summary
-                  className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-semibold"
-                  style={{ color: 'var(--bz-fg)' }}
-                >
-                  <span>نمونه خروجی JSON معتبر</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      void copyText(JSON.stringify(activePrompt.sampleJson, null, 2), 'sample')
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium"
-                    style={{ color: 'var(--bz-primary)' }}
+                <details className="rounded-xl border border-border/60 bg-background">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-semibold text-foreground">
+                    <span>نمونه خروجی JSON معتبر</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        void copyText(JSON.stringify(activePrompt.sampleJson, null, 2), 'sample')
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                    >
+                      {copiedKey === 'sample' ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedKey === 'sample' ? 'کپی شد' : 'کپی نمونه'}</span>
+                    </button>
+                  </summary>
+                  <pre
+                    dir="ltr"
+                    className="max-h-60 overflow-auto border-t border-border/60 bg-muted/40 p-3 text-left font-mono text-[11px] leading-relaxed text-foreground"
                   >
-                    {copiedKey === 'sample' ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>{copiedKey === 'sample' ? 'کپی شد' : 'کپی نمونه'}</span>
-                  </button>
-                </summary>
-                <pre
-                  dir="ltr"
-                  className="max-h-60 overflow-auto border-t p-3 text-left font-mono text-[11px] leading-relaxed"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-surface-subtle)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  {JSON.stringify(activePrompt.sampleJson, null, 2)}
-                </pre>
-              </details>
-            </section>
+                    {JSON.stringify(activePrompt.sampleJson, null, 2)}
+                  </pre>
+                </details>
+              </CardContent>
+            </Card>
 
             {/* JSON Import Card */}
-            <section className="bz-admin-card p-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
+                <div className="space-y-1">
+                  <CardTitle className="text-sm font-bold text-foreground">
                     درون‌ریزی خروجی JSON
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
-                    متن تولیدشده توسط هوش مصنوعی را جای‌گذاری کنید یا فایل `.json` را بارگذاری نمایید.
-                  </p>
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    خروجی JSON را جای‌گذاری کنید یا فایل `.json` بارگذاری نمایید.
+                  </CardDescription>
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -544,166 +564,157 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                     className="hidden"
                     aria-label="انتخاب فایل JSON"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-8 gap-1.5 rounded-lg text-xs"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>بارگذاری فایل</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => {
                       setJsonInput(JSON.stringify(activePrompt.sampleJson, null, 2))
                       setImportResult(null)
                     }}
-                    className="inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-8 rounded-lg text-xs"
                   >
                     درج نمونه
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </CardHeader>
 
-              <label htmlFor="bz-json-importer-input" className="sr-only">
-                محتوای JSON برای درون‌ریزی
-              </label>
-              <textarea
-                id="bz-json-importer-input"
-                dir="ltr"
-                value={jsonInput}
-                onChange={(e) => {
-                  setJsonInput(e.target.value)
-                  setImportResult(null)
-                }}
-                placeholder='{ "title": "...", ... }'
-                rows={9}
-                className="w-full rounded-xl border p-3.5 font-mono text-xs leading-relaxed focus:outline-none"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
-              />
-
-              {/* Live Validation Summary */}
-              {validation && (
-                <div
-                  className="mt-3 rounded-xl border px-3.5 py-2.5 text-xs"
-                  style={{
-                    borderColor: validation.valid ? 'var(--bz-border)' : 'var(--bz-danger)',
-                    background: validation.valid ? 'var(--bz-surface-subtle)' : 'var(--bz-danger-soft)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  {validation.valid ? (
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 font-semibold">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
-                        <span>ساختار معتبر</span>
-                        {validation.summary.map((item, idx) => (
-                          <span key={idx} style={{ color: 'var(--bz-muted-fg)' }}>
-                            · {item}
-                          </span>
-                        ))}
-                      </div>
-                      {validation.warnings.map((w, idx) => (
-                        <p key={idx} className="pr-6 text-[11px]" style={{ color: 'var(--bz-warning)' }}>
-                          توجه: {w}
-                        </p>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 font-medium" style={{ color: 'var(--bz-danger)' }}>
-                      <AlertCircle className="h-4 w-4 shrink-0" />
-                      <span>{validation.error}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJsonInput('')
+              <CardContent className="space-y-4 p-5">
+                <label htmlFor="bz-json-importer-input" className="sr-only">
+                  محتوای JSON برای درون‌ریزی
+                </label>
+                <Textarea
+                  id="bz-json-importer-input"
+                  dir="ltr"
+                  value={jsonInput}
+                  onChange={(e) => {
+                    setJsonInput(e.target.value)
                     setImportResult(null)
                   }}
-                  className="text-xs font-medium transition-opacity hover:opacity-75"
-                  style={{ color: 'var(--bz-muted-fg)' }}
-                >
-                  پاک کردن متن
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleImportSubmit()}
-                  disabled={importing || !validation?.valid}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl px-5 text-xs font-semibold transition-opacity disabled:opacity-45"
-                  style={{
-                    background: 'var(--bz-primary)',
-                    color: 'var(--bz-primary-fg)',
-                  }}
-                >
-                  {importing && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                  <span>{importing ? 'در حال ثبت در دیتابیس...' : 'ثبت و انتشار در بوکزی'}</span>
-                </button>
-              </div>
+                  placeholder='{ "title": "...", ... }'
+                  rows={9}
+                  className="rounded-xl font-mono text-xs leading-relaxed"
+                />
 
-              {importResult && (
-                <div
-                  role="status"
-                  className="mt-4 rounded-xl border p-4 text-xs"
-                  style={{
-                    borderColor: importResult.success ? 'var(--bz-success)' : 'var(--bz-danger)',
-                    background: importResult.success ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-                    <span className="flex items-center gap-2">
-                      {importResult.success ? (
-                        <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--bz-success)' }} />
-                      ) : (
-                        <AlertCircle className="h-4 w-4" style={{ color: 'var(--bz-danger)' }} />
-                      )}
-                      {importResult.message}
-                    </span>
-                    {importResult.success && importResult.bookSlug && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedBookSlug(importResult.bookSlug!)
-                          switchSection('reader')
-                        }}
-                        className="rounded-lg border px-3 py-1 text-[11px] font-semibold"
-                        style={{
-                          borderColor: 'var(--bz-primary)',
-                          background: 'var(--bz-card)',
-                          color: 'var(--bz-primary)',
-                        }}
-                      >
-                        باز کردن در کتاب‌خوان
-                      </button>
+                {validation && (
+                  <Alert
+                    variant={validation.valid ? 'default' : 'destructive'}
+                    className={cn(
+                      'rounded-xl border px-3.5 py-2.5 text-xs',
+                      validation.valid
+                        ? 'border-border/60 bg-muted/40 text-foreground'
+                        : 'border-destructive/40 bg-destructive/10 text-foreground',
                     )}
-                  </div>
-                  {importResult.details && (
-                    <pre className="mt-2 whitespace-pre-wrap text-[11px] leading-relaxed opacity-85">
-                      {importResult.details}
-                    </pre>
-                  )}
+                  >
+                    {validation.valid ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-destructive" />
+                    )}
+                    <AlertDescription className="space-y-1 text-xs text-foreground">
+                      {validation.valid ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2 font-semibold">
+                            <span>ساختار معتبر</span>
+                            {validation.summary.map((item, idx) => (
+                              <span key={idx} className="font-normal text-muted-foreground">
+                                · {item}
+                              </span>
+                            ))}
+                          </div>
+                          {validation.warnings.map((w, idx) => (
+                            <p
+                              key={idx}
+                              className="text-[11px] text-amber-700 dark:text-amber-300"
+                            >
+                              توجه: {w}
+                            </p>
+                          ))}
+                        </>
+                      ) : (
+                        <span className="font-medium text-destructive">{validation.error}</span>
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setJsonInput('')
+                      setImportResult(null)
+                    }}
+                    className="rounded-lg text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    پاک کردن متن
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => void handleImportSubmit()}
+                    disabled={importing || !validation?.valid}
+                    className="h-10 gap-2 rounded-xl px-5 text-xs font-semibold"
+                  >
+                    {importing && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{importing ? 'در حال ثبت در دیتابیس...' : 'ثبت و انتشار در بوکزی'}</span>
+                  </Button>
                 </div>
-              )}
-            </section>
+
+                {importResult && (
+                  <Alert
+                    variant={importResult.success ? 'default' : 'destructive'}
+                    className={cn(
+                      'rounded-xl border p-4',
+                      importResult.success
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
+                        : 'border-destructive/40 bg-destructive/10 text-foreground',
+                    )}
+                  >
+                    {importResult.success ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-destructive" />
+                    )}
+                    <AlertDescription className="w-full space-y-2 text-xs text-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                        <span>{importResult.message}</span>
+                        {importResult.success && importResult.bookSlug && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedBookSlug(importResult.bookSlug!)
+                              switchSection('reader')
+                            }}
+                            className="h-7 rounded-lg border-primary/40 bg-card text-[11px] font-semibold text-primary"
+                          >
+                            باز کردن در کتاب‌خوان
+                          </Button>
+                        )}
+                      </div>
+                      {importResult.details && (
+                        <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground">
+                          {importResult.details}
+                        </pre>
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
           </div>
         </div>
       )}
@@ -721,72 +732,73 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
       {/* SECTION 3: Unified Real Bookzi Reader (Read / Edit Switch) */}
       {section === 'reader' && (
         <div className="space-y-4">
-          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex min-w-[240px] flex-1 flex-wrap items-center gap-3">
-              <label
-                htmlFor="bz-studio-book-picker"
-                className="text-xs font-semibold"
-                style={{ color: 'var(--bz-fg)' }}
-              >
-                انتخاب کتاب:
-              </label>
-              <select
-                id="bz-studio-book-picker"
-                value={selectedBookSlug}
-                onChange={(e) => setSelectedBookSlug(e.target.value)}
-                disabled={loadingBooks}
-                className="min-w-[220px] rounded-lg border px-3 py-2 text-xs font-medium"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
-              >
-                {booksList.length === 0 && <option value="">کتابی یافت نشد</option>}
-                {booksList.map((b) => (
-                  <option key={b.slug} value={b.slug}>
-                    {b.title} · {b.level} ({formatFaNumber(b.pagesLength)} صفحه)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {selectedBookSlug && (
-              <div className="flex items-center gap-2 text-xs">
-                <a
-                  href={`/books/read/${selectedBookSlug}?mode=read`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-medium"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-popover)',
-                    color: 'var(--bz-fg)',
-                  }}
+          <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
+              <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2.5">
+                <span className="text-xs font-semibold text-muted-foreground">کتاب فعال:</span>
+                <Select
+                  value={selectedBookSlug}
+                  onValueChange={setSelectedBookSlug}
+                  disabled={loadingBooks || booksList.length === 0}
                 >
-                  <span>تمام‌صفحه (مطالعه)</span>
-                </a>
-                <a
-                  href={`/books/read/${selectedBookSlug}?mode=edit`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 font-semibold"
-                  style={{
-                    background: 'var(--bz-primary)',
-                    color: 'var(--bz-primary-fg)',
-                  }}
-                >
-                  <span>تمام‌صفحه (ویرایش)</span>
-                </a>
+                  <SelectTrigger
+                    aria-label="انتخاب کتاب برای مطالعه و ویرایش"
+                    className="h-9 min-w-[220px] max-w-md rounded-xl text-xs"
+                  >
+                    <SelectValue placeholder="یک کتاب انتخاب کنید..." />
+                  </SelectTrigger>
+                  <SelectContent className="z-[100040] rounded-xl">
+                    {booksList.map((b) => (
+                      <SelectItem key={b.slug} value={b.slug} className="text-xs">
+                        <span className="inline-flex items-center gap-2">
+                          <span dir="ltr" className="font-medium">
+                            {b.title}
+                          </span>
+                          <Badge variant="outline" className="rounded px-1.5 py-0 text-[10px]">
+                            {b.level}
+                          </Badge>
+                          <span className="text-muted-foreground bz-tabular">
+                            ({formatFaNumber(b.pagesLength)} ص)
+                          </span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-          </div>
+
+              {selectedBookSlug && (
+                <div className="flex items-center gap-2 text-xs">
+                  <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 rounded-xl">
+                    <a
+                      href={`/books/read/${selectedBookSlug}?mode=read`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>مطالعه تمام‌صفحه</span>
+                    </a>
+                  </Button>
+                  <Button asChild size="sm" className="h-9 gap-1.5 rounded-xl">
+                    <a
+                      href={`/books/read/${selectedBookSlug}?mode=edit`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>ویرایش تمام‌صفحه</span>
+                    </a>
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {loadingContent ? (
-            <div className="bz-admin-card flex flex-col items-center justify-center gap-3 py-16 text-xs">
-              <RefreshCw className="h-6 w-6 animate-spin" style={{ color: 'var(--bz-primary)' }} />
-              <span style={{ color: 'var(--bz-muted-fg)' }}>در حال بارگذاری کتاب در کتاب‌خوان...</span>
-            </div>
+            <Card className="flex flex-col items-center justify-center gap-3 rounded-2xl border-border/60 bg-card py-20 text-xs shadow-sm">
+              <RefreshCw className="h-6 w-6 animate-spin text-primary" />
+              <span className="text-muted-foreground">در حال بارگذاری کتاب در کتاب‌خوان...</span>
+            </Card>
           ) : editingBook ? (
             <WordBookEditor
               bookTitle={editingBook.title}
@@ -808,33 +820,35 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
               embedded
             />
           ) : (
-            <div className="bz-admin-card flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <BookOpen className="h-10 w-10" style={{ color: 'var(--bz-muted-fg)', opacity: 0.5 }} />
-              <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+            <Card className="flex flex-col items-center justify-center gap-3 rounded-2xl border-border/60 bg-card py-20 text-center shadow-sm">
+              <BookOpen className="h-10 w-10 text-muted-foreground/50" />
+              <h3 className="text-sm font-bold text-foreground">
                 کتابی برای نمایش انتخاب نشده است
               </h3>
-              <p className="max-w-md text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
-                یکی از کتاب‌های موجود را انتخاب کنید یا از طریق استودیو EPUB و درون‌ریزی JSON کتاب جدید اضافه نمایید.
+              <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+                یکی از کتاب‌های موجود را انتخاب کنید یا از طریق استودیو EPUB و درون‌ریزی JSON کتاب
+                جدید اضافه نمایید.
               </p>
               <div className="mt-1 flex items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  size="sm"
                   onClick={() => switchSection('epub')}
-                  className="rounded-lg px-4 py-2 text-xs font-semibold"
-                  style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
+                  className="rounded-xl"
                 >
                   افزودن کتاب با EPUB
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => switchSection('prompts')}
-                  className="rounded-lg border px-4 py-2 text-xs font-medium"
-                  style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
+                  className="rounded-xl"
                 >
                   درون‌ریزی JSON
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           )}
         </div>
       )}

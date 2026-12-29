@@ -26,6 +26,27 @@ import { applyBlockPatches, type BlockTranslationPatch } from '@/lib/reader/page
 import { ProfessionalReader } from '@/components/reader/professional-reader'
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types'
 import { getGenreLabelFa } from '@/lib/genres'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import {
   computeRichTranslationProgress,
   formatFaNumber,
@@ -33,6 +54,7 @@ import {
   type EditableChapter,
   type EditablePage,
 } from '@/lib/admin-helpers'
+import { cn } from '@/lib/utils'
 
 export interface EpubBatchStudioProps {
   onBookCreated?: (slug: string) => void
@@ -155,7 +177,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     const nextChapter = parsedBook.chapters[idx + 1]
     setStartPage(chapter.startPage || 1)
     setEndPage(
-      nextChapter ? Math.max(chapter.startPage || 1, (nextChapter.startPage || 1) - 1) : parsedBook.totalPages,
+      nextChapter
+        ? Math.max(chapter.startPage || 1, (nextChapter.startPage || 1) - 1)
+        : parsedBook.totalPages,
     )
   }
 
@@ -487,123 +511,139 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     }
   }, [bookLevel, parsedBook])
 
+  const hasTranslations =
+    translationProgress.pages.translated > 0 || translationProgress.blocks.translated > 0
+
   const steps = [
-    { num: 1, title: 'آپلود EPUB', done: Boolean(parsedBook) },
-    { num: 2, title: 'انتخاب فصل و پرامپت', done: Boolean(parsedBook && selectedPages.length > 0) },
+    { num: 1, title: 'آپلود EPUB', done: Boolean(parsedBook), active: !parsedBook },
+    {
+      num: 2,
+      title: 'بازبینی و پرامپت',
+      done: Boolean(parsedBook && hasTranslations),
+      active: Boolean(parsedBook && !hasTranslations),
+    },
     {
       num: 3,
-      title: 'ورود ترجمه فارسی',
-      done: translationProgress.pages.translated > 0 || translationProgress.blocks.translated > 0,
+      title: 'ورود ترجمه JSON',
+      done: Boolean(parsedBook && translationProgress.overallPercent >= 100),
+      active: Boolean(parsedBook && hasTranslations && translationProgress.overallPercent < 100),
     },
-    { num: 4, title: 'بررسی و ثبت کتاب', done: false },
+    {
+      num: 4,
+      title: 'پیش‌نمایش و ثبت',
+      done: false,
+      active: Boolean(parsedBook && translationProgress.overallPercent >= 100),
+    },
   ]
 
   return (
     <div dir="rtl" className="space-y-5">
       {/* 4-Step Progress Bar */}
-      <div className="bz-admin-card grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-        {steps.map((step) => (
-          <div key={step.num} className="flex items-center gap-2.5 text-xs">
-            <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-bold bz-tabular"
-              style={
-                step.done
-                  ? {
-                      borderColor: 'var(--bz-success)',
-                      background: 'var(--bz-success-soft)',
-                      color: 'var(--bz-success)',
-                    }
-                  : {
-                      borderColor: 'var(--bz-border-strong)',
-                      background: 'var(--bz-surface-subtle)',
-                      color: 'var(--bz-muted-fg)',
-                    }
-              }
-            >
-              {step.done ? <Check className="h-3.5 w-3.5" /> : formatFaNumber(step.num)}
-            </span>
-            <span className="font-semibold" style={{ color: 'var(--bz-fg)' }}>
-              {step.title}
-            </span>
-          </div>
-        ))}
-      </div>
+      <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+        <CardContent className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+          {steps.map((step) => (
+            <div key={step.num} className="flex items-center gap-2.5 text-xs">
+              <span
+                className={cn(
+                  'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-bold bz-tabular transition-colors',
+                  step.done
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : step.active
+                      ? 'border-primary/50 bg-primary/12 text-primary ring-2 ring-primary/15'
+                      : 'border-border bg-muted/60 text-muted-foreground',
+                )}
+              >
+                {step.done ? <Check className="h-3.5 w-3.5" /> : formatFaNumber(step.num)}
+              </span>
+              <span
+                className={cn(
+                  'truncate font-semibold',
+                  step.active || step.done ? 'text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {step.title}
+              </span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       {statusMessage && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs font-medium"
-          style={{
-            borderColor: statusMessage.type === 'success' ? 'var(--bz-success)' : 'var(--bz-danger)',
-            background:
-              statusMessage.type === 'success' ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
-            color: 'var(--bz-fg)',
-          }}
+        <Alert
+          variant={statusMessage.type === 'error' ? 'destructive' : 'default'}
+          className={cn(
+            'flex items-center justify-between gap-2 rounded-2xl border px-4 py-3',
+            statusMessage.type === 'success'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
+              : 'border-destructive/40 bg-destructive/10 text-foreground',
+          )}
         >
-          <span className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
             {statusMessage.type === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-danger)' }} />
+              <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
             )}
-            {statusMessage.text}
-          </span>
-          <button
+            <AlertDescription className="text-xs font-medium text-foreground">
+              {statusMessage.text}
+            </AlertDescription>
+          </div>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setStatusMessage(null)}
             aria-label="بستن پیام"
-            className="opacity-65 hover:opacity-100"
+            className="h-7 w-7 shrink-0 rounded-lg"
           >
             <X className="h-4 w-4" />
-          </button>
-        </div>
+          </Button>
+        </Alert>
       )}
 
       {mergeWarnings.length > 0 && (
-        <div
-          role="alert"
-          className="space-y-2 rounded-xl border px-4 py-3 text-xs"
-          style={{
-            borderColor: 'hsl(35 75% 48% / 0.45)',
-            background: 'hsl(38 75% 50% / 0.09)',
-            color: 'var(--bz-fg)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2 font-semibold" style={{ color: 'hsl(32 72% 36%)' }}>
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              هشدارهای ادغام بلوک و OCR ({formatFaNumber(mergeWarnings.length)})
-            </span>
-            <button
-              type="button"
-              onClick={() => setMergeWarnings([])}
-              aria-label="بستن هشدارها"
-              className="opacity-65 hover:opacity-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
+        <Alert className="rounded-2xl border-amber-500/40 bg-amber-500/10 text-foreground">
+          <AlertCircle className="h-4 w-4 text-amber-700 dark:text-amber-300" />
+          <div className="w-full space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <AlertTitle className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                هشدارهای ادغام بلوک و OCR ({formatFaNumber(mergeWarnings.length)})
+              </AlertTitle>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setMergeWarnings([])}
+                aria-label="بستن هشدارها"
+                className="h-6 w-6 rounded-lg"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <AlertDescription>
+              <ul className="max-h-36 list-disc space-y-1 overflow-y-auto ps-5 text-[11px] leading-relaxed text-foreground">
+                {mergeWarnings.slice(0, 20).map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+                {mergeWarnings.length > 20 && (
+                  <li>و {formatFaNumber(mergeWarnings.length - 20)} هشدار دیگر...</li>
+                )}
+              </ul>
+            </AlertDescription>
           </div>
-          <ul className="max-h-36 list-disc space-y-1 overflow-y-auto ps-5 text-[11px] leading-relaxed">
-            {mergeWarnings.slice(0, 20).map((w, idx) => (
-              <li key={idx}>{w}</li>
-            ))}
-            {mergeWarnings.length > 20 && (
-              <li>و {formatFaNumber(mergeWarnings.length - 20)} هشدار دیگر...</li>
-            )}
-          </ul>
-        </div>
+        </Alert>
       )}
 
       {/* Upload Dropzone & Draft Restore */}
-      <section className="bz-admin-card p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+      <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-5 pb-3">
+          <div className="space-y-0.5">
+            <CardTitle className="text-base font-bold text-foreground">
               بارگذاری فایل کتاب (EPUB)
-            </h2>
-            <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
-              فصل‌ها، متن اصلی، تصاویر و جدول‌ها به‌صورت خودکار استخراج می‌شوند.
-            </p>
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground">
+              فصل‌ها، متن اصلی، تصاویر، جدول‌ها و خطوط OCR به‌صورت خودکار استخراج می‌شوند.
+            </CardDescription>
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -613,111 +653,108 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               onChange={handleRestoreDraft}
               className="hidden"
             />
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => restoreDraftRef.current?.click()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-              style={{
-                borderColor: 'var(--bz-border)',
-                background: 'var(--bz-popover)',
-                color: 'var(--bz-fg)',
-              }}
+              className="h-9 gap-1.5 rounded-xl text-xs"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>بازیابی پیش‌نویس</span>
-            </button>
+            </Button>
             {parsedBook && (
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={handleExportDraft}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
+                className="h-9 gap-1.5 rounded-xl text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>ذخیره پیش‌نویس</span>
-              </button>
+              </Button>
             )}
           </div>
-        </div>
+        </CardHeader>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".epub"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) void parseUploadedFile(f)
-            e.target.value = ''
-          }}
-        />
-        <div
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault()
-            setDragging(false)
-            const f = e.dataTransfer.files?.[0]
-            if (f) void parseUploadedFile(f)
-          }}
-          onClick={() => fileInputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+        <CardContent className="p-5 pt-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".epub"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) void parseUploadedFile(f)
+              e.target.value = ''
+            }}
+          />
+          <div
+            onDragOver={(e) => {
               e.preventDefault()
-              fileInputRef.current?.click()
-            }
-          }}
-          className="flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed p-8 text-center transition-colors"
-          style={{
-            borderColor: dragging ? 'var(--bz-primary)' : 'var(--bz-border-strong)',
-            background: dragging ? 'var(--bz-primary-soft)' : 'var(--bz-surface-subtle)',
-          }}
-        >
-          {parsing ? (
-            <>
-              <RefreshCw className="h-8 w-8 animate-spin" style={{ color: 'var(--bz-primary)' }} />
-              <p className="text-sm font-semibold" style={{ color: 'var(--bz-fg)' }}>
-                در حال استخراج ساختار و صفحات کتاب...
-              </p>
-            </>
-          ) : (
-            <>
-              <UploadCloud className="h-8 w-8" style={{ color: 'var(--bz-primary)' }} />
-              <p className="text-sm font-semibold" style={{ color: 'var(--bz-fg)' }}>
-                {file ? file.name : 'فایل EPUB را اینجا رها کنید یا کلیک کنید'}
-              </p>
-              <p className="text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
-                حداکثر حجم ۱۰۰ مگابایت · پشتیبانی از متن، فصل، جدول و تصاویر
-              </p>
-            </>
-          )}
-        </div>
-      </section>
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              const f = e.dataTransfer.files?.[0]
+              if (f) void parseUploadedFile(f)
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                fileInputRef.current?.click()
+              }
+            }}
+            className={cn(
+              'flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+              dragging
+                ? 'border-primary bg-primary/10'
+                : 'border-border bg-muted/35 hover:border-primary/50 hover:bg-muted/55',
+            )}
+          >
+            {parsing ? (
+              <>
+                <RefreshCw className="h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm font-semibold text-foreground">
+                  در حال استخراج ساختار و صفحات کتاب...
+                </p>
+              </>
+            ) : (
+              <>
+                <UploadCloud className="h-8 w-8 text-primary" />
+                <p className="text-sm font-semibold text-foreground">
+                  {file ? file.name : 'فایل EPUB را اینجا رها کنید یا کلیک کنید'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  حداکثر حجم ۱۰۰ مگابایت · پشتیبانی از متن، فصل، جدول و تصاویر
+                </p>
+              </>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Main Workspace after EPUB parse */}
       {parsedBook && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* Left/Right Metadata & Publish Panel */}
-          <aside className="space-y-5 xl:col-span-4">
-            <section className="bz-admin-card space-y-4 p-5">
+          {/* Metadata & Publish Panel */}
+          <Card className="h-fit rounded-2xl border-border/60 bg-card py-0 shadow-sm xl:col-span-4">
+            <CardContent className="space-y-4 p-5">
               <div className="flex items-start gap-3.5">
                 <div
-                  className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-center text-[10px] font-bold text-white shadow-sm"
+                  className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 text-center text-[10px] font-bold text-white shadow-sm"
                   style={{
-                    borderColor: 'var(--bz-border)',
                     background: `linear-gradient(135deg, ${coverFrom}, ${coverTo})`,
                   }}
                 >
                   {parsedBook.cover?.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- extracted local cover preview
                     <img
                       src={parsedBook.cover.url}
                       alt={parsedBook.title}
@@ -728,42 +765,34 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-sm font-bold" dir="ltr" style={{ color: 'var(--bz-fg)' }}>
+                  <h3 className="truncate text-sm font-bold text-foreground" dir="ltr">
                     {parsedBook.title}
                   </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {parsedBook.author?.name || 'نویسنده نامشخص'}
                   </p>
-                  <p className="mt-2 text-xs bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
+                  <p className="mt-2 text-xs text-muted-foreground bz-tabular">
                     {formatFaNumber(parsedBook.chapters?.length || 0)} فصل ·{' '}
                     {formatFaNumber(parsedBook.pages?.length || 0)} صفحه
                   </p>
                 </div>
               </div>
 
-              {/* Translation progress (Pages + Structured Blocks + OCR Lines) */}
-              <div className="space-y-2.5">
+              {/* Translation progress */}
+              <div className="space-y-2.5 rounded-xl border border-border/60 bg-muted/35 p-3.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium" style={{ color: 'var(--bz-fg)' }}>
-                    پیشرفت کل ترجمه فارسی
-                  </span>
-                  <span className="font-bold bz-tabular" style={{ color: 'var(--bz-primary)' }}>
+                  <span className="font-semibold text-foreground">پیشرفت ترجمه فارسی</span>
+                  <span className="font-bold text-primary bz-tabular">
                     {formatFaNumber(translationProgress.overallPercent)}٪
                   </span>
                 </div>
-                <div
-                  className="h-2 w-full overflow-hidden rounded-full"
-                  style={{ background: 'var(--bz-surface-subtle)' }}
-                >
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                   <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${translationProgress.overallPercent}%`,
-                      background: 'var(--bz-primary)',
-                    }}
+                    className="h-full rounded-full bg-gradient-to-l from-gold-400 to-gold-600 transition-all duration-300"
+                    style={{ width: `${translationProgress.overallPercent}%` }}
                   />
                 </div>
-                <div className="space-y-1 text-[11px] bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
+                <div className="space-y-1 text-[11px] text-muted-foreground bz-tabular">
                   <div className="flex items-center justify-between">
                     <span>صفحات متنی</span>
                     <span>
@@ -773,7 +802,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   </div>
                   {translationProgress.blocks.total > 0 && (
                     <div className="flex items-center justify-between">
-                      <span>بلوک‌های ساختاریافته (جدول، تصویر، لیست)</span>
+                      <span>بلوک‌های ساختاریافته</span>
                       <span>
                         {formatFaNumber(translationProgress.blocks.translated)} از{' '}
                         {formatFaNumber(translationProgress.blocks.total)}
@@ -794,89 +823,68 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
 
               {/* Calibrate page count */}
               {file && (
-                <div className="flex items-end gap-2 border-t pt-4" style={{ borderColor: 'var(--bz-border)' }}>
-                  <div className="flex-1">
+                <div className="flex items-end gap-2 border-t border-border/50 pt-4">
+                  <div className="flex-1 space-y-1">
                     <label
                       htmlFor="epub-calibrate-pages"
-                      className="mb-1 block text-[11px] font-medium"
-                      style={{ color: 'var(--bz-muted-fg)' }}
+                      className="block text-[11px] font-medium text-muted-foreground"
                     >
                       تعداد صفحات واقعی کتاب (اختیاری)
                     </label>
-                    <input
+                    <Input
                       id="epub-calibrate-pages"
                       type="number"
                       min={1}
                       value={actualPageCountInput}
                       onChange={(e) => setActualPageCountInput(e.target.value)}
                       placeholder={String(parsedBook.totalPages || 200)}
-                      className="h-9 w-full rounded-lg border px-2.5 text-xs bz-tabular"
-                      style={{
-                        borderColor: 'var(--bz-border)',
-                        background: 'var(--bz-popover)',
-                        color: 'var(--bz-fg)',
-                      }}
+                      className="h-9 rounded-xl text-xs bz-tabular"
                     />
                   </div>
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => void handleRecalculatePages()}
                     disabled={parsing || !actualPageCountInput}
-                    className="h-9 rounded-lg border px-3 text-xs font-medium disabled:opacity-45"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-surface-subtle)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-9 rounded-xl text-xs"
                   >
                     بازتنظیم
-                  </button>
+                  </Button>
                 </div>
               )}
 
               {/* CEFR Level */}
-              <div>
-                <label
-                  htmlFor="epub-cefr-select"
-                  className="mb-1 block text-[11px] font-medium"
-                  style={{ color: 'var(--bz-muted-fg)' }}
-                >
+              <div className="space-y-1">
+                <span className="block text-[11px] font-medium text-muted-foreground">
                   سطح دشواری زبان (CEFR)
-                </label>
-                <select
-                  id="epub-cefr-select"
-                  value={bookLevel}
-                  onChange={(e) => setBookLevel(e.target.value)}
-                  className="h-9 w-full rounded-lg border px-2.5 text-xs font-medium"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-popover)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {getCefrLabelFa(lvl)}
-                    </option>
-                  ))}
-                </select>
+                </span>
+                <Select value={bookLevel} onValueChange={setBookLevel}>
+                  <SelectTrigger
+                    aria-label="سطح دشواری زبان کتاب"
+                    className="h-9 w-full rounded-xl text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="z-[100040] rounded-xl">
+                    {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
+                      <SelectItem key={lvl} value={lvl} className="text-xs">
+                        {getCefrLabelFa(lvl)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Genres */}
-              <div>
-                <span className="mb-1.5 block text-[11px] font-medium" style={{ color: 'var(--bz-muted-fg)' }}>
-                  ژانرها
-                </span>
-                <div className="mb-2 flex flex-wrap gap-1.5">
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-muted-foreground">ژانرها</span>
+                <div className="flex flex-wrap gap-1.5">
                   {bookGenres.map((genre) => (
-                    <span
+                    <Badge
                       key={genre}
-                      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
-                      style={{
-                        borderColor: 'var(--bz-border)',
-                        background: 'var(--bz-surface-subtle)',
-                        color: 'var(--bz-fg)',
-                      }}
+                      variant="secondary"
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium"
                     >
                       <span>{getGenreLabelFa(genre)}</span>
                       <button
@@ -887,11 +895,11 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       >
                         <X className="h-3 w-3" />
                       </button>
-                    </span>
+                    </Badge>
                   ))}
                 </div>
                 <div className="flex gap-1.5">
-                  <input
+                  <Input
                     type="text"
                     value={genreInputText}
                     onChange={(e) => setGenreInputText(e.target.value)}
@@ -902,22 +910,18 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       }
                     }}
                     placeholder="افزودن ژانر..."
-                    className="h-8 flex-1 rounded-lg border px-2.5 text-xs"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-8 flex-1 rounded-lg text-xs"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="icon"
                     onClick={handleAddGenre}
                     aria-label="افزودن ژانر"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
-                    style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
+                    className="h-8 w-8 rounded-lg"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -928,242 +932,224 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   { label: 'پایان جلد', value: coverTo, onChange: setCoverTo },
                   { label: 'تاکید', value: coverAccent, onChange: setCoverAccent },
                 ].map((c) => (
-                  <label key={c.label} className="block text-[10px]" style={{ color: 'var(--bz-muted-fg)' }}>
+                  <label key={c.label} className="block text-[10px] text-muted-foreground">
                     <span className="mb-1 block">{c.label}</span>
                     <input
                       type="color"
                       value={c.value}
                       onChange={(e) => c.onChange(e.target.value)}
-                      className="h-8 w-full cursor-pointer rounded-md border p-0.5"
-                      style={{ borderColor: 'var(--bz-border)' }}
+                      className="h-8 w-full cursor-pointer rounded-lg border border-border bg-background p-0.5"
                     />
                   </label>
                 ))}
               </div>
 
               {/* Open in Real Bookzi Reader */}
-              <div className="grid grid-cols-2 gap-2 border-t pt-4" style={{ borderColor: 'var(--bz-border)' }}>
-                <button
+              <div className="grid grid-cols-2 gap-2 border-t border-border/50 pt-4">
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     setReaderInitialMode('read')
                     setShowReaderModal(true)
                   }}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-popover)',
-                    color: 'var(--bz-fg)',
-                  }}
+                  className="h-9 gap-1.5 rounded-xl text-xs"
                 >
                   <Eye className="h-3.5 w-3.5" />
-                  <span>نمایش در کتاب‌خوان</span>
-                </button>
-                <button
+                  <span>پیش‌نمایش</span>
+                </Button>
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     setReaderInitialMode('edit')
                     setShowReaderModal(true)
                   }}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium"
-                  style={{
-                    borderColor: 'var(--bz-primary)',
-                    background: 'var(--bz-primary-soft)',
-                    color: 'var(--bz-primary)',
-                  }}
+                  className="h-9 gap-1.5 rounded-xl border border-primary/35 bg-primary/10 text-xs text-primary hover:bg-primary/15"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
                   <span>ویرایش در کتاب‌خوان</span>
-                </button>
+                </Button>
               </div>
 
-              <button
+              <Button
                 type="button"
                 disabled={committing}
                 onClick={() => void handleCommitToDatabase()}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-opacity disabled:opacity-50"
-                style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
+                className="h-10 w-full gap-2 rounded-xl text-xs font-semibold shadow-sm"
               >
                 {committing ? (
                   <RefreshCw className="h-4 w-4 animate-spin" />
                 ) : (
                   <Save className="h-4 w-4" />
                 )}
-                <span>{committing ? 'در حال ثبت در پایگاه داده...' : 'ثبت نهایی کتاب در بوکزی'}</span>
-              </button>
-            </section>
-          </aside>
+                <span>
+                  {committing ? 'در حال ثبت در پایگاه داده...' : 'ثبت نهایی کتاب در بوکزی'}
+                </span>
+              </Button>
+            </CardContent>
+          </Card>
 
           {/* Prompt Builder + Translation Ingestion */}
           <div className="space-y-5 xl:col-span-8">
-            {/* Step 2: Chapter / Page Range Prompt */}
-            <section className="bz-admin-card space-y-4 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
+                <div className="space-y-0.5">
+                  <CardTitle className="text-sm font-bold text-foreground">
                     ساخت پرامپت ترجمه دسته‌ای
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
-                    فصل یا بازه صفحات را انتخاب کنید تا پرامپت استاندارد با تناظر یک‌به‌یک پاراگراف‌ها آماده شود.
-                  </p>
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    فصل یا بازه صفحات را انتخاب کنید تا پرامپت استاندارد با تناظر یک‌به‌یک آماده شود.
+                  </CardDescription>
                 </div>
-                <span className="text-xs font-semibold bz-tabular" style={{ color: 'var(--bz-primary)' }}>
-                  {formatFaNumber(selectedPages.length)} صفحه انتخاب شده
-                </span>
-              </div>
+                <Badge variant="secondary" className="rounded-lg text-[11px] font-semibold text-primary bz-tabular">
+                  {formatFaNumber(selectedPages.length)} صفحه انتخاب‌شده
+                </Badge>
+              </CardHeader>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label
-                    htmlFor="epub-chapter-select"
-                    className="mb-1 block text-[11px] font-medium"
-                    style={{ color: 'var(--bz-muted-fg)' }}
-                  >
-                    فصل کتاب
+              <CardContent className="space-y-4 p-5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-medium text-muted-foreground">
+                      فصل کتاب
+                    </span>
+                    <Select
+                      value={String(selectedChapterOrder)}
+                      onValueChange={(val) =>
+                        handleSelectChapter(val === 'custom' ? 'custom' : Number(val))
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="انتخاب فصل کتاب"
+                        className="h-9 w-full rounded-xl text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-[100040] rounded-xl">
+                        <SelectItem value="custom" className="text-xs">
+                          بازه سفارشی
+                        </SelectItem>
+                        {(parsedBook.chapters || []).map((ch: any) => (
+                          <SelectItem
+                            key={ch.order}
+                            value={String(ch.order)}
+                            className="text-xs"
+                          >
+                            {ch.order}. {ch.titleFa || ch.title} (از ص {ch.startPage})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="epub-start-page"
+                      className="block text-[11px] font-medium text-muted-foreground"
+                    >
+                      از صفحه
+                    </label>
+                    <Input
+                      id="epub-start-page"
+                      type="number"
+                      min={1}
+                      max={parsedBook.totalPages || 1}
+                      value={startPage}
+                      onChange={(e) => {
+                        setSelectedChapterOrder('custom')
+                        setStartPage(Math.max(1, Number(e.target.value) || 1))
+                      }}
+                      className="h-9 rounded-xl text-xs bz-tabular"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="epub-end-page"
+                      className="block text-[11px] font-medium text-muted-foreground"
+                    >
+                      تا صفحه
+                    </label>
+                    <Input
+                      id="epub-end-page"
+                      type="number"
+                      min={1}
+                      max={parsedBook.totalPages || 1}
+                      value={endPage}
+                      onChange={(e) => {
+                        setSelectedChapterOrder('custom')
+                        setEndPage(Math.max(1, Number(e.target.value) || 1))
+                      }}
+                      className="h-9 rounded-xl text-xs bz-tabular"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={includeRules}
+                      onChange={(e) => setIncludeRules(e.target.checked)}
+                      className="h-4 w-4 rounded accent-primary"
+                    />
+                    <span>افزودن کامل قواعد ترجمه ادبی و تناظر پاراگراف‌ها</span>
                   </label>
-                  <select
-                    id="epub-chapter-select"
-                    value={String(selectedChapterOrder)}
-                    onChange={(e) =>
-                      handleSelectChapter(
-                        e.target.value === 'custom' ? 'custom' : Number(e.target.value),
-                      )
-                    }
-                    className="h-9 w-full rounded-lg border px-2.5 text-xs"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
-                  >
-                    <option value="custom">بازه سفارشی</option>
-                    {(parsedBook.chapters || []).map((ch: any) => (
-                      <option key={ch.order} value={String(ch.order)}>
-                        {ch.order}. {ch.titleFa || ch.title} (از ص {ch.startPage})
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
-                <div>
-                  <label
-                    htmlFor="epub-start-page"
-                    className="mb-1 block text-[11px] font-medium"
-                    style={{ color: 'var(--bz-muted-fg)' }}
-                  >
-                    از صفحه
-                  </label>
-                  <input
-                    id="epub-start-page"
-                    type="number"
-                    min={1}
-                    max={parsedBook.totalPages || 1}
-                    value={startPage}
-                    onChange={(e) => {
-                      setSelectedChapterOrder('custom')
-                      setStartPage(Math.max(1, Number(e.target.value) || 1))
-                    }}
-                    className="h-9 w-full rounded-lg border px-2.5 text-xs bz-tabular"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowPromptModal(true)}
+                      disabled={!generatedAiPrompt}
+                      className="h-9 gap-1.5 rounded-xl text-xs"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>مشاهده</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadPrompt}
+                      disabled={!generatedAiPrompt}
+                      className="h-9 gap-1.5 rounded-xl text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>دانلود .txt</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleCopyPrompt()}
+                      disabled={!generatedAiPrompt}
+                      className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
+                    >
+                      {copiedPrompt ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}</span>
+                    </Button>
+                  </div>
                 </div>
-
-                <div>
-                  <label
-                    htmlFor="epub-end-page"
-                    className="mb-1 block text-[11px] font-medium"
-                    style={{ color: 'var(--bz-muted-fg)' }}
-                  >
-                    تا صفحه
-                  </label>
-                  <input
-                    id="epub-end-page"
-                    type="number"
-                    min={1}
-                    max={parsedBook.totalPages || 1}
-                    value={endPage}
-                    onChange={(e) => {
-                      setSelectedChapterOrder('custom')
-                      setEndPage(Math.max(1, Number(e.target.value) || 1))
-                    }}
-                    className="h-9 w-full rounded-lg border px-2.5 text-xs bz-tabular"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--bz-fg)' }}>
-                  <input
-                    type="checkbox"
-                    checked={includeRules}
-                    onChange={(e) => setIncludeRules(e.target.checked)}
-                    className="h-4 w-4 rounded"
-                  />
-                  <span>افزودن کامل قواعد ترجمه ادبی و تناظر پاراگراف‌ها</span>
-                </label>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowPromptModal(true)}
-                    disabled={!generatedAiPrompt}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-45"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>مشاهده پرامپت</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadPrompt}
-                    disabled={!generatedAiPrompt}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-45"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>دانلود .txt</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPrompt()}
-                    disabled={!generatedAiPrompt}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-45"
-                    style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
-                  >
-                    {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}</span>
-                  </button>
-                </div>
-              </div>
-            </section>
+              </CardContent>
+            </Card>
 
             {/* Step 3: Translation JSON Ingestion */}
-            <section className="bz-admin-card space-y-3 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
+                <div className="space-y-0.5">
+                  <CardTitle className="text-sm font-bold text-foreground">
                     ورود ترجمه فارسی (JSON)
-                  </h3>
-                  <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
-                    خروجی هوش مصنوعی را جای‌گذاری کنید یا چند فایل JSON را به‌صورت یکجا بارگذاری نمایید.
-                  </p>
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    خروجی هوش مصنوعی را جای‌گذاری کنید یا چند فایل JSON را یکجا بارگذاری نمایید.
+                  </CardDescription>
                 </div>
                 <div>
                   <input
@@ -1174,61 +1160,54 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     onChange={handleUploadJsonBatches}
                     className="hidden"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => jsonBatchFilesRef.current?.click()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    className="h-8 gap-1.5 rounded-lg text-xs"
                   >
                     <FileUp className="h-3.5 w-3.5" />
                     <span>بارگذاری چند فایل</span>
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </CardHeader>
 
-              <label htmlFor="epub-fa-json-input" className="sr-only">
-                خروجی JSON ترجمه فارسی
-              </label>
-              <textarea
-                id="epub-fa-json-input"
-                dir="ltr"
-                value={persianJsonInput}
-                onChange={(e) => setPersianJsonInput(e.target.value)}
-                rows={7}
-                placeholder='{ "pages": [ { "pageNumber": 1, "fa": "...", "blocks": { "c01-b0004": { "ocrLinesFa": ["..."] } } } ] }'
-                className="w-full rounded-xl border p-3.5 font-mono text-xs leading-relaxed focus:outline-none"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
-              />
+              <CardContent className="space-y-3 p-5">
+                <label htmlFor="epub-fa-json-input" className="sr-only">
+                  خروجی JSON ترجمه فارسی
+                </label>
+                <Textarea
+                  id="epub-fa-json-input"
+                  dir="ltr"
+                  value={persianJsonInput}
+                  onChange={(e) => setPersianJsonInput(e.target.value)}
+                  rows={7}
+                  placeholder='{ "pages": [ { "pageNumber": 1, "fa": "...", "blocks": { "c01-b0004": { "ocrLinesFa": ["..."] } } } ] }'
+                  className="rounded-xl font-mono text-xs leading-relaxed"
+                />
 
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={!persianJsonInput.trim()}
-                  onClick={() => handleIngestPersianJson()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-45"
-                  style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>اعمال ترجمه‌ها روی کتاب</span>
-                </button>
-              </div>
-            </section>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    disabled={!persianJsonInput.trim()}
+                    onClick={() => handleIngestPersianJson()}
+                    className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>اعمال ترجمه‌ها روی کتاب</span>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       )}
 
-      {/* REAL READER MODAL (Read / Edit switch inside the exact real ProfessionalReader) */}
+      {/* REAL READER MODAL */}
       {showReaderModal && readerBook && (
         <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs sm:p-6"
+          className="fixed inset-0 z-[100020] flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-5"
           onClick={() => setShowReaderModal(false)}
           role="dialog"
           aria-modal="true"
@@ -1260,7 +1239,8 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                   setBookLevel(meta.level)
                   return {
                     success: true,
-                    message: 'تغییرات روی نسخه آماده ثبت اعمال شد. برای ذخیره در دیتابیس، دکمه ثبت نهایی را بزنید.',
+                    message:
+                      'تغییرات روی نسخه آماده ثبت اعمال شد. برای ذخیره در دیتابیس، دکمه ثبت نهایی را بزنید.',
                   }
                 },
               }}
@@ -1269,218 +1249,184 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
         </div>
       )}
 
-      {/* Conflict Resolution Modal */}
-      {showConflictModal && conflicts.length > 0 && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label="بررسی تفاوت ترجمه‌ها"
+      {/* Conflict Resolution Dialog */}
+      <Dialog
+        open={showConflictModal && conflicts.length > 0}
+        onOpenChange={(open) => setShowConflictModal(open)}
+      >
+        <DialogContent
+          dir="rtl"
+          className="max-h-[88vh] overflow-y-auto rounded-2xl border-border/70 bg-card sm:max-w-4xl"
         >
-          <div
-            className="bz-admin-card max-h-[88vh] w-full max-w-4xl overflow-y-auto p-6"
-            style={{ background: 'var(--bz-card)' }}
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GitCompare className="h-5 w-5" style={{ color: 'var(--bz-primary)' }} />
-                <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
-                  مقایسه تفاوت ترجمه‌ها ({formatFaNumber(conflicts.length)} صفحه)
-                </h3>
-              </div>
-              <button
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <GitCompare className="h-5 w-5 text-primary" />
+              <span>مقایسه تفاوت ترجمه‌ها ({formatFaNumber(conflicts.length)} صفحه)</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              برای هر صفحه نسخه قبلی یا جدید را انتخاب کنید.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-wrap gap-2">
+            {conflicts.map((c, idx) => (
+              <Button
+                key={c.pageNumber}
                 type="button"
-                onClick={() => setShowConflictModal(false)}
-                aria-label="بستن"
-                className="opacity-70 hover:opacity-100"
+                variant={activeConflictIdx === idx ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => setActiveConflictIdx(idx)}
+                className={cn(
+                  'h-8 rounded-lg text-xs',
+                  activeConflictIdx === idx && 'border border-primary/40 bg-primary/10 text-primary',
+                )}
               >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mb-4 flex flex-wrap gap-2">
-              {conflicts.map((c, idx) => (
-                <button
-                  key={c.pageNumber}
-                  type="button"
-                  onClick={() => setActiveConflictIdx(idx)}
-                  className="rounded-lg border px-3 py-1 text-xs font-medium"
-                  style={{
-                    borderColor:
-                      activeConflictIdx === idx ? 'var(--bz-primary)' : 'var(--bz-border)',
-                    background:
-                      activeConflictIdx === idx ? 'var(--bz-primary-soft)' : 'var(--bz-popover)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  صفحه {formatFaNumber(c.pageNumber)}
-                  {c.action === 'keep' ? ' · حفظ قبلی' : c.action === 'overwrite' ? ' · جایگزینی' : ''}
-                </button>
-              ))}
-            </div>
-
-            {conflicts[activeConflictIdx] && (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="bz-admin-card-subtle p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold">ترجمه قبلی</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConflicts((prev) =>
-                          prev.map((item, i) =>
-                            i === activeConflictIdx ? { ...item, action: 'keep' } : item,
-                          ),
-                        )
-                      }
-                      className="rounded-md border px-2.5 py-1 text-[11px] font-medium"
-                      style={{
-                        borderColor:
-                          conflicts[activeConflictIdx].action === 'keep'
-                            ? 'var(--bz-primary)'
-                            : 'var(--bz-border)',
-                        background:
-                          conflicts[activeConflictIdx].action === 'keep'
-                            ? 'var(--bz-primary-soft)'
-                            : 'var(--bz-card)',
-                      }}
-                    >
-                      حفظ این نسخه
-                    </button>
-                  </div>
-                  <p className="whitespace-pre-wrap text-xs leading-7">
-                    {conflicts[activeConflictIdx].oldFarsi}
-                  </p>
-                </div>
-
-                <div className="bz-admin-card-subtle p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold" style={{ color: 'var(--bz-success)' }}>
-                      ترجمه جدید
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConflicts((prev) =>
-                          prev.map((item, i) =>
-                            i === activeConflictIdx ? { ...item, action: 'overwrite' } : item,
-                          ),
-                        )
-                      }
-                      className="rounded-md border px-2.5 py-1 text-[11px] font-medium"
-                      style={{
-                        borderColor:
-                          conflicts[activeConflictIdx].action === 'overwrite'
-                            ? 'var(--bz-success)'
-                            : 'var(--bz-border)',
-                        background:
-                          conflicts[activeConflictIdx].action === 'overwrite'
-                            ? 'var(--bz-success-soft)'
-                            : 'var(--bz-card)',
-                      }}
-                    >
-                      جایگزینی با این نسخه
-                    </button>
-                  </div>
-                  <p className="whitespace-pre-wrap text-xs leading-7">
-                    {conflicts[activeConflictIdx].newFarsi}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4" style={{ borderColor: 'var(--bz-border)' }}>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleResolveConflicts('overwrite_all')}
-                  className="rounded-lg border px-3 py-2 text-xs font-medium"
-                  style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
-                >
-                  جایگزینی همه
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleResolveConflicts('keep_all')}
-                  className="rounded-lg border px-3 py-2 text-xs font-medium"
-                  style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
-                >
-                  حفظ همه نسخه‌های قبلی
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleResolveConflicts()}
-                className="rounded-lg px-4 py-2 text-xs font-semibold"
-                style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
-              >
-                اعمال تصمیمات
-              </button>
-            </div>
+                صفحه {formatFaNumber(c.pageNumber)}
+                {c.action === 'keep'
+                  ? ' · حفظ قبلی'
+                  : c.action === 'overwrite'
+                    ? ' · جایگزینی'
+                    : ''}
+              </Button>
+            ))}
           </div>
-        </div>
-      )}
 
-      {/* Generated Prompt Preview Modal */}
-      {showPromptModal && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setShowPromptModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="متن کامل پرامپت ترجمه"
-        >
-          <div
-            className="bz-admin-card flex max-h-[85vh] w-full max-w-4xl flex-col p-5"
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: 'var(--bz-card)' }}
-          >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: 'var(--bz-border)' }}>
-              <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
-                پرامپت آماده ترجمه ({formatFaNumber(selectedPages.length)} صفحه)
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadPrompt}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-                  style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>دانلود</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyPrompt()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold"
-                  style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
-                >
-                  {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPromptModal(false)}
-                  aria-label="بستن"
-                  className="p-1 opacity-70 hover:opacity-100"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+          {conflicts[activeConflictIdx] && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2 rounded-xl border border-border/60 bg-muted/40 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">ترجمه قبلی</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setConflicts((prev) =>
+                        prev.map((item, i) =>
+                          i === activeConflictIdx ? { ...item, action: 'keep' } : item,
+                        ),
+                      )
+                    }
+                    className={cn(
+                      'h-7 rounded-md text-[11px]',
+                      conflicts[activeConflictIdx].action === 'keep' &&
+                        'border-primary/50 bg-primary/12 text-primary',
+                    )}
+                  >
+                    حفظ این نسخه
+                  </Button>
+                </div>
+                <p className="whitespace-pre-wrap text-xs leading-7 text-foreground">
+                  {conflicts[activeConflictIdx].oldFarsi}
+                </p>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    ترجمه جدید
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setConflicts((prev) =>
+                        prev.map((item, i) =>
+                          i === activeConflictIdx ? { ...item, action: 'overwrite' } : item,
+                        ),
+                      )
+                    }
+                    className={cn(
+                      'h-7 rounded-md text-[11px]',
+                      conflicts[activeConflictIdx].action === 'overwrite' &&
+                        'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                    )}
+                  >
+                    جایگزینی با این نسخه
+                  </Button>
+                </div>
+                <p className="whitespace-pre-wrap text-xs leading-7 text-foreground">
+                  {conflicts[activeConflictIdx].newFarsi}
+                </p>
               </div>
             </div>
-            <pre
-              className="flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border p-4 text-xs leading-7"
-              style={{
-                borderColor: 'var(--bz-border)',
-                background: 'var(--bz-surface-subtle)',
-                color: 'var(--bz-fg)',
-              }}
+          )}
+
+          <DialogFooter className="flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-4 sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleResolveConflicts('overwrite_all')}
+                className="rounded-xl text-xs"
+              >
+                جایگزینی همه
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleResolveConflicts('keep_all')}
+                className="rounded-xl text-xs"
+              >
+                حفظ همه قبلی‌ها
+              </Button>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => handleResolveConflicts()}
+              className="rounded-xl px-4 text-xs font-semibold"
             >
-              {generatedAiPrompt}
-            </pre>
-          </div>
-        </div>
-      )}
+              اعمال تصمیمات
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Generated Prompt Preview Dialog */}
+      <Dialog open={showPromptModal} onOpenChange={setShowPromptModal}>
+        <DialogContent
+          dir="rtl"
+          className="flex max-h-[85vh] flex-col rounded-2xl border-border/70 bg-card sm:max-w-4xl"
+        >
+          <DialogHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3 pe-6">
+            <DialogTitle className="text-sm font-bold">
+              پرامپت آماده ترجمه ({formatFaNumber(selectedPages.length)} صفحه)
+            </DialogTitle>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadPrompt}
+                className="h-8 gap-1.5 rounded-lg text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>دانلود</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleCopyPrompt()}
+                className="h-8 gap-1.5 rounded-lg text-xs"
+              >
+                {copiedPrompt ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}</span>
+              </Button>
+            </div>
+          </DialogHeader>
+          <pre className="flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-7 text-foreground">
+            {generatedAiPrompt}
+          </pre>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

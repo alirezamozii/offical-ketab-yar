@@ -47,8 +47,7 @@ export const QuickPanelNavLinks: React.FC = () => {
       <div className="mt-2 border-t border-border/60 pt-2">
         <a
           href="/"
-          className="bz-quick-nav__link"
-          style={{ color: 'var(--bz-muted-fg)' }}
+          className="bz-quick-nav__link text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <ExternalLink className="bz-quick-nav__icon" />
           <span>مشاهده سایت بوکزی</span>
@@ -57,3 +56,4 @@ export const QuickPanelNavLinks: React.FC = () => {
     </nav>
   )
 }
+

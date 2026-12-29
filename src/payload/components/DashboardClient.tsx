@@ -1,21 +1,20 @@
 'use client'
 
-import React, { useMemo, useState, useEffect } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertCircle,
   Ban,
-  BarChart3,
   BookOpen,
   CheckCircle2,
   Clock,
   Download,
-  ExternalLink,
   Eye,
   FileUp,
   MessageSquare,
   PencilLine,
-  RefreshCw,
+  Plus,
   Search,
   Shield,
   Sparkles,
@@ -43,7 +42,30 @@ import {
   type ManagedUser,
 } from './actions'
 import { getBookListForEditingAction } from './content-actions'
+import { AdminAppShell, type AdminShellTab } from './AdminAppShell'
 import { ContentStudio } from './ContentStudio'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import {
   filterManagedUsers,
   formatFaNumber,
@@ -51,6 +73,7 @@ import {
   getCefrLabelFa,
   type UserSegmentFilter,
 } from '@/lib/admin-helpers'
+import { cn } from '@/lib/utils'
 
 export interface AdminBookSummary {
   id: string
@@ -70,7 +93,7 @@ interface DashboardClientProps {
   currentAdminRole: 'owner' | 'admin' | 'editor'
 }
 
-type DashboardTab = 'stats' | 'library' | 'users' | 'epub' | 'prompts'
+type DashboardTab = AdminShellTab
 
 function normalizeTab(raw: string | null): DashboardTab {
   if (raw === 'library' || raw === 'users' || raw === 'epub' || raw === 'prompts') return raw
@@ -85,6 +108,64 @@ function getInitials(name: string | null, email: string | null): string {
   return source.slice(0, 2).toUpperCase()
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: 'مالک',
+  ADMIN: 'مدیر',
+  USER: 'کاربر',
+}
+
+function AdminKpiCard({
+  icon: Icon,
+  label,
+  value,
+  sub,
+  gradient,
+  delay,
+}: {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  value: string
+  sub?: string
+  gradient: string
+  delay: number
+}) {
+  const reduceMotion = useReducedMotion()
+  return (
+    <motion.div
+      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay, duration: 0.35, ease: 'easeOut' }}
+      whileHover={reduceMotion ? undefined : { y: -3 }}
+      className="group relative overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
+    >
+      <span
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-l from-transparent via-gold-500/60 to-transparent"
+        aria-hidden="true"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <div
+          className={cn(
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md',
+            gradient,
+          )}
+          aria-hidden="true"
+        >
+          <Icon className="h-4 w-4" />
+        </div>
+        {sub && (
+          <span className="truncate text-[11px] font-medium text-muted-foreground bz-tabular">
+            {sub}
+          </span>
+        )}
+      </div>
+      <div className="mt-4 text-2xl font-extrabold leading-none text-foreground bz-tabular">
+        {value}
+      </div>
+      <div className="mt-1.5 text-xs font-medium text-muted-foreground">{label}</div>
+    </motion.div>
+  )
+}
+
 export const DashboardClient: React.FC<DashboardClientProps> = ({
   initialStats,
   initialUsers,
@@ -93,6 +174,8 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
 }) => {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const reduceMotion = useReducedMotion()
+
   const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
     normalizeTab(searchParams?.get('tab') || null),
   )
@@ -201,13 +284,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     setActionBusyId(banTarget.id)
     setNotice(null)
     try {
-      await banUser(banTarget.id, banReason.trim() || 'مسدودشده توسط مدیر')
+      const reasonText = banReason.trim() || 'مسدودشده توسط مدیر'
+      await banUser(banTarget.id, reasonText)
       setUsers((prev) =>
-        prev.map((u) =>
-          u.id === banTarget.id
-            ? { ...u, banned: true, banReason: banReason.trim() || 'مسدودشده توسط مدیر' }
-            : u,
-        ),
+        prev.map((u) => (u.id === banTarget.id ? { ...u, banned: true, banReason: reasonText } : u)),
       )
       setNotice({ type: 'success', text: 'حساب کاربر مسدود شد.' })
       setBanTarget(null)
@@ -251,476 +331,703 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     }
   }
 
-  const tabs: Array<{ id: DashboardTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'stats', label: 'آمار و گزارش‌ها', icon: BarChart3 },
-    { id: 'library', label: 'کتابخانه و کتاب‌خوان', icon: BookOpen },
-    { id: 'users', label: 'کاربران', icon: Users },
-    { id: 'epub', label: 'استودیو EPUB', icon: FileUp },
-    { id: 'prompts', label: 'پرامپت‌ها و درون‌ریزی', icon: Sparkles },
-  ]
-
   const isOwner = currentAdminRole === 'owner'
+  const publishedBooksCount = useMemo(
+    () => books.filter((b) => b.isPublished).length,
+    [books],
+  )
+  const bannedUsersCount = useMemo(
+    () => users.filter((u) => u.banned).length,
+    [users],
+  )
+
+  const tooltipStyle: React.CSSProperties = {
+    backgroundColor: 'hsl(var(--popover))',
+    border: '1px solid hsl(var(--border))',
+    borderRadius: '12px',
+    color: 'hsl(var(--popover-foreground))',
+    fontSize: '12px',
+    boxShadow: 'var(--bz-shadow-md)',
+    direction: 'rtl',
+  }
 
   return (
-    <div dir="rtl" className="space-y-6 pb-12">
-      {/* Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5" style={{ borderColor: 'var(--bz-border)' }}>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--bz-fg)' }}>
-            مدیریت بوکزی
-          </h1>
-          <p className="mt-1 text-xs bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
-            {formatFaNumber(books.length)} کتاب · {formatFaNumber(stats.totalUsers)} کاربر ·{' '}
-            {formatFaNumber(stats.totalPagesRead)} صفحه خوانده‌شده
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleRefreshAll()}
-            disabled={refreshing}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
-            style={{
-              borderColor: 'var(--bz-border)',
-              background: 'var(--bz-card)',
-              color: 'var(--bz-fg)',
-            }}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>به‌روزرسانی</span>
-          </button>
-          <a
-            href="/"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
-            style={{
-              borderColor: 'var(--bz-border)',
-              background: 'var(--bz-card)',
-              color: 'var(--bz-fg)',
-            }}
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span>مشاهده سایت</span>
-          </a>
-          <button
-            type="button"
-            onClick={() => changeTab('epub')}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-opacity hover:opacity-90"
-            style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            <span>افزودن کتاب</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Primary Navigation Tabs */}
-      <nav
-        role="tablist"
-        aria-label="بخش‌های پنل مدیریت"
-        className="flex flex-wrap items-center gap-1 border-b"
-        style={{ borderColor: 'var(--bz-border)' }}
-      >
-        {tabs.map((tab) => {
-          const Icon = tab.icon
-          const active = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => changeTab(tab.id)}
-              className="relative -mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors"
-              style={{
-                borderBottomColor: active ? 'var(--bz-primary)' : 'transparent',
-                color: active ? 'var(--bz-primary)' : 'var(--bz-muted-fg)',
-                fontWeight: active ? 600 : 500,
-              }}
+    <AdminAppShell
+      activeTab={activeTab}
+      onTabChange={changeTab}
+      onRefresh={() => void handleRefreshAll()}
+      refreshing={refreshing}
+      fullWidthContent={activeTab === 'library' && Boolean(readerBookSlug)}
+    >
+      <div className="space-y-6 pb-10">
+        {/* Inline Feedback Notice */}
+        <AnimatePresence initial={false}>
+          {notice && (
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
             >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </button>
-          )
-        })}
-      </nav>
-
-      {/* Inline Feedback Notice */}
-      {notice && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs font-medium"
-          style={{
-            borderColor: notice.type === 'success' ? 'var(--bz-success)' : 'var(--bz-danger)',
-            background: notice.type === 'success' ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
-            color: 'var(--bz-fg)',
-          }}
-        >
-          <span className="flex items-center gap-2">
-            {notice.type === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-danger)' }} />
-            )}
-            {notice.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="بستن اعلان"
-            className="opacity-65 hover:opacity-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {/* TAB 1: STATS & OVERVIEW */}
-      {activeTab === 'stats' && (
-        <div className="space-y-6">
-          {/* Primary KPI Row */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                label: 'کاربران کل',
-                value: formatFaNumber(stats.totalUsers),
-                sub: `${formatFaNumber(stats.activeUsers)} کاربر فعال`,
-                icon: Users,
-              },
-              {
-                label: 'صفحات خوانده‌شده',
-                value: formatFaNumber(stats.totalPagesRead),
-                sub: `میانگین ${formatFaNumber(stats.averagePagesPerUser)} صفحه به ازای هر کاربر`,
-                icon: BookOpen,
-              },
-              {
-                label: 'زمان مطالعه',
-                value: formatReadingDurationFa(stats.totalMinutesRead),
-                sub: `${formatFaNumber(stats.totalReadingSessions)} جلسه مطالعه ثبت‌شده`,
-                icon: Clock,
-              },
-              {
-                label: 'کتاب‌های کتابخانه',
-                value: formatFaNumber(books.length),
-                sub: `${formatFaNumber(books.filter((b) => b.isPublished).length)} منتشرشده`,
-                icon: Sparkles,
-              },
-            ].map((kpi) => {
-              const Icon = kpi.icon
-              return (
-                <div key={kpi.label} className="bz-admin-card p-5">
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-xs font-medium" style={{ color: 'var(--bz-muted-fg)' }}>
-                      {kpi.label}
-                    </span>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div
-                    className="text-2xl font-bold bz-tabular"
-                    style={{ color: 'var(--bz-fg)' }}
-                  >
-                    {kpi.value}
-                  </div>
-                  <p className="mt-1.5 text-[11px] bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
-                    {kpi.sub}
-                  </p>
+              <Alert
+                variant={notice.type === 'error' ? 'destructive' : 'default'}
+                className={cn(
+                  'flex items-center justify-between gap-3 rounded-2xl border px-4 py-3',
+                  notice.type === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
+                    : 'border-destructive/40 bg-destructive/10 text-foreground',
+                )}
+              >
+                <div className="flex items-center gap-2.5">
+                  {notice.type === 'success' ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
+                  )}
+                  <AlertDescription className="text-xs font-medium text-foreground">
+                    {notice.text}
+                  </AlertDescription>
                 </div>
-              )
-            })}
-          </div>
-
-          {/* Secondary Metric Strip */}
-          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs">
-            <div className="flex items-center gap-2">
-              <Download className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
-              <span style={{ color: 'var(--bz-muted-fg)' }}>دانلودها:</span>
-              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
-                {formatFaNumber(stats.totalDownloads)}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
-              <span style={{ color: 'var(--bz-muted-fg)' }}>تیکت‌های باز:</span>
-              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
-                {formatFaNumber(stats.openTickets)}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Ban className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
-              <span style={{ color: 'var(--bz-muted-fg)' }}>کاربران مسدود:</span>
-              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
-                {formatFaNumber(users.filter((u) => u.banned).length)}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Shield className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
-              <span style={{ color: 'var(--bz-muted-fg)' }}>سطح دسترسی شما:</span>
-              <span className="font-bold" style={{ color: 'var(--bz-fg)' }}>
-                {currentAdminRole === 'owner'
-                  ? 'مالک اصلی'
-                  : currentAdminRole === 'admin'
-                    ? 'مدیر ارشد'
-                    : 'ویرایشگر'}
-              </span>
-            </div>
-          </div>
-
-          {/* Real Recharts Analytics Row */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <section className="bz-admin-card p-5">
-              <h2 className="mb-4 text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
-                خلاصه تعامل کاربران
-              </h2>
-              <div className="h-64 w-full" dir="ltr">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={engagementChart} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--bz-border)" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
-                    <Tooltip
-                      contentStyle={{
-                        background: 'var(--bz-popover)',
-                        border: '1px solid var(--bz-border)',
-                        borderRadius: '10px',
-                        color: 'var(--bz-fg)',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="value" fill="var(--bz-primary)" radius={[6, 6, 0, 0]} maxBarSize={52} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-
-            <section className="bz-admin-card p-5">
-              <h2 className="mb-4 text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
-                توزیع سطح کتاب‌ها (CEFR)
-              </h2>
-              <div className="h-64 w-full" dir="ltr">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={levelDistribution} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--bz-border)" vertical={false} />
-                    <XAxis dataKey="level" tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
-                    <Tooltip
-                      contentStyle={{
-                        background: 'var(--bz-popover)',
-                        border: '1px solid var(--bz-border)',
-                        borderRadius: '10px',
-                        color: 'var(--bz-fg)',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="books" fill="var(--bz-primary)" radius={[6, 6, 0, 0]} maxBarSize={44} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {[
-              {
-                tab: 'library' as const,
-                title: 'باز کردن کتاب در کتاب‌خوان',
-                desc: 'مطالعه و ویرایش مستقیم متن انگلیسی و ترجمه فارسی در همان کتاب‌خوان اصلی بوکزی.',
-                icon: BookOpen,
-              },
-              {
-                tab: 'epub' as const,
-                title: 'تبدیل و ورود EPUB جدید',
-                desc: 'بارگذاری فایل EPUB، ساخت پرامپت فصل‌به‌فصل، مقایسه ترجمه‌ها و ثبت نهایی.',
-                icon: FileUp,
-              },
-              {
-                tab: 'prompts' as const,
-                title: 'پرامپت‌ها و درون‌ریزی JSON',
-                desc: 'دسترسی به قالب‌های آماده نویسنده، کتاب، مقاله و نقل‌قول همراه با اعتبارسنجی.',
-                icon: Sparkles,
-              },
-            ].map((action) => {
-              const Icon = action.icon
-              return (
-                <button
-                  key={action.tab}
+                <Button
                   type="button"
-                  onClick={() => changeTab(action.tab)}
-                  className="bz-admin-card flex flex-col items-start gap-2 p-5 text-right transition-colors hover:opacity-95"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setNotice(null)}
+                  aria-label="بستن اعلان"
+                  className="h-7 w-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
                 >
-                  <span
-                    className="flex h-9 w-9 items-center justify-center rounded-lg"
-                    style={{ background: 'var(--bz-primary-soft)', color: 'var(--bz-primary)' }}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
-                    {action.title}
-                  </span>
-                  <span className="text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
-                    {action.desc}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
+                  <X className="h-4 w-4" />
+                </Button>
+              </Alert>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* TAB 2: LIBRARY & REAL READER */}
-      {activeTab === 'library' && (
-        <div className="space-y-4">
-          {readerBookSlug ? (
-            <ContentStudio
-              initialSection="reader"
-              initialBookSlug={readerBookSlug}
-              onSectionChange={(sec) => {
-                if (sec === 'epub') changeTab('epub')
-                else if (sec === 'prompts') changeTab('prompts')
-              }}
-            />
-          ) : (
-            <>
-              <div className="bz-admin-card flex flex-wrap items-center gap-3 p-4">
-                <div className="relative min-w-[220px] flex-1">
-                  <Search
-                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2"
-                    style={{ color: 'var(--bz-muted-fg)' }}
-                  />
-                  <input
+        {/* TAB 1: STATS & OVERVIEW */}
+        {activeTab === 'stats' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                  پیشخوان مدیریت
+                </h1>
+                <p className="mt-1 text-xs text-muted-foreground bz-tabular">
+                  {formatFaNumber(books.length)} کتاب · {formatFaNumber(stats.totalUsers)} کاربر ·{' '}
+                  {formatFaNumber(stats.totalPagesRead)} صفحه خوانده‌شده
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => changeTab('epub')}
+                className="gap-1.5 rounded-xl bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+              >
+                <FileUp className="h-4 w-4" />
+                <span>افزودن کتاب جدید</span>
+              </Button>
+            </div>
+
+            {/* Primary KPI Row */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <AdminKpiCard
+                icon={Users}
+                label="کاربران کل"
+                value={formatFaNumber(stats.totalUsers)}
+                sub={`${formatFaNumber(stats.activeUsers)} فعال`}
+                gradient="from-gold-400 to-gold-600"
+                delay={0}
+              />
+              <AdminKpiCard
+                icon={BookOpen}
+                label="صفحات خوانده‌شده"
+                value={formatFaNumber(stats.totalPagesRead)}
+                sub={`میانگین ${formatFaNumber(stats.averagePagesPerUser)}`}
+                gradient="from-amber-500 to-orange-600"
+                delay={0.05}
+              />
+              <AdminKpiCard
+                icon={Clock}
+                label="زمان مطالعه"
+                value={formatReadingDurationFa(stats.totalMinutesRead)}
+                sub={`${formatFaNumber(stats.totalReadingSessions)} جلسه`}
+                gradient="from-teal-500 to-emerald-600"
+                delay={0.1}
+              />
+              <AdminKpiCard
+                icon={Sparkles}
+                label="کتاب‌های کتابخانه"
+                value={formatFaNumber(books.length)}
+                sub={`${formatFaNumber(publishedBooksCount)} منتشرشده`}
+                gradient="from-gold-500 to-amber-700"
+                delay={0.15}
+              />
+            </div>
+
+            {/* Secondary Metrics Strip */}
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardContent className="grid grid-cols-2 gap-4 px-5 py-4 text-xs sm:grid-cols-4 sm:divide-x sm:divide-x-reverse sm:divide-border/60">
+                <div className="flex items-center gap-2.5 sm:ps-4">
+                  <Download className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="text-muted-foreground">دانلودها</span>
+                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
+                    {formatFaNumber(stats.totalDownloads)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 sm:px-4">
+                  <MessageSquare className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="text-muted-foreground">تیکت‌های باز</span>
+                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
+                    {formatFaNumber(stats.openTickets)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 sm:px-4">
+                  <Ban className="h-4 w-4 shrink-0 text-destructive" />
+                  <span className="text-muted-foreground">کاربران مسدود</span>
+                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
+                    {formatFaNumber(bannedUsersCount)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 sm:pe-4">
+                  <Shield className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="text-muted-foreground">نقش شما</span>
+                  <Badge variant="secondary" className="ms-auto rounded-lg text-[11px] font-semibold">
+                    {currentAdminRole === 'owner'
+                      ? 'مالک اصلی'
+                      : currentAdminRole === 'admin'
+                        ? 'مدیر ارشد'
+                        : 'ویرایشگر'}
+                  </Badge>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Charts Row */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <Card className="rounded-2xl border-border/60 bg-card shadow-sm">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-bold text-foreground">
+                    خلاصه تعامل کاربران
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    مقایسه کاربران کل، فعال، جلسات مطالعه و دانلودها
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="h-64 w-full" dir="ltr">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={engagementChart}
+                        margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke="hsl(var(--border))"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'hsl(var(--muted) / 0.45)' }} />
+                        <Bar
+                          dataKey="value"
+                          name="تعداد"
+                          fill="hsl(var(--primary))"
+                          radius={[8, 8, 0, 0]}
+                          maxBarSize={52}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-2xl border-border/60 bg-card shadow-sm">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-bold text-foreground">
+                    توزیع سطح کتاب‌ها (CEFR)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    تعداد کتاب‌های ثبت‌شده به تفکیک سطح زبان
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="h-64 w-full" dir="ltr">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={levelDistribution}
+                        margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke="hsl(var(--border))"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="level"
+                          tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'hsl(var(--muted) / 0.45)' }} />
+                        <Bar
+                          dataKey="books"
+                          name="کتاب‌ها"
+                          fill="hsl(var(--chart-2, 35 65% 48%))"
+                          radius={[8, 8, 0, 0]}
+                          maxBarSize={44}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {[
+                {
+                  tab: 'library' as const,
+                  title: 'ویرایش کتاب در کتاب‌خوان',
+                  desc: 'مطالعه و ویرایش مستقیم متن انگلیسی و ترجمه فارسی در همان کتاب‌خوان اصلی.',
+                  icon: BookOpen,
+                  gradient: 'from-gold-400 to-gold-600',
+                },
+                {
+                  tab: 'epub' as const,
+                  title: 'ورود و پردازش EPUB',
+                  desc: 'آپلود فایل، بازبینی مشخصات و فهرست، ساخت پرامپت هوشمند و انتشار نهایی.',
+                  icon: FileUp,
+                  gradient: 'from-amber-500 to-orange-600',
+                },
+                {
+                  tab: 'prompts' as const,
+                  title: 'پرامپت‌ها و درون‌ریزی JSON',
+                  desc: 'دسترسی به قالب‌های آماده نویسنده، کتاب، مقاله و نقل‌قول با اعتبارسنجی.',
+                  icon: Sparkles,
+                  gradient: 'from-teal-500 to-emerald-600',
+                },
+              ].map((action) => {
+                const Icon = action.icon
+                return (
+                  <button
+                    key={action.tab}
+                    type="button"
+                    onClick={() => changeTab(action.tab)}
+                    className="card-hover-lift flex flex-col items-start gap-2.5 rounded-2xl border border-border/60 bg-card p-5 text-start shadow-sm transition-colors hover:border-gold-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <span
+                      className={cn(
+                        'flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm',
+                        action.gradient,
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="text-sm font-bold text-foreground">{action.title}</span>
+                    <span className="text-xs leading-relaxed text-muted-foreground">
+                      {action.desc}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: LIBRARY & REAL READER */}
+        {activeTab === 'library' && (
+          <div className="space-y-4">
+            {readerBookSlug ? (
+              <ContentStudio
+                initialSection="reader"
+                initialBookSlug={readerBookSlug}
+                hideSectionTabs
+                onSectionChange={(sec) => {
+                  if (sec === 'epub') changeTab('epub')
+                  else if (sec === 'prompts') changeTab('prompts')
+                }}
+              />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                      کتابخانه
+                    </h1>
+                    <p className="mt-1 text-xs text-muted-foreground bz-tabular">
+                      {formatFaNumber(filteredBooks.length)} کتاب نمایش‌داده‌شده از{' '}
+                      {formatFaNumber(books.length)} عنوان
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline" size="sm" className="rounded-xl">
+                      <a href="/admin/collections/books/create">
+                        <Plus className="h-4 w-4" />
+                        <span>ثبت دستی در کالکشن</span>
+                      </a>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => changeTab('epub')}
+                      className="rounded-xl"
+                    >
+                      <FileUp className="h-4 w-4" />
+                      <span>ورود از EPUB</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+                  <CardContent className="flex flex-wrap items-center gap-3 p-4">
+                    <div className="relative min-w-[220px] flex-1">
+                      <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="search"
+                        value={bookQuery}
+                        onChange={(e) => setBookQuery(e.target.value)}
+                        placeholder="جستجوی عنوان کتاب، اسلاگ یا نویسنده..."
+                        aria-label="جستجو در کتابخانه"
+                        className="h-9 rounded-xl ps-9 text-xs"
+                      />
+                    </div>
+                    <Select value={bookLevelFilter} onValueChange={setBookLevelFilter}>
+                      <SelectTrigger
+                        aria-label="فیلتر بر اساس سطح زبان"
+                        className="h-9 w-[160px] rounded-xl text-xs"
+                      >
+                        <SelectValue placeholder="همه سطوح" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[100040] rounded-xl">
+                        <SelectItem value="all">همه سطوح</SelectItem>
+                        {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
+                          <SelectItem key={lvl} value={lvl}>
+                            {getCefrLabelFa(lvl)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </CardContent>
+                </Card>
+
+                <Card className="overflow-hidden rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] border-collapse text-start text-xs">
+                      <thead>
+                        <tr className="border-b border-border/60 bg-muted/50 text-muted-foreground">
+                          <th className="px-5 py-3.5 text-start font-semibold">کتاب</th>
+                          <th className="px-4 py-3.5 text-start font-semibold">نویسنده</th>
+                          <th className="px-4 py-3.5 text-start font-semibold">سطح</th>
+                          <th className="px-4 py-3.5 text-start font-semibold">صفحات</th>
+                          <th className="px-4 py-3.5 text-start font-semibold">وضعیت</th>
+                          <th className="px-5 py-3.5 text-start font-semibold">عملیات</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/50">
+                        {filteredBooks.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="px-4 py-14 text-center text-sm text-muted-foreground"
+                            >
+                              کتابی با این مشخصات یافت نشد.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredBooks.map((book) => (
+                            <tr
+                              key={book.id}
+                              className="transition-colors hover:bg-muted/35"
+                            >
+                              <td className="px-5 py-3.5">
+                                <span
+                                  dir="ltr"
+                                  className="block font-semibold text-foreground"
+                                >
+                                  {book.title}
+                                </span>
+                                <span
+                                  dir="ltr"
+                                  className="mt-0.5 block font-mono text-[10px] text-muted-foreground"
+                                >
+                                  {book.slug}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 text-muted-foreground">
+                                {book.authorName || 'نامشخص'}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <Badge variant="outline" className="rounded-lg font-semibold">
+                                  {book.level}
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3.5 font-medium text-foreground bz-tabular">
+                                {formatFaNumber(book.pagesLength || book.pageCount)}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <Badge
+                                  variant={book.isPublished ? 'default' : 'secondary'}
+                                  className={cn(
+                                    'rounded-lg text-[11px] font-medium',
+                                    book.isPublished &&
+                                      'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300',
+                                  )}
+                                >
+                                  {book.isPublished ? 'منتشرشده' : 'پیش‌نویس'}
+                                </Badge>
+                              </td>
+                              <td className="px-5 py-3.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setReaderBookSlug(book.slug)}
+                                    className="h-8 gap-1.5 rounded-lg text-[11px]"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span>مطالعه / ویرایش</span>
+                                  </Button>
+                                  <Button
+                                    asChild
+                                    size="sm"
+                                    className="h-8 gap-1.5 rounded-lg text-[11px]"
+                                  >
+                                    <a
+                                      href={`/books/read/${book.slug}?mode=edit`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      <PencilLine className="h-3.5 w-3.5" />
+                                      <span>تمام‌صفحه</span>
+                                    </a>
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: USERS MANAGEMENT */}
+        {activeTab === 'users' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                  کاربران
+                </h1>
+                <p className="mt-1 text-xs text-muted-foreground bz-tabular">
+                  {formatFaNumber(filteredUsers.length)} کاربر از {formatFaNumber(users.length)}{' '}
+                  حساب کاربری
+                </p>
+              </div>
+            </div>
+
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <Tabs
+                  value={userSegment}
+                  onValueChange={(v) => setUserSegment(v as UserSegmentFilter)}
+                  className="w-auto"
+                >
+                  <TabsList className="h-9 rounded-xl bg-muted/60 p-1">
+                    <TabsTrigger value="all" className="rounded-lg px-3 text-xs font-semibold">
+                      همه
+                    </TabsTrigger>
+                    <TabsTrigger value="active" className="rounded-lg px-3 text-xs font-semibold">
+                      فعال
+                    </TabsTrigger>
+                    <TabsTrigger value="banned" className="rounded-lg px-3 text-xs font-semibold">
+                      مسدود
+                    </TabsTrigger>
+                    <TabsTrigger value="staff" className="rounded-lg px-3 text-xs font-semibold">
+                      مدیران
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+
+                <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
                     type="search"
-                    value={bookQuery}
-                    onChange={(e) => setBookQuery(e.target.value)}
-                    placeholder="جستجوی عنوان کتاب یا نویسنده..."
-                    aria-label="جستجو در کتابخانه"
-                    className="h-9 w-full rounded-lg border pr-9 pl-3 text-xs focus:outline-none"
-                    style={{
-                      borderColor: 'var(--bz-border)',
-                      background: 'var(--bz-popover)',
-                      color: 'var(--bz-fg)',
-                    }}
+                    value={userQuery}
+                    onChange={(e) => setUserQuery(e.target.value)}
+                    placeholder="جستجوی نام، ایمیل یا نام کاربری..."
+                    aria-label="جستجوی کاربران"
+                    className="h-9 rounded-xl ps-9 text-xs"
                   />
                 </div>
-                <select
-                  value={bookLevelFilter}
-                  onChange={(e) => setBookLevelFilter(e.target.value)}
-                  aria-label="فیلتر بر اساس سطح زبان"
-                  className="h-9 rounded-lg border px-3 text-xs font-medium"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-popover)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  <option value="all">همه سطوح</option>
-                  {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {getCefrLabelFa(lvl)}
-                    </option>
-                  ))}
-                </select>
-                <a
-                  href="/admin/collections/books/create"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-surface-subtle)',
-                    color: 'var(--bz-fg)',
-                  }}
-                >
-                  ثبت دستی در کالکشن
-                </a>
-              </div>
+              </CardContent>
+            </Card>
 
-              <div className="bz-admin-card overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-right text-xs">
+            <Card className="overflow-hidden rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-start text-xs">
                   <thead>
-                    <tr
-                      className="border-b"
-                      style={{
-                        borderColor: 'var(--bz-border)',
-                        background: 'var(--bz-surface-subtle)',
-                        color: 'var(--bz-muted-fg)',
-                      }}
-                    >
-                      <th className="px-4 py-3 font-semibold">کتاب</th>
-                      <th className="px-4 py-3 font-semibold">نویسنده</th>
-                      <th className="px-4 py-3 font-semibold">سطح</th>
-                      <th className="px-4 py-3 font-semibold">صفحات</th>
-                      <th className="px-4 py-3 font-semibold">وضعیت</th>
-                      <th className="px-4 py-3 font-semibold">عملیات در کتاب‌خوان</th>
+                    <tr className="border-b border-border/60 bg-muted/50 text-muted-foreground">
+                      <th className="px-5 py-3.5 text-start font-semibold">کاربر</th>
+                      <th className="px-4 py-3.5 text-start font-semibold">نقش</th>
+                      <th className="px-4 py-3.5 text-start font-semibold">پیشرفت مطالعه</th>
+                      <th className="px-4 py-3.5 text-start font-semibold">وضعیت</th>
+                      <th className="px-5 py-3.5 text-start font-semibold">عملیات</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {filteredBooks.length === 0 ? (
+                  <tbody className="divide-y divide-border/50">
+                    {filteredUsers.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={6}
-                          className="px-4 py-12 text-center"
-                          style={{ color: 'var(--bz-muted-fg)' }}
+                          colSpan={5}
+                          className="px-4 py-14 text-center text-sm text-muted-foreground"
                         >
-                          کتابی با این مشخصات یافت نشد.
+                          کاربری با این فیلتر یافت نشد.
                         </td>
                       </tr>
                     ) : (
-                      filteredBooks.map((book) => (
+                      filteredUsers.map((user) => (
                         <tr
-                          key={book.id}
-                          className="border-b last:border-b-0"
-                          style={{ borderColor: 'var(--bz-border)' }}
+                          key={user.id}
+                          className="transition-colors hover:bg-muted/35"
                         >
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-xs font-bold text-white shadow-sm">
+                                {getInitials(user.name, user.email)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-foreground">
+                                  {user.name || user.username || 'کاربر بدون نام'}
+                                </p>
+                                <p
+                                  className="truncate text-[11px] text-muted-foreground"
+                                  dir="ltr"
+                                >
+                                  {user.email || user.username || '—'}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
                           <td className="px-4 py-3.5">
-                            <span className="font-semibold" dir="ltr" style={{ color: 'var(--bz-fg)' }}>
-                              {book.title}
-                            </span>
+                            {isOwner ? (
+                              <Select
+                                value={user.role}
+                                disabled={actionBusyId === user.id}
+                                onValueChange={(role) => void handleRoleChange(user.id, role)}
+                              >
+                                <SelectTrigger
+                                  aria-label={`نقش کاربر ${user.name || user.email || ''}`}
+                                  className="h-8 w-[108px] rounded-lg text-[11px] font-medium"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent className="z-[100040] rounded-xl">
+                                  <SelectItem value="USER">کاربر</SelectItem>
+                                  <SelectItem value="ADMIN">مدیر</SelectItem>
+                                  <SelectItem value="OWNER">مالک</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              <Badge variant="outline" className="rounded-lg text-[11px]">
+                                {ROLE_LABELS[user.role] || 'کاربر'}
+                              </Badge>
+                            )}
                           </td>
-                          <td className="px-4 py-3.5" style={{ color: 'var(--bz-muted-fg)' }}>
-                            {book.authorName || 'نامشخص'}
+
+                          <td className="px-4 py-3.5 text-muted-foreground bz-tabular">
+                            سطح {formatFaNumber(user.stats.level)} ·{' '}
+                            {formatFaNumber(user.stats.xp)} XP ·{' '}
+                            {formatReadingDurationFa(user.stats.totalMinutesRead)}
                           </td>
-                          <td className="px-4 py-3.5 font-medium" style={{ color: 'var(--bz-fg)' }}>
-                            {book.level}
-                          </td>
-                          <td className="px-4 py-3.5 bz-tabular" style={{ color: 'var(--bz-fg)' }}>
-                            {formatFaNumber(book.pagesLength || book.pageCount)}
-                          </td>
+
                           <td className="px-4 py-3.5">
-                            <span
-                              className="font-medium"
-                              style={{
-                                color: book.isPublished ? 'var(--bz-success)' : 'var(--bz-muted-fg)',
-                              }}
+                            <Badge
+                              variant={user.banned ? 'destructive' : 'secondary'}
+                              className={cn(
+                                'rounded-lg text-[11px] font-medium',
+                                !user.banned &&
+                                  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                              )}
                             >
-                              {book.isPublished ? 'منتشرشده' : 'پیش‌نویس'}
-                            </span>
+                              {user.banned ? 'مسدود' : 'فعال'}
+                            </Badge>
                           </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
+
+                          <td className="px-5 py-3.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
                                 type="button"
-                                onClick={() => setReaderBookSlug(book.slug)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium"
-                                style={{
-                                  borderColor: 'var(--bz-border)',
-                                  background: 'var(--bz-popover)',
-                                  color: 'var(--bz-fg)',
-                                }}
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setSelectedUser(user)}
+                                className="h-8 rounded-lg text-[11px]"
                               >
-                                <Eye className="h-3.5 w-3.5" />
-                                <span>مطالعه / ویرایش</span>
-                              </button>
-                              <a
-                                href={`/books/read/${book.slug}?mode=edit`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
-                                style={{
-                                  background: 'var(--bz-primary)',
-                                  color: 'var(--bz-primary-fg)',
-                                }}
-                              >
-                                <PencilLine className="h-3.5 w-3.5" />
-                                <span>تمام‌صفحه</span>
-                              </a>
+                                جزئیات
+                              </Button>
+
+                              {user.banned ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={actionBusyId === user.id}
+                                  onClick={() => void handleUnban(user)}
+                                  className="h-8 rounded-lg border-emerald-500/40 text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                                >
+                                  رفع مسدودیت
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={actionBusyId === user.id || user.role === 'OWNER'}
+                                  onClick={() => {
+                                    setBanTarget(user)
+                                    setBanReason('')
+                                  }}
+                                  className="h-8 rounded-lg text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                >
+                                  مسدودسازی
+                                </Button>
+                              )}
+
+                              {isOwner && user.role !== 'OWNER' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={actionBusyId === user.id}
+                                  onClick={() => setDeleteTarget(user)}
+                                  title="حذف حساب کاربر"
+                                  aria-label={`حذف کاربر ${user.name || user.email || ''}`}
+                                  className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -729,439 +1036,214 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   </tbody>
                 </table>
               </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: USERS MANAGEMENT */}
-      {activeTab === 'users' && (
-        <div className="space-y-4">
-          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div
-              role="tablist"
-              aria-label="فیلتر وضعیت کاربران"
-              className="flex flex-wrap items-center gap-1 rounded-lg border p-1"
-              style={{
-                borderColor: 'var(--bz-border)',
-                background: 'var(--bz-surface-subtle)',
-              }}
-            >
-              {(
-                [
-                  { id: 'all', label: 'همه' },
-                  { id: 'active', label: 'فعال' },
-                  { id: 'banned', label: 'مسدود' },
-                  { id: 'staff', label: 'مدیران' },
-                ] as const
-              ).map((seg) => {
-                const active = userSegment === seg.id
-                return (
-                  <button
-                    key={seg.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setUserSegment(seg.id)}
-                    className="rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
-                    style={
-                      active
-                        ? { background: 'var(--bz-card)', color: 'var(--bz-primary)' }
-                        : { color: 'var(--bz-muted-fg)' }
-                    }
-                  >
-                    {seg.label}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2"
-                style={{ color: 'var(--bz-muted-fg)' }}
-              />
-              <input
-                type="search"
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder="جستجوی نام، ایمیل یا نام کاربری..."
-                aria-label="جستجوی کاربران"
-                className="h-9 w-full rounded-lg border pr-9 pl-3 text-xs focus:outline-none"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
-              />
-            </div>
+            </Card>
           </div>
+        )}
 
-          <div className="bz-admin-card overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-right text-xs">
-              <thead>
-                <tr
-                  className="border-b"
-                  style={{
-                    borderColor: 'var(--bz-border)',
-                    background: 'var(--bz-surface-subtle)',
-                    color: 'var(--bz-muted-fg)',
-                  }}
-                >
-                  <th className="px-4 py-3 font-semibold">کاربر</th>
-                  <th className="px-4 py-3 font-semibold">نقش</th>
-                  <th className="px-4 py-3 font-semibold">پیشرفت مطالعه</th>
-                  <th className="px-4 py-3 font-semibold">وضعیت</th>
-                  <th className="px-4 py-3 font-semibold">عملیات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredUsers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="px-4 py-12 text-center"
-                      style={{ color: 'var(--bz-muted-fg)' }}
-                    >
-                      کاربری با این فیلتر یافت نشد.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredUsers.map((user) => (
-                    <tr
-                      key={user.id}
-                      className="border-b last:border-b-0"
-                      style={{ borderColor: 'var(--bz-border)' }}
-                    >
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <span
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold"
-                            style={{
-                              background: 'var(--bz-primary-soft)',
-                              color: 'var(--bz-primary)',
-                            }}
-                          >
-                            {getInitials(user.name, user.email)}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold" style={{ color: 'var(--bz-fg)' }}>
-                              {user.name || user.username || 'کاربر بدون نام'}
-                            </p>
-                            <p className="truncate text-[11px]" dir="ltr" style={{ color: 'var(--bz-muted-fg)' }}>
-                              {user.email || user.username || '—'}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
+        {/* TAB 4: EPUB STUDIO */}
+        {activeTab === 'epub' && (
+          <ContentStudio
+            initialSection="epub"
+            hideSectionTabs
+            onSectionChange={(sec) => {
+              if (sec === 'prompts') changeTab('prompts')
+              else if (sec === 'reader') changeTab('library')
+            }}
+          />
+        )}
 
-                      <td className="px-4 py-3.5">
-                        {isOwner ? (
-                          <select
-                            value={user.role}
-                            disabled={actionBusyId === user.id}
-                            onChange={(e) => void handleRoleChange(user.id, e.target.value)}
-                            aria-label={`نقش کاربر ${user.name || user.email || ''}`}
-                            className="h-8 rounded-lg border px-2 text-[11px] font-medium"
-                            style={{
-                              borderColor: 'var(--bz-border)',
-                              background: 'var(--bz-popover)',
-                              color: 'var(--bz-fg)',
-                            }}
-                          >
-                            <option value="USER">کاربر</option>
-                            <option value="ADMIN">مدیر</option>
-                            <option value="OWNER">مالک</option>
-                          </select>
-                        ) : (
-                          <span className="font-medium" style={{ color: 'var(--bz-fg)' }}>
-                            {user.role === 'OWNER'
-                              ? 'مالک'
-                              : user.role === 'ADMIN'
-                                ? 'مدیر'
-                                : 'کاربر'}
-                          </span>
-                        )}
-                      </td>
+        {/* TAB 5: PROMPTS & JSON IMPORTER */}
+        {activeTab === 'prompts' && (
+          <ContentStudio
+            initialSection="prompts"
+            hideSectionTabs
+            onSectionChange={(sec) => {
+              if (sec === 'epub') changeTab('epub')
+              else if (sec === 'reader') changeTab('library')
+            }}
+          />
+        )}
+      </div>
 
-                      <td className="px-4 py-3.5 bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
-                        سطح {formatFaNumber(user.stats.level)} · {formatFaNumber(user.stats.xp)} امتیاز ·{' '}
-                        {formatReadingDurationFa(user.stats.totalMinutesRead)}
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <span
-                          className="font-medium"
-                          style={{ color: user.banned ? 'var(--bz-danger)' : 'var(--bz-success)' }}
-                        >
-                          {user.banned ? 'مسدود' : 'فعال'}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedUser(user)}
-                            className="h-8 rounded-lg border px-2.5 text-[11px] font-medium"
-                            style={{
-                              borderColor: 'var(--bz-border)',
-                              background: 'var(--bz-popover)',
-                              color: 'var(--bz-fg)',
-                            }}
-                          >
-                            جزئیات
-                          </button>
-
-                          {user.banned ? (
-                            <button
-                              type="button"
-                              disabled={actionBusyId === user.id}
-                              onClick={() => void handleUnban(user)}
-                              className="h-8 rounded-lg border px-2.5 text-[11px] font-medium"
-                              style={{
-                                borderColor: 'var(--bz-success)',
-                                color: 'var(--bz-success)',
-                              }}
-                            >
-                              رفع مسدودیت
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={actionBusyId === user.id || user.role === 'OWNER'}
-                              onClick={() => {
-                                setBanTarget(user)
-                                setBanReason('')
-                              }}
-                              className="h-8 rounded-lg border px-2.5 text-[11px] font-medium disabled:opacity-35"
-                              style={{
-                                borderColor: 'var(--bz-border)',
-                                color: 'var(--bz-danger)',
-                              }}
-                            >
-                              مسدودسازی
-                            </button>
-                          )}
-
-                          {isOwner && user.role !== 'OWNER' && (
-                            <button
-                              type="button"
-                              disabled={actionBusyId === user.id}
-                              onClick={() => setDeleteTarget(user)}
-                              title="حذف حساب کاربر"
-                              aria-label={`حذف کاربر ${user.name || user.email || ''}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
-                              style={{
-                                borderColor: 'var(--bz-border)',
-                                color: 'var(--bz-danger)',
-                              }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: EPUB STUDIO */}
-      {activeTab === 'epub' && (
-        <ContentStudio
-          initialSection="epub"
-          onSectionChange={(sec) => {
-            if (sec === 'prompts') changeTab('prompts')
-            else if (sec === 'reader') changeTab('library')
-          }}
-        />
-      )}
-
-      {/* TAB 5: PROMPTS & JSON IMPORTER */}
-      {activeTab === 'prompts' && (
-        <ContentStudio
-          initialSection="prompts"
-          onSectionChange={(sec) => {
-            if (sec === 'epub') changeTab('epub')
-            else if (sec === 'reader') changeTab('library')
-          }}
-        />
-      )}
-
-      {/* USER DETAILS MODAL */}
-      {selectedUser && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setSelectedUser(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="جزئیات حساب کاربر"
+      {/* USER DETAILS DIALOG */}
+      <Dialog
+        open={Boolean(selectedUser)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedUser(null)
+        }}
+      >
+        <DialogContent
+          dir="rtl"
+          className="rounded-2xl border-border/70 bg-card sm:max-w-lg"
         >
-          <div
-            className="bz-admin-card w-full max-w-lg p-6"
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: 'var(--bz-card)' }}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
-                {selectedUser.name || selectedUser.username || 'جزئیات کاربر'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSelectedUser(null)}
-                aria-label="بستن"
-                className="opacity-70 hover:opacity-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mb-4 text-xs" dir="ltr" style={{ color: 'var(--bz-muted-fg)' }}>
-              {selectedUser.email || 'بدون ایمیل'}
-            </p>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              {[
-                { label: 'جلسات مطالعه', value: formatFaNumber(selectedUser.stats.sessionsCount) },
-                { label: 'کتاب‌های تکمیل‌شده', value: formatFaNumber(selectedUser.stats.booksCompleted) },
-                { label: 'زمان مطالعه', value: formatReadingDurationFa(selectedUser.stats.totalMinutesRead) },
-                { label: 'واژگان ذخیره‌شده', value: formatFaNumber(selectedUser.stats.vocabulariesCount) },
-                { label: 'رشته مطالعه (روز)', value: formatFaNumber(selectedUser.stats.streakDays) },
-                { label: 'دستاوردها', value: formatFaNumber(selectedUser.stats.achievementsCount) },
-              ].map((row) => (
-                <div key={row.label} className="bz-admin-card-subtle p-3">
-                  <span className="block text-[11px]" style={{ color: 'var(--bz-muted-fg)' }}>
-                    {row.label}
-                  </span>
-                  <span className="mt-1 block text-sm font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
-                    {row.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {selectedUser.banned && selectedUser.banReason && (
-              <div
-                className="mt-4 rounded-lg border p-3 text-xs"
-                style={{
-                  borderColor: 'var(--bz-danger)',
-                  background: 'var(--bz-danger-soft)',
-                  color: 'var(--bz-fg)',
-                }}
-              >
-                علت مسدودسازی: {selectedUser.banReason}
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-3 text-base font-bold">
+              {selectedUser && (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-xs font-bold text-white">
+                  {getInitials(selectedUser.name, selectedUser.email)}
+                </span>
+              )}
+              <span>{selectedUser?.name || selectedUser?.username || 'جزئیات کاربر'}</span>
+            </DialogTitle>
+            <DialogDescription dir="ltr" className="text-start text-xs">
+              {selectedUser?.email || 'بدون ایمیل'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedUser && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                {[
+                  { label: 'جلسات مطالعه', value: formatFaNumber(selectedUser.stats.sessionsCount) },
+                  {
+                    label: 'کتاب‌های تکمیل‌شده',
+                    value: formatFaNumber(selectedUser.stats.booksCompleted),
+                  },
+                  {
+                    label: 'زمان مطالعه',
+                    value: formatReadingDurationFa(selectedUser.stats.totalMinutesRead),
+                  },
+                  {
+                    label: 'واژگان ذخیره‌شده',
+                    value: formatFaNumber(selectedUser.stats.vocabulariesCount),
+                  },
+                  {
+                    label: 'رشته مطالعه (روز)',
+                    value: formatFaNumber(selectedUser.stats.streakDays),
+                  },
+                  { label: 'دستاوردها', value: formatFaNumber(selectedUser.stats.achievementsCount) },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    className="rounded-xl border border-border/60 bg-muted/40 p-3"
+                  >
+                    <span className="block text-[11px] text-muted-foreground">{row.label}</span>
+                    <span className="mt-1 block text-sm font-bold text-foreground bz-tabular">
+                      {row.value}
+                    </span>
+                  </div>
+                ))}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+              {selectedUser.banned && selectedUser.banReason && (
+                <Alert variant="destructive" className="rounded-xl border-destructive/40 bg-destructive/10">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription className="text-xs">
+                    علت مسدودسازی: {selectedUser.banReason}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedUser(null)}
+              className="rounded-xl"
+            >
+              بستن
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* BAN DIALOG */}
-      {banTarget && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setBanTarget(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="مسدودسازی کاربر"
+      <Dialog
+        open={Boolean(banTarget)}
+        onOpenChange={(open) => {
+          if (!open) setBanTarget(null)
+        }}
+      >
+        <DialogContent
+          dir="rtl"
+          className="rounded-2xl border-border/70 bg-card sm:max-w-md"
         >
-          <div
-            className="bz-admin-card w-full max-w-md space-y-4 p-6"
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: 'var(--bz-card)' }}
-          >
-            <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
-              مسدودسازی {banTarget.name || banTarget.email}
-            </h3>
-            <div>
-              <label
-                htmlFor="bz-ban-reason"
-                className="mb-1.5 block text-xs font-medium"
-                style={{ color: 'var(--bz-muted-fg)' }}
-              >
-                علت مسدودسازی
-              </label>
-              <textarea
-                id="bz-ban-reason"
-                rows={3}
-                value={banReason}
-                onChange={(e) => setBanReason(e.target.value)}
-                placeholder="مثال: نقض قوانین استفاده از پلتفرم"
-                className="w-full rounded-lg border p-3 text-xs"
-                style={{
-                  borderColor: 'var(--bz-border)',
-                  background: 'var(--bz-popover)',
-                  color: 'var(--bz-fg)',
-                }}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setBanTarget(null)}
-                className="h-9 rounded-lg border px-4 text-xs font-medium"
-                style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
-              >
-                انصراف
-              </button>
-              <button
-                type="button"
-                disabled={actionBusyId === banTarget.id}
-                onClick={() => void handleConfirmBan()}
-                className="h-9 rounded-lg px-4 text-xs font-semibold text-white"
-                style={{ background: 'var(--bz-danger)' }}
-              >
-                تأیید مسدودسازی
-              </button>
-            </div>
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">
+              مسدودسازی {banTarget?.name || banTarget?.email}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              دسترسی این کاربر به حساب کاربری موقتاً مسدود می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-1.5">
+            <label htmlFor="bz-ban-reason" className="block text-xs font-medium text-muted-foreground">
+              علت مسدودسازی
+            </label>
+            <Textarea
+              id="bz-ban-reason"
+              rows={3}
+              value={banReason}
+              onChange={(e) => setBanReason(e.target.value)}
+              placeholder="مثال: نقض قوانین استفاده از پلتفرم"
+              className="rounded-xl text-xs"
+            />
           </div>
-        </div>
-      )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBanTarget(null)}
+              className="rounded-xl"
+            >
+              انصراف
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!banTarget || actionBusyId === banTarget.id}
+              onClick={() => void handleConfirmBan()}
+              className="rounded-xl"
+            >
+              تأیید مسدودسازی
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* DELETE CONFIRM DIALOG */}
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setDeleteTarget(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="حذف حساب کاربر"
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+      >
+        <DialogContent
+          dir="rtl"
+          className="rounded-2xl border-border/70 bg-card sm:max-w-md"
         >
-          <div
-            className="bz-admin-card w-full max-w-md space-y-4 p-6"
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: 'var(--bz-card)' }}
-          >
-            <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
-              حذف دائمی حساب کاربری
-            </h3>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
-              آیا از حذف کامل حساب «{deleteTarget.name || deleteTarget.email}» اطمینان دارید؟ این عملیات قابل بازگشت نیست.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="h-9 rounded-lg border px-4 text-xs font-medium"
-                style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
-              >
-                انصراف
-              </button>
-              <button
-                type="button"
-                disabled={actionBusyId === deleteTarget.id}
-                onClick={() => void handleConfirmDelete()}
-                className="h-9 rounded-lg px-4 text-xs font-semibold text-white"
-                style={{ background: 'var(--bz-danger)' }}
-              >
-                حذف دائمی
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">حذف دائمی حساب کاربری</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              آیا از حذف کامل حساب «{deleteTarget?.name || deleteTarget?.email}» اطمینان دارید؟
+              این عملیات قابل بازگشت نیست.
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-xl"
+            >
+              انصراف
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!deleteTarget || actionBusyId === deleteTarget.id}
+              onClick={() => void handleConfirmDelete()}
+              className="rounded-xl"
+            >
+              حذف دائمی
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </AdminAppShell>
   )
 }

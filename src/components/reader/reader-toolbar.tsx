@@ -8,6 +8,8 @@ import { useReaderAdmin } from '@/components/reader/reader-admin-context';
 import { formatSessionTime } from '@/hooks/reader/use-reading-session-timer';
 import { toPersianDigits, type ReaderTheme } from '@/lib/reader/types';
 import {
+  Bold,
+  BookMarked,
   BookOpen,
   ChevronRight,
   Clock,
@@ -15,12 +17,16 @@ import {
   Contrast,
   Eye,
   Focus,
+  Heading2,
   Highlighter,
+  Italic,
   Languages,
   LayoutDashboard,
   List as ListIcon,
   Maximize2,
   PencilLine,
+  Quote,
+  Redo2,
   Save,
   Search,
   MessageSquare,
@@ -32,6 +38,7 @@ import {
   Share2,
   Sun,
   Type,
+  Undo2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -271,16 +278,99 @@ export function ReaderToolbar() {
                 </button>
               </div>
 
-              {admin.isDirty && (
+              {admin.mode === 'edit' && (
+                <>
+                  <div
+                    className="hidden h-5 w-px opacity-20 md:block"
+                    style={{ background: themeStyle.text }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="toolbar"
+                    aria-label="ابزارهای قالب‌بندی متن"
+                    className="hidden items-center gap-0.5 md:flex"
+                  >
+                    {(
+                      [
+                        { kind: 'bold', label: 'ضخیم (Ctrl+B)', icon: Bold },
+                        { kind: 'italic', label: 'مورب (Ctrl+I)', icon: Italic },
+                        { kind: 'heading', label: 'تیتر', icon: Heading2 },
+                        { kind: 'quote', label: 'نقل‌قول', icon: Quote },
+                        { kind: 'highlight', label: 'برجسته', icon: Highlighter },
+                        { kind: 'vocab', label: 'واژه کلیدی', icon: BookMarked },
+                      ] as const
+                    ).map((btn) => {
+                      const Icon = btn.icon;
+                      return (
+                        <button
+                          key={btn.kind}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => admin.applyFormat(btn.kind)}
+                          title={btn.label}
+                          aria-label={btn.label}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 dark:hover:bg-white/10"
+                          style={{ color: themeStyle.text }}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </button>
+                      );
+                    })}
+                    <span
+                      aria-hidden="true"
+                      className="mx-0.5 h-4 w-px opacity-20"
+                      style={{ background: themeStyle.text }}
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={admin.undo}
+                      disabled={!admin.canUndo}
+                      title="واگرد"
+                      aria-label="واگرد"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
+                      style={{ color: themeStyle.text }}
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={admin.redo}
+                      disabled={!admin.canRedo}
+                      title="بازگردانی"
+                      aria-label="بازگردانی"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
+                      style={{ color: themeStyle.text }}
+                    >
+                      <Redo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => admin.addPageAfter(admin.pages.length - 1)}
+                      title="افزودن صفحه جدید"
+                      aria-label="افزودن صفحه جدید"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-black/5"
+                      style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {(admin.isDirty || admin.mode === 'edit') && (
                 <button
                   type="button"
                   onClick={() => void admin.saveNow()}
-                  disabled={admin.isSaving}
-                  className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold sm:inline-flex"
+                  disabled={admin.isSaving || !admin.isDirty}
+                  className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-opacity disabled:opacity-45 sm:inline-flex"
                   style={{ background: themeStyle.accent, color: '#fdfaf3' }}
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>{admin.isSaving ? 'در حال ذخیره...' : 'ذخیره'}</span>
+                  <span>
+                    {admin.isSaving ? 'در حال ذخیره...' : admin.isDirty ? 'ذخیره' : 'ذخیره شده'}
+                  </span>
                 </button>
               )}
 

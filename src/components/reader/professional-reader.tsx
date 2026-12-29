@@ -28,6 +28,7 @@ import {
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
 import { saveOfflineBookPages } from '@/lib/offline-cache';
 import { parsePageMeta } from '@/lib/reader/page-meta';
+import { htmlNodeToMarkup } from '@/lib/reader/rich-inline-format';
 import {
   EMPTY_READER_COPY,
   toPersianDigits,
@@ -103,11 +104,12 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   const historyRef = useRef<EditablePage[][]>([]);
   const futureRef = useRef<EditablePage[][]>([]);
   const [, setHistoryVersion] = useState(0);
+  const [syncVersion, setSyncVersion] = useState(0);
 
   const activeFieldRef = useRef<{
     pageIndex: number;
     lang: 'english' | 'farsi';
-    el: HTMLTextAreaElement;
+    el: HTMLElement;
   } | null>(null);
 
   // Sync draft state when switching to a different book
@@ -159,6 +161,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     });
     setIsDirty(true);
     setHistoryVersion((v) => v + 1);
+    setSyncVersion((v) => v + 1);
   }, [adminMode]);
 
   const redo = useCallback(() => {
@@ -172,6 +175,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     });
     setIsDirty(true);
     setHistoryVersion((v) => v + 1);
+    setSyncVersion((v) => v + 1);
   }, [adminMode]);
 
   const updatePage = useCallback(
@@ -242,6 +246,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         next.splice(index, 1, updatedCurrent, createdNext);
         return renumberPages(next);
       });
+      setSyncVersion((v) => v + 1);
     },
     [commitPages],
   );
@@ -295,7 +300,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   );
 
   const registerActiveField = useCallback(
-    (pageIndex: number, lang: 'english' | 'farsi', el: HTMLTextAreaElement | null) => {
+    (pageIndex: number, lang: 'english' | 'farsi', el: HTMLElement | null) => {
       if (el) {
         activeFieldRef.current = { pageIndex, lang, el };
       }
@@ -308,14 +313,91 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       const target = activeFieldRef.current;
       if (!target || !target.el) return;
       const { pageIndex, lang, el } = target;
-      const start = el.selectionStart ?? 0;
-      const end = el.selectionEnd ?? 0;
-      const result = applyInlineFormat(el.value, start, end, kind);
-      updatePage(pageIndex, { [lang]: result.text });
-      requestAnimationFrame(() => {
+
+      if (el instanceof HTMLTextAreaElement) {
+        const start = el.selectionStart ?? 0;
+        const end = el.selectionEnd ?? 0;
+        const result = applyInlineFormat(el.value, start, end, kind);
+        updatePage(pageIndex, { [lang]: result.text });
+        requestAnimationFrame(() => {
+          el.focus();
+          el.setSelectionRange(result.selectionStart, result.selectionEnd);
+        });
+        return;
+      }
+
+      // True WYSIWYG contentEditable formatting via Selection/Range API
+      if (el.getAttribute('data-bz-wysiwyg') === 'true') {
         el.focus();
-        el.setSelectionRange(result.selectionStart, result.selectionEnd);
-      });
+        const accentColor = 'currentColor';
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount === 0) return;
+        const range = selection.getRangeAt(0);
+        if (!el.contains(range.commonAncestorContainer)) return;
+
+        if (kind === 'bold') {
+          document.execCommand('bold', false);
+        } else if (kind === 'italic') {
+          document.execCommand('italic', false);
+        } else if (kind === 'highlight') {
+          const text = range.toString();
+          if (text) {
+            const mark = document.createElement('mark');
+            mark.setAttribute('data-bz-fmt', 'highlight');
+            mark.style.background = 'rgba(201, 138, 50, 0.28)';
+            mark.style.color = 'inherit';
+            mark.style.borderRadius = '4px';
+            mark.style.padding = '0 3px';
+            mark.textContent = text;
+            range.deleteContents();
+            range.insertNode(mark);
+            range.setStartAfter(mark);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        } else if (kind === 'vocab') {
+          const text = range.toString();
+          if (text) {
+            const span = document.createElement('span');
+            span.setAttribute('data-bz-fmt', 'vocab');
+            span.style.borderBottom = '2px dotted currentColor';
+            span.style.fontWeight = '600';
+            span.style.padding = '0 2px';
+            span.textContent = text;
+            range.deleteContents();
+            range.insertNode(span);
+            range.setStartAfter(span);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        } else if (kind === 'heading') {
+          document.execCommand('formatBlock', false, 'h2');
+        } else if (kind === 'quote') {
+          document.execCommand('formatBlock', false, 'blockquote');
+        }
+
+        // Normalize visual styling on newly created headings/blockquotes
+        el.querySelectorAll('h2').forEach((h) => {
+          h.setAttribute('data-bz-block', 'heading');
+          h.style.fontWeight = '700';
+          h.style.fontSize = '1.25em';
+          h.style.lineHeight = '1.35';
+          h.style.margin = '0.35em 0';
+        });
+        el.querySelectorAll('blockquote').forEach((bq) => {
+          bq.setAttribute('data-bz-block', 'quote');
+          bq.style.borderInlineStart = `3px solid ${accentColor}`;
+          bq.style.paddingInlineStart = '0.85rem';
+          bq.style.margin = '0.4em 0';
+          bq.style.opacity = '0.9';
+          bq.style.fontStyle = 'italic';
+        });
+
+        const nextMarkup = htmlNodeToMarkup(el);
+        updatePage(pageIndex, { [lang]: nextMarkup });
+      }
     },
     [updatePage],
   );
@@ -447,6 +529,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       saveNow,
       applyFormat,
       registerActiveField,
+      syncVersion,
       canUndo: historyRef.current.length > 0,
       canRedo: futureRef.current.length > 0,
       undo,
@@ -480,6 +563,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     saveMessage,
     saveNow,
     splitPageAt,
+    syncVersion,
     undo,
     updateChapter,
     updatePage,

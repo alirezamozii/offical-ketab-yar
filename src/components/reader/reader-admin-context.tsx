@@ -52,8 +52,9 @@ export interface ReaderAdminContextValue {
   registerActiveField: (
     pageIndex: number,
     lang: 'english' | 'farsi',
-    el: HTMLTextAreaElement | null,
+    el: HTMLElement | null,
   ) => void
+  syncVersion: number
   canUndo: boolean
   canRedo: boolean
   undo: () => void
