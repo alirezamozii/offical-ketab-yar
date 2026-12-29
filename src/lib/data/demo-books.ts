@@ -28,7 +28,7 @@ export const DEMO_SEED_BOOKS: SeedBook[] = [
     level: 'B2',
     rating: 0,
     reviewCount: 0,
-    viewCount: 1840,
+    viewCount: 0,
     publishedYear: 2018,
     isPremium: false,
     chapters: [
@@ -160,7 +160,7 @@ export const DEMO_SEED_BOOKS: SeedBook[] = [
     level: 'B1',
     rating: 0,
     reviewCount: 0,
-    viewCount: 2410,
+    viewCount: 0,
     publishedYear: 1997,
     isPremium: false,
     chapters: [
@@ -251,7 +251,7 @@ export const DEMO_SEED_BOOKS: SeedBook[] = [
     level: 'C1',
     rating: 0,
     reviewCount: 0,
-    viewCount: 760,
+    viewCount: 0,
     publishedYear: 1925,
     isPremium: false,
     chapters: [
@@ -323,7 +323,7 @@ export const DEMO_SEED_BOOKS: SeedBook[] = [
     level: 'B1',
     rating: 0,
     reviewCount: 0,
-    viewCount: 1120,
+    viewCount: 0,
     publishedYear: 1988,
     isPremium: false,
     chapters: [

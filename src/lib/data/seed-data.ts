@@ -55,9 +55,9 @@ export const SEED_BOOKS: SeedBook[] = [
     coverBlurhash: '',
     genres: ['Classic Literature', 'Fiction', 'Tragedy'],
     level: 'B2',
-    rating: 5,
-    reviewCount: 1,
-    viewCount: 29,
+    rating: 0,
+    reviewCount: 0,
+    viewCount: 0,
     publishedYear: 1937,
     isPremium: false,
     chapters: [
@@ -850,13 +850,10 @@ export const SEED_BOOKS: SeedBook[] = [
 // appended after the original seed book so the real pages stay populated when the DB is offline.
 SEED_BOOKS.push(...DEMO_SEED_BOOKS);
 
-export const SEED_REVIEWS = [
-  {
-    bookSlug: 'of-mice-and-men',
-    userName: 'علیرضا',
-    userAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-    rating: 5,
-    comment: 'یکی از شاهکارهای بی‌نظیر ادبیات کلاسیک که خواندنش به شدت توصیه می‌شود.',
-  },
-];
+export const SEED_REVIEWS: Array<{
+  bookSlug: string;
+  userName: string;
+  userAvatar: string;
+  rating: number;
+  comment: string;
+}> = [];

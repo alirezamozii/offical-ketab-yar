@@ -12,7 +12,6 @@ import {
   Trophy,
   Volume2,
 } from 'lucide-react';
-import { useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { usePersianLocale } from '@/hooks/use-persian-locale';
 import { cn } from '@/lib/utils';
@@ -58,9 +57,17 @@ const FEATURE_SCENARIOS = [
 const INTERVAL_MS = 5500;
 
 export function TestimonialsCarousel() {
-  const reduceMotion = useReducedMotion();
+  const [reduceMotion, setReduceMotion] = useState(false);
   const { toPersianDigits } = usePersianLocale();
   const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReduceMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReduceMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
   const [paused, setPaused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const isVisibleRef = useRef(false);

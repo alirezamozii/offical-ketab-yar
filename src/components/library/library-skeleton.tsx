@@ -1,72 +1,59 @@
-import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton';
 
 /**
- * Card-shaped shimmer skeleton that mirrors the real BookCard layout
- * (cover → title → author → chips). Used by the library page suspense
- * fallback and by the client-side filter-loading state.
+ * Compact skeleton matching the real BookCard & BookListItemRow geometry
+ * so there is zero layout shift when books stream in or filters update.
  */
 export function LibrarySkeleton({
-  count = 8,
+  count = 12,
   view = 'grid',
 }: {
-  count?: number
-  view?: 'grid' | 'list'
+  count?: number;
+  view?: 'grid' | 'list';
 }) {
   if (view === 'list') {
     return (
       <div className="space-y-3" aria-hidden="true">
-        {Array.from({ length: count }).map((_, i) => (
+        {Array.from({ length: Math.min(count, 8) }).map((_, i) => (
           <ListRowSkeleton key={i} />
         ))}
       </div>
-    )
+    );
   }
   return (
     <div
-      className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
       aria-hidden="true"
     >
       {Array.from({ length: count }).map((_, i) => (
         <GridCardSkeleton key={i} />
       ))}
     </div>
-  )
+  );
 }
 
 function GridCardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-border/70 bg-card shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
       <Skeleton className="aspect-[2/3] w-full rounded-none" />
-      <div className="space-y-2.5 border-t-2 border-border/50 p-4">
-        <Skeleton className="h-4 w-3/4 rounded" />
-        <Skeleton className="h-3 w-1/2 rounded" />
-        <div className="flex gap-1.5 pt-0.5">
-          <Skeleton className="h-5 w-14 rounded-full" />
-          <Skeleton className="h-5 w-12 rounded-full" />
-        </div>
+      <div className="space-y-1.5 p-2.5 sm:p-3">
+        <Skeleton className="h-3.5 w-3/4 rounded" />
+        <Skeleton className="h-2.5 w-1/2 rounded" />
       </div>
     </div>
-  )
+  );
 }
 
 function ListRowSkeleton() {
   return (
-    <div className="flex gap-4 rounded-2xl border border-border/60 bg-card p-3 shadow-sm">
-      <Skeleton className="aspect-[2/3] w-20 shrink-0 rounded-lg sm:w-24" />
-      <div className="flex-1 space-y-2.5 py-1">
+    <div className="flex gap-3.5 rounded-xl border border-border/60 bg-card p-3 sm:gap-4 sm:p-4">
+      <Skeleton className="aspect-[2/3] w-18 shrink-0 rounded-lg sm:w-22" />
+      <div className="flex flex-1 flex-col gap-2 py-0.5">
         <Skeleton className="h-4 w-1/2 rounded" />
         <Skeleton className="h-3 w-1/3 rounded" />
-        <div className="flex gap-1.5">
-          <Skeleton className="h-5 w-10 rounded-full" />
-          <Skeleton className="h-5 w-12 rounded-full" />
-        </div>
         <Skeleton className="h-3 w-full rounded" />
-        <Skeleton className="hidden h-3 w-2/3 rounded sm:block" />
-      </div>
-      <div className="hidden shrink-0 self-center sm:block">
-        <Skeleton className={cn('h-9 w-28 rounded-md')} />
+        <Skeleton className="mt-auto h-3 w-2/5 rounded" />
       </div>
     </div>
-  )
+  );
 }

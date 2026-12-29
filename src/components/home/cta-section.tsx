@@ -122,19 +122,22 @@ export function CTASection() {
               <div className="mb-4 flex items-center justify-between border-b border-black/10 pb-3 dark:border-white/10">
                 <div className="flex items-center gap-2">
                   <span className="flex h-8 w-8 overflow-hidden rounded-full ring-2 ring-gold-400/50">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- tiny brand preview */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- tiny 3KB brand preview */}
                     <img
-                      src="/icons/icon-192.png?v=2"
+                      src="/icons/brand-icon.webp"
                       alt=""
+                      width={32}
+                      height={32}
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   </span>
                   <div className="text-start">
                     <p className="text-xs font-extrabold">محیط مطالعه بوکزی</p>
-                    <p className="text-[10px] opacity-65">فصل ۳ · زیرنویس فارسی فعال</p>
+                    <p className="text-[10px] opacity-80">فصل ۳ · زیرنویس فارسی فعال</p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-900 dark:text-amber-200">
                   <Flame className="h-3 w-3" />
                   ۱۴ روز
                 </span>
@@ -174,7 +177,7 @@ export function CTASection() {
               </div>
 
               {/* Subtle audio sync bar */}
-              <div className="mt-4 flex items-center gap-2.5 text-[11px] font-semibold opacity-75">
+              <div className="mt-4 flex items-center gap-2.5 text-[11px] font-semibold opacity-85">
                 <span>گوینده طبیعی</span>
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
                   <div className="h-full w-3/5 rounded-full bg-gradient-to-l from-gold-500 to-amber-400" />

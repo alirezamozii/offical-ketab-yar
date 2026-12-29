@@ -1,29 +1,32 @@
-'use client'
+'use client';
 
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from '@/components/ui/hover-card'
-import { BookCover } from '@/components/books/book-cover'
-import { AddToCollectionButton } from '@/components/books/add-to-collection-button'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { BookOpen, Clock, Quote, Star } from 'lucide-react'
-import Link from 'next/link'
-import type { BookListItem } from '@/lib/data'
-import { getPreferredBilingualText } from '@/lib/bilingual-text'
-import { toPersianDigits } from '@/lib/typography'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { BookCover } from '@/components/books/book-cover';
+import { AddToCollectionButton } from '@/components/books/add-to-collection-button';
+import { Button } from '@/components/ui/button';
+import { BookOpen, Clock, Star } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { BookListItem } from '@/lib/data';
+import { getPreferredBilingualText } from '@/lib/bilingual-text';
+import { toPersianDigits } from '@/lib/typography';
 
 interface DesktopHoverPreviewProps {
-  book: BookListItem
-  progress?: number
-  snippet: string
-  snippetLoaded: boolean
-  onHoverStart: () => void
-  children: React.ReactNode
+  book: BookListItem;
+  progress?: number;
+  snippet: string;
+  snippetLoaded: boolean;
+  onHoverStart: () => void;
+  children: React.ReactNode;
 }
 
+/**
+ * DesktopHoverPreview — Gallery-grade quick preview popover for desktop pointers.
+ * - Controlled open state stays pinned whenever the nested AddToCollection dropdown
+ *   or CreateInlineDialog is open (eliminates flickering / disappearing mid-click).
+ * - Automatically closes once the dropdown/dialog dismisses if the pointer is outside.
+ * - Clean hairline-separated layout with uniform h-9 action row — zero nested boxes.
+ */
 export function DesktopHoverPreview({
   book,
   progress,
@@ -32,152 +35,225 @@ export function DesktopHoverPreview({
   onHoverStart,
   children,
 }: DesktopHoverPreviewProps) {
-  const inProgress = progress !== undefined && progress > 0 && progress < 100
-  const finished = progress !== undefined && progress >= 100
-  const minutes = Math.max(1, Math.round((book.pageCount * 3) / 60))
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [collectionLocked, setCollectionLocked] = useState(false);
+  const pointerInsideRef = useRef(false);
+  const closeTimerRef = useRef<number | undefined>(undefined);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== undefined) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = undefined;
+    }
+  }, []);
+
+  useEffect(() => clearCloseTimer, [clearCloseTimer]);
+
+  const handlePointerEnter = useCallback(() => {
+    pointerInsideRef.current = true;
+    clearCloseTimer();
+    onHoverStart();
+  }, [clearCloseTimer, onHoverStart]);
+
+  const handlePointerLeave = useCallback(() => {
+    pointerInsideRef.current = false;
+  }, []);
+
+  const handleHoverOpenChange = useCallback(
+    (next: boolean) => {
+      clearCloseTimer();
+      if (!next && collectionLocked) return;
+      setHoverOpen(next);
+      if (next) onHoverStart();
+    },
+    [clearCloseTimer, collectionLocked, onHoverStart],
+  );
+
+  const handleCollectionState = useCallback(
+    (active: boolean) => {
+      clearCloseTimer();
+      setCollectionLocked(active);
+      if (active) {
+        setHoverOpen(true);
+      } else if (!pointerInsideRef.current) {
+        closeTimerRef.current = window.setTimeout(() => {
+          if (!pointerInsideRef.current) setHoverOpen(false);
+        }, 120);
+      }
+    },
+    [clearCloseTimer],
+  );
+
+  const inProgress = progress !== undefined && progress > 0 && progress < 100;
+  const finished = progress !== undefined && progress >= 100;
+  const minutes = Math.max(1, Math.round((book.pageCount * 3) / 60));
+  const description = book.description ? getPreferredBilingualText(book.description, 'fa') : '';
 
   return (
-    <HoverCard openDelay={300} closeDelay={150}>
+    <HoverCard
+      open={hoverOpen}
+      onOpenChange={handleHoverOpenChange}
+      openDelay={260}
+      closeDelay={180}
+    >
       <HoverCardTrigger asChild>
-        <div className="block h-full" onMouseEnter={onHoverStart}>
+        <div
+          className="block h-full"
+          onPointerEnter={handlePointerEnter}
+          onPointerLeave={handlePointerLeave}
+        >
           {children}
         </div>
       </HoverCardTrigger>
       <HoverCardContent
         align="center"
         side="top"
-        sideOffset={10}
-        className="w-[400px] max-w-[92vw] border-2 border-gold-500/40 bg-popover/95 p-0 shadow-book backdrop-blur-md"
+        sideOffset={12}
+        collisionPadding={16}
+        avoidCollisions
+        dir="rtl"
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        className="w-[360px] max-w-[92vw] overflow-hidden rounded-2xl border border-border/80 bg-popover p-0 shadow-2xl"
       >
-        <div className="space-y-4 p-4">
-          {/* Header: cover + title + author */}
-          <div className="flex gap-4">
-            <Link
-              href={`/books/${book.slug}`}
-              className="group/cover relative block aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-lg shadow-md-warm ring-1 ring-border transition-transform duration-300 ease-out-expo hover:-translate-y-0.5"
-              aria-label={`مشاهده جزئیات ${book.title}`}
-            >
-              <BookCover
-                from={book.coverFrom}
-                to={book.coverTo}
-                accent={book.coverAccent}
-                size="sm"
-                imageUrl={book.coverImageUrl || book.coverImage || undefined}
-                blurhash={book.coverBlurhash || undefined}
-              />
-            </Link>
-            <div className="min-w-0 flex-1 space-y-1.5">
+        {/* Top editorial zone: cover + title + unboxed metadata */}
+        <div className="flex gap-3.5 p-4">
+          <Link
+            href={`/books/${book.slug}`}
+            prefetch={false}
+            className="relative block aspect-[2/3] w-[76px] shrink-0 overflow-hidden rounded-lg shadow-sm"
+            aria-label={`مشاهده جزئیات ${book.title}`}
+          >
+            <BookCover
+              from={book.coverFrom}
+              to={book.coverTo}
+              accent={book.coverAccent}
+              size="sm"
+              imageUrl={book.coverImageUrl || book.coverImage || undefined}
+              blurhash={book.coverBlurhash || undefined}
+            />
+          </Link>
+
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+            <div className="space-y-0.5">
               <Link
                 href={`/books/${book.slug}`}
-                className="block font-bold text-base leading-snug line-clamp-2 transition-colors hover:text-gold-600 dark:hover:text-gold-400"
+                prefetch={false}
+                dir="ltr"
+                lang="en"
+                className="line-clamp-2 text-start text-sm font-bold leading-snug text-foreground transition-colors hover:text-primary"
               >
                 {book.title}
               </Link>
-              <p className="text-xs text-muted-foreground line-clamp-1">
+              <p className="line-clamp-1 text-start text-xs text-muted-foreground" dir="ltr" lang="en">
                 {book.author}
               </p>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                {book.rating > 0 && book.reviewCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-gold-500/10 px-1.5 py-0.5 text-xs font-bold text-gold-700 dark:text-gold-300">
-                    <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
+            {/* Quiet unboxed metadata line */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+              {book.rating > 0 && book.reviewCount > 0 && (
+                <>
+                  <span className="inline-flex items-center gap-1 font-semibold text-gold-700 dark:text-gold-300">
+                    <Star className="h-3 w-3 fill-gold-400 text-gold-400" aria-hidden="true" />
                     {toPersianDigits(book.rating.toFixed(1))}
                   </span>
-                )}
-                <span className="rounded-md border border-border/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                  {book.level}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Clock className="h-3 w-3" />
-                  {toPersianDigits(minutes)} دقیقه
-                </span>
-              </div>
-
-              {inProgress && (
-                <div className="pt-1">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>پیشرفت</span>
-                    <span className="font-bold text-gold-600 dark:text-gold-400">
-                      {toPersianDigits(progress ?? 0)}%
-                    </span>
-                  </div>
-                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full bg-gradient-to-r from-gold-500 to-gold-600"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                </div>
+                  <span aria-hidden="true">·</span>
+                </>
               )}
-              {finished && (
-                <Badge
-                  variant="outline"
-                  className="mt-1 border-emerald-500/50 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
-                >
-                  مطالعه شده
-                </Badge>
+              {book.level && (
+                <>
+                  <span className="font-semibold text-foreground/85">{book.level}</span>
+                  <span aria-hidden="true">·</span>
+                </>
               )}
-            </div>
-          </div>
-
-          {/* Description */}
-          {book.description && (
-            <p className="text-xs leading-relaxed text-muted-foreground line-clamp-2">
-              {getPreferredBilingualText(book.description, 'fa')}
-            </p>
-          )}
-
-          {/* First-page English snippet */}
-          <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                <Quote className="h-3 w-3 text-gold-600 dark:text-gold-400" />
-                بخشی از فصل اول
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3" aria-hidden="true" />
+                {toPersianDigits(minutes)} دقیقه
               </span>
             </div>
+
+            {/* Inline progress indicator when active */}
+            {inProgress && (
+              <div className="space-y-1 pt-0.5">
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
+                  <span>در حال مطالعه</span>
+                  <span className="font-semibold text-primary">
+                    {toPersianDigits(progress ?? 0)}٪
+                  </span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-primary"
+                    style={{ width: `${Math.min(100, progress ?? 0)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            {finished && (
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                مطالعه شده ✓
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Description / snippet separated cleanly by a single hairline (no nested box) */}
+        {(description || snippet || !snippetLoaded) && (
+          <div className="space-y-2 border-t border-border/50 px-4 py-3">
+            {description && (
+              <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                {description}
+              </p>
+            )}
             {snippetLoaded && snippet ? (
               <p
                 dir="ltr"
-                className="font-serif text-xs leading-relaxed text-foreground/90 line-clamp-3 italic"
+                lang="en"
+                className="line-clamp-2 font-serif text-xs italic leading-relaxed text-foreground/85"
               >
-                &ldquo;{snippet}&rdquo;
+                “{snippet}”
               </p>
-            ) : snippetLoaded && !snippet ? (
-              <p className="text-[11px] text-muted-foreground italic">
-                متن پیش‌نمایش در دسترس نیست.
-              </p>
-            ) : (
-              <div className="space-y-1.5 py-1">
-                <div className="h-2.5 w-full rounded bg-muted animate-pulse" />
-                <div className="h-2.5 w-4/5 rounded bg-muted animate-pulse" />
+            ) : !snippetLoaded ? (
+              <div className="space-y-1.5 pt-0.5" aria-hidden="true">
+                <div className="h-2.5 w-full animate-pulse rounded bg-muted" />
+                <div className="h-2.5 w-3/4 animate-pulse rounded bg-muted" />
               </div>
-            )}
+            ) : null}
           </div>
+        )}
 
-          {/* Quick actions */}
-          <div className="flex items-center gap-2 pt-1 border-t border-border/40">
-            <Button
-              asChild
-              size="sm"
-              className="flex-1 h-8 rounded-lg bg-gradient-to-r from-gold-500 to-gold-700 text-xs font-bold text-white shadow-sm shadow-gold-600/30 hover:shadow-md hover:shadow-gold-600/40"
-            >
-              <Link href={`/books/read/${book.slug}`}>
-                <BookOpen className="h-3.5 w-3.5 me-1" />
-                {inProgress ? 'ادامه مطالعه' : 'شروع مطالعه'}
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-8 rounded-lg text-xs"
-            >
-              <Link href={`/books/${book.slug}`}>جزئیات</Link>
-            </Button>
-            <AddToCollectionButton bookSlug={book.slug} />
-          </div>
+        {/* Uniform h-9 action row */}
+        <div className="flex items-center gap-2 border-t border-border/50 bg-muted/25 px-4 py-3">
+          <Button
+            asChild
+            size="sm"
+            className="h-9 flex-1 gap-1.5 rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90"
+          >
+            <Link href={`/books/read/${book.slug}`} prefetch={false}>
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              {inProgress ? 'ادامه مطالعه' : 'شروع مطالعه'}
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 rounded-lg border-border/80 bg-background px-3.5 text-xs font-medium shadow-none"
+          >
+            <Link href={`/books/${book.slug}`} prefetch={false}>
+              جزئیات
+            </Link>
+          </Button>
+          <AddToCollectionButton
+            bookSlug={book.slug}
+            bookTitle={book.title}
+            bare
+            onOpenStateChange={handleCollectionState}
+            className="h-9 w-9 shrink-0 rounded-lg border border-border/80 bg-background text-foreground shadow-none hover:border-primary/50 hover:bg-background hover:text-primary dark:border-border/80 dark:bg-background dark:text-foreground dark:hover:border-primary/50 dark:hover:bg-background dark:hover:text-primary"
+          />
         </div>
       </HoverCardContent>
     </HoverCard>
-  )
+  );
 }

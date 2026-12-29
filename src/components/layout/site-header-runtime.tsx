@@ -53,18 +53,26 @@ export function SiteHeaderRuntime() {
       const scrolled = String(y > 24)
       if (shell) shell.dataset.scrolled = scrolled
       if (header) header.dataset.scrolled = scrolled
-      const max = document.documentElement.scrollHeight - window.innerHeight
-      if (progress) progress.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`
+      const max = Math.max(
+        document.documentElement.scrollHeight,
+        document.body?.scrollHeight || 0,
+      ) - window.innerHeight
+      if (progress) {
+        const ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0
+        progress.style.transform = `scaleX(${ratio})`
+      }
     }
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(update) }
     update()
+    const settleFrame = requestAnimationFrame(update)
     addEventListener('scroll', onScroll, { passive: true })
     addEventListener('resize', onScroll, { passive: true })
     return () => {
       if (frame) cancelAnimationFrame(frame)
+      cancelAnimationFrame(settleFrame)
       removeEventListener('scroll', onScroll)
       removeEventListener('resize', onScroll)
     }
-  }, [])
+  }, [pathname])
   return null
 }

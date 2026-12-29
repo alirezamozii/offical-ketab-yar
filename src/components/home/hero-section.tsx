@@ -25,14 +25,14 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
 
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-1/4 top-1/4 h-80 w-80 rounded-full bg-gold-500/10 blur-3xl dark:bg-gold-500/5 transform-gpu"
+          className="pointer-events-none absolute right-1/4 top-1/4 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(184,149,106,0.14)_0%,transparent_70%)] dark:bg-[radial-gradient(circle,rgba(184,149,106,0.08)_0%,transparent_70%)]"
         />
       </div>
 
       <div className="relative mx-auto max-w-7xl px-4 pb-4 pt-3 sm:px-6 md:pb-6 md:pt-4 lg:flex lg:items-center lg:pb-6 lg:pt-4">
         <div className="grid w-full items-center gap-6 lg:grid-cols-12 lg:gap-8">
           <div className="space-y-4 text-center lg:col-span-6 lg:space-y-6 lg:text-start">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-gold-300/50 bg-gold-500/10 px-4 py-1.5 text-xs font-semibold text-gold-800 backdrop-blur-md dark:border-gold-500/25 dark:text-gold-300 sm:text-sm">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-gold-300/50 bg-gold-500/12 px-4 py-1.5 text-xs font-semibold text-gold-800 dark:border-gold-500/25 dark:text-gold-300 sm:text-sm">
               <Sparkles
                 aria-hidden="true"
                 className="h-3.5 w-3.5 text-gold-600 dark:text-gold-400"
@@ -48,7 +48,7 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
                 <span className="relative inline-block">
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -inset-x-8 -inset-y-4 rounded-full bg-gold-500/15 blur-2xl dark:bg-gold-400/20 dark:blur-3xl transform-gpu"
+                    className="pointer-events-none absolute -inset-x-8 -inset-y-4 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(184,149,106,0.18)_0%,transparent_70%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.2)_0%,transparent_70%)]"
                   />
                   <span className="relative text-gold-600 dark:text-gold-400 font-black">
                     بوکزی
@@ -66,7 +66,7 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
                 return (
                   <span
                     key={p.label}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/25 bg-card/65 px-3 py-1 text-[11px] font-medium text-foreground/85 backdrop-blur-sm sm:px-3.5 sm:py-1.5 sm:text-xs"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/25 bg-card/85 px-3 py-1 text-[11px] font-medium text-foreground/85 sm:px-3.5 sm:py-1.5 sm:text-xs"
                   >
                     <Icon
                       aria-hidden="true"
@@ -125,7 +125,7 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
             </div>
 
             {/* Trust microcopy */}
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80 sm:text-xs lg:justify-start pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground sm:text-xs lg:justify-start pt-1">
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck
                   aria-hidden="true"

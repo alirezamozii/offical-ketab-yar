@@ -26,7 +26,7 @@
       "!**/coverage/**",
       "!**/prisma/migrations/**",
       "!**/*.lock",
-      "!**/bun.lock",
+      "!**/package-lock.json",
       "!**/*.css",
       "!src/lib/dictionary/en-fa.json",
       "!prisma/books-export.json"

@@ -23,7 +23,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const book = await getReaderBook(slug)
+  const book = await getReaderBook(slug, 1, 20)
   if (!book) {
     return {
       title: 'کتاب یافت نشد',
@@ -88,10 +88,11 @@ async function detectIsAdmin(): Promise<boolean> {
 export default async function ReaderRoute({ params, searchParams }: PageProps) {
   const { slug } = await params
   const { mode } = await searchParams
-  const book = await getReaderBook(slug)
+  const isEditRequest = mode === 'edit'
+  const isAdmin = isEditRequest ? await detectIsAdmin() : false
+  const book = isAdmin && isEditRequest ? await getReaderBook(slug) : await getReaderBook(slug, 1, 20)
   if (!book) notFound()
 
-  const isAdmin = await detectIsAdmin()
   incrementViewCount(slug)
 
   return (

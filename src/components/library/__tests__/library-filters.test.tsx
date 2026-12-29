@@ -47,9 +47,14 @@ const sampleBooks: BookListItem[] = [
   },
 ];
 
-describe('LibraryClient dynamic genres', () => {
-  it('derives genre chips strictly from actual books without hardcoded fallback genres', () => {
+describe('LibraryClient dynamic genres dropdown', () => {
+  it('derives genre dropdown options strictly from actual books without hardcoded fallback genres', () => {
     render(<LibraryClient initial={sampleBooks} />);
+
+    const genreTrigger = screen.getByRole('button', { name: 'فیلتر ژانر' });
+    expect(genreTrigger).toBeInTheDocument();
+
+    fireEvent.click(genreTrigger);
 
     expect(screen.getByRole('button', { name: /معمایی و کارآگاهی/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /هیجان‌انگیز/ })).toBeInTheDocument();
@@ -60,9 +65,9 @@ describe('LibraryClient dynamic genres', () => {
     expect(screen.queryByText(/Business|کسب‌وکار/)).not.toBeInTheDocument();
   });
 
-  it('omits genre chips entirely when current books have no genres', () => {
+  it('omits the genre dropdown entirely when current books have no genres', () => {
     render(<LibraryClient initial={[]} />);
-    expect(screen.queryByRole('group', { name: 'فیلتر ژانر' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'فیلتر ژانر' })).not.toBeInTheDocument();
   });
 });
 

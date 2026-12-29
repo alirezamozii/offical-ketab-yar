@@ -236,6 +236,8 @@ export interface ReaderPage {
   pageNumber: number;
   items: BilingualItem[];
   meta?: ReaderPageMeta;
+  /** True while this page slot awaits its chunk from /api/books/[slug]/pages or IndexedDB. */
+  isPlaceholder?: boolean;
 }
 
 export interface ReaderBook {

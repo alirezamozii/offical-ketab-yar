@@ -14,6 +14,7 @@ interface BookCardProps {
   progress?: number;
   href?: string;
   cached?: boolean;
+  priority?: boolean;
 }
 
 /**
@@ -37,7 +38,13 @@ interface BookCardProps {
  * (loaded once from the API), so the default shallow comparison is enough
  * — no custom comparator needed.
  */
-export const BookCard = memo(function BookCard({ book, progress, href, cached }: BookCardProps) {
+export const BookCard = memo(function BookCard({
+  book,
+  progress,
+  href,
+  cached,
+  priority = false,
+}: BookCardProps) {
   const inProgress = progress !== undefined && progress > 0 && progress < 100;
 
   return (
@@ -52,6 +59,7 @@ export const BookCard = memo(function BookCard({ book, progress, href, cached }:
               accent={book.coverAccent}
               imageUrl={book.coverImageUrl || book.coverImage || undefined}
               blurhash={book.coverBlurhash || undefined}
+              priority={priority}
             />
           </div>
 

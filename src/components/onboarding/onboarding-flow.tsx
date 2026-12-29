@@ -301,10 +301,13 @@ function WelcomeStep({ onStart, onSkip }: { onStart: () => void; onSkip: () => v
           animate={reduceMotion ? undefined : { y: [0, -5, 0] }}
           transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- brand mascot icon */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- tiny 3KB brand mascot icon */}
           <img
-            src="/icons/icon-192.png?v=2"
+            src="/icons/brand-icon.webp"
             alt="ماسکات بوکزی"
+            width={112}
+            height={112}
+            decoding="async"
             className="h-full w-full object-cover"
           />
         </motion.div>

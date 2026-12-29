@@ -574,13 +574,13 @@ export function ReaderBottomBar() {
       <div
         ref={bottomBarRef}
         className={cn(
-          'no-select fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur-md pb-safe shadow-lg transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          'no-select fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
           chromeVisible
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none',
         )}
         style={{
-          background: `color-mix(in srgb, ${themeStyle.bg} 88%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
           borderColor: themeStyle.border,
         }}
       >

@@ -42,8 +42,10 @@ interface SearchHit {
 
 interface SearchResponse {
   hits: SearchHit[]
-  /** True total number of hits (across all pages — before offset/limit). */
+  /** True total number of hits for the active type filter (before offset/limit). */
   total: number
+  /** Counts per result type across the full matched set (ignoring active type filter). */
+  tabCounts?: Record<'all' | SearchHitType, number>
   /** Number of distinct books that produced at least one hit. */
   bookCount: number
   /** Search execution time in milliseconds (Persian-digit formatted client-side). */
@@ -80,8 +82,8 @@ const BOOK_SELECT = {
   rating: true,
 } satisfies Prisma.BookSelect
 
-/** Search results are dynamic (depend on what the user just typed) → never cache at the CDN layer. */
-const SEARCH_CACHE_CONTROL = 'no-store'
+/** Search results are strictly public published books → allow short browser/edge caching. */
+const SEARCH_CACHE_CONTROL = 'public, max-age=30, s-maxage=60, stale-while-revalidate=180'
 
 /** Parse a comma-separated list from a query param. Empty → []. */
 function parseList(v: string | null): string[] {
@@ -92,11 +94,12 @@ function parseList(v: string | null): string[] {
     .filter(Boolean)
 }
 
-/** Strict genre-membership check (genres stored as a JSON string array). */
+/** Case-insensitive strict genre-membership check (genres stored as a JSON string array). */
 function hasGenre(bookGenres: string, target: string): boolean {
   try {
     const v = JSON.parse(bookGenres)
-    return Array.isArray(v) && v.map(String).includes(target)
+    const lowerTarget = target.toLowerCase()
+    return Array.isArray(v) && v.some((item) => String(item).toLowerCase() === lowerTarget)
   } catch {
     return false
   }
@@ -141,6 +144,7 @@ export async function GET(req: NextRequest) {
       {
         hits: [],
         total: 0,
+        tabCounts: { all: 0, book: 0, page: 0, author: 0 },
         bookCount: 0,
         took: 0,
         fuzzy: false,
@@ -220,7 +224,7 @@ export async function GET(req: NextRequest) {
       let pages = await db.bookPage.findMany({
         where: pageWhere,
         select: { pageNumber: true, english: true, farsi: true, book: { select: BOOK_SELECT } },
-        take: 200, // fetch a generous pool, then score + slice to `limit`
+        take: 120, // generous pool for scoring & grouping without over-fetching full texts
       })
 
       // ─── 2. Strict in-memory genre filter (handles JSON edge cases) ────
@@ -261,7 +265,7 @@ export async function GET(req: NextRequest) {
           pages = await db.bookPage.findMany({
             where: fuzzyWhere,
             select: { pageNumber: true, english: true, farsi: true, book: { select: BOOK_SELECT } },
-            take: 200,
+            take: 120,
           })
           if (genres.length) {
             pages = pages.filter((p) =>
@@ -330,7 +334,7 @@ export async function GET(req: NextRequest) {
       const slugsWithPageHits = new Set(deduped.map((h) => h.bookSlug))
       const bookOnlyWhere: Prisma.BookWhereInput = {
         isPublished: true,
-        slug: { notIn: [...slugsWithPageHits] },
+        ...(slugsWithPageHits.size > 0 ? { slug: { notIn: [...slugsWithPageHits] } } : {}),
         OR: [
           { title: { contains: q, mode: 'insensitive' } },
           { author: { name: { contains: q, mode: 'insensitive' } } },
@@ -347,6 +351,7 @@ export async function GET(req: NextRequest) {
       let bookOnlyMatches = await db.book.findMany({
         where: bookOnlyWhere,
         select: BOOK_SELECT,
+        take: 40,
       })
       if (genres.length) {
         bookOnlyMatches = bookOnlyMatches.filter((b) =>
@@ -406,12 +411,22 @@ export async function GET(req: NextRequest) {
         }
       })
 
-      // ─── 6. Merge, sort, group, paginate ─────────────────────────────
-      let all = [...deduped, ...synthetic]
+      // ─── 6. Compute true tab counts, filter, sort, group, paginate ────
+      const merged = [...deduped, ...synthetic]
+      const tabCounts: Record<'all' | SearchHitType, number> = {
+        all: merged.length,
+        book: 0,
+        page: 0,
+        author: 0,
+      }
+      for (const h of merged) {
+        tabCounts[h.type] += 1
+      }
 
+      let all = merged
       // Apply the type filter (book | page | author) if present.
       if (typeFilter) {
-        all = all.filter((h) => h.type === typeFilter)
+        all = merged.filter((h) => h.type === typeFilter)
       }
 
       all.sort((a, b) => b.score - a.score || a.pageNumber - b.pageNumber)
@@ -441,6 +456,7 @@ export async function GET(req: NextRequest) {
       return {
         hits: paged,
         total,
+        tabCounts,
         bookCount: bookOrder.length,
         took: Math.round(
           (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
@@ -629,9 +645,20 @@ function searchSeedBooks(params: {
     })
   }
 
-  let all = [...pageHits, ...synthetic]
+  const merged = [...pageHits, ...synthetic]
+  const tabCounts: Record<'all' | SearchHitType, number> = {
+    all: merged.length,
+    book: 0,
+    page: 0,
+    author: 0,
+  }
+  for (const h of merged) {
+    tabCounts[h.type] += 1
+  }
+
+  let all = merged
   if (typeFilter) {
-    all = all.filter((h) => h.type === typeFilter)
+    all = merged.filter((h) => h.type === typeFilter)
   }
   all.sort((a, b) => b.score - a.score || a.pageNumber - b.pageNumber)
 
@@ -652,6 +679,7 @@ function searchSeedBooks(params: {
   return {
     hits: flat.slice(offset, offset + limit),
     total: flat.length,
+    tabCounts,
     bookCount: bookOrder.length,
     took: Math.round(
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt,

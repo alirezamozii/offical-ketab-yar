@@ -49,9 +49,7 @@ function formatReadingTime(minutes: number): string {
 }
 
 function formatViewCount(views: number): string {
-  if (views >= 1_000_000) return `${toPersian(Math.floor(views / 100_000) / 10)}M`
-  if (views >= 10_000) return `${toPersian(Math.floor(views / 1000))}K`
-  return toPersian(views)
+  return toPersian(Math.max(0, Number(views) || 0))
 }
 
 export function ReadingInsights({
@@ -66,7 +64,6 @@ export function ReadingInsights({
       icon: Eye,
       label: 'بازدید',
       value: formatViewCount(viewCount),
-      sub: viewCount >= 1000 ? 'خواننده' : undefined,
       iconBg: 'from-amber-500/20 to-gold-700/10 text-amber-700 dark:text-amber-400',
     },
     {

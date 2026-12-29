@@ -512,12 +512,27 @@ export function useReaderSelection({
     })
       .then((res) => {
         if (!res.ok) throw new Error('vocab request failed');
+        void import('@/lib/offline-vocab').then(({ dispatchVocabChanged }) => {
+          dispatchVocabChanged(book.slug);
+        });
         emit({ type: 'vocab-added', word });
       })
       .catch((err) => {
         // AbortError is expected on unmount / supersession — don't toast.
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        emit({ type: 'vocab-error' });
+        // Fallback cleanly to local offline vocabulary store so words are never lost offline.
+        void import('@/lib/offline-vocab')
+          .then(({ addOfflineVocab }) => {
+            addOfflineVocab({
+              word,
+              definition: '',
+              translation: '',
+              context,
+              bookSlug: book.slug,
+            });
+            emit({ type: 'vocab-added', word });
+          })
+          .catch(() => emit({ type: 'vocab-error' }));
       });
     setShowTextMenu(false);
   }, [

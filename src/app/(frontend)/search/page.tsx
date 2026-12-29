@@ -1,6 +1,10 @@
-import { SITE } from '@/lib/site'
-import { SearchClient } from '@/components/search/search-client'
-import type { Metadata } from 'next'
+import { Suspense } from 'react';
+import { SearchClient } from '@/components/search/search-client';
+import { getPublishedGenres } from '@/lib/data';
+import { SITE } from '@/lib/site';
+import type { Metadata } from 'next';
+
+export const revalidate = 60; // ISR — edge-cached HTML + instant TTFB + bfcache support
 
 export const metadata: Metadata = {
   alternates: { canonical: `${SITE.url}/search` },
@@ -8,43 +12,45 @@ export const metadata: Metadata = {
   description: 'جستجوی تمام‌متن در محتوای انگلیسی و فارسی کتاب‌ها.',
   robots: {
     index: false,
-    follow: false,
+    follow: true,
   },
-}
+};
 
-interface PageProps {
-  searchParams: Promise<{
-    q?: string
-    lang?: string
-    genre?: string
-    level?: string
-    minRating?: string
-  }>
-}
-
-export default async function SearchPage({ searchParams }: PageProps) {
-  const sp = await searchParams
-  const q = sp.q ?? ''
+function SearchFallback() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <header className="mb-6 space-y-2">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+    <div className="space-y-6" aria-busy="true" aria-label="در حال آماده‌سازی جستجو">
+      <div className="h-12 w-full animate-pulse rounded-2xl bg-muted/60 sm:h-14" />
+      <div className="flex items-center gap-4 border-b border-border/60 pb-3">
+        <div className="h-5 w-16 animate-pulse rounded bg-muted/50" />
+        <div className="h-5 w-16 animate-pulse rounded bg-muted/50" />
+        <div className="h-5 w-16 animate-pulse rounded bg-muted/50" />
+      </div>
+      <div className="space-y-4">
+        <div className="h-24 w-full animate-pulse rounded-xl bg-muted/40" />
+        <div className="h-24 w-full animate-pulse rounded-xl bg-muted/40" />
+      </div>
+    </div>
+  );
+}
+
+export default async function SearchPage() {
+  const initialGenres = await getPublishedGenres('count');
+
+  return (
+    <div className="mx-auto max-w-5xl min-w-0 overflow-x-clip px-4 pb-24 pt-8 sm:px-6 sm:pt-10 md:pb-16">
+      {/* Bold open-canvas editorial header — zero outer box */}
+      <header className="mb-7 space-y-1.5 border-b border-border/60 pb-6">
+        <h1 className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
           جستجو در کتاب‌ها
         </h1>
-        <p className="text-muted-foreground">
-          در متن کامل کتاب‌های انگلیسی و ترجمه فارسی آن‌ها جستجو کنید. با تایپ
-          کردن، نتایج به‌صورت آنی نمایش داده می‌شوند.
+        <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+          جستجوی آنی در عنوان، نویسنده و متن کامل انگلیسی و ترجمه فارسی کتاب‌ها.
         </p>
       </header>
-      <SearchClient
-        initialQuery={q}
-        initialFilters={{
-          lang: (sp.lang as 'all' | 'en' | 'fa') || 'all',
-          genres: sp.genre ? sp.genre.split(',').filter(Boolean) : [],
-          levels: sp.level ? sp.level.split(',').filter(Boolean) : [],
-          minRating: Number(sp.minRating) || 0,
-        }}
-      />
+
+      <Suspense fallback={<SearchFallback />}>
+        <SearchClient initialGenres={initialGenres} />
+      </Suspense>
     </div>
-  )
+  );
 }

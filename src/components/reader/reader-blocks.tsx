@@ -39,6 +39,7 @@ interface ReaderBlocksProps {
   pageIndex?: number;
   bookSlug?: string;
   pageNumber?: number;
+  priority?: boolean;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }
@@ -712,6 +713,7 @@ function FigureBlock({
   pageIndex,
   bookSlug,
   pageNumber,
+  priority,
   onMouseUp,
   onTouchEnd,
 }: {
@@ -721,6 +723,7 @@ function FigureBlock({
   pageIndex?: number;
   bookSlug?: string;
   pageNumber?: number;
+  priority?: boolean;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }) {
@@ -1045,8 +1048,9 @@ function FigureBlock({
               alt={resolvedAlt}
               width={block.width}
               height={block.height}
-              loading="lazy"
-              decoding="async"
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : undefined}
+              decoding={priority ? 'sync' : 'async'}
               draggable={false}
               onLoad={(e) => {
                 if (!block.isTransparent && block.ocrLines?.length) {
@@ -1112,7 +1116,7 @@ function FigureBlock({
               }}
               aria-label={`بزرگ‌نمایی ${labelPrimary || resolvedAlt || 'تصویر'}`}
               title="بزرگ‌نمایی نمودار"
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-85 active:scale-95"
               style={{
                 borderColor: s.border,
                 background: 'transparent',
@@ -1681,6 +1685,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
   pageIndex,
   bookSlug,
   pageNumber,
+  priority,
   onMouseUp,
   onTouchEnd,
 }: ReaderBlocksProps) {
@@ -1740,6 +1745,10 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
     [blocks],
   );
   const bodyBlocks = useMemo(() => blocks.filter((b) => b.type !== 'footnote'), [blocks]);
+  const firstImageIndex = useMemo(
+    () => (priority ? bodyBlocks.findIndex((b) => b.type === 'image') : -1),
+    [priority, bodyBlocks],
+  );
 
   const handleFootnoteClick = (refId: string) => {
     setActiveFootnoteId((prev) => (prev === refId ? null : refId));
@@ -1847,7 +1856,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
       onMouseUp={onMouseUp}
       onTouchEnd={onTouchEnd}
     >
-      {bodyBlocks.map((block) => {
+      {bodyBlocks.map((block, blockIdx) => {
         switch (block.type) {
           case 'heading': {
             const Tag = block.level === 1 ? 'h2' : block.level === 2 ? 'h3' : 'h4';
@@ -1978,6 +1987,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 pageIndex={pageIndex}
                 bookSlug={bookSlug}
                 pageNumber={pageNumber}
+                priority={Boolean(priority && blockIdx === firstImageIndex)}
                 onMouseUp={onMouseUp}
                 onTouchEnd={onTouchEnd}
               />

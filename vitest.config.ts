@@ -15,7 +15,7 @@
  *    so unit tests don't touch the SQLite database.
  *  - `globals: true` so `describe/it/expect` work without imports — matches
  *    the convention in the existing test files.
- *  - `coverage` is configured but not enforced in CI yet — `bun run test`
+ *  - `coverage` is configured but not enforced in CI yet — `npm run test`
  *    runs `vitest run` (single pass, no watch).
  *
  * Owner: Tests + Monitoring (R2-I).

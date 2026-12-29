@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useReader } from '@/components/reader/reader-context';
 import { useReaderAdmin } from '@/components/reader/reader-admin-context';
+import { useBookVocabCount } from '@/hooks/reader/use-book-vocab-count';
 import { HIGHLIGHT_SWATCHES } from '@/lib/reader/rich-inline-format';
 import { formatSessionTime } from '@/hooks/reader/use-reading-session-timer';
 import { toPersianDigits, type ReaderTheme } from '@/lib/reader/types';
@@ -83,6 +84,7 @@ export function ReaderToolbar() {
   } = useReader();
 
   const admin = useReaderAdmin();
+  const vocabCount = useBookVocabCount(book.slug);
   const [moreOpen, setMoreOpen] = useState(false);
   const deferredActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -129,10 +131,10 @@ export function ReaderToolbar() {
       <header
         className={cn(
           admin.embedded ? 'sticky inset-x-0 top-0 z-30' : 'fixed inset-x-0 top-0 z-40',
-          'flex h-14 shrink-0 items-center border-b backdrop-blur-md shadow-xs pt-safe',
+          'flex h-14 shrink-0 items-center border-b backdrop-blur-sm shadow-xs pt-safe',
         )}
         style={{
-          background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.bg} 95%, transparent)`,
           borderColor: themeStyle.border,
           color: themeStyle.text,
         }}
@@ -346,13 +348,13 @@ export function ReaderToolbar() {
       <header
         className={cn(
           admin?.embedded ? 'sticky inset-x-0 top-0 z-30' : 'fixed inset-x-0 top-0 z-40',
-          'flex h-16 shrink-0 items-center border-b backdrop-blur-md shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          'flex h-16 shrink-0 items-center border-b backdrop-blur-sm shadow-sm pt-safe transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
           chromeVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none',
         )}
         style={{
-          background: `color-mix(in srgb, ${themeStyle.bg} 88%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
           borderColor: themeStyle.border,
         }}
       >
@@ -605,12 +607,24 @@ export function ReaderToolbar() {
                   setShowHighlights(false);
                   setShowChapters(false);
                 }}
-                label="دیکشنری و واژه‌نامه (کلید D)"
+                label={
+                  vocabCount > 0
+                    ? `دیکشنری و واژه‌نامه (${toPersianDigits(vocabCount)} واژه ذخیره شده — کلید D)`
+                    : 'دیکشنری و واژه‌نامه (کلید D)'
+                }
                 accent={themeStyle.accent}
                 ariaKeyshortcuts="D"
                 className="h-9 w-9 p-0 justify-center"
               >
                 <BookOpen className="h-4 w-4" />
+                {vocabCount > 0 && (
+                  <span
+                    className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold shadow-sm"
+                    style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
+                  >
+                    {toPersianDigits(vocabCount)}
+                  </span>
+                )}
               </ReaderIconButton>
 
               <ReaderIconButton
@@ -907,6 +921,7 @@ export function ReaderToolbar() {
                 <MoreToolButton
                   icon={<BookOpen className="h-5 w-5" />}
                   label="دیکشنری"
+                  badge={vocabCount > 0 ? toPersianDigits(vocabCount) : undefined}
                   onClick={() =>
                     runAfterSheetClose(() => {
                       setShowDictionary(true);
@@ -917,6 +932,7 @@ export function ReaderToolbar() {
                     })
                   }
                   accent={themeStyle.accent}
+                  accentFg={themeStyle.accentFg}
                 />
                 <MoreToolButton
                   icon={<Search className="h-5 w-5" />}

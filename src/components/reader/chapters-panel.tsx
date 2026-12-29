@@ -25,15 +25,19 @@ interface ChaptersPanelProps {
 }
 
 function pageLabel(book: ReaderBook, pageIndex: number): string {
-  const heading = book.pages[pageIndex]?.items.find((i) => i.type === 'heading');
+  const page = book.pages[pageIndex];
+  if (!page || page.isPlaceholder) {
+    return `صفحه ${toPersianDigits(page?.pageNumber ?? pageIndex + 1)}`;
+  }
+  const heading = page.items.find((i) => i.type === 'heading');
   if (heading) return heading.english;
   // first ~6 words of the first text item
-  const first = book.pages[pageIndex]?.items.find((i) => i.type === 'text');
+  const first = page.items.find((i) => i.type === 'text');
   if (first) {
     const words = first.english.split(/\s+/).slice(0, 8).join(' ');
     return `${words}…`;
   }
-  return `Page ${book.pages[pageIndex]?.pageNumber ?? pageIndex + 1}`;
+  return `صفحه ${toPersianDigits(page.pageNumber ?? pageIndex + 1)}`;
 }
 
 export function ChaptersPanel({

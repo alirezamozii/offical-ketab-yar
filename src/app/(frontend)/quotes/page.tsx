@@ -6,7 +6,7 @@ import { getBooks } from '@/lib/data';
 import { SITE } from '@/lib/site';
 import { QuotesPageClient } from '@/components/quotes/quotes-page-client';
 
-export const revalidate = 0; // always fresh — new CMS content must appear on the next click
+export const revalidate = 60; // ISR — instant CMS updates via revalidatePath in src/lib/revalidate.ts
 
 export const metadata: Metadata = {
   title: 'کوت‌ها',

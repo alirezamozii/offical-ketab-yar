@@ -105,12 +105,16 @@ export async function BookOfTheDay() {
                 {book.authorSlug ? (
                   <Link
                     href={`/authors/${book.authorSlug}`}
+                    prefetch={false}
                     className="mt-1 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
                   >
                     {book.authorPhotoUrl ? (
                       <img
                         src={book.authorPhotoUrl}
                         alt={book.authorNameFa || book.author}
+                        width={24}
+                        height={24}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="h-6 w-6 shrink-0 rounded-full border border-gold-500/30 object-cover"
                       />
@@ -123,6 +127,9 @@ export async function BookOfTheDay() {
                       <img
                         src={book.authorPhotoUrl}
                         alt={book.authorNameFa || book.author}
+                        width={24}
+                        height={24}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="h-6 w-6 shrink-0 rounded-full border border-gold-500/30 object-cover"
                       />

@@ -42,9 +42,10 @@ export function BottomNav() {
               RTL-safe, no translate), independent of item distribution.
               Width 72px > 56px circle + 2×4px ring so it never touches the
               neighboring icons. */}
-          <li className="w-18 shrink-0" aria-hidden="true" />
+          <li className="w-18 shrink-0">
+            <BottomNavContinue />
+          </li>
           {ITEMS.slice(3).map((item) => <Item key={item.href} item={item} />)}
-          <BottomNavContinue />
         </ul>
       </div>
     </nav>

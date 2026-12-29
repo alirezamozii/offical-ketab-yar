@@ -1122,51 +1122,72 @@ body:has([data-fullscreen-route]) .site-shell-main {
 /* ============================================================
    LIQUID GLASS EFFECT (Apple macOS/iOS Premium Liquid Glass)
    ============================================================ */
-.mac-glass-header {
-  position: relative;
-  isolation: isolate;
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  backdrop-filter: blur(24px) saturate(190%);
-  background-image: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.85) 0%,
-    rgba(250, 246, 238, 0.75) 50%,
-    rgba(255, 255, 255, 0.8) 100%
-  );
-  transition: opacity 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
+@layer components {
+  .mac-glass-header {
+    position: relative;
+    isolation: isolate;
+    -webkit-backdrop-filter: blur(22px) saturate(185%);
+    backdrop-filter: blur(22px) saturate(185%);
+    background-image: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.88) 0%,
+      rgba(250, 246, 238, 0.78) 50%,
+      rgba(255, 255, 255, 0.84) 100%
+    );
+    transition:
+      max-width 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      height 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      padding 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      border-radius 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+  }
 
-.dark .mac-glass-header {
-  background-image: linear-gradient(
-    135deg,
-    rgba(30, 26, 22, 0.85) 0%,
-    rgba(18, 16, 14, 0.8) 50%,
-    rgba(25, 22, 18, 0.85) 100%
-  );
-}
+  .dark .mac-glass-header {
+    background-image: linear-gradient(
+      135deg,
+      rgba(30, 26, 22, 0.88) 0%,
+      rgba(18, 16, 14, 0.82) 50%,
+      rgba(25, 22, 18, 0.88) 100%
+    );
+  }
 
-/* Top specular reflection edge + outer shadow definition for crisp visibility */
-.mac-glass-header::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  box-shadow: 
-    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 2px 0 rgba(184, 149, 106, 0.15),
-    0 10px 30px -6px rgba(0, 0, 0, 0.1),
-    0 4px 16px -2px rgba(184, 149, 106, 0.2);
-  pointer-events: none;
-  transition: opacity 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
+  /* Specular highlight edge + outer depth when docked vs floating island */
+  .mac-glass-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    box-shadow: 0 2px 10px -4px rgba(138, 104, 71, 0.08);
+    pointer-events: none;
+    transition:
+      box-shadow 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      border-radius 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
 
-.dark .mac-glass-header::before {
-  box-shadow: 
-    inset 0 1.5px 1px 0 rgba(244, 211, 94, 0.3),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.4),
-    0 16px 40px -10px rgba(0, 0, 0, 0.5),
-    0 4px 20px -2px rgba(184, 149, 106, 0.15);
+  .mac-glass-header[data-scrolled='true']::before {
+    box-shadow:
+      inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 2px 0 rgba(184, 149, 106, 0.18),
+      0 14px 36px -8px rgba(42, 29, 16, 0.16),
+      0 4px 18px -2px rgba(184, 149, 106, 0.24);
+  }
+
+  .dark .mac-glass-header::before {
+    box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.35);
+  }
+
+  .dark .mac-glass-header[data-scrolled='true']::before {
+    box-shadow:
+      inset 0 1.5px 1px 0 rgba(244, 211, 94, 0.3),
+      inset 0 -1px 1px 0 rgba(0, 0, 0, 0.45),
+      0 18px 44px -10px rgba(0, 0, 0, 0.6),
+      0 4px 22px -2px rgba(184, 149, 106, 0.18);
+  }
 }
 
 /* ============================================================
@@ -1278,11 +1299,11 @@ html[data-theme-wave]::view-transition-group(root) {
 
 @keyframes wavePulse {
   0%, 100% {
-    height: 4px;
+    transform: scaleY(0.25);
     opacity: 0.45;
   }
   50% {
-    height: 18px;
+    transform: scaleY(1);
     opacity: 1;
   }
 }
@@ -1482,3 +1503,56 @@ html[data-theme-wave]::view-transition-group(root) {
 
 /* CSS Custom Highlight API rules moved to public/highlights.css
    so Turbopack/Lightning CSS does not emit ::highlight() parse warnings. */
+
+/* ---------- GPU-composited Hero Mascot idle animations ----------
+   Replaces continuous framer-motion JS loops on `/` with pure compositor
+   transform animations (zero main-thread JS overhead on low-end phones). */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes heroFloatBi {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-4deg); }
+    50% { transform: translate3d(0, -6px, 0) rotate(-2.8deg); }
+  }
+  @keyframes heroFloatDict {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(3.5deg); }
+    50% { transform: translate3d(0, 7px, 0) rotate(4.8deg); }
+  }
+  @keyframes heroFloatStreak {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-3deg); }
+    50% { transform: translate3d(0, -5px, 0) rotate(-1.5deg); }
+  }
+  @keyframes heroFloatAa {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(3deg); }
+    50% { transform: translate3d(0, -8px, 0) rotate(8deg); }
+  }
+  @keyframes heroFloatSpark {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-8deg) scale(1); }
+    50% { transform: translate3d(0, -7px, 0) rotate(6deg) scale(1.08); }
+  }
+  @keyframes heroFloatBookmark {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-10deg); }
+    50% { transform: translate3d(0, -6px, 0) rotate(-4deg); }
+  }
+  @keyframes heroMascotIdle {
+    0%, 100% { transform: scale3d(1, 1, 1) rotate(-0.8deg); }
+    50% { transform: scale3d(1.012, 0.986, 1) rotate(1deg); }
+  }
+  @keyframes heroShadowPulse {
+    0%, 100% { transform: scaleX(1); opacity: 0.95; }
+    50% { transform: scaleX(1.03); opacity: 0.85; }
+  }
+
+  .hero-float-bi { animation: heroFloatBi 6.2s ease-in-out infinite; }
+  .hero-float-dict { animation: heroFloatDict 5.8s ease-in-out 0.4s infinite; }
+  .hero-float-streak { animation: heroFloatStreak 5.2s ease-in-out 0.8s infinite; }
+  .hero-float-aa { animation: heroFloatAa 4.1s ease-in-out infinite; }
+  .hero-float-spark { animation: heroFloatSpark 3.8s ease-in-out infinite; }
+  .hero-float-bookmark { animation: heroFloatBookmark 4.5s ease-in-out 0.3s infinite; }
+  .hero-mascot-idle {
+    animation: heroMascotIdle 4.2s ease-in-out infinite;
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .hero-mascot-idle:hover { transform: scale3d(1.035, 1.035, 1) rotate(2deg); }
+  .hero-mascot-idle:active { transform: scale3d(0.97, 0.97, 1) rotate(-1.5deg); }
+  .hero-shadow-pulse { animation: heroShadowPulse 3.6s ease-in-out infinite; }
+}
+

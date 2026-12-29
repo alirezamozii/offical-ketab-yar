@@ -1,10 +1,17 @@
+import { Library } from 'lucide-react';
+import { Suspense } from 'react';
 import { LibraryClient } from '@/components/library/library-client';
-import { TopTrending } from '@/components/library/top-trending';
-import { getBooks, getBooksCount, getMostReadBooks, getPublishedGenres } from '@/lib/data';
+import { LibrarySkeleton } from '@/components/library/library-skeleton';
+import {
+  getBooksCount,
+  getMostReadBooks,
+  getPublishedGenres,
+  getRecentlyAddedBooks,
+} from '@/lib/data';
 import type { Metadata } from 'next';
 import { SITE } from '@/lib/site';
 
-export const revalidate = 0; // always fresh — new CMS content must appear on the next click
+export const revalidate = 60; // ISR — instant CDN cache + bfcache support + CMS revalidation
 
 export const metadata: Metadata = {
   title: 'کتابخانه دوزبانه',
@@ -58,46 +65,47 @@ export default async function LibraryPage() {
   const [total, trending, initialBooks, initialGenres] = await Promise.all([
     getBooksCount(),
     getMostReadBooks(10),
-    getBooks(),
+    getRecentlyAddedBooks(24),
     getPublishedGenres('count'),
   ]);
+
   return (
-    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 py-8 sm:px-6">
-      {/* Hero header — gilded top hairline + gold-tinted ambient halo +
-          a small "catalog size" pill so the user can see at a glance how
-          big the library is before they start filtering. */}
-      <header className="relative mb-8 space-y-3 overflow-hidden rounded-3xl border border-border/60 bg-card/60 p-6 sm:p-8">
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-gold-500/60 to-transparent"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-gold-500/10 blur-3xl"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-16 -left-16 h-40 w-40 rounded-full bg-amber-500/8 blur-3xl"
-          aria-hidden="true"
-        />
-        <div className="relative space-y-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/30 bg-gold-500/10 px-3 py-1 text-xs font-semibold text-gold-700 dark:text-gold-300">
-            کتابخانه
-            <span className="text-muted-foreground">·</span>
-            <span className="tabular-nums">{total.toLocaleString('fa-IR')}</span> کتاب دوزبانه
-          </span>
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">کتابخانه</h1>
-          <p className="max-w-2xl text-muted-foreground">
-            مجموعه‌ای از کتاب‌های جذاب انگلیسی همراه با ترجمه فارسی. کتابی را انتخاب کنید و در حالی که
-            می‌خوانید، زبان یاد بگیرید.
-          </p>
+    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 pb-16 pt-7 sm:px-6 sm:pt-10">
+      {/* Open-canvas editorial header with Home-consistent solid gold icon chip */}
+      <header className="mb-7 flex flex-col gap-3 border-b border-border/60 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex items-center gap-3 sm:gap-3.5">
+          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12">
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 opacity-30 blur-md"
+            />
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-500 via-gold-600 to-gold-700 text-white shadow-md sm:h-12 sm:w-12">
+              <Library className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+              کتابخانه
+            </h1>
+            <p className="max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
+              کتاب‌های انگلیسی همراه با ترجمه فارسی — آماده جستجو، فیلتر و مطالعه دوزبانه.
+            </p>
+          </div>
         </div>
+        <p className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums sm:text-sm">
+          <span className="font-extrabold text-foreground">{total.toLocaleString('fa-IR')}</span>{' '}
+          کتاب منتشرشده
+        </p>
       </header>
 
-      {/* Top 10 Trending — moved here from the (now-deleted) Discovery page.
-          Dynamic ranking based on real viewCount, pastel palette. */}
-      <TopTrending books={trending} />
-
-      <LibraryClient initial={initialBooks} initialGenres={initialGenres} />
+      <Suspense fallback={<LibrarySkeleton count={12} />}>
+        <LibraryClient
+          initial={initialBooks}
+          initialGenres={initialGenres}
+          totalCount={total}
+          trending={trending}
+        />
+      </Suspense>
     </div>
   );
 }

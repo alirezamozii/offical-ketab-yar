@@ -501,7 +501,6 @@ export const getReaderBook = cache(async function getReaderBook(
                 english: p.english,
                 farsi: p.farsi || '',
                 type: itemType,
-                meta: parsedMeta,
               },
             ],
           };
@@ -763,8 +762,8 @@ export const getCatalogStats = cache(async function getCatalogStats(): Promise<C
   }
   const booksCount = SEED_BOOKS.length;
   const pagesCount = SEED_BOOKS.reduce((s, b) => s + b.pages.length, 0);
-  const totalReads = 42350;
-  const totalMinutes = 684200;
+  const totalReads = SEED_BOOKS.reduce((s, b) => s + (b.viewCount || 0), 0);
+  const totalMinutes = Math.round((totalReads * 12) / 60);
   return { booksCount, pagesCount, totalReads, totalMinutes };
 });
 

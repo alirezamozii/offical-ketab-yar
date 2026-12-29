@@ -5,7 +5,7 @@ import { safeJsonLd } from '@/lib/json-ld'
 import { SITE } from '@/lib/site'
 import type { Metadata } from 'next'
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 60 // ISR — instant CMS updates via revalidatePath in src/lib/revalidate.ts
 
 export const metadata: Metadata = {
   title: 'فهرست نویسندگان برجسته جهان — زندگی‌نامه و بیوگرافی',

@@ -47,20 +47,23 @@ export function SiteHeader() {
   return (
     <>
       <SiteHeaderRuntime />
-      <div className="fixed inset-x-0 top-0 z-[100] h-1 pointer-events-none" aria-hidden="true">
+      <div className="fixed inset-x-0 top-0 z-[100] h-[3px] pointer-events-none" aria-hidden="true">
         <div
           id="site-scroll-progress"
-          className="h-full w-full origin-right scale-x-0 bg-gradient-to-l from-gold-400 via-gold-500 to-gold-700 will-change-transform"
+          className="h-full w-full origin-right bg-gradient-to-l from-gold-400 via-gold-500 to-gold-700 shadow-[0_0_8px_rgba(244,211,94,0.5)] will-change-transform"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
       <div
         id="site-header-shell"
-        className="site-shell-header fixed inset-x-0 top-0 z-50 translate-y-0 px-0 pt-0 opacity-100 pointer-events-none transition-all duration-300 ease-[var(--ease-out-expo)] motion-reduce:transition-none data-[scrolled=true]:px-3 data-[scrolled=true]:pt-2 sm:data-[scrolled=true]:px-6 sm:data-[scrolled=true]:pt-4"
+        data-scrolled="false"
+        className="site-shell-header fixed inset-x-0 top-0 z-50 translate-y-0 px-0 pt-0 opacity-100 pointer-events-none transition-[padding] duration-300 ease-[var(--ease-out-expo)] motion-reduce:transition-none data-[scrolled=true]:px-3 data-[scrolled=true]:pt-2.5 sm:data-[scrolled=true]:px-6 sm:data-[scrolled=true]:pt-3.5"
       >
         <header
           id="site-header"
+          data-scrolled="false"
           aria-label="سرصفحه اصلی"
-          className="pointer-events-auto no-select mac-glass-header relative mx-auto flex h-16 w-full items-center justify-between gap-2 overflow-visible rounded-none border-0 border-b border-gold-500/20 px-4 transition-all duration-300 ease-[var(--ease-out-expo)] motion-reduce:transition-none dark:border-border/40 sm:h-20 sm:gap-3 sm:px-8 lg:gap-4 data-[scrolled=true]:max-w-5xl data-[scrolled=true]:rounded-2xl data-[scrolled=true]:border data-[scrolled=true]:border-gold-500/35 data-[scrolled=true]:px-4 data-[scrolled=true]:shadow-lg dark:data-[scrolled=true]:border-gold-500/20 sm:data-[scrolled=true]:rounded-[36px] md:data-[scrolled=true]:px-4 lg:data-[scrolled=true]:max-w-6xl lg:data-[scrolled=true]:px-6"
+          className="pointer-events-auto no-select mac-glass-header relative mx-auto flex h-16 w-full max-w-full items-center justify-between gap-2 overflow-visible rounded-none border border-transparent border-b-gold-500/20 px-4 motion-reduce:transition-none dark:border-b-border/40 sm:h-20 sm:gap-3 sm:px-8 lg:gap-4 data-[scrolled=true]:h-14 data-[scrolled=true]:max-w-5xl data-[scrolled=true]:rounded-2xl data-[scrolled=true]:border-gold-500/40 data-[scrolled=true]:px-4 dark:data-[scrolled=true]:border-gold-400/25 sm:data-[scrolled=true]:h-[68px] sm:data-[scrolled=true]:rounded-[36px] md:data-[scrolled=true]:px-5 lg:data-[scrolled=true]:max-w-6xl lg:data-[scrolled=true]:px-6"
         >
           <Link
             href="/"
@@ -73,8 +76,8 @@ export function SiteHeader() {
               aria-hidden="true"
               className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-md shadow-gold-500/30 ring-2 ring-gold-400/40 sm:h-11 sm:w-11"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- tiny circular brand icon */}
-              <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- tiny 3KB circular brand icon */}
+              <img src="/icons/brand-icon.webp" alt="" width={44} height={44} decoding="async" className="h-full w-full object-cover" />
             </span>
             <span
               className="text-lg font-extrabold tracking-tight text-foreground sm:text-2xl"

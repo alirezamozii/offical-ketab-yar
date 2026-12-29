@@ -2,7 +2,7 @@
 # Bookzi (بوکزی) — production Dockerfile
 #
 # Multi-stage build:
-#   1. deps   — install bun + production dependencies (cached layer)
+#   1. deps   — install Node.js dependencies via npm (cached layer)
 #   2. builder — copy source, prisma generate, next build (standalone output)
 #   3. runner  — minimal node:22-alpine image, non-root, dumb-init PID 1
 #
@@ -31,25 +31,24 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── Stage 1: deps ────────────────────────────────────────────────────────────
-FROM oven/bun:1-alpine AS deps
+FROM node:22-alpine AS deps
 
-# Bun ships with its own runtime; we only need openssl for prisma generate
-# in the builder stage, but installing it here keeps the lockfile layer
-# reproducible across machines.
+# Install openssl for prisma generate in the builder stage so the cached
+# layer stays reproducible across machines.
 RUN apk add --no-cache openssl
 
 WORKDIR /app
 
 # Copy only manifests first → cache hits when source changes.
-COPY package.json bun.lock* ./
+COPY package.json package-lock.json* ./
 COPY prisma ./prisma
 
 # Install ALL deps (dev included) — the builder needs prisma, typescript,
-# eslint, etc. The runner stage will use a clean production install.
-RUN bun install
+# eslint, etc. The runner stage copies only the standalone output.
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 # ── Stage 2: builder ─────────────────────────────────────────────────────────
-FROM oven/bun:1-alpine AS builder
+FROM node:22-alpine AS builder
 
 RUN apk add --no-cache openssl
 
@@ -75,10 +74,10 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 # Generate the Prisma client (writes to node_modules/.prisma + @prisma/client).
 # This must run before `next build` so the standalone bundler can trace the
 # generated client into the output.
-RUN bun run db:generate
+RUN npm run db:generate
 
 # Build the standalone Next.js app.
-RUN bun run build
+RUN npm run build
 
 # ── Stage 3: runner ──────────────────────────────────────────────────────────
 FROM node:22-alpine AS runner

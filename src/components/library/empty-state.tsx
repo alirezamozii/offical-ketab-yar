@@ -36,9 +36,13 @@ export function LibraryEmptyState({
 }) {
   return (
     <div className="relative flex flex-col items-center gap-5 overflow-hidden rounded-2xl border border-dashed border-border/70 bg-card/40 px-6 py-14 text-center">
-      {/* Ambient gold halo — radiates from behind the icon tile. */}
+      {/* Ambient gold halo — zero-cost radial gradient for smooth low-end GPU performance. */}
       <div
-        className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-40 w-40 -translate-x-1/2 rounded-full bg-gold-500/10 blur-3xl"
+        className="pointer-events-none absolute -top-12 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(217, 166, 56, 0.14) 0%, rgba(217, 166, 56, 0) 70%)',
+        }}
         aria-hidden="true"
       />
 
@@ -241,7 +245,7 @@ export function LibraryEmptyState({
           </Button>
         )}
         <Button asChild variant="outline" className="gap-2">
-          <Link href="/library/genres">
+          <Link href="/library/genres" prefetch={false}>
             <Sparkles className="h-4 w-4" />
             مرور بر اساس ژانر
           </Link>

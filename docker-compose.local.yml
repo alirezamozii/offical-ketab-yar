@@ -2,12 +2,12 @@
 # Bookzi (بوکزی) — local development & test docker-compose stack
 #
 # Usage:
-#   1. Start PostgreSQL only (for local development with `bun run dev`):
-#        bun run db:local:up
+#   1. Start PostgreSQL only (for local development with `npm run dev`):
+#        npm run db:local:up
 #        OR: docker compose -f docker-compose.local.yml up -d db
 #
 #   2. Start full stack (PostgreSQL + Next.js app):
-#        bun run docker:local:up
+#        npm run docker:local:up
 #        OR: docker compose -f docker-compose.local.yml up -d --build
 #
 #   3. Stop stack:

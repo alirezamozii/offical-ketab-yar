@@ -60,6 +60,7 @@ const HARDCODED_PRECACHE: PrecacheEntry[] = [
   // app offline; there is no separate "offline" interstitial page.
   { url: '/', revision: __BUILD_REVISION__ },
   { url: '/manifest.json', revision: __BUILD_REVISION__ },
+  { url: '/icons/brand-icon.webp', revision: __BUILD_REVISION__ },
   { url: '/icons/icon-192.png', revision: __BUILD_REVISION__ },
   { url: '/icons/icon-512.png', revision: __BUILD_REVISION__ },
 ];

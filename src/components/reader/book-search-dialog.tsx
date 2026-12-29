@@ -19,6 +19,7 @@ import {
   type ReaderTheme,
 } from '@/lib/reader/types';
 import { chapterSegments } from '@/components/reader/chapter-utils';
+import { useOptionalReaderBuffer } from '@/components/reader/reader-context';
 
 export interface BookSearchDialogProps {
   book: ReaderBook;
@@ -226,28 +227,36 @@ export function BookSearchDialog({
     }
   }, [storageKey]);
 
-  // Pre-index pages with chapter metadata
+  const buffer = useOptionalReaderBuffer();
+
+  // Pre-index loaded pages with chapter metadata (skipping unloaded progressive placeholders)
   const indexedPages = useMemo(() => {
     const chapters = book.chapters || [];
-    return book.pages.map((p, pageIndex) => {
+    const indexed: Array<{
+      pageIndex: number;
+      pageNumber: number;
+      chapterTitle?: string;
+      chapterTitleFa?: string;
+      english: string;
+      farsi: string;
+      isHeading: boolean;
+    }> = [];
+    for (let pageIndex = 0; pageIndex < book.pages.length; pageIndex++) {
+      const p = book.pages[pageIndex];
+      if (!p || p.isPlaceholder) continue;
       const pageNum = p.pageNumber || pageIndex + 1;
-      // Find chapter containing this page
       const ch = [...chapters].reverse().find((c) => (c.startPage ?? 1) <= pageNum);
-
-      const fullEnglish = p.items.map((i) => i.english).join('\n');
-      const fullFarsi = p.items.map((i) => i.farsi || '').join('\n');
-      const isHeading = p.items.some((i) => i.type === 'heading');
-
-      return {
+      indexed.push({
         pageIndex,
         pageNumber: pageNum,
         chapterTitle: ch?.title,
         chapterTitleFa: ch?.titleFa,
-        english: fullEnglish,
-        farsi: fullFarsi,
-        isHeading,
-      };
-    });
+        english: p.items.map((i) => i.english).join('\n'),
+        farsi: p.items.map((i) => i.farsi || '').join('\n'),
+        isHeading: p.items.some((i) => i.type === 'heading'),
+      });
+    }
+    return indexed;
   }, [book]);
 
   // Execute instant client-side search across this book's text
@@ -452,6 +461,23 @@ export function BookSearchDialog({
             </button>
           ))}
         </div>
+        {buffer && !buffer.isFullyLoaded && (
+          <button
+            type="button"
+            disabled={buffer.isLoadingAll}
+            onClick={() => void buffer.ensureAllPages()}
+            className="shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors hover:opacity-90 disabled:opacity-60"
+            style={{
+              borderColor: `${s.accent}55`,
+              background: `${s.accent}14`,
+              color: s.accent,
+            }}
+          >
+            {buffer.isLoadingAll
+              ? `در حال بارگذاری... (${toPersianDigits(buffer.loadedCount)}/${toPersianDigits(buffer.totalCount)})`
+              : `جستجو در کل کتاب (${toPersianDigits(buffer.loadedCount)} از ${toPersianDigits(buffer.totalCount)})`}
+          </button>
+        )}
 
         {query.trim().length >= 2 && (
           <div className="shrink-0 text-[11px] font-semibold text-muted-foreground">
@@ -765,7 +791,7 @@ export function BookSearchDialog({
       }}
     >
       <DialogContent
-        className="gap-0 p-0 sm:max-w-2xl rounded-3xl overflow-hidden border-2 shadow-2xl backdrop-blur-xl"
+        className="gap-0 p-0 sm:max-w-2xl rounded-3xl overflow-hidden border-2 shadow-2xl backdrop-blur-sm"
         showCloseButton={false}
         style={{
           background: s.bg,

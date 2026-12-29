@@ -275,6 +275,8 @@ function ReviewAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string })
       <img
         src={avatarUrl}
         alt=""
+        width={36}
+        height={36}
         referrerPolicy="no-referrer"
         className="h-9 w-9 shrink-0 rounded-full border border-white/20 object-cover shadow-md"
         loading="lazy"

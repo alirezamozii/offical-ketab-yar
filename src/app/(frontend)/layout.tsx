@@ -209,7 +209,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
-        <link rel="stylesheet" href="/highlights.css" />
+        <style
+          id="bookzi-highlights"
+          dangerouslySetInnerHTML={{
+            __html:
+              '::highlight(bookzi-hl-yellow){background-color:rgba(251,209,32,0.42)}::highlight(bookzi-hl-orange){background-color:rgba(252,156,74,0.42)}::highlight(bookzi-hl-gold){background-color:rgba(202,172,105,0.42)}::highlight(bookzi-hl-green){background-color:rgba(34,197,94,0.36)}::highlight(bookzi-hl-pink){background-color:rgba(244,114,182,0.40)}::highlight(bookzi-hl-blue){background-color:rgba(56,189,248,0.38)}',
+          }}
+        />
         <script
           id="theme-init"
           dangerouslySetInnerHTML={{

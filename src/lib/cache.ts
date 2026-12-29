@@ -2,7 +2,7 @@
  * Tiny in-memory TTL cache for API route responses.
  *
  * Design goals:
- *  - Zero dependencies, framework-agnostic, runs in any Node/Bun runtime.
+ *  - Zero dependencies, framework-agnostic, runs in any Node.js runtime.
  *  - Lazy expiry on read (no background sweep needed at this scale — the
  *    catalog is ~20 books / ~6 genres, so even worst-case cache size is
  *    bounded by the number of distinct query combinations).

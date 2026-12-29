@@ -63,6 +63,7 @@ export function FaqSection({ items }: FaqSectionProps) {
         سوال دیگری دارید؟{' '}
         <Link
           href="/help"
+          prefetch={false}
           className="font-semibold text-gold-700 underline-offset-2 hover:underline dark:text-gold-400"
         >
           صفحه راهنما را ببینید
@@ -70,6 +71,7 @@ export function FaqSection({ items }: FaqSectionProps) {
         یا{' '}
         <Link
           href="/support"
+          prefetch={false}
           className="font-semibold text-gold-700 underline-offset-2 hover:underline dark:text-gold-400"
         >
           با ما تماس بگیرید

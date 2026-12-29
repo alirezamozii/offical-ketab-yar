@@ -83,7 +83,7 @@ export function BookDetailActions({
         variant={state === 'completed' ? 'outline' : 'glow'}
         className={cn('flex-1', className)}
       >
-        <Link href={href}>
+        <Link href={href} prefetch={false}>
           {state === 'completed' ? (
             <RotateCcw className="h-4 w-4" />
           ) : (
@@ -185,7 +185,7 @@ export function BookDetailActions({
               variant="glow"
               className="h-12 flex-1 gap-2 rounded-xl px-6 text-base font-bold shadow-md sm:flex-initial"
             >
-              <Link href={href}>
+              <Link href={href} prefetch={false}>
                 {isCompleted ? (
                   <>
                     <RotateCcw className="size-5" />
@@ -226,7 +226,7 @@ export function BookDetailActions({
         variant="glow"
         className="h-16 w-full rounded-2xl px-8 text-lg font-extrabold shadow-xl shadow-gold-500/35 hover:shadow-2xl hover:shadow-gold-500/45 sm:h-[4.5rem] sm:text-xl"
       >
-        <Link href={href}>
+        <Link href={href} prefetch={false}>
           <BookOpen className="size-6" />
           شروع مطالعه
           <ChevronLeft className="size-5" />

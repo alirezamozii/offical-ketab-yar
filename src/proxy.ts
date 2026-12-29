@@ -26,27 +26,33 @@ export function proxy(_request: NextRequest) {
   const isDev = process.env.NODE_ENV === 'development'
   const host = _request.headers.get('host') || ''
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1')
+  const isPreviewHost = host.includes('run.app') || host.includes('aistudio')
 
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    "img-src 'self' data: blob: https://lh3.googleusercontent.com https://avatars.githubusercontent.com https:",
     "font-src 'self' data:",
     isDev
-      ? "connect-src 'self' ws: wss: http: https: https://internal-api.z.ai"
-      : "connect-src 'self' https://internal-api.z.ai",
+      ? "connect-src 'self' ws: wss: http: https:"
+      : "connect-src 'self' https://*.ingest.sentry.io https://*.sentry.io https://accounts.google.com",
     "media-src 'self' blob: data:",
     "object-src 'none'",
     "base-uri 'self'",
-    "frame-ancestors 'self' https:",
-    "form-action 'self'",
+    isDev || isLocal || isPreviewHost ? "frame-ancestors 'self' https:" : "frame-ancestors 'self'",
+    "form-action 'self' https://accounts.google.com",
     !isDev && !isLocal && 'upgrade-insecure-requests',
   ].filter(Boolean).join('; ')
 
   // SRI keeps public pages static; no request nonce is required.
   const response = NextResponse.next()
   response.headers.set('Content-Security-Policy', csp)
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+  response.headers.set('Cross-Origin-Resource-Policy', 'same-origin')
+  if (!isDev && !isLocal && !isPreviewHost) {
+    response.headers.set('X-Frame-Options', 'SAMEORIGIN')
+  }
   return response
 }
 

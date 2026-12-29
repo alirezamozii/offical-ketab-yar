@@ -253,7 +253,7 @@ export function GenreCard({
             </h3>
             {displaySubtitle && (
               <span
-                className="shrink-0 text-[11px] font-medium text-muted-foreground/75 uppercase tracking-wider"
+                className="shrink-0 text-[11px] font-medium text-muted-foreground uppercase tracking-wider"
                 dir="ltr"
               >
                 {displaySubtitle}

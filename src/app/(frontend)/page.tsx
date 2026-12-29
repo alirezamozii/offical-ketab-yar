@@ -21,7 +21,7 @@ import { getCatalogStats, getMostReadBooks, getRecentlyAddedBooks } from '@/lib/
 import type { Metadata } from 'next';
 import { SITE } from '@/lib/site';
 
-export const revalidate = 0; // always fresh — new CMS content must appear on the next click
+export const revalidate = 60; // ISR — instant CMS updates via revalidatePath in src/lib/revalidate.ts
 
 const SITE_URL = SITE.url;
 

@@ -19,30 +19,30 @@ Bilingual (English–Persian) interactive book reading platform, vocabulary trai
 
 ### Prerequisites
 
-- **Bun 1.x** (package manager & script runner) and **Node.js 22+**
+- **Node.js 22+** and **npm 10+**
 - **Docker** (for local PostgreSQL) or a local PostgreSQL 16+ instance
 
 ### Quick Start
 
 ```bash
-# 1. Install dependencies
-bun install
+# 1. Install dependencies (uses package-lock.json)
+npm install
 
 # 2. Create local environment file and fill in secrets
 cp .env.example .env
 
 # 3. Start local PostgreSQL (bound to 127.0.0.1:5432)
-bun run db:local:up
+npm run db:local:up
 
 # 4. Generate Prisma client and apply migrations
-bun run db:generate
-bun run db:migrate:deploy
+npm run db:generate
+npm run db:migrate:deploy
 
 # 5. Seed initial books, dictionary, and blog posts
-bun run db:seed
+npm run db:seed
 
 # 6. Start the dev server (http://localhost:3000)
-bun run dev
+npm run dev
 ```
 
 ---
@@ -67,11 +67,11 @@ See [`.env.example`](./.env.example) for the complete annotated list. Minimum re
 ## Verification & Quality Scripts
 
 ```bash
-bun run typecheck   # TypeScript strict check (tsc --noEmit)
-bun run lint        # ESLint
-bun run knip        # Unused files, exports, and dependencies
-bun run test        # Vitest unit & route test suite
-bun run build       # Production Next.js build + Service Worker + standalone copy
+npm run typecheck   # TypeScript strict check (tsc --noEmit)
+npm run lint        # ESLint
+npm run knip        # Unused files, exports, and dependencies
+npm run test        # Vitest unit & route test suite
+npm run build       # Production Next.js build + Service Worker + standalone copy
 ```
 
 ---

@@ -1,6 +1,5 @@
 'use client';
 
-import { BookCompletionCelebration } from '@/components/reader/book-completion-celebration';
 import {
   ReaderAdminProvider,
   type ReaderAdminConfig,
@@ -10,8 +9,9 @@ import {
 import { ReaderBottomBar } from '@/components/reader/reader-bottom-bar';
 import { ReaderContent } from '@/components/reader/reader-content';
 import { ReaderOverlays } from '@/components/reader/reader-overlays';
-import { ReaderProvider } from '@/components/reader/reader-context';
+import { ReaderProvider, type ReaderBufferSlice } from '@/components/reader/reader-context';
 import { ReaderToolbar } from '@/components/reader/reader-toolbar';
+import { useProgressiveBookPages } from '@/hooks/reader/use-progressive-book-pages';
 import { useReaderState } from '@/hooks/reader/use-reader-state';
 import { TTSProvider } from '@/hooks/tts-provider';
 import {
@@ -25,8 +25,6 @@ import {
   type EditablePage,
   type InlineFormatKind,
 } from '@/lib/admin-helpers';
-import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
-import { saveOfflineBookPages } from '@/lib/offline-cache';
 import { parsePageMeta, syncProseToMetaBlocks } from '@/lib/reader/page-meta';
 import { getHighlightBg, type HighlightColor } from '@/lib/reader/rich-inline-format';
 import {
@@ -37,7 +35,13 @@ import {
   type ReaderPage,
 } from '@/lib/reader/types';
 import { ChevronRight, Plus, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+const BookCompletionCelebration = lazy(() =>
+  import('@/components/reader/book-completion-celebration').then((m) => ({
+    default: m.BookCompletionCelebration,
+  })),
+);
 
 interface ReaderProps {
   book: ReaderBook;
@@ -742,9 +746,19 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     }
   }, [adminMode, book.slug, draftChapters, draftLevel, draftPages, draftTitle, isSaving]);
 
+  // Progressive offline-first chunk loader (disabled in admin edit mode, which gets the full book).
+  const progressive = useProgressiveBookPages(book, adminEnabled);
+
   // Build the live ReaderBook rendered in Read Mode so admins instantly preview edits
+  // and normal readers seamlessly browse a full-length book backed by chunked page fetching.
   const effectiveBook = useMemo<ReaderBook>(() => {
-    if (!adminEnabled) return book;
+    if (!adminEnabled) {
+      return {
+        ...book,
+        pages: progressive.pages,
+        pageCount: progressive.totalCount,
+      };
+    }
     return {
       ...book,
       title: draftTitle,
@@ -760,44 +774,45 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         startPage: c.startPage || 1,
       })),
     };
-  }, [adminEnabled, book, draftChapters, draftLevel, draftPages, draftTitle]);
+  }, [
+    adminEnabled,
+    book,
+    draftChapters,
+    draftLevel,
+    draftPages,
+    draftTitle,
+    progressive.pages,
+    progressive.totalCount,
+  ]);
 
   const state = useReaderState(effectiveBook);
   themeAccentRef.current = state.themeStyle.accent;
 
-  // Immediately persist already-loaded pages to IndexedDB in normal public reader mode
+  // Smart chunk window fetcher: fetches only the active chunk + next neighbor as the user reads/jumps.
   useEffect(() => {
-    if (embedded) return;
-    if (book.slug && book.pages.length > 0) {
-      void saveOfflineBookPages(book.slug, book.pages);
-    }
+    if (adminEnabled || embedded) return;
+    progressive.ensurePageWindow(state.currentParagraph);
+  }, [adminEnabled, embedded, progressive.ensurePageWindow, state.currentParagraph]);
 
-    const connection = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      }
-    ).connection;
-    if (
-      !navigator.onLine ||
-      connection?.saveData ||
-      ['slow-2g', '2g'].includes(connection?.effectiveType ?? '')
-    ) {
-      return;
-    }
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (book.slug && book.pageCount && !isBookFullyCached(book.slug)) {
-      timer = setTimeout(() => {
-        void prefetchBook(book.slug, book.title, book.pageCount as number).catch(() => {
-          // Background downloads can retry when the reader is opened again.
-        });
-      }, 2500);
-    }
-
-    return () => {
-      if (timer) clearTimeout(timer);
+  const bufferSlice = useMemo<ReaderBufferSlice | undefined>(() => {
+    if (adminEnabled) return undefined;
+    return {
+      loadedCount: progressive.loadedCount,
+      totalCount: progressive.totalCount,
+      isFullyLoaded: progressive.isFullyLoaded,
+      isLoadingAll: progressive.isLoadingAll,
+      ensurePageWindow: progressive.ensurePageWindow,
+      ensureAllPages: progressive.ensureAllPages,
     };
-  }, [book.slug, book.title, book.pageCount, book.pages, embedded]);
+  }, [
+    adminEnabled,
+    progressive.loadedCount,
+    progressive.totalCount,
+    progressive.isFullyLoaded,
+    progressive.isLoadingAll,
+    progressive.ensurePageWindow,
+    progressive.ensureAllPages,
+  ]);
 
   const adminContextValue = useMemo<ReaderAdminContextValue | null>(() => {
     if (!adminEnabled) return null;
@@ -949,7 +964,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   } = state;
 
   const readerShell = (
-    <ReaderProvider value={state}>
+    <ReaderProvider value={state} buffer={bufferSlice}>
       <TTSProvider>
         <div
           data-fullscreen-route={embedded ? undefined : 'reader'}
@@ -1012,10 +1027,10 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
               className="pointer-events-none absolute bottom-6 left-1/2 z-40 -translate-x-1/2 animate-in fade-in slide-in-from-bottom-2 duration-200"
             >
               <div
-                className="rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-md"
+                className="rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-sm"
                 style={{
                   borderColor: themeStyle.border,
-                  background: `${themeStyle.bg}cc`,
+                  background: `${themeStyle.bg}ee`,
                   color: themeStyle.muted,
                 }}
               >
@@ -1031,7 +1046,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
               aria-live="polite"
             >
               <div
-                className="rounded-full border px-3 py-1 text-xs font-bold shadow-md backdrop-blur-md"
+                className="rounded-full border px-3 py-1 text-xs font-bold shadow-md backdrop-blur-sm"
                 style={{
                   borderColor: themeStyle.accent,
                   background: `${themeStyle.accent}22`,
@@ -1045,7 +1060,11 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
 
           {mode === 'read' && !embedded && <ReaderBottomBar />}
           <ReaderOverlays />
-          {mode === 'read' && !embedded && <BookCompletionCelebration />}
+          {mode === 'read' && !embedded && isLastPage && (
+            <Suspense fallback={null}>
+              <BookCompletionCelebration />
+            </Suspense>
+          )}
         </div>
       </TTSProvider>
     </ReaderProvider>

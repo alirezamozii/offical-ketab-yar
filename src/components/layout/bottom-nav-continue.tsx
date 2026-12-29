@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { Play } from 'lucide-react';
 import { useLastReadBook } from '@/hooks/reader/use-last-read-book';
@@ -52,31 +53,45 @@ export function BottomNavContinue() {
 
   const inProgress = !!book && book.percent < 100;
 
-  // Only fetch the book-of-the-day when there is nothing in progress.
+  // Only fetch the book-of-the-day when there is nothing in progress,
+  // deferred to idle time so it never competes with initial LCP.
   useEffect(() => {
     if (loading || inProgress || botd) return;
     let cancelled = false;
-    fetch('/api/books')
-      .then((r) => (r.ok ? r.json() : []))
-      .then(async (books: SimpleBook[]) => {
-        if (cancelled) return;
-        if (Array.isArray(books) && books.length > 0) {
-          setBotd(pickBookOfTheDay(books));
-          return;
-        }
-        const snap = await getOfflineLibrarySnapshot();
-        if (!cancelled && snap?.books?.length) {
-          setBotd(pickBookOfTheDay(snap.books));
-        }
-      })
-      .catch(async () => {
-        const snap = await getOfflineLibrarySnapshot();
-        if (!cancelled && snap?.books?.length) {
-          setBotd(pickBookOfTheDay(snap.books));
-        }
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadBotd = () => {
+      if (cancelled) return;
+      fetch('/api/books', { priority: 'low' } as RequestInit)
+        .then((r) => (r.ok ? r.json() : []))
+        .then(async (books: SimpleBook[]) => {
+          if (cancelled) return;
+          if (Array.isArray(books) && books.length > 0) {
+            setBotd(pickBookOfTheDay(books));
+            return;
+          }
+          const snap = await getOfflineLibrarySnapshot();
+          if (!cancelled && snap?.books?.length) {
+            setBotd(pickBookOfTheDay(snap.books));
+          }
+        })
+        .catch(async () => {
+          const snap = await getOfflineLibrarySnapshot();
+          if (!cancelled && snap?.books?.length) {
+            setBotd(pickBookOfTheDay(snap.books));
+          }
+        });
+    };
+
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(loadBotd, { timeout: 4000 });
+    } else {
+      timer = setTimeout(loadBotd, 1500);
+    }
+
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [loading, inProgress, botd]);
 
@@ -98,6 +113,7 @@ export function BottomNavContinue() {
         <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 justify-center">
           <Link
             href="/library"
+            prefetch={false}
             aria-label="شروع مطالعه — رفتن به کتاب‌ها"
             title="شروع مطالعه"
             className={circleBase + ' border border-border/80 bg-card text-muted-foreground'}
@@ -112,6 +128,7 @@ export function BottomNavContinue() {
       <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 flex-col items-center justify-start">
         <Link
           href={`/books/${botd.slug}`}
+          prefetch={false}
           aria-label={`کتاب روز: ${botd.title}`}
           title={`کتاب روز — ${botd.title}`}
           className={circleBase}
@@ -120,13 +137,13 @@ export function BottomNavContinue() {
           }}
         >
           {cover ? (
-            // eslint-disable-next-line @next/next/no-img-element -- decorative 56px cover thumbnail inside the nav dock
-            <img
+            <Image
               src={cover}
               alt=""
+              fill
+              sizes="56px"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover"
-              loading="lazy"
+              className="object-cover"
             />
           ) : (
             <span
@@ -159,13 +176,13 @@ export function BottomNavContinue() {
         }}
       >
         {book.coverImage ? (
-          // eslint-disable-next-line @next/next/no-img-element -- decorative 56px cover thumbnail inside the nav dock
-          <img
+          <Image
             src={book.coverImage}
             alt=""
+            fill
+            sizes="56px"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover"
-            loading="lazy"
+            className="object-cover"
           />
         ) : (
           <span

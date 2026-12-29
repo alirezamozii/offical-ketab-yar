@@ -11,8 +11,8 @@
  *     from prisma/seed.ts (see the MOCK_USERS comment there).
  *
  * Run via:
- *   bun run db:seed:prod                              # local
- *   docker compose run --rm app bun run db:seed:prod  # against the live DB
+ *   npm run db:seed:prod                              # local
+ *   docker compose run --rm app npm run db:seed:prod  # against the live DB
  *
  * Exit codes: 0 on success (including "already seeded"), 1 on error.
  */
@@ -93,9 +93,9 @@ async function main() {
         coverAccent: b.coverAccent,
         genres: JSON.stringify(b.genres),
         level: b.level,
-        rating: b.rating,
-        reviewCount: b.reviewCount,
-        viewCount: b.viewCount,
+        rating: 0,
+        reviewCount: 0,
+        viewCount: 0,
         pageCount: b.pages.length,
         isPremium: b.isPremium,
         publishedYear: b.publishedYear,

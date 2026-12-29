@@ -1,14 +1,29 @@
 'use client';
 
-import { useReader } from '@/components/reader/reader-context';
+import {
+  useReaderCoreSlice,
+  useReaderPanelsSlice,
+  useReaderScrollNavSlice,
+  useReaderSelectionSlice,
+} from '@/components/reader/reader-context';
 import { useReaderAdmin } from '@/components/reader/reader-admin-context';
-import { ReaderAdminEditor } from '@/components/reader/reader-admin-editor';
 import { ReaderBlocksView } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
 import { hydrateBlocksWithPageProse } from '@/lib/reader/page-meta';
 
 import { Sparkles } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef } from 'react';
+
+const ReaderAdminEditor = lazy(() =>
+  import('@/components/reader/reader-admin-editor').then((m) => ({
+    default: m.ReaderAdminEditor,
+  })),
+);
+
+const INITIAL_WINDOW_PAGES = 5;
+const WINDOW_BEFORE = 6;
+const WINDOW_AFTER = 8;
+const DEFAULT_PLACEHOLDER_HEIGHT = 480;
 
 /**
  * The main scrollable content area of the reader: a continuous column of
@@ -32,25 +47,22 @@ import { useEffect, useRef } from 'react';
  * - The end-of-book "بازگشت به ابتدا" button is also `type="button"` and
  *   has an accessible label.
  */
-export function ReaderContent() {
-  const {
-    book,
-    prefs,
-    themeStyle,
-    scrollRef,
-    paragraphRefs,
-    handleScroll,
-    handleTextSelection,
-    scrollToParagraph,
-    isFocusMode,
-    setIsFocusMode,
-    setShowControls,
-    marginStyle,
-    columnMaxWidth,
-    fontFamilyCss,
-  } = useReader();
+export const ReaderContent = memo(function ReaderContent() {
+  const { book, prefs, themeStyle, marginStyle, columnMaxWidth, fontFamilyCss } =
+    useReaderCoreSlice();
+  const { scrollRef, paragraphRefs, handleScroll, scrollToParagraph, currentParagraph, mounted } =
+    useReaderScrollNavSlice();
+  const { isFocusMode, setIsFocusMode, setShowControls } = useReaderPanelsSlice();
+  const { handleTextSelection } = useReaderSelectionSlice();
   const admin = useReaderAdmin();
   const isEditing = admin?.mode === 'edit';
+  const pageHeightsRef = useRef<Map<number, number>>(new Map());
+  const activeCenter = mounted ? currentParagraph : 0;
+  const windowStart = Math.max(0, activeCenter - (mounted ? WINDOW_BEFORE : 0));
+  const windowEnd = Math.min(
+    Math.max(0, book.pages.length - 1),
+    activeCenter + (mounted ? WINDOW_AFTER : INITIAL_WINDOW_PAGES - 1),
+  );
 
   // ---- Reading-position anchor (layout-change preservation) ----
   // Toggling subtitles / language / font reflows the column: the same
@@ -67,14 +79,29 @@ export function ReaderContent() {
       raf = 0;
       const elTop = el.getBoundingClientRect().top;
       const nodes = paragraphRefs.current;
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i];
-        if (!n) continue;
-        const off = n.getBoundingClientRect().top - elTop;
-        if (off >= -10) {
-          anchorRef.current = { idx: i, viewportOffset: off };
-          break;
+      const len = nodes.length;
+      if (len <= 0) return;
+      // O(log n) binary search instead of scanning hundreds of pages per frame.
+      let lo = 0;
+      let hi = len - 1;
+      let ans = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const n = nodes[mid];
+        if (!n) {
+          lo = mid + 1;
+          continue;
         }
+        if (n.getBoundingClientRect().top - elTop >= -10) {
+          ans = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      const target = nodes[ans];
+      if (target) {
+        anchorRef.current = { idx: ans, viewportOffset: target.getBoundingClientRect().top - elTop };
       }
     };
     const onScroll = () => {
@@ -150,6 +177,18 @@ export function ReaderContent() {
     }
   };
 
+  // Stable handlers so React.memo() on ReaderBlocksView & ParagraphBlock is never defeated.
+  const onBlockMouseUp = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      setTimeout(handleTextSelection, 20);
+    },
+    [handleTextSelection],
+  );
+  const onBlockTouchEnd = useCallback(() => {
+    setTimeout(handleTextSelection, 60);
+  }, [handleTextSelection]);
+
   return (
     <div
       className="relative h-full w-full overflow-hidden"
@@ -189,99 +228,139 @@ export function ReaderContent() {
         }}
       >
         {isEditing ? (
-          <ReaderAdminEditor />
+          <Suspense fallback={null}>
+            <ReaderAdminEditor />
+          </Suspense>
         ) : (
         <div
-          className="mx-auto transition-[max-width,padding] duration-200"
+          className="mx-auto"
           role="article"
           aria-label={`متن کتاب ${book.title}${book.author ? ` از ${book.author}` : ''}`}
           style={{
             maxWidth: columnMaxWidth || '48rem',
             paddingLeft: marginStyle?.paddingX || '1.5rem',
             paddingRight: marginStyle?.paddingX || '1.5rem',
-            // Subtle drop shadow on the reading-text container
-            filter: 'drop-shadow(0 2px 12px rgba(0,0,0,0.04))',
           }}
         >
-          {book.pages.map((page, i) => (
-            <div
-              key={i}
-              data-paragraph-index={i}
-              ref={(el) => {
-                paragraphRefs.current[i] = el;
-              }}
-              className="group relative scroll-mt-24 transition-opacity duration-300 cull-paragraph"
-              style={{
-                paddingBottom: marginStyle.paragraphGap,
-              }}
-            >
-              {page.meta?.blocks && page.meta.blocks.length > 0 ? (
-                <ReaderBlocksView
-                  blocks={hydrateBlocksWithPageProse(
-                    page.meta.blocks,
-                    page.items[0]?.english,
-                    page.items[0]?.farsi,
-                  )}
-                  prefs={prefs}
-                  accent={themeStyle.accent}
-                  chapterTitle={page.meta.chapterTitle}
-                  pageIndex={i}
-                  bookSlug={book.slug}
-                  pageNumber={page.pageNumber}
-                  onMouseUp={(e) => {
-                    e.stopPropagation();
-                    setTimeout(handleTextSelection, 20);
+          {book.pages.map((page, i) => {
+            const isWindowed = i >= windowStart && i <= windowEnd;
+            if (!isWindowed) {
+              const cachedHeight = pageHeightsRef.current.get(i) ?? DEFAULT_PLACEHOLDER_HEIGHT;
+              return (
+                <div
+                  key={`ph-${i}`}
+                  data-paragraph-index={i}
+                  ref={(el) => {
+                    paragraphRefs.current[i] = el;
                   }}
-                  onTouchEnd={() => {
-                    setTimeout(handleTextSelection, 60);
+                  aria-hidden="true"
+                  className="scroll-mt-24"
+                  style={{
+                    minHeight: cachedHeight,
                   }}
                 />
-              ) : (
-                page.items.map((item, j) => (
-                  <div key={j} data-item-index={j}>
-                    {item.meta?.blocks && item.meta.blocks.length > 0 ? (
-                      <ReaderBlocksView
-                        blocks={hydrateBlocksWithPageProse(
-                          item.meta.blocks,
-                          item.english,
-                          item.farsi,
-                        )}
-                        prefs={prefs}
-                        accent={themeStyle.accent}
-                        chapterTitle={item.meta.chapterTitle}
-                        pageIndex={i}
-                        bookSlug={book.slug}
-                        pageNumber={page.pageNumber}
-                        onMouseUp={(e) => {
-                          e.stopPropagation();
-                          setTimeout(handleTextSelection, 20);
-                        }}
-                        onTouchEnd={() => {
-                          setTimeout(handleTextSelection, 60);
-                        }}
-                      />
-                    ) : (
-                      <ParagraphBlock
-                        key={j}
-                        item={item.a || !page.meta?.a ? item : { ...item, a: page.meta.a }}
-                        prefs={prefs}
-                        accent={themeStyle.accent}
-                        pageIndex={i}
-                        pId={`p_${i}_${j}`}
-                        onMouseUp={(e) => {
-                          e.stopPropagation();
-                          setTimeout(handleTextSelection, 20);
-                        }}
-                        onTouchEnd={() => {
-                          setTimeout(handleTextSelection, 60);
-                        }}
-                      />
-                    )}
+              );
+            }
+            if (page.isPlaceholder) {
+              const cachedHeight = pageHeightsRef.current.get(i) ?? DEFAULT_PLACEHOLDER_HEIGHT;
+              return (
+                <div
+                  key={`ld-${i}`}
+                  data-paragraph-index={i}
+                  ref={(el) => {
+                    paragraphRefs.current[i] = el;
+                  }}
+                  aria-busy="true"
+                  aria-label={`در حال بارگذاری صفحه ${page.pageNumber}`}
+                  className="scroll-mt-24 py-6"
+                  style={{
+                    minHeight: cachedHeight,
+                    paddingBottom: marginStyle.paragraphGap,
+                  }}
+                >
+                  <div className="space-y-4">
+                    <div className="h-4 w-11/12 rounded-full opacity-15" style={{ background: themeStyle.text }} />
+                    <div className="h-4 w-full rounded-full opacity-12" style={{ background: themeStyle.text }} />
+                    <div className="h-4 w-5/6 rounded-full opacity-15" style={{ background: themeStyle.text }} />
+                    <div className="h-4 w-3/4 rounded-full opacity-10" style={{ background: themeStyle.accent }} />
+                    <div className="pt-2 space-y-3" dir="rtl">
+                      <div className="h-3.5 w-10/12 rounded-full opacity-12" style={{ background: themeStyle.text }} />
+                      <div className="h-3.5 w-4/6 rounded-full opacity-10" style={{ background: themeStyle.text }} />
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
-          ))}
+                </div>
+              );
+            }
+            return (
+              <div
+                key={`pg-${i}`}
+                data-paragraph-index={i}
+                ref={(el) => {
+                  if (el && el.offsetHeight > 40) {
+                    pageHeightsRef.current.set(i, el.offsetHeight);
+                  }
+                  paragraphRefs.current[i] = el;
+                }}
+                className="group relative scroll-mt-24 cull-paragraph"
+                style={{
+                  paddingBottom: marginStyle.paragraphGap,
+                }}
+              >
+                {page.meta?.blocks && page.meta.blocks.length > 0 ? (
+                  <ReaderBlocksView
+                    blocks={hydrateBlocksWithPageProse(
+                      page.meta.blocks,
+                      page.items[0]?.english,
+                      page.items[0]?.farsi,
+                    )}
+                    prefs={prefs}
+                    accent={themeStyle.accent}
+                    chapterTitle={page.meta.chapterTitle}
+                    pageIndex={i}
+                    bookSlug={book.slug}
+                    pageNumber={page.pageNumber}
+                    priority={i === 0}
+                    onMouseUp={onBlockMouseUp}
+                    onTouchEnd={onBlockTouchEnd}
+                  />
+                ) : (
+                  page.items.map((item, j) => (
+                    <div key={j} data-item-index={j}>
+                      {item.meta?.blocks && item.meta.blocks.length > 0 ? (
+                        <ReaderBlocksView
+                          blocks={hydrateBlocksWithPageProse(
+                            item.meta.blocks,
+                            item.english,
+                            item.farsi,
+                          )}
+                          prefs={prefs}
+                          accent={themeStyle.accent}
+                          chapterTitle={item.meta.chapterTitle}
+                          pageIndex={i}
+                          bookSlug={book.slug}
+                          pageNumber={page.pageNumber}
+                          priority={i === 0 && j === 0}
+                          onMouseUp={onBlockMouseUp}
+                          onTouchEnd={onBlockTouchEnd}
+                        />
+                      ) : (
+                        <ParagraphBlock
+                          key={j}
+                          item={item.a || !page.meta?.a ? item : { ...item, a: page.meta.a }}
+                          prefs={prefs}
+                          accent={themeStyle.accent}
+                          pageIndex={i}
+                          pId={`p_${i}_${j}`}
+                          onMouseUp={onBlockMouseUp}
+                          onTouchEnd={onBlockTouchEnd}
+                        />
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            );
+          })}
 
           {/* End-of-book marker. The "بازگشت به ابتدا" button is a
               real button so it works with Enter/Space. */}
@@ -310,4 +389,4 @@ export function ReaderContent() {
       </div>
     </div>
   );
-}
+});

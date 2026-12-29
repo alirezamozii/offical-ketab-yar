@@ -103,18 +103,22 @@ export function buildBookWhereClause(opts: {
   q?: string
   level?: string
   genre?: string
+  minRating?: number
 }): Prisma.BookWhereInput {
   const where: Prisma.BookWhereInput = { isPublished: true }
   if (opts.q) {
     where.OR = [
-      { title: { contains: opts.q } },
-      { description: { contains: opts.q } },
-      { author: { name: { contains: opts.q } } },
-      { author: { nameFa: { contains: opts.q } } },
+      { title: { contains: opts.q, mode: 'insensitive' } },
+      { description: { contains: opts.q, mode: 'insensitive' } },
+      { author: { name: { contains: opts.q, mode: 'insensitive' } } },
+      { author: { nameFa: { contains: opts.q, mode: 'insensitive' } } },
     ]
   }
   if (opts.level) where.level = opts.level
-  if (opts.genre) where.genres = { contains: opts.genre }
+  if (opts.genre) where.genres = { contains: opts.genre, mode: 'insensitive' }
+  if (typeof opts.minRating === 'number' && opts.minRating > 0) {
+    where.rating = { gte: opts.minRating }
+  }
   return where
 }
 
@@ -141,26 +145,31 @@ export function paginateBookResults(
   genre: string | undefined,
   limit: number,
   cursor: string | undefined,
-  paginated: number | undefined
+  paginated: number | undefined,
+  totalCount?: number
 ) {
   const rawOffset = cursor ? Number(cursor) : 0
   const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0
-  const filtered = genre
-    ? books.filter((b) => parseGenres(b.genres).includes(genre))
+  const genreNeedle = genre?.trim().toLowerCase()
+  const filtered = genreNeedle
+    ? books.filter((b) =>
+        parseGenres(b.genres).some((g) => g.toLowerCase() === genreNeedle),
+      )
     : books
 
-  const paginatedList = genre
+  const paginatedList = genreNeedle
     ? filtered.slice(offset, offset + limit + 1)
     : filtered
 
   const hasMore = paginatedList.length > limit
   const items = hasMore ? paginatedList.slice(0, limit) : paginatedList
   const nextCursor = hasMore ? String(offset + limit) : null
+  const total = genreNeedle ? filtered.length : (totalCount ?? offset + items.length)
 
   const list = items.map(toListItem)
 
   if (paginated === 1 || cursor !== undefined) {
-    return { items: list, nextCursor, hasMore }
+    return { items: list, nextCursor, hasMore, total }
   }
   return list
 }

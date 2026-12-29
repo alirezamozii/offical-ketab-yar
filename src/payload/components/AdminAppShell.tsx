@@ -118,8 +118,8 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
               aria-hidden="true"
               className="relative flex h-7 w-7 shrink-0 overflow-hidden rounded-full ring-1 ring-border/80"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- circular brand icon */}
-              <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- tiny 3KB circular brand icon */}
+              <img src="/icons/brand-icon.webp" alt="" width={28} height={28} decoding="async" className="h-full w-full object-cover" />
             </span>
             <span className="text-base font-extrabold tracking-tight text-foreground">بوکزی</span>
           </button>

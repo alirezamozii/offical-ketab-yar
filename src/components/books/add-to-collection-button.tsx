@@ -61,6 +61,8 @@ interface AddToCollectionButtonProps {
   className?: string;
   /** Disable stop-propagation (when used outside a Link wrapper). */
   bare?: boolean;
+  /** Fires true while either the playlist menu or create dialog is open (including transition gap). */
+  onOpenStateChange?: (active: boolean) => void;
 }
 
 export function AddToCollectionButton({
@@ -69,10 +71,22 @@ export function AddToCollectionButton({
   variant = 'icon',
   className,
   bare = false,
+  onOpenStateChange,
 }: AddToCollectionButtonProps) {
   const { collections, loaded, addBook, removeBook, isBookIn, create } = useCollections();
   const [createOpen, setCreateOpen] = useState(false);
   const [open, setOpen] = useState(false);
+  const [transitioning, setTransitioning] = useState(false);
+
+  useEffect(() => {
+    onOpenStateChange?.(open || createOpen || transitioning);
+  }, [open, createOpen, transitioning, onOpenStateChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpenStateChange?.(false);
+    };
+  }, [onOpenStateChange]);
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -111,7 +125,7 @@ export function AddToCollectionButton({
               aria-haspopup="menu"
               aria-expanded={open}
               className={cn(
-                'relative flex items-center justify-center rounded-full border border-white/20 bg-white/95 text-gold-700 shadow-lg backdrop-blur-md transition-colors hover:bg-white dark:border-gold-400/25 dark:bg-[#231c15]/95 dark:text-gold-300 dark:hover:bg-[#2e251c]',
+                'relative flex items-center justify-center rounded-full border border-white/20 bg-white/95 text-gold-700 shadow-lg backdrop-blur-sm transition-colors hover:bg-white dark:border-gold-400/25 dark:bg-[#231c15]/95 dark:text-gold-300 dark:hover:bg-[#2e251c]',
                 'h-11 w-11',
                 className,
               )}
@@ -214,9 +228,11 @@ export function AddToCollectionButton({
           <DropdownMenuItem
             onSelect={(e) => {
               e.preventDefault();
+              setTransitioning(true);
               setOpen(false);
-              setTimeout(() => {
+              window.setTimeout(() => {
                 setCreateOpen(true);
+                setTransitioning(false);
               }, 80);
             }}
             className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 font-medium text-primary hover:bg-primary/10 focus:text-primary"
@@ -231,7 +247,10 @@ export function AddToCollectionButton({
 
       <CreateInlineDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next);
+          if (!next) setTransitioning(false);
+        }}
         onCreate={(name, _description, color, icon) => {
           const c = create(name, _description, color, icon);
           if (c) {

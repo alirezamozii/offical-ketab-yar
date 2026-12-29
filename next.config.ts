@@ -3,24 +3,31 @@ import { withSentryConfig } from '@sentry/nextjs';
 import { sentryBuildOptions } from './sentry.config';
 import { withPayload } from '@payloadcms/next/withPayload';
 
+const isDev = process.env.NODE_ENV === 'development';
+const isVercelProd = process.env.VERCEL === '1';
+
 const contentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://avatars.githubusercontent.com",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://avatars.githubusercontent.com https:",
   "font-src 'self' data:",
   "media-src 'self' blob: data:",
   "connect-src 'self' https://*.ingest.sentry.io https://*.sentry.io https://accounts.google.com",
-  "frame-ancestors 'self' https:",
+  isVercelProd ? "frame-ancestors 'self'" : "frame-ancestors 'self' https:",
   "base-uri 'self'",
   "form-action 'self' https://accounts.google.com",
   "object-src 'none'",
+  ...(!isDev ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: contentSecurityPolicy },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+  { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+  ...(isVercelProd ? [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }] : []),
   {
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
@@ -68,7 +75,7 @@ const nextConfig: NextConfig = {
 
   images: {
     formats: ['image/avif', 'image/webp'],
-    qualities: [75, 100],
+    qualities: [75, 85, 100],
     remotePatterns: [
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },

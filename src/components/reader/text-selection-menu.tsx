@@ -143,7 +143,7 @@ export function TextSelectionMenu({
       transition={{ duration: 0.14, ease: 'easeOut' }}
       dir="rtl"
       className={cn(
-        'no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-xl',
+        'no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-sm',
         dark
           ? theme === 'high-contrast'
             ? 'border-white bg-black/95 text-white'

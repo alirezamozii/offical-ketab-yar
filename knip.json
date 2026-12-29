@@ -18,7 +18,6 @@
     "lexical",
     "@lexical/*",
     "serwist",
-    "bun-types",
     "chrome-launcher",
     "lighthouse"
   ]

@@ -3,7 +3,7 @@ import { getPublishedBlogPosts } from '@/lib/cms'
 import type { Metadata } from 'next'
 import { SITE } from '@/lib/site'
 
-export const revalidate = 0 // always fresh — new CMS content must appear on the next click
+export const revalidate = 60 // ISR — instant CMS updates via revalidatePath in src/lib/revalidate.ts
 
 export const metadata: Metadata = {
   title: 'بلاگ — مقالات و راهنماهای مطالعه دوزبانه',

@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { BookCard } from '@/components/books/book-card';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookListItem } from '@/lib/data';
 
 const DesktopHoverPreview = dynamic(
@@ -32,7 +32,15 @@ async function fetchSnippet(slug: string): Promise<string> {
   return p;
 }
 
-export function BookCardWithPreview({ book, progress }: { book: BookListItem; progress?: number }) {
+export function BookCardWithPreview({
+  book,
+  progress,
+  priority = false,
+}: {
+  book: BookListItem;
+  progress?: number;
+  priority?: boolean;
+}) {
   const [snippet, setSnippet] = useState<string>('');
   const [snippetLoaded, setSnippetLoaded] = useState(false);
   const fetchStartedRef = useRef(false);
@@ -60,7 +68,7 @@ export function BookCardWithPreview({ book, progress }: { book: BookListItem; pr
     }
   }, [book.slug]);
 
-  const onHoverStart = () => {
+  const onHoverStart = useCallback(() => {
     if (fetchStartedRef.current || snippetLoaded) return;
     fetchStartedRef.current = true;
     fetchSnippet(book.slug).then((s) => {
@@ -68,12 +76,12 @@ export function BookCardWithPreview({ book, progress }: { book: BookListItem; pr
       setSnippet(s);
       setSnippetLoaded(true);
     });
-  };
+  }, [book.slug, snippetLoaded]);
 
   if (!isDesktop) {
     return (
       <div className="block h-full min-w-0">
-        <BookCard book={book} progress={progress} />
+        <BookCard book={book} progress={progress} priority={priority} />
       </div>
     );
   }
@@ -86,7 +94,7 @@ export function BookCardWithPreview({ book, progress }: { book: BookListItem; pr
       snippetLoaded={snippetLoaded}
       onHoverStart={onHoverStart}
     >
-      <BookCard book={book} progress={progress} />
+      <BookCard book={book} progress={progress} priority={priority} />
     </DesktopHoverPreview>
   );
 }

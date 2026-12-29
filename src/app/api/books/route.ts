@@ -33,6 +33,7 @@ const QuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   genre: z.string().trim().max(80).optional(),
   level: z.string().trim().max(20).optional(),
+  minRating: z.coerce.number().min(0).max(5).optional(),
   limit: z.coerce.number().int().min(1).max(100).catch(50).default(50),
   cursor: z.string().optional(),
   paginated: z.coerce.number().int().optional(),
@@ -47,6 +48,7 @@ function getOfflineBooks(opts: {
   q?: string
   genre?: string
   level?: string
+  minRating?: number
   limit: number
   cursor?: string
   paginated?: number
@@ -72,7 +74,13 @@ function getOfflineBooks(opts: {
     )
   }
   if (opts.level) filtered = filtered.filter((b) => b.level === opts.level)
-  if (opts.genre) filtered = filtered.filter((b) => b.genres.includes(opts.genre!))
+  if (opts.genre) {
+    const gNeedle = opts.genre.toLowerCase()
+    filtered = filtered.filter((b) => b.genres.some((g) => g.toLowerCase() === gNeedle))
+  }
+  if (typeof opts.minRating === 'number' && opts.minRating > 0) {
+    filtered = filtered.filter((b) => (b.rating || 0) >= opts.minRating!)
+  }
 
   const sorted = [...filtered].sort((a, b) => {
     switch (opts.sort) {
@@ -98,7 +106,7 @@ function getOfflineBooks(opts: {
   const nextCursor = hasMore ? String(offset + opts.limit) : null
 
   if (opts.paginated === 1 || opts.cursor !== undefined) {
-    return { items, nextCursor, hasMore }
+    return { items, nextCursor, hasMore, total: sorted.length }
   }
   return items
 }
@@ -120,10 +128,10 @@ export async function GET(req: NextRequest) {
 
     const query = parseQuery(req, QuerySchema, 'پارامترهای جست‌وجو نامعتبر است.')
     if (!query.ok) return query.response
-    const { slugs, sort, q, genre, level, limit, cursor, paginated } = query.data
+    const { slugs, sort, q, genre, level, minRating, limit, cursor, paginated } = query.data
 
     if (isDbOffline()) {
-      const fallback = getOfflineBooks({ slugs, sort, q, genre, level, limit, cursor, paginated })
+      const fallback = getOfflineBooks({ slugs, sort, q, genre, level, minRating, limit, cursor, paginated })
       return NextResponse.json(fallback, {
         status: 200,
         headers: { 'x-db-fallback': 'true', 'Cache-Control': 'no-store' },
@@ -152,23 +160,27 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    const where = buildBookWhereClause({ q, level, genre })
+    const where = buildBookWhereClause({ q, level, genre, minRating })
     const orderBy = buildBookOrderBy(sort)
-    const cacheKey = `books:list:${sort}:${q || ''}:${genre || ''}:${level || ''}:${limit}:${cursor || ''}:${paginated || ''}`
+    const cacheKey = `books:list:${sort}:${q || ''}:${genre || ''}:${level || ''}:${minRating || ''}:${limit}:${cursor || ''}:${paginated || ''}`
 
     const result = await cache.wrap(cacheKey, async () => {
       const offset = cursor ? Number(cursor) : 0
-      const take = genre ? undefined : limit + 1
+      const needTotal = paginated === 1 || cursor !== undefined
+      const take = genre ? 1000 : limit + 1
       const skip = genre ? undefined : offset
-      const books = await db.book.findMany({
-        where,
-        select: BOOK_LIST_SELECT,
-        take,
-        skip,
-        orderBy,
-      })
+      const [books, totalCount] = await Promise.all([
+        db.book.findMany({
+          where,
+          select: BOOK_LIST_SELECT,
+          take,
+          skip,
+          orderBy,
+        }),
+        !genre && needTotal ? db.book.count({ where }) : Promise.resolve(undefined),
+      ])
 
-      return paginateBookResults(books, genre, limit, cursor, paginated)
+      return paginateBookResults(books, genre, limit, cursor, paginated, totalCount)
     }, TTL.BOOKS_LIST)
 
     return NextResponse.json(result, {

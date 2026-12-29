@@ -85,33 +85,40 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       db.bookPage.count({ where: { bookId: book.id } }),
     ]);
 
-    return NextResponse.json({
-      ok: true,
-      book: {
-        slug: book.slug,
-        title: book.title,
-        author: book.author.name,
-        authorNameFa: book.author.nameFa,
-        authorSlug: book.author.slug,
-        level: book.level,
-        pageCount: book.pageCount || total,
-        coverImageUrl: book.coverImageUrl,
-        coverBlurhash: book.coverBlurhash,
-        allowDownload: book.allowDownload,
-        chapters: book.chapters,
+    return NextResponse.json(
+      {
+        ok: true,
+        book: {
+          slug: book.slug,
+          title: book.title,
+          author: book.author.name,
+          authorNameFa: book.author.nameFa,
+          authorSlug: book.author.slug,
+          level: book.level,
+          pageCount: book.pageCount || total,
+          coverImageUrl: book.coverImageUrl,
+          coverBlurhash: book.coverBlurhash,
+          allowDownload: book.allowDownload,
+          chapters: book.chapters,
+        },
+        pages: pages.map((p) => ({
+          pageNumber: p.pageNumber,
+          english: p.english,
+          farsi: p.farsi,
+          type: p.type,
+          meta: parsePageMeta(p.meta) ?? null,
+        })),
+        total,
+        from,
+        to,
+        hasMore: to < total,
       },
-      pages: pages.map((p) => ({
-        pageNumber: p.pageNumber,
-        english: p.english,
-        farsi: p.farsi,
-        type: p.type,
-        meta: parsePageMeta(p.meta) ?? null,
-      })),
-      total,
-      from,
-      to,
-      hasMore: to < total,
-    });
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+        },
+      },
+    );
   } catch (err) {
     console.warn('[/api/books/[slug]/pages] DB query failed, trying seed fallback:', err);
     const { slug } = await params;

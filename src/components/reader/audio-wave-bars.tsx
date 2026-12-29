@@ -41,7 +41,6 @@ export function AudioWaveBars({
       aria-hidden="true"
       className={cn(
         'inline-flex h-4 items-end gap-[2px]',
-        shouldAnimate && 'motion-safe:animate-pulse',
         className,
       )}
     >
@@ -51,13 +50,14 @@ export function AudioWaveBars({
           <span
             key={i}
             className={cn(
-              'inline-block w-[2.5px] rounded-full bg-gradient-to-t from-gold-500 to-amber-400 transition-[height]',
+              'inline-block w-[2.5px] origin-bottom rounded-full bg-gradient-to-t from-gold-500 to-amber-400',
+              shouldAnimate && 'motion-safe:will-change-transform',
               barClassName,
             )}
             style={{
-              height: shouldAnimate ? undefined : 6,
+              height: shouldAnimate ? 18 : 6,
               animation: shouldAnimate
-                ? `wavePulse 0.85s ease-in-out infinite alternate`
+                ? 'wavePulse 0.85s ease-in-out infinite alternate'
                 : 'none',
               animationDelay: `${baseDelay}s`,
             }}

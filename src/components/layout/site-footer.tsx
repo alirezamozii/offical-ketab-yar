@@ -104,8 +104,8 @@ export function SiteFooter() {
               className={`flex items-center gap-2.5 ${FOCUS_RING}`}
             >
               <span className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-lg shadow-gold-500/30 ring-2 ring-gold-400/40">
-                {/* eslint-disable-next-line @next/next/no-img-element -- tiny circular brand icon */}
-                <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
+                {/* eslint-disable-next-line @next/next/no-img-element -- tiny 3KB circular brand icon */}
+                <img src="/icons/brand-icon.webp" alt="" width={36} height={36} decoding="async" className="h-full w-full object-cover" />
               </span>
               <span className="text-lg font-extrabold">بوکزی</span>
             </Link>

@@ -17,6 +17,17 @@ export interface OfflineVocabEntry {
 
 const STORAGE_KEY = 'bz:offline:vocab:v1';
 
+export const VOCAB_CHANGED_EVENT = 'ky:vocab-changed';
+
+export function dispatchVocabChanged(bookSlug?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(VOCAB_CHANGED_EVENT, { detail: { bookSlug } }));
+  } catch {
+    // ignore environments without CustomEvent
+  }
+}
+
 export const SAMPLE_DEMO_WORDS: Omit<OfflineVocabEntry, 'id' | 'createdAt'>[] = [
   {
     word: 'Resilient',
@@ -96,12 +107,15 @@ export function addOfflineVocab(
     createdAt: new Date().toISOString(),
   };
   writeOfflineVocab([entry, ...existing]);
+  dispatchVocabChanged(input.bookSlug);
   return entry;
 }
 
 export function removeOfflineVocab(id: string): void {
   const existing = getOfflineVocab();
+  const removed = existing.find((w) => w.id === id);
   writeOfflineVocab(existing.filter((w) => w.id !== id));
+  dispatchVocabChanged(removed?.bookSlug);
 }
 
 export function seedSampleOfflineVocab(): OfflineVocabEntry[] {

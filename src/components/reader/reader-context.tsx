@@ -51,16 +51,16 @@ export type ReaderState = ReturnType<typeof useReaderState>;
 // shape automatically.
 // ---------------------------------------------------------------------------
 
-export type ReaderScrollSlice = Pick<
+export type ReaderScrollProgressSlice = Pick<
+  ReaderState,
+  'scrollPercent' | 'displayPercent' | 'remainingParagraphs' | 'remainingMinutes' | 'isLastPage'
+>;
+
+export type ReaderScrollNavSlice = Pick<
   ReaderState,
   | 'scrollRef'
   | 'paragraphRefs'
   | 'currentParagraph'
-  | 'scrollPercent'
-  | 'displayPercent'
-  | 'remainingParagraphs'
-  | 'remainingMinutes'
-  | 'isLastPage'
   | 'mounted'
   | 'showPositionChip'
   | 'isMobile'
@@ -69,6 +69,17 @@ export type ReaderScrollSlice = Pick<
   | 'pageDown'
   | 'pageUp'
 >;
+
+export type ReaderScrollSlice = ReaderScrollNavSlice & ReaderScrollProgressSlice;
+
+export interface ReaderBufferSlice {
+  loadedCount: number;
+  totalCount: number;
+  isFullyLoaded: boolean;
+  isLoadingAll: boolean;
+  ensurePageWindow: (pageIndex: number) => void;
+  ensureAllPages: () => Promise<void>;
+}
 
 export type ReaderPanelsSlice = Pick<
   ReaderState,
@@ -161,13 +172,15 @@ export type ReaderCoreSlice = Pick<
 // Contexts
 // ---------------------------------------------------------------------------
 
-const ReaderScrollContext = createContext<ReaderScrollSlice | null>(null);
+const ReaderScrollNavContext = createContext<ReaderScrollNavSlice | null>(null);
+const ReaderScrollProgressContext = createContext<ReaderScrollProgressSlice | null>(null);
 const ReaderPanelsContext = createContext<ReaderPanelsSlice | null>(null);
 const ReaderSelectionContext = createContext<ReaderSelectionSlice | null>(null);
 const ReaderHighlightsContext = createContext<ReaderHighlightsSlice | null>(null);
 const ReaderChatContext = createContext<ReaderChatSlice | null>(null);
 const ReaderDictionaryContext = createContext<ReaderDictionarySlice | null>(null);
 const ReaderCoreContext = createContext<ReaderCoreSlice | null>(null);
+const ReaderBufferContext = createContext<ReaderBufferSlice | null>(null);
 
 // ---------------------------------------------------------------------------
 // Provider — splits the bag into memoized slice values, then nests the
@@ -178,18 +191,21 @@ const ReaderCoreContext = createContext<ReaderCoreSlice | null>(null);
 // idiomatic to put the noisiest slice outermost.)
 // ---------------------------------------------------------------------------
 
-export function ReaderProvider({ value, children }: { value: ReaderState; children: ReactNode }) {
-  // Noisiest first (changes on every scroll tick).
-  const scrollSlice = useMemo<ReaderScrollSlice>(
+export function ReaderProvider({
+  value,
+  buffer,
+  children,
+}: {
+  value: ReaderState;
+  buffer?: ReaderBufferSlice;
+  children: ReactNode;
+}) {
+  // Stable scroll-navigation slice — does NOT change when scrollPercent ticks every frame!
+  const scrollNavSlice = useMemo<ReaderScrollNavSlice>(
     () => ({
       scrollRef: value.scrollRef,
       paragraphRefs: value.paragraphRefs,
       currentParagraph: value.currentParagraph,
-      scrollPercent: value.scrollPercent,
-      displayPercent: value.displayPercent,
-      remainingParagraphs: value.remainingParagraphs,
-      remainingMinutes: value.remainingMinutes,
-      isLastPage: value.isLastPage,
       mounted: value.mounted,
       showPositionChip: value.showPositionChip,
       isMobile: value.isMobile,
@@ -202,11 +218,6 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
       value.scrollRef,
       value.paragraphRefs,
       value.currentParagraph,
-      value.scrollPercent,
-      value.displayPercent,
-      value.remainingParagraphs,
-      value.remainingMinutes,
-      value.isLastPage,
       value.mounted,
       value.showPositionChip,
       value.isMobile,
@@ -214,6 +225,24 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
       value.handleScroll,
       value.pageDown,
       value.pageUp,
+    ],
+  );
+
+  // High-frequency scroll progress slice — subscribed only by chrome bars that show %.
+  const scrollProgressSlice = useMemo<ReaderScrollProgressSlice>(
+    () => ({
+      scrollPercent: value.scrollPercent,
+      displayPercent: value.displayPercent,
+      remainingParagraphs: value.remainingParagraphs,
+      remainingMinutes: value.remainingMinutes,
+      isLastPage: value.isLastPage,
+    }),
+    [
+      value.scrollPercent,
+      value.displayPercent,
+      value.remainingParagraphs,
+      value.remainingMinutes,
+      value.isLastPage,
     ],
   );
 
@@ -392,19 +421,23 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
 
   return (
     <ReaderCoreContext.Provider value={coreSlice}>
-      <ReaderScrollContext.Provider value={scrollSlice}>
-        <ReaderSelectionContext.Provider value={selectionSlice}>
-          <ReaderPanelsContext.Provider value={panelsSlice}>
-            <ReaderHighlightsContext.Provider value={highlightsSlice}>
-              <ReaderChatContext.Provider value={chatSlice}>
-                <ReaderDictionaryContext.Provider value={dictionarySlice}>
-                  {children}
-                </ReaderDictionaryContext.Provider>
-              </ReaderChatContext.Provider>
-            </ReaderHighlightsContext.Provider>
-          </ReaderPanelsContext.Provider>
-        </ReaderSelectionContext.Provider>
-      </ReaderScrollContext.Provider>
+      <ReaderBufferContext.Provider value={buffer ?? null}>
+        <ReaderScrollNavContext.Provider value={scrollNavSlice}>
+          <ReaderScrollProgressContext.Provider value={scrollProgressSlice}>
+            <ReaderSelectionContext.Provider value={selectionSlice}>
+              <ReaderPanelsContext.Provider value={panelsSlice}>
+                <ReaderHighlightsContext.Provider value={highlightsSlice}>
+                  <ReaderChatContext.Provider value={chatSlice}>
+                    <ReaderDictionaryContext.Provider value={dictionarySlice}>
+                      {children}
+                    </ReaderDictionaryContext.Provider>
+                  </ReaderChatContext.Provider>
+                </ReaderHighlightsContext.Provider>
+              </ReaderPanelsContext.Provider>
+            </ReaderSelectionContext.Provider>
+          </ReaderScrollProgressContext.Provider>
+        </ReaderScrollNavContext.Provider>
+      </ReaderBufferContext.Provider>
     </ReaderCoreContext.Provider>
   );
 }
@@ -412,16 +445,34 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
 // ---------------------------------------------------------------------------
 // Slice hooks — opt-in finer-grained subscriptions. Future migration: a
 // consumer that only reads `currentParagraph` can switch from
-// `useReader()` to `useReaderScroll()` and stop re-rendering on
-// `showSettings` toggles.
+// `useReader()` to `useReaderScrollNavSlice()` and stop re-rendering on
+// `scrollPercent` ticks.
 // ---------------------------------------------------------------------------
 
-export function useReaderScrollSlice(): ReaderScrollSlice {
-  const ctx = useContext(ReaderScrollContext);
+export function useReaderScrollNavSlice(): ReaderScrollNavSlice {
+  const ctx = useContext(ReaderScrollNavContext);
   if (!ctx) {
-    throw new Error('useReaderScrollSlice must be used within a ReaderProvider');
+    throw new Error('useReaderScrollNavSlice must be used within a ReaderProvider');
   }
   return ctx;
+}
+
+export function useReaderScrollProgressSlice(): ReaderScrollProgressSlice {
+  const ctx = useContext(ReaderScrollProgressContext);
+  if (!ctx) {
+    throw new Error('useReaderScrollProgressSlice must be used within a ReaderProvider');
+  }
+  return ctx;
+}
+
+export function useOptionalReaderBuffer(): ReaderBufferSlice | null {
+  return useContext(ReaderBufferContext);
+}
+
+export function useReaderScrollSlice(): ReaderScrollSlice {
+  const nav = useReaderScrollNavSlice();
+  const progress = useReaderScrollProgressSlice();
+  return useMemo(() => ({ ...nav, ...progress }), [nav, progress]);
 }
 
 export function useReaderPanelsSlice(): ReaderPanelsSlice {
@@ -500,18 +551,29 @@ export function useOptionalReaderHighlightBridge() {
 
 export function useReader(): ReaderState {
   const core = useContext(ReaderCoreContext);
-  const scroll = useContext(ReaderScrollContext);
+  const scrollNav = useContext(ReaderScrollNavContext);
+  const scrollProgress = useContext(ReaderScrollProgressContext);
   const selection = useContext(ReaderSelectionContext);
   const panels = useContext(ReaderPanelsContext);
   const highlights = useContext(ReaderHighlightsContext);
   const chat = useContext(ReaderChatContext);
   const dictionary = useContext(ReaderDictionaryContext);
-  if (!core || !scroll || !selection || !panels || !highlights || !chat || !dictionary) {
+  if (
+    !core ||
+    !scrollNav ||
+    !scrollProgress ||
+    !selection ||
+    !panels ||
+    !highlights ||
+    !chat ||
+    !dictionary
+  ) {
     throw new Error('useReader must be used within a ReaderProvider');
   }
   return {
     ...core,
-    ...scroll,
+    ...scrollNav,
+    ...scrollProgress,
     ...selection,
     ...panels,
     ...highlights,

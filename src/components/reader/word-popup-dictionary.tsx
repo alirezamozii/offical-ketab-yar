@@ -32,8 +32,15 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  addOfflineVocab,
+  dispatchVocabChanged,
+  getOfflineVocab,
+  mergeVocabLists,
+  removeOfflineVocab,
+} from '@/lib/offline-vocab';
 import type { ReaderTheme } from '@/lib/reader/types';
-import { THEME_STYLES } from '@/lib/reader/types';
+import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
 
 interface WordPopupDictionaryProps {
   word: string;
@@ -1014,21 +1021,30 @@ export function useWordPopupState(
     [word, resultAudioUrl, stopAudio],
   );
 
-  // Load saved vocabulary entries for this book whenever the dictionary opens
+  // Load saved vocabulary entries for this book (merges server + offline local entries).
   const refreshBookVocab = useCallback(async () => {
+    const localEntries: SavedVocabEntry[] = getOfflineVocab().filter(
+      (entry) => !bookSlug || entry.bookSlug === bookSlug,
+    );
+    if (localEntries.length > 0) {
+      setBookVocab((prev) => mergeVocabLists(prev, localEntries));
+    }
     setVocabLoading(true);
     try {
       const url = bookSlug
         ? `/api/vocabulary?bookSlug=${encodeURIComponent(bookSlug)}`
         : '/api/vocabulary';
       const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setBookVocab(localEntries);
+        return;
+      }
       const data = await res.json();
       if (Array.isArray(data)) {
-        setBookVocab(data as SavedVocabEntry[]);
+        setBookVocab(mergeVocabLists(data as SavedVocabEntry[], localEntries));
       }
     } catch {
-      // keep prior state on transient network failure
+      setBookVocab(localEntries);
     } finally {
       setVocabLoading(false);
     }
@@ -1054,11 +1070,19 @@ export function useWordPopupState(
       if (!entryId || deletingVocabId) return;
       setDeletingVocabId(entryId);
       try {
+        if (entryId.startsWith('local-')) {
+          removeOfflineVocab(entryId);
+          setBookVocab((prev) => prev.filter((item) => item.id !== entryId));
+          toast.success(entryWord ? `«${entryWord}» از واژگان این کتاب حذف شد` : 'واژه حذف شد');
+          onSaved?.();
+          return;
+        }
         const res = await fetch(`/api/vocabulary?id=${encodeURIComponent(entryId)}`, {
           method: 'DELETE',
         });
         if (!res.ok) throw new Error('خطا در حذف واژه');
         setBookVocab((prev) => prev.filter((item) => item.id !== entryId));
+        dispatchVocabChanged(bookSlug);
         toast.success(entryWord ? `«${entryWord}» از واژگان این کتاب حذف شد` : 'واژه حذف شد');
         onSaved?.();
       } catch {
@@ -1067,7 +1091,7 @@ export function useWordPopupState(
         setDeletingVocabId(null);
       }
     },
-    [deletingVocabId, onSaved],
+    [bookSlug, deletingVocabId, onSaved],
   );
 
   const toggleVocab = useCallback(() => {
@@ -1079,15 +1103,18 @@ export function useWordPopupState(
     savingVocabRef.current = true;
     setSavingVocab(true);
     const translation = result.translation || result.persian || '';
+    const targetWord = result.word || word;
+    const definition = result.definition || '';
+    const targetSlug = bookSlug || '';
     fetch('/api/vocabulary', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        word: result.word || word,
-        definition: result.definition || '',
+        word: targetWord,
+        definition,
         translation,
         context,
-        bookSlug: bookSlug || '',
+        bookSlug: targetSlug,
       }),
     })
       .then(async (res) => {
@@ -1112,20 +1139,35 @@ export function useWordPopupState(
           }
           return [created, ...prev];
         });
+        dispatchVocabChanged(targetSlug);
         toast.success(
           translation
-            ? `«${result.word || word}» با معنی «${translation}» به واژگان اضافه شد ✓`
-            : `«${result.word || word}» به واژگان اضافه شد ✓`,
+            ? `«${targetWord}» با معنی «${translation}» به واژگان اضافه شد ✓`
+            : `«${targetWord}» به واژگان اضافه شد ✓`,
         );
         onSaved?.();
       })
-      .catch((err) =>
-        toast.error(
-          err instanceof Error && err.message && !/^Failed to fetch/i.test(err.message)
-            ? err.message
-            : 'خطا در ذخیره واژه',
-        ),
-      )
+      .catch((err) => {
+        // Offline / transient network fallback: persist locally so zero words are ever lost!
+        if (!(err instanceof Error) || /Failed to fetch|NetworkError/i.test(err.message)) {
+          const localEntry = addOfflineVocab({
+            word: targetWord,
+            definition,
+            translation,
+            context,
+            bookSlug: targetSlug,
+          });
+          setBookVocab((prev) =>
+            prev.some((x) => x.word.toLowerCase() === localEntry.word.toLowerCase())
+              ? prev
+              : [localEntry, ...prev],
+          );
+          toast.success(`«${targetWord}» به‌صورت آفلاین ذخیره شد ✓`);
+          onSaved?.();
+          return;
+        }
+        toast.error(err.message || 'خطا در ذخیره واژه');
+      })
       .finally(() => {
         savingVocabRef.current = false;
         setSavingVocab(false);
@@ -1235,7 +1277,7 @@ export function WordPopupDictionary({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl sm:max-w-lg"
+        className="flex max-h-[86dvh] w-[94vw] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl md:max-w-3xl lg:max-w-4xl"
         style={{ background: s.bg, color: s.text, borderColor: s.border }}
       >
         <DialogTitle className="sr-only">دیکشنری {state.word ? `— ${state.word}` : ''}</DialogTitle>
@@ -1521,16 +1563,18 @@ function DictionaryBody({
         )}
       </div>
 
-      {/* ── Quick search ── */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (localQuery.trim()) navigateToWord(localQuery.trim());
-        }}
-        className="shrink-0 border-b px-4 py-2.5 sm:px-5"
-        style={{ borderColor: s.border }}
+      {/* ── Unified search + tabs bar (stacked on mobile, single sleek landscape row on desktop) ── */}
+      <div
+        className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5 sm:px-5 md:flex-row md:items-center md:gap-3"
+        style={{ borderColor: s.border, background: s.bg }}
       >
-        <div className="relative flex-1">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (localQuery.trim()) navigateToWord(localQuery.trim());
+          }}
+          className="relative flex-1"
+        >
           <Search className="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50" />
           <input
             type="text"
@@ -1544,40 +1588,36 @@ function DictionaryBody({
             autoComplete="off"
             spellCheck={false}
           />
-        </div>
-      </form>
+        </form>
 
-      {/* ── Mode switcher: Dictionary Lookup | Saved Words for This Book ── */}
-      <div
-        className="flex shrink-0 items-center gap-1.5 border-b px-4 py-2 sm:px-5"
-        style={{ borderColor: s.border, background: s.bg }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('lookup')}
-          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
-          style={
-            activeTab === 'lookup'
-              ? { background: s.accent, color: s.accentFg }
-              : { background: s.accent + '12', color: s.text }
-          }
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          <span>جست‌وجو</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('vocab')}
-          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
-          style={
-            activeTab === 'vocab'
-              ? { background: s.accent, color: s.accentFg }
-              : { background: s.accent + '12', color: s.text }
-          }
-        >
-          <BookmarkCheck className="h-3.5 w-3.5" />
-          <span>واژگان این کتاب ({bookVocab.length})</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5 md:w-72">
+          <button
+            type="button"
+            onClick={() => setActiveTab('lookup')}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
+            style={
+              activeTab === 'lookup'
+                ? { background: s.accent, color: s.accentFg }
+                : { background: s.accent + '12', color: s.text }
+            }
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>جست‌وجو</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('vocab')}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap"
+            style={
+              activeTab === 'vocab'
+                ? { background: s.accent, color: s.accentFg }
+                : { background: s.accent + '12', color: s.text }
+            }
+          >
+            <BookmarkCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>واژگان کتاب ({toPersianDigits(bookVocab.length)})</span>
+          </button>
+        </div>
       </div>
 
       {/* ── Scrollable content ── */}
@@ -1601,63 +1641,65 @@ function DictionaryBody({
                 </p>
               </div>
             ) : (
-              bookVocab.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors hover:shadow-sm"
-                  style={{ borderColor: s.border, background: s.accent + '08' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigateToWord(entry.word);
-                      setActiveTab('lookup');
-                    }}
-                    className="min-w-0 flex-1 cursor-pointer text-start"
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {bookVocab.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors hover:shadow-sm"
+                    style={{ borderColor: s.border, background: s.accent + '08' }}
                   >
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span
-                        className="truncate text-sm font-bold"
-                        dir="ltr"
-                        lang="en"
-                        style={{ color: s.accent }}
-                      >
-                        {entry.word}
-                      </span>
-                      {entry.translation && (
-                        <span className="truncate text-xs opacity-85" style={{ color: s.text }}>
-                          — {entry.translation}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigateToWord(entry.word);
+                        setActiveTab('lookup');
+                      }}
+                      className="min-w-0 flex-1 cursor-pointer text-start"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span
+                          className="truncate text-sm font-bold"
+                          dir="ltr"
+                          lang="en"
+                          style={{ color: s.accent }}
+                        >
+                          {entry.word}
                         </span>
-                      )}
+                        {entry.translation && (
+                          <span className="truncate text-xs opacity-85" style={{ color: s.text }}>
+                            — {entry.translation}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-lg"
+                        onClick={() => speak(entry.word)}
+                        aria-label={`تلفظ ${entry.word}`}
+                        title="تلفظ"
+                      >
+                        <Volume2 className="h-4 w-4" style={{ color: s.accent }} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-lg text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                        disabled={deletingVocabId === entry.id}
+                        onClick={() => void removeVocabById(entry.id, entry.word)}
+                        aria-label={`حذف ${entry.word}`}
+                        title="حذف از واژگان"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
-                  </button>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 rounded-lg"
-                      onClick={() => speak(entry.word)}
-                      aria-label={`تلفظ ${entry.word}`}
-                      title="تلفظ"
-                    >
-                      <Volume2 className="h-4 w-4" style={{ color: s.accent }} />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 rounded-lg text-red-500 hover:bg-red-500/10 hover:text-red-600"
-                      disabled={deletingVocabId === entry.id}
-                      onClick={() => void removeVocabById(entry.id, entry.word)}
-                      aria-label={`حذف ${entry.word}`}
-                      title="حذف از واژگان"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         ) : (
@@ -1674,7 +1716,9 @@ function DictionaryBody({
             )}
 
             {word.trim() && !(error && !loading && !displayTranslation && !result?.definition) && (
-              <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
+                {/* Primary column (RTL right): Persian hero, context, meanings & chips */}
+                <div className="space-y-4 md:col-span-5">
                 {/* 1. Primary Persian translation hero — arrives first */}
                 <div className="space-y-2">
                   {displayTranslation ? (
@@ -1787,64 +1831,7 @@ function DictionaryBody({
                   <SectionSkeleton label="معانی فارسی" accent={s.accent} variant="chips" />
                 ) : null}
 
-                {/* 3. English definitions grouped by POS */}
-                {defsByPos.length > 0 ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18 }}
-                  >
-                    <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
-                      <div className="space-y-3">
-                        {defsByPos.map(([pos, defs]) => (
-                          <div key={pos || 'x'} className="space-y-2">
-                            {pos && <PosTag pos={pos} accent={s.accent} />}
-                            <ol className="space-y-2" dir="ltr" lang="en">
-                              {defs.map((d, i) => (
-                                <li
-                                  key={i}
-                                  className="rounded-xl border p-3 text-sm leading-relaxed"
-                                  style={{ borderColor: s.border }}
-                                >
-                                  {d.definitionEn}
-                                  {d.example && (
-                                    <p
-                                      className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
-                                      style={{ borderColor: s.accent }}
-                                    >
-                                      “{d.example}”
-                                    </p>
-                                  )}
-                                </li>
-                              ))}
-                            </ol>
-                          </div>
-                        ))}
-                      </div>
-                    </Section>
-                  </motion.div>
-                ) : result?.definition ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18 }}
-                  >
-                    <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
-                      <p className="text-sm leading-relaxed" dir="ltr" lang="en">
-                        {result.definition}
-                      </p>
-                    </Section>
-                  </motion.div>
-                ) : pending.definitions ? (
-                  <SectionSkeleton
-                    label="English definitions"
-                    accent={s.accent}
-                    variant="cards"
-                    ltr
-                  />
-                ) : null}
-
-                {/* 4. Synonyms / Antonyms / Related words */}
+                {/* Synonyms / Antonyms / Related words grouped right below Persian meanings on desktop */}
                 {result?.synonyms && result.synonyms.length > 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 4 }}
@@ -1921,6 +1908,66 @@ function DictionaryBody({
                     variant="chips"
                   />
                 )}
+                </div>
+
+                {/* Secondary column (RTL left): English definitions, examples & etymology */}
+                <div className="space-y-4 md:col-span-7">
+                {/* 3. English definitions grouped by POS */}
+                {defsByPos.length > 0 ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <Section label="English definitions" accent={s.accent} icon={BookOpen} ltr>
+                      <div className="space-y-3">
+                        {defsByPos.map(([pos, defs]) => (
+                          <div key={pos || 'x'} className="space-y-2">
+                            {pos && <PosTag pos={pos} accent={s.accent} />}
+                            <ol className="space-y-2" dir="ltr" lang="en">
+                              {defs.map((d, i) => (
+                                <li
+                                  key={i}
+                                  className="rounded-xl border p-3 text-sm leading-relaxed"
+                                  style={{ borderColor: s.border }}
+                                >
+                                  {d.definitionEn}
+                                  {d.example && (
+                                    <p
+                                      className="mt-2 border-s-2 ps-2.5 text-xs italic opacity-70"
+                                      style={{ borderColor: s.accent }}
+                                    >
+                                      “{d.example}”
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        ))}
+                      </div>
+                    </Section>
+                  </motion.div>
+                ) : result?.definition ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <Section label="English definition" accent={s.accent} icon={BookOpen} ltr>
+                      <p className="text-sm leading-relaxed" dir="ltr" lang="en">
+                        {result.definition}
+                      </p>
+                    </Section>
+                  </motion.div>
+                ) : pending.definitions ? (
+                  <SectionSkeleton
+                    label="English definitions"
+                    accent={s.accent}
+                    variant="cards"
+                    ltr
+                  />
+                ) : null}
 
                 {/* 5. Etymology */}
                 {result?.etymology && result.etymology.trim() && (
@@ -1936,6 +1983,7 @@ function DictionaryBody({
                     </Section>
                   </motion.div>
                 )}
+                </div>
               </div>
             )}
           </>

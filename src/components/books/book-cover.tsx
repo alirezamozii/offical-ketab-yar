@@ -17,6 +17,8 @@ interface BookCoverProps {
   imageUrl?: string
   /** Optional blurhash data URL for blur-up placeholder. */
   blurhash?: string
+  /** Set true on above-the-fold LCP covers (e.g. book detail hero). */
+  priority?: boolean
 }
 
 /**
@@ -60,8 +62,14 @@ export function BookCover({
   size = 'md',
   imageUrl,
   blurhash,
+  priority = false,
 }: BookCoverProps) {
   const hasImage = !!imageUrl
+  const blurDataURL = blurhash && blurhash.startsWith('data:image/') ? blurhash : undefined
+  const imgSizes =
+    size === 'lg' || size === 'xl'
+      ? '(min-width: 1024px) 280px, (min-width: 640px) 260px, 220px'
+      : '(min-width: 1024px) 240px, (min-width: 640px) 180px, 140px'
 
   // Spine width scales with size — a hero cover needs a wider spine.
   const spineWidth = size === 'xl' ? 'w-5' : size === 'lg' ? 'w-4' : 'w-3'
@@ -91,27 +99,21 @@ export function BookCover({
            looks intentional. */}
       {hasImage && (
         <>
-          {blurhash && (
-            // eslint-disable-next-line @next/next/no-img-element -- blurhash data URL placeholder; next/image placeholder="blur" needs a base64 image, not a blurhash.
-            <img
-              src={blurhash}
-              alt=""
-              aria-hidden
-              className={cn(
-                'pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-700',
-                'opacity-0 blur-md scale-105',
-              )}
-            />
-          )}
           <Image
             src={imageUrl!}
             alt=""
             aria-hidden
             fill
+            priority={priority}
+            fetchPriority={priority ? 'high' : undefined}
+            loading={priority ? 'eager' : undefined}
+            placeholder={blurDataURL ? 'blur' : 'empty'}
+            blurDataURL={blurDataURL}
             referrerPolicy="no-referrer"
-            sizes="(min-width: 1024px) 240px, (min-width: 640px) 180px, 140px"
+            sizes={imgSizes}
             className={cn(
-              'pointer-events-none absolute inset-0 h-full w-full animate-fade-in object-cover',
+              'pointer-events-none absolute inset-0 h-full w-full object-cover',
+              !priority && 'animate-fade-in',
             )}
           />
           {/* Dark gradient overlay on top of the image so any text/UI that

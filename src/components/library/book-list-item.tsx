@@ -2,53 +2,53 @@
 
 import { BookCover } from '@/components/books/book-cover';
 import { FavoriteButton } from '@/components/books/favorite-button';
-import { Badge } from '@/components/ui/badge';
-import { BookOpen, Calendar, Star } from 'lucide-react';
+import { BookOpen, Star } from 'lucide-react';
 import Link from 'next/link';
+import { memo } from 'react';
 import type { BookListItem } from '@/lib/data';
 import { getPreferredBilingualText } from '@/lib/bilingual-text';
 import { getGenreLabelFa } from '@/lib/genres';
 import { toPersianDigits } from '@/lib/typography';
 
 /**
- * List-view row variant of a book. Shows the cover at a small size alongside
- * the title, author, level, year, genres, and a 2-line description preview.
- * Owned by the library domain so the shared BookCard stays untouched.
+ * List-view row variant of a book. Uses the stretched-link pattern (no
+ * `<button>` inside `<a>`), disables aggressive prefetching for large
+ * catalogs, and renders clean unboxed metadata separated by `·`.
  */
-export function BookListItemRow({
+export const BookListItemRow = memo(function BookListItemRow({
   book,
   progress,
-  index: _index = 0,
+  priority = false,
 }: {
   book: BookListItem;
   progress?: number;
   index?: number;
+  priority?: boolean;
 }) {
+  const inProgress = progress !== undefined && progress > 0 && progress < 100;
+  const description = getPreferredBilingualText(book.description, 'fa');
+
   return (
-    <div className="">
-      <Link
-        href={`/books/${book.slug}`}
-        className="group flex gap-3 rounded-2xl border border-border/60 bg-card p-3 shadow-sm transition-[transform,opacity,colors,border-color,background-color] hover:border-primary/50 hover:shadow-md sm:gap-4 sm:p-4"
-      >
+    <article className="group relative rounded-xl border border-border/60 bg-card p-3 transition-colors duration-200 hover:border-gold-400/50 hover:bg-card/90 sm:p-4">
+      <div className="flex gap-3.5 sm:gap-4">
         {/* Cover */}
-        <div className="relative w-20 shrink-0 overflow-hidden rounded-lg shadow-sm sm:w-24">
+        <div className="relative w-18 shrink-0 overflow-hidden rounded-lg sm:w-22">
           <div className="aspect-[2/3]">
             <BookCover
-              title={book.title}
-              author={book.author}
               from={book.coverFrom}
               imageUrl={book.coverImageUrl || book.coverImage || undefined}
               blurhash={book.coverBlurhash || undefined}
               to={book.coverTo}
               accent={book.coverAccent}
               size="sm"
+              priority={priority}
             />
           </div>
           {progress !== undefined && progress > 0 && (
-            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40">
+            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40" aria-hidden="true">
               <div
                 className="h-full bg-gradient-to-r from-gold-400 to-gold-500"
-                style={{ width: `${progress}%` }}
+                style={{ width: `${Math.min(100, progress)}%` }}
               />
             </div>
           )}
@@ -56,70 +56,84 @@ export function BookListItemRow({
 
         {/* Body */}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
               <h3
-                className="line-clamp-1 font-bold leading-snug transition-colors group-hover:text-primary"
+                className="line-clamp-1 text-sm font-bold leading-snug transition-colors group-hover:text-primary sm:text-base"
                 dir="ltr"
+                lang="en"
               >
                 {book.title}
               </h3>
-              <p className="text-xs text-muted-foreground">{book.author}</p>
+              <p className="line-clamp-1 text-xs text-muted-foreground" dir="ltr" lang="en">
+                {book.author}
+              </p>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Badge variant="secondary" className="bg-primary/10 text-primary">
-                {book.level}
-              </Badge>
-              {book.rating > 0 && book.reviewCount > 0 && (
-                <span className="hidden items-center gap-1 rounded-full bg-gold-500/15 px-2 py-0.5 text-[11px] font-semibold text-gold-800 dark:text-gold-300 sm:inline-flex">
-                  <Star className="h-3 w-3 fill-gold-400 text-gold-400" />
-                  {toPersianDigits(book.rating.toFixed(1))}
-                </span>
-              )}
+
+            <div className="relative z-20 flex shrink-0 items-center gap-2">
+              <FavoriteButton
+                book={{
+                  slug: book.slug,
+                  title: book.title,
+                  author: book.author,
+                  coverFrom: book.coverFrom,
+                  coverTo: book.coverTo,
+                  coverAccent: book.coverAccent,
+                }}
+                size="sm"
+              />
             </div>
           </div>
 
-          <p className="hidden line-clamp-2 text-xs text-muted-foreground sm:block">
-            {getPreferredBilingualText(book.description, 'fa')}
-          </p>
+          {description && (
+            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          )}
 
-          <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-            {book.genres.slice(0, 3).map((g) => (
-              <Badge key={g} variant="secondary" className="bg-muted text-muted-foreground">
-                {getGenreLabelFa(g)}
-              </Badge>
-            ))}
-            <span className="ms-auto flex items-center gap-2 text-[11px] text-muted-foreground">
-              {book.publishedYear > 0 && (
-                <span className="flex items-center gap-1">
-                  <Calendar className="h-3 w-3" />
-                  {book.publishedYear.toLocaleString('fa-IR')}
+          {/* Quiet unboxed metadata row */}
+          <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[11px] text-muted-foreground">
+            {book.level && (
+              <span className="font-semibold text-foreground/85 tabular-nums">{book.level}</span>
+            )}
+            {book.rating > 0 && book.reviewCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 tabular-nums text-gold-700 dark:text-gold-300">
+                  <Star className="h-3 w-3 fill-gold-400 text-gold-400" aria-hidden="true" />
+                  {toPersianDigits(book.rating.toFixed(1))}
                 </span>
-              )}
-              {/* Per user feedback: removed view count + eye icon */}
+              </>
+            )}
+            {book.publishedYear > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{toPersianDigits(book.publishedYear)}</span>
+              </>
+            )}
+            {book.genres.slice(0, 2).map((g) => (
+              <span key={g} className="hidden items-center gap-2 sm:inline-flex">
+                <span aria-hidden="true">·</span>
+                <span>{getGenreLabelFa(g)}</span>
+              </span>
+            ))}
+            <span className="ms-auto hidden items-center gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground sm:inline-flex">
+              <BookOpen className="h-3 w-3" aria-hidden="true" />
+              {inProgress ? 'ادامه' : 'مطالعه'}
             </span>
           </div>
         </div>
+      </div>
 
-        {/* Action */}
-        <div className="hidden shrink-0 flex-col items-end justify-between gap-2 sm:flex">
-          <FavoriteButton
-            book={{
-              slug: book.slug,
-              title: book.title,
-              author: book.author,
-              coverFrom: book.coverFrom,
-              coverTo: book.coverTo,
-              coverAccent: book.coverAccent,
-            }}
-            size="sm"
-          />
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-gold-600 via-gold-500 to-gold-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md">
-            <BookOpen className="h-3.5 w-3.5" />
-            {progress !== undefined && progress > 0 && progress < 100 ? 'ادامه' : 'مطالعه'}
-          </span>
-        </div>
+      {/* Stretched link overlay */}
+      <Link
+        href={`/books/${book.slug}`}
+        prefetch={false}
+        className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        aria-label={`مشاهده ${book.title}${book.author ? ` — ${book.author}` : ''}`}
+      >
+        <span className="sr-only">مشاهده {book.title}</span>
       </Link>
-    </div>
+    </article>
   );
-}
+});
