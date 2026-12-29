@@ -1,9 +1,22 @@
 import { DashboardClient } from './DashboardClient'
 import { fetchStats, searchUsers, getCurrentAdminRole } from './actions'
-import { getBookListForEditingAction } from './content-actions'
+import {
+  listAuthorsAdminAction,
+  listBlogPostsAdminAction,
+  listBooksAdminAction,
+  listQuotesAdminAction,
+} from './cms-crud-actions'
 
 export const Dashboard = async () => {
-  const [initialStats, initialUsers, currentAdminRole, initialBooks] = await Promise.all([
+  const [
+    initialStats,
+    initialUsers,
+    currentAdminRole,
+    initialBooks,
+    initialAuthors,
+    initialQuotes,
+    initialBlogPosts,
+  ] = await Promise.all([
     fetchStats().catch(() => ({
       totalUsers: 0,
       activeUsers: 0,
@@ -16,7 +29,10 @@ export const Dashboard = async () => {
     })),
     searchUsers('').catch(() => []),
     getCurrentAdminRole().catch(() => 'editor' as const),
-    getBookListForEditingAction().catch(() => []),
+    listBooksAdminAction().catch(() => []),
+    listAuthorsAdminAction().catch(() => []),
+    listQuotesAdminAction().catch(() => []),
+    listBlogPostsAdminAction().catch(() => []),
   ])
 
   return (
@@ -25,9 +41,11 @@ export const Dashboard = async () => {
         initialStats={initialStats}
         initialUsers={initialUsers}
         initialBooks={initialBooks}
+        initialAuthors={initialAuthors}
+        initialQuotes={initialQuotes}
+        initialBlogPosts={initialBlogPosts}
         currentAdminRole={currentAdminRole}
       />
     </div>
   )
 }
-

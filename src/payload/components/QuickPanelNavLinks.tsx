@@ -6,18 +6,20 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import {
   BarChart3,
   BookOpen,
-  FileUp,
-  Sparkles,
-  Users,
   ExternalLink,
+  FileText,
+  PenTool,
+  Quote,
+  Users,
 } from 'lucide-react'
 
 const NAV_ITEMS = [
-  { id: 'stats', href: '/admin?tab=stats', label: 'آمار و گزارش‌ها', icon: BarChart3 },
-  { id: 'library', href: '/admin?tab=library', label: 'کتابخانه و کتاب‌خوان', icon: BookOpen },
+  { id: 'stats', href: '/admin?tab=stats', label: 'آمار و پیشخوان', icon: BarChart3 },
+  { id: 'books', href: '/admin?tab=books', label: 'کتاب‌ها', icon: BookOpen },
+  { id: 'authors', href: '/admin?tab=authors', label: 'نویسندگان', icon: PenTool },
+  { id: 'quotes', href: '/admin?tab=quotes', label: 'نقل‌قول‌ها', icon: Quote },
+  { id: 'blog', href: '/admin?tab=blog', label: 'مقالات', icon: FileText },
   { id: 'users', href: '/admin?tab=users', label: 'مدیریت کاربران', icon: Users },
-  { id: 'epub', href: '/admin?tab=epub', label: 'استودیو EPUB', icon: FileUp },
-  { id: 'prompts', href: '/admin?tab=prompts', label: 'پرامپت‌ها و درون‌ریزی', icon: Sparkles },
 ] as const
 
 export const QuickPanelNavLinks: React.FC = () => {
@@ -25,7 +27,10 @@ export const QuickPanelNavLinks: React.FC = () => {
   const searchParams = useSearchParams()
   const isDashboard = pathname === '/admin' || pathname === '/admin/'
   const rawTab = searchParams?.get('tab') || 'stats'
-  const activeTab = rawTab === 'import' || rawTab === 'studio' ? 'prompts' : rawTab
+  const activeTab =
+    rawTab === 'library' || rawTab === 'epub' || rawTab === 'prompts' || rawTab === 'import' || rawTab === 'studio'
+      ? 'books'
+      : rawTab
 
   return (
     <nav className="bz-quick-nav" aria-label="بخش‌های مدیریت بوکزی">
@@ -56,4 +61,3 @@ export const QuickPanelNavLinks: React.FC = () => {
     </nav>
   )
 }
-

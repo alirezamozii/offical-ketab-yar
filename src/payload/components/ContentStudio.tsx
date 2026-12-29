@@ -838,15 +838,17 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
                 >
                   افزودن کتاب با EPUB
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => switchSection('prompts')}
-                  className="rounded-xl"
-                >
-                  درون‌ریزی JSON
-                </Button>
+                {!hideSectionTabs && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => switchSection('prompts')}
+                    className="rounded-xl"
+                  >
+                    درون‌ریزی JSON
+                  </Button>
+                )}
               </div>
             </Card>
           )}

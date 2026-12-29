@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -10,14 +10,13 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Eye,
-  FileUp,
+  FileText,
   MessageSquare,
-  PencilLine,
+  PenTool,
   Plus,
+  Quote,
   Search,
   Shield,
-  Sparkles,
   Trash2,
   Users,
   X,
@@ -41,9 +40,23 @@ import {
   type DashboardStats,
   type ManagedUser,
 } from './actions'
-import { getBookListForEditingAction } from './content-actions'
+import {
+  listAuthorsAdminAction,
+  listBlogPostsAdminAction,
+  listBooksAdminAction,
+  listQuotesAdminAction,
+} from './cms-crud-actions'
+import type {
+  AdminAuthorRecord,
+  AdminBlogPostRecord,
+  AdminBookRecord,
+  AdminQuoteRecord,
+} from './admin-types'
 import { AdminAppShell, type AdminShellTab } from './AdminAppShell'
-import { ContentStudio } from './ContentStudio'
+import { AdminAuthorsManager } from './AdminAuthorsManager'
+import { AdminBlogManager } from './AdminBlogManager'
+import { AdminBooksManager, type BooksManagerView } from './AdminBooksManager'
+import { AdminQuotesManager } from './AdminQuotesManager'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -70,35 +83,34 @@ import {
   filterManagedUsers,
   formatFaNumber,
   formatReadingDurationFa,
-  getCefrLabelFa,
   type UserSegmentFilter,
 } from '@/lib/admin-helpers'
 import { cn } from '@/lib/utils'
 
-export interface AdminBookSummary {
-  id: string
-  title: string
-  slug: string
-  level: string
-  pageCount: number
-  pagesLength: number
-  authorName: string
-  isPublished: boolean
-}
-
 interface DashboardClientProps {
   initialStats: DashboardStats
   initialUsers: ManagedUser[]
-  initialBooks: AdminBookSummary[]
+  initialBooks: AdminBookRecord[]
+  initialAuthors: AdminAuthorRecord[]
+  initialQuotes: AdminQuoteRecord[]
+  initialBlogPosts: AdminBlogPostRecord[]
   currentAdminRole: 'owner' | 'admin' | 'editor'
 }
 
 type DashboardTab = AdminShellTab
 
-function normalizeTab(raw: string | null): DashboardTab {
-  if (raw === 'library' || raw === 'users' || raw === 'epub' || raw === 'prompts') return raw
-  if (raw === 'import' || raw === 'studio') return 'prompts'
-  return 'stats'
+function normalizeRouteState(raw: string | null): {
+  tab: DashboardTab
+  booksView: BooksManagerView
+} {
+  if (raw === 'authors' || raw === 'quotes' || raw === 'blog' || raw === 'users' || raw === 'books') {
+    return { tab: raw, booksView: 'list' }
+  }
+  if (raw === 'epub') return { tab: 'books', booksView: 'epub' }
+  if (raw === 'library' || raw === 'prompts' || raw === 'import' || raw === 'studio') {
+    return { tab: 'books', booksView: 'list' }
+  }
+  return { tab: 'stats', booksView: 'list' }
 }
 
 function getInitials(name: string | null, email: string | null): string {
@@ -170,25 +182,27 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   initialStats,
   initialUsers,
   initialBooks,
+  initialAuthors,
+  initialQuotes,
+  initialBlogPosts,
   currentAdminRole,
 }) => {
   const router = useRouter()
   const searchParams = useSearchParams()
   const reduceMotion = useReducedMotion()
 
-  const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
-    normalizeTab(searchParams?.get('tab') || null),
-  )
+  const initialRoute = normalizeRouteState(searchParams?.get('tab') || null)
+  const [activeTab, setActiveTab] = useState<DashboardTab>(initialRoute.tab)
+  const [booksView, setBooksView] = useState<BooksManagerView>(initialRoute.booksView)
+  const [fullWidthReader, setFullWidthReader] = useState(false)
 
   const [stats, setStats] = useState<DashboardStats>(initialStats)
   const [users, setUsers] = useState<ManagedUser[]>(initialUsers)
-  const [books, setBooks] = useState<AdminBookSummary[]>(initialBooks)
+  const [books, setBooks] = useState<AdminBookRecord[]>(initialBooks)
+  const [authors, setAuthors] = useState<AdminAuthorRecord[]>(initialAuthors)
+  const [quotes, setQuotes] = useState<AdminQuoteRecord[]>(initialQuotes)
+  const [blogPosts, setBlogPosts] = useState<AdminBlogPostRecord[]>(initialBlogPosts)
   const [refreshing, setRefreshing] = useState(false)
-
-  // Library filters
-  const [bookQuery, setBookQuery] = useState('')
-  const [bookLevelFilter, setBookLevelFilter] = useState<string>('all')
-  const [readerBookSlug, setReaderBookSlug] = useState<string>('')
 
   // Users filters & modals
   const [userSegment, setUserSegment] = useState<UserSegmentFilter>('all')
@@ -201,26 +215,48 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
-    setActiveTab(normalizeTab(searchParams?.get('tab') || null))
+    const next = normalizeRouteState(searchParams?.get('tab') || null)
+    setActiveTab(next.tab)
+    if (next.tab === 'books' && next.booksView !== 'list') {
+      setBooksView(next.booksView)
+    }
   }, [searchParams])
 
-  const changeTab = (next: DashboardTab) => {
+  const notify = useCallback((type: 'success' | 'error', text: string) => {
+    setNotice({ type, text })
+  }, [])
+
+  const changeTab = (next: DashboardTab, nextBooksView?: BooksManagerView) => {
     setActiveTab(next)
-    setReaderBookSlug('')
+    if (next !== 'books') {
+      setFullWidthReader(false)
+    }
+    if (nextBooksView) {
+      setBooksView(nextBooksView)
+    } else if (next === 'books') {
+      setBooksView('list')
+    }
     router.replace(`/admin?tab=${next}`, { scroll: false })
   }
 
   const handleRefreshAll = async () => {
     setRefreshing(true)
     try {
-      const [nextStats, nextUsers, nextBooks] = await Promise.all([
-        fetchStats(),
-        searchUsers(''),
-        getBookListForEditingAction(),
-      ])
+      const [nextStats, nextUsers, nextBooks, nextAuthors, nextQuotes, nextPosts] =
+        await Promise.all([
+          fetchStats(),
+          searchUsers(''),
+          listBooksAdminAction(),
+          listAuthorsAdminAction(),
+          listQuotesAdminAction(),
+          listBlogPostsAdminAction(),
+        ])
       setStats(nextStats)
       setUsers(nextUsers)
       setBooks(nextBooks)
+      setAuthors(nextAuthors)
+      setQuotes(nextQuotes)
+      setBlogPosts(nextPosts)
       setNotice({ type: 'success', text: 'اطلاعات پیشخوان به‌روزرسانی شد.' })
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'خطا در به‌روزرسانی اطلاعات.' })
@@ -228,19 +264,6 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       setRefreshing(false)
     }
   }
-
-  const filteredBooks = useMemo(() => {
-    const q = bookQuery.trim().toLowerCase()
-    return books.filter((b) => {
-      if (bookLevelFilter !== 'all' && b.level !== bookLevelFilter) return false
-      if (!q) return true
-      return (
-        b.title.toLowerCase().includes(q) ||
-        b.authorName.toLowerCase().includes(q) ||
-        b.slug.toLowerCase().includes(q)
-      )
-    })
-  }, [books, bookLevelFilter, bookQuery])
 
   const filteredUsers = useMemo(
     () => filterManagedUsers(users, userSegment, userQuery),
@@ -354,10 +377,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   return (
     <AdminAppShell
       activeTab={activeTab}
-      onTabChange={changeTab}
+      onTabChange={(tab) => changeTab(tab)}
       onRefresh={() => void handleRefreshAll()}
       refreshing={refreshing}
-      fullWidthContent={activeTab === 'library' && Boolean(readerBookSlug)}
+      fullWidthContent={activeTab === 'books' && fullWidthReader}
     >
       <div className="space-y-6 pb-10">
         {/* Inline Feedback Notice */}
@@ -412,17 +435,18 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   پیشخوان مدیریت
                 </h1>
                 <p className="mt-1 text-xs text-muted-foreground bz-tabular">
-                  {formatFaNumber(books.length)} کتاب · {formatFaNumber(stats.totalUsers)} کاربر ·{' '}
-                  {formatFaNumber(stats.totalPagesRead)} صفحه خوانده‌شده
+                  {formatFaNumber(books.length)} کتاب · {formatFaNumber(authors.length)} نویسنده ·{' '}
+                  {formatFaNumber(quotes.length)} نقل‌قول · {formatFaNumber(blogPosts.length)}{' '}
+                  مقاله · {formatFaNumber(stats.totalUsers)} کاربر
                 </p>
               </div>
               <Button
                 type="button"
-                onClick={() => changeTab('epub')}
+                onClick={() => changeTab('books', 'wizard')}
                 className="gap-1.5 rounded-xl bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
               >
-                <FileUp className="h-4 w-4" />
-                <span>افزودن کتاب جدید</span>
+                <Plus className="h-4 w-4" />
+                <span>ورود کتاب جدید</span>
               </Button>
             </div>
 
@@ -453,10 +477,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 delay={0.1}
               />
               <AdminKpiCard
-                icon={Sparkles}
+                icon={BookOpen}
                 label="کتاب‌های کتابخانه"
                 value={formatFaNumber(books.length)}
-                sub={`${formatFaNumber(publishedBooksCount)} منتشرشده`}
+                sub={`${formatFaNumber(publishedBooksCount)} منتشر شده`}
                 gradient="from-gold-500 to-amber-700"
                 delay={0.15}
               />
@@ -489,13 +513,13 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 <div className="flex items-center gap-2.5 sm:pe-4">
                   <Shield className="h-4 w-4 shrink-0 text-primary" />
                   <span className="text-muted-foreground">نقش شما</span>
-                  <Badge variant="secondary" className="ms-auto rounded-lg text-[11px] font-semibold">
+                  <span className="ms-auto text-xs font-semibold text-foreground">
                     {currentAdminRole === 'owner'
                       ? 'مالک اصلی'
                       : currentAdminRole === 'admin'
                         ? 'مدیر ارشد'
                         : 'ویرایشگر'}
-                  </Badge>
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -535,7 +559,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           axisLine={false}
                           tickLine={false}
                         />
-                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'hsl(var(--muted) / 0.45)' }} />
+                        <Tooltip
+                          contentStyle={tooltipStyle}
+                          cursor={{ fill: 'hsl(var(--muted) / 0.45)' }}
+                        />
                         <Bar
                           dataKey="value"
                           name="تعداد"
@@ -582,7 +609,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           axisLine={false}
                           tickLine={false}
                         />
-                        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'hsl(var(--muted) / 0.45)' }} />
+                        <Tooltip
+                          contentStyle={tooltipStyle}
+                          cursor={{ fill: 'hsl(var(--muted) / 0.45)' }}
+                        />
                         <Bar
                           dataKey="books"
                           name="کتاب‌ها"
@@ -597,37 +627,48 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               </Card>
             </div>
 
-            {/* Quick Actions */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {/* Direct Section Quick Actions (each section houses its own prompt & JSON import) */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 {
-                  tab: 'library' as const,
-                  title: 'ویرایش کتاب در کتاب‌خوان',
-                  desc: 'مطالعه و ویرایش مستقیم متن انگلیسی و ترجمه فارسی در همان کتاب‌خوان اصلی.',
+                  key: 'books-wizard',
+                  onClick: () => changeTab('books', 'wizard'),
+                  title: 'ورود کتاب جدید',
+                  desc: 'ثبت کتاب با نویسنده موجود یا جدید، پرامپت اطلاعات کتاب و پکیج کامل.',
                   icon: BookOpen,
                   gradient: 'from-gold-400 to-gold-600',
                 },
                 {
-                  tab: 'epub' as const,
-                  title: 'ورود و پردازش EPUB',
-                  desc: 'آپلود فایل، بازبینی مشخصات و فهرست، ساخت پرامپت هوشمند و انتشار نهایی.',
-                  icon: FileUp,
+                  key: 'authors',
+                  onClick: () => changeTab('authors'),
+                  title: 'مدیریت نویسندگان',
+                  desc: `${formatFaNumber(authors.length)} نویسنده با پرامپت و تکمیل خودکار بیوگرافی.`,
+                  icon: PenTool,
                   gradient: 'from-amber-500 to-orange-600',
                 },
                 {
-                  tab: 'prompts' as const,
-                  title: 'پرامپت‌ها و درون‌ریزی JSON',
-                  desc: 'دسترسی به قالب‌های آماده نویسنده، کتاب، مقاله و نقل‌قول با اعتبارسنجی.',
-                  icon: Sparkles,
+                  key: 'quotes',
+                  onClick: () => changeTab('quotes'),
+                  title: 'مدیریت نقل‌قول‌ها',
+                  desc: `${formatFaNumber(quotes.length)} نقل‌قول با پرامپت استخراج و ورود دسته‌ای.`,
+                  icon: Quote,
                   gradient: 'from-teal-500 to-emerald-600',
+                },
+                {
+                  key: 'blog',
+                  onClick: () => changeTab('blog'),
+                  title: 'مقالات وبلاگ',
+                  desc: `${formatFaNumber(blogPosts.length)} مقاله با پرامپت نگارش و انتشار مستقیم.`,
+                  icon: FileText,
+                  gradient: 'from-gold-500 to-amber-700',
                 },
               ].map((action) => {
                 const Icon = action.icon
                 return (
                   <button
-                    key={action.tab}
+                    key={action.key}
                     type="button"
-                    onClick={() => changeTab(action.tab)}
+                    onClick={action.onClick}
                     className="card-hover-lift flex flex-col items-start gap-2.5 rounded-2xl border border-border/60 bg-card p-5 text-start shadow-sm transition-colors hover:border-gold-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <span
@@ -649,189 +690,49 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           </div>
         )}
 
-        {/* TAB 2: LIBRARY & REAL READER */}
-        {activeTab === 'library' && (
-          <div className="space-y-4">
-            {readerBookSlug ? (
-              <ContentStudio
-                initialSection="reader"
-                initialBookSlug={readerBookSlug}
-                hideSectionTabs
-                onSectionChange={(sec) => {
-                  if (sec === 'epub') changeTab('epub')
-                  else if (sec === 'prompts') changeTab('prompts')
-                }}
-              />
-            ) : (
-              <>
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                  <div>
-                    <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                      کتابخانه
-                    </h1>
-                    <p className="mt-1 text-xs text-muted-foreground bz-tabular">
-                      {formatFaNumber(filteredBooks.length)} کتاب نمایش‌داده‌شده از{' '}
-                      {formatFaNumber(books.length)} عنوان
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button asChild variant="outline" size="sm" className="rounded-xl">
-                      <a href="/admin/collections/books/create">
-                        <Plus className="h-4 w-4" />
-                        <span>ثبت دستی در کالکشن</span>
-                      </a>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => changeTab('epub')}
-                      className="rounded-xl"
-                    >
-                      <FileUp className="h-4 w-4" />
-                      <span>ورود از EPUB</span>
-                    </Button>
-                  </div>
-                </div>
-
-                <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-                  <CardContent className="flex flex-wrap items-center gap-3 p-4">
-                    <div className="relative min-w-[220px] flex-1">
-                      <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        type="search"
-                        value={bookQuery}
-                        onChange={(e) => setBookQuery(e.target.value)}
-                        placeholder="جستجوی عنوان کتاب، اسلاگ یا نویسنده..."
-                        aria-label="جستجو در کتابخانه"
-                        className="h-9 rounded-xl ps-9 text-xs"
-                      />
-                    </div>
-                    <Select value={bookLevelFilter} onValueChange={setBookLevelFilter}>
-                      <SelectTrigger
-                        aria-label="فیلتر بر اساس سطح زبان"
-                        className="h-9 w-[160px] rounded-xl text-xs"
-                      >
-                        <SelectValue placeholder="همه سطوح" />
-                      </SelectTrigger>
-                      <SelectContent className="z-[100040] rounded-xl">
-                        <SelectItem value="all">همه سطوح</SelectItem>
-                        {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                          <SelectItem key={lvl} value={lvl}>
-                            {getCefrLabelFa(lvl)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px] border-collapse text-start text-xs">
-                      <thead>
-                        <tr className="border-b border-border/60 bg-muted/50 text-muted-foreground">
-                          <th className="px-5 py-3.5 text-start font-semibold">کتاب</th>
-                          <th className="px-4 py-3.5 text-start font-semibold">نویسنده</th>
-                          <th className="px-4 py-3.5 text-start font-semibold">سطح</th>
-                          <th className="px-4 py-3.5 text-start font-semibold">صفحات</th>
-                          <th className="px-4 py-3.5 text-start font-semibold">وضعیت</th>
-                          <th className="px-5 py-3.5 text-start font-semibold">عملیات</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {filteredBooks.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={6}
-                              className="px-4 py-14 text-center text-sm text-muted-foreground"
-                            >
-                              کتابی با این مشخصات یافت نشد.
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredBooks.map((book) => (
-                            <tr
-                              key={book.id}
-                              className="transition-colors hover:bg-muted/35"
-                            >
-                              <td className="px-5 py-3.5">
-                                <span
-                                  dir="ltr"
-                                  className="block font-semibold text-foreground"
-                                >
-                                  {book.title}
-                                </span>
-                                <span
-                                  dir="ltr"
-                                  className="mt-0.5 block font-mono text-[10px] text-muted-foreground"
-                                >
-                                  {book.slug}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3.5 text-muted-foreground">
-                                {book.authorName || 'نامشخص'}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <Badge variant="outline" className="rounded-lg font-semibold">
-                                  {book.level}
-                                </Badge>
-                              </td>
-                              <td className="px-4 py-3.5 font-medium text-foreground bz-tabular">
-                                {formatFaNumber(book.pagesLength || book.pageCount)}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <Badge
-                                  variant={book.isPublished ? 'default' : 'secondary'}
-                                  className={cn(
-                                    'rounded-lg text-[11px] font-medium',
-                                    book.isPublished &&
-                                      'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300',
-                                  )}
-                                >
-                                  {book.isPublished ? 'منتشرشده' : 'پیش‌نویس'}
-                                </Badge>
-                              </td>
-                              <td className="px-5 py-3.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setReaderBookSlug(book.slug)}
-                                    className="h-8 gap-1.5 rounded-lg text-[11px]"
-                                  >
-                                    <Eye className="h-3.5 w-3.5" />
-                                    <span>مطالعه / ویرایش</span>
-                                  </Button>
-                                  <Button
-                                    asChild
-                                    size="sm"
-                                    className="h-8 gap-1.5 rounded-lg text-[11px]"
-                                  >
-                                    <a
-                                      href={`/books/read/${book.slug}?mode=edit`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                    >
-                                      <PencilLine className="h-3.5 w-3.5" />
-                                      <span>تمام‌صفحه</span>
-                                    </a>
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
-              </>
-            )}
-          </div>
+        {/* TAB 2: BOOKS (LIST + WIZARD + CONTENT/TRANSLATION + READER) */}
+        {activeTab === 'books' && (
+          <AdminBooksManager
+            books={books}
+            authors={authors}
+            initialView={booksView}
+            onBooksChange={setBooks}
+            onAuthorsChange={setAuthors}
+            onNotify={notify}
+            onFullWidthChange={setFullWidthReader}
+          />
         )}
 
-        {/* TAB 3: USERS MANAGEMENT */}
+        {/* TAB 3: AUTHORS */}
+        {activeTab === 'authors' && (
+          <AdminAuthorsManager
+            authors={authors}
+            onAuthorsChange={setAuthors}
+            onNotify={notify}
+          />
+        )}
+
+        {/* TAB 4: QUOTES */}
+        {activeTab === 'quotes' && (
+          <AdminQuotesManager
+            quotes={quotes}
+            books={books}
+            onQuotesChange={setQuotes}
+            onNotify={notify}
+          />
+        )}
+
+        {/* TAB 5: BLOG POSTS */}
+        {activeTab === 'blog' && (
+          <AdminBlogManager
+            posts={blogPosts}
+            books={books}
+            onPostsChange={setBlogPosts}
+            onNotify={notify}
+          />
+        )}
+
+        {/* TAB 6: USERS MANAGEMENT */}
         {activeTab === 'users' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-4">
@@ -963,16 +864,16 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           </td>
 
                           <td className="px-4 py-3.5">
-                            <Badge
-                              variant={user.banned ? 'destructive' : 'secondary'}
+                            <span
                               className={cn(
-                                'rounded-lg text-[11px] font-medium',
-                                !user.banned &&
-                                  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                                'font-medium',
+                                user.banned
+                                  ? 'text-destructive'
+                                  : 'text-emerald-600 dark:text-emerald-400',
                               )}
                             >
                               {user.banned ? 'مسدود' : 'فعال'}
-                            </Badge>
+                            </span>
                           </td>
 
                           <td className="px-5 py-3.5">
@@ -1038,30 +939,6 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               </div>
             </Card>
           </div>
-        )}
-
-        {/* TAB 4: EPUB STUDIO */}
-        {activeTab === 'epub' && (
-          <ContentStudio
-            initialSection="epub"
-            hideSectionTabs
-            onSectionChange={(sec) => {
-              if (sec === 'prompts') changeTab('prompts')
-              else if (sec === 'reader') changeTab('library')
-            }}
-          />
-        )}
-
-        {/* TAB 5: PROMPTS & JSON IMPORTER */}
-        {activeTab === 'prompts' && (
-          <ContentStudio
-            initialSection="prompts"
-            hideSectionTabs
-            onSectionChange={(sec) => {
-              if (sec === 'epub') changeTab('epub')
-              else if (sec === 'reader') changeTab('library')
-            }}
-          />
         )}
       </div>
 

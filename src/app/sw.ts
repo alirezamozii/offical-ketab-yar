@@ -107,6 +107,17 @@ const OG_IMAGE_MATCHER = ({ url }: { url: URL }) => url.pathname.startsWith('/ap
 const READER_PAGE_MATCHER = ({ url }: { url: URL }) =>
   url.origin === self.location.origin && url.pathname.startsWith('/books/read/');
 
+const BYPASS_SW_PREFIXES = [
+  '/admin',
+  '/api/admin',
+  '/api/auth',
+  '/api/health',
+  '/api/sync',
+];
+
+const isBypassedPath = (pathname: string): boolean =>
+  BYPASS_SW_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+
 /**
  * RSC flight-payload requests (App Router client navigation and <Link>
  * prefetch). Both carry the `RSC: 1` header; navigations never do. URLs are
@@ -116,7 +127,8 @@ const READER_PAGE_MATCHER = ({ url }: { url: URL }) =>
 const RSC_MATCHER = ({ url, request }: { url: URL; request: Request }) =>
   url.origin === self.location.origin &&
   request.method === 'GET' &&
-  request.headers.get('RSC') === '1';
+  request.headers.get('RSC') === '1' &&
+  !isBypassedPath(url.pathname);
 
 /**
  * Explicit allowlist of public, non-personalized catalog/content GET APIs.
@@ -187,6 +199,24 @@ self.addEventListener('activate', (event) => {
           .filter((name) => legacyExact.includes(name) || /^bookzi-reader-/.test(name))
           .map((name) => caches.delete(name)),
       );
+      // Evict any previously cached /admin HTML or RSC entries so updated admin
+      // views always load fresh from the server.
+      for (const cacheName of ['bookzi-nav', 'bookzi-rsc']) {
+        if (!names.includes(cacheName)) continue;
+        const cache = await caches.open(cacheName);
+        const keys = await cache.keys();
+        await Promise.all(
+          keys
+            .filter((req) => {
+              try {
+                return isBypassedPath(new URL(req.url).pathname);
+              } catch {
+                return false;
+              }
+            })
+            .map((req) => cache.delete(req)),
+        );
+      }
     })(),
   );
 });
@@ -348,7 +378,8 @@ const serwist = new Serwist({
     // app shell (home) is served by the fallback below instead of the
     // browser's "no internet" screen.
     {
-      matcher: ({ request }) => request.mode === 'navigate',
+      matcher: ({ url, request }) =>
+        request.mode === 'navigate' && !isBypassedPath(url.pathname),
       handler: new NetworkFirst({
         cacheName: 'bookzi-nav',
         networkTimeoutSeconds: 2,
@@ -369,7 +400,8 @@ const serwist = new Serwist({
     entries: [
       {
         url: '/',
-        matcher: ({ request }: { request: Request }) => request.mode === 'navigate',
+        matcher: ({ url, request }: { url: URL; request: Request }) =>
+          request.mode === 'navigate' && !isBypassedPath(url.pathname),
       },
     ],
   },
