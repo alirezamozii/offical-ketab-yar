@@ -29,7 +29,7 @@ import {
   saveBookPagesAction,
 } from './content-actions'
 import { parseAnyJsonPayload } from '@/lib/json-payload-helpers'
-import { applyBlockPatches, type BlockTranslationPatch } from '@/lib/reader/page-meta'
+import { applyEpubTranslationsPayload } from '@/lib/epub-translation-apply'
 import {
   copyContextSheetToClipboard,
   copyImageUrlAsPngToClipboard,
@@ -322,17 +322,39 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   const effectiveLevel = bookMetaOverride?.level || bookLevel
   const effectiveGenres = bookMetaOverride?.genres?.length ? bookMetaOverride.genres : bookGenres
 
+  const activeRangeChapters = useMemo(() => {
+    const allChapters = (parsedBook?.chapters || []) as Array<{
+      order: number
+      title: string
+      titleFa?: string
+      startPage?: number
+    }>
+    if (allChapters.length === 0) return []
+    if (selectedChapterOrder !== 'custom') {
+      const exact = allChapters.find((c) => c.order === selectedChapterOrder)
+      return exact ? [exact] : []
+    }
+    const s = Math.max(1, Math.min(startPage, endPage))
+    const e = Math.max(s, endPage)
+    return allChapters.filter((ch, idx) => {
+      const chStart = ch.startPage || 1
+      const nextStart = allChapters[idx + 1]?.startPage ?? Number.MAX_SAFE_INTEGER
+      return chStart <= e && nextStart > s
+    })
+  }, [parsedBook, selectedChapterOrder, startPage, endPage])
+
   const generatedAiPrompt = useMemo(() => {
     if (!parsedBook || selectedPages.length === 0) return ''
     return buildEpubBatchAiPrompt(selectedPages, {
       bookTitle: effectiveTitle,
       authorName: effectiveAuthor?.name,
       chapterTitle: activeChapterTitle,
+      chapters: activeRangeChapters,
       genres: effectiveGenres,
       level: effectiveLevel,
       includeRules,
     })
-  }, [parsedBook, selectedPages, effectiveTitle, effectiveAuthor, activeChapterTitle, effectiveGenres, effectiveLevel, includeRules])
+  }, [parsedBook, selectedPages, effectiveTitle, effectiveAuthor, activeChapterTitle, activeRangeChapters, effectiveGenres, effectiveLevel, includeRules])
 
   const selectedContextImages = useMemo(
     () => extractContextImagesFromPages(selectedPages),
@@ -429,134 +451,56 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     URL.revokeObjectURL(url)
   }
 
-  const applyTranslationsList = (incomingPages: any[]) => {
+  const [pendingMergedChapters, setPendingMergedChapters] = useState<any[] | null>(null)
+
+  const applyTranslationsPayload = (payload: unknown) => {
     if (!parsedBook?.pages) return
-    const byPage = new Map<number, any>()
-    let invalidCount = 0
-    for (const item of incomingPages) {
-      const pNum = Number(item?.pageNumber)
-      if (Number.isFinite(pNum) && pNum > 0) {
-        byPage.set(pNum, item)
-      } else {
-        invalidCount++
-      }
-    }
+    const result = applyEpubTranslationsPayload({ parsedBook, payload })
+    const formattedWarnings = result.warnings.map((w) => w)
+    setMergeWarnings(formattedWarnings)
 
-    const existingPageSet = new Set<number>(
-      parsedBook.pages.map((p: any) => Number(p?.pageNumber)).filter((n: number) => Number.isFinite(n)),
-    )
-    const unmatchedPageNumbers: number[] = []
-    for (const pNum of byPage.keys()) {
-      if (!existingPageSet.has(pNum)) {
-        unmatchedPageNumbers.push(pNum)
-      }
-    }
-
-    const foundConflicts: PageConflict[] = []
-    const collectedWarnings: string[] = []
-    const emptyPageNumbers: number[] = []
-    let blocksPatchedCount = 0
-    let matchedPagesCount = 0
-
-    if (invalidCount > 0) {
-      collectedWarnings.push(
-        `${formatFaNumber(invalidCount)} مورد در JSON ورودی شماره صفحه معتبر (pageNumber) نداشت و نادیده گرفته شد.`,
-      )
-    }
-    if (unmatchedPageNumbers.length > 0) {
-      const sample = unmatchedPageNumbers
-        .slice(0, 8)
-        .map((n) => formatFaNumber(n))
-        .join('، ')
-      collectedWarnings.push(
-        `شماره صفحه‌های زیر در کتاب یافت نشدند: ${sample}${unmatchedPageNumbers.length > 8 ? ' و...' : ''}`,
-      )
-    }
-
-    const mergedPages = parsedBook.pages.map((existing: any) => {
-      const inc = byPage.get(existing.pageNumber)
-      if (!inc) return existing
-
-      matchedPagesCount++
-      const incomingFa = String(inc.fa ?? inc.farsi ?? '').trim()
-      const existingFa = String(existing.farsi ?? '').trim()
-      let nextMeta = existing.meta
-      const hasBlocksPayload = Boolean(inc.blocks && typeof inc.blocks === 'object')
-
-      if (!incomingFa && !hasBlocksPayload) {
-        emptyPageNumbers.push(existing.pageNumber)
-      }
-
-      if (hasBlocksPayload) {
-        if (existing.meta?.blocks && Array.isArray(existing.meta.blocks)) {
-          const patchRes = applyBlockPatches(
-            existing.meta.blocks,
-            inc.blocks as Record<string, BlockTranslationPatch>,
-          )
-          blocksPatchedCount += patchRes.appliedCount
-          nextMeta = {
-            ...existing.meta,
-            blocks: patchRes.blocks,
-          }
-          for (const w of patchRes.warnings) {
-            collectedWarnings.push(`صفحه ${formatFaNumber(existing.pageNumber)}: ${w}`)
-          }
-        } else {
-          collectedWarnings.push(
-            `صفحه ${formatFaNumber(existing.pageNumber)}: داده blocks دریافت شد ولی این صفحه بلوک ساختاریافته ندارد.`,
-          )
-        }
-      }
-
-      if (incomingFa && existingFa && existingFa !== incomingFa) {
-        foundConflicts.push({
-          pageNumber: existing.pageNumber,
-          oldFarsi: existingFa,
-          newFarsi: incomingFa,
-          action: 'pending',
-        })
-      }
-
-      return {
-        ...existing,
-        farsi: incomingFa || existingFa,
-        meta: nextMeta,
-      }
-    })
-
-    if (emptyPageNumbers.length > 0) {
-      const sample = emptyPageNumbers
-        .slice(0, 8)
-        .map((n) => formatFaNumber(n))
-        .join('، ')
-      collectedWarnings.push(
-        `برای صفحه‌های ${sample}${emptyPageNumbers.length > 8 ? ' و...' : ''} نه متن ترجمه (fa) و نه blocks ارسال شده بود.`,
-      )
-    }
-
-    setMergeWarnings(collectedWarnings)
-
-    if (matchedPagesCount === 0 && blocksPatchedCount === 0) {
+    if (
+      result.matchedPagesCount === 0 &&
+      result.blocksPatchedCount === 0 &&
+      result.chaptersPatchedCount === 0
+    ) {
       setStatusMessage({
         type: 'error',
-        text: 'هیچ‌یک از صفحات JSON ورودی با صفحات این کتاب مطابقت نداشت. شماره صفحه‌ها را بررسی کنید.',
+        text: 'هیچ‌یک از صفحات یا فصل‌های JSON ورودی با این کتاب مطابقت نداشت.',
       })
       return
     }
 
-    if (foundConflicts.length > 0) {
-      setConflicts(foundConflicts)
+    if (result.conflicts.length > 0) {
+      setConflicts(result.conflicts)
       setActiveConflictIdx(0)
-      setPendingMergedPages(mergedPages)
+      setPendingMergedPages(result.mergedPages)
+      setPendingMergedChapters(result.mergedChapters || null)
       setShowConflictModal(true)
       return
     }
 
-    syncParsedBook((prev: any) => (prev ? { ...prev, pages: mergedPages } : prev))
+    syncParsedBook((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            pages: result.mergedPages,
+            ...(result.mergedChapters ? { chapters: result.mergedChapters } : {}),
+          }
+        : prev,
+    )
     setPersianJsonInput('')
     setStatusMessage({
       type: 'success',
-      text: `ترجمه ${formatFaNumber(matchedPagesCount)} صفحه${blocksPatchedCount > 0 ? ` و ${formatFaNumber(blocksPatchedCount)} بلوک ساختاریافته` : ''} با موفقیت روی کتاب اعمال شد${collectedWarnings.length > 0 ? ` (${formatFaNumber(collectedWarnings.length)} هشدار)` : ''}.`,
+      text: `ترجمه ${formatFaNumber(result.matchedPagesCount)} صفحه${
+        result.blocksPatchedCount > 0
+          ? ` و ${formatFaNumber(result.blocksPatchedCount)} بلوک ساختاریافته`
+          : ''
+      }${
+        result.chaptersPatchedCount > 0
+          ? ` و ${formatFaNumber(result.chaptersPatchedCount)} عنوان فصل`
+          : ''
+      } با موفقیت اعمال شد${formattedWarnings.length > 0 ? ` (${formatFaNumber(formattedWarnings.length)} هشدار)` : ''}.`,
     })
   }
 
@@ -566,10 +510,14 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     try {
       const payload = parseAnyJsonPayload(source)
       const list = Array.isArray(payload) ? payload : payload?.pages
-      if (!Array.isArray(list) || list.length === 0) {
-        throw new Error('آرایه pages در JSON ورودی یافت نشد.')
+      const chaptersList = !Array.isArray(payload) ? payload?.chapters : undefined
+      if (
+        (!Array.isArray(list) || list.length === 0) &&
+        (!Array.isArray(chaptersList) || chaptersList.length === 0)
+      ) {
+        throw new Error('آرایه pages یا chapters در JSON ورودی یافت نشد.')
       }
-      applyTranslationsList(list)
+      applyTranslationsPayload(payload)
     } catch (err: any) {
       setStatusMessage({
         type: 'error',
@@ -582,15 +530,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     const files = Array.from(e.target.files || [])
     if (!files.length || !parsedBook) return
     try {
-      const combined: any[] = []
+      const combinedPages: any[] = []
+      const combinedChapters: any[] = []
       for (const f of files) {
         const text = await f.text()
         const payload = parseAnyJsonPayload(text)
         const list = Array.isArray(payload) ? payload : payload?.pages
-        if (Array.isArray(list)) combined.push(...list)
+        if (Array.isArray(list)) combinedPages.push(...list)
+        if (!Array.isArray(payload) && Array.isArray(payload?.chapters)) {
+          combinedChapters.push(...payload.chapters)
+        }
       }
-      if (!combined.length) throw new Error('صفحه معتبری در فایل‌های انتخاب‌شده پیدا نشد.')
-      applyTranslationsList(combined)
+      if (!combinedPages.length && !combinedChapters.length) {
+        throw new Error('صفحه یا فصل معتبری در فایل‌های انتخاب‌شده پیدا نشد.')
+      }
+      applyTranslationsPayload({ pages: combinedPages, chapters: combinedChapters })
     } catch (err: any) {
       setStatusMessage({ type: 'error', text: err?.message || 'خطا در بارگذاری فایل‌های ترجمه.' })
     } finally {
@@ -623,10 +577,19 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return p
     })
 
-    syncParsedBook((prev: any) => (prev ? { ...prev, pages: resolved } : prev))
+    syncParsedBook((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            pages: resolved,
+            ...(pendingMergedChapters ? { chapters: pendingMergedChapters } : {}),
+          }
+        : prev,
+    )
     setShowConflictModal(false)
     setConflicts([])
     setPendingMergedPages(null)
+    setPendingMergedChapters(null)
     setPersianJsonInput('')
     setStatusMessage({ type: 'success', text: 'تفاوت‌ها بررسی و روی کتاب اعمال شدند.' })
   }
@@ -920,25 +883,56 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         </Alert>
       )}
 
-      {/* Upload Dropzone & Draft Restore */}
+      {/* Upload Dropzone & Draft Restore (collapsed into compact strip once loaded) */}
       <Card id="epub-step-upload" className="scroll-mt-24 rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-5 pb-3">
-          <div className="space-y-0.5">
-            <CardTitle className="text-base font-bold text-foreground">
-              بارگذاری فایل کتاب (EPUB)
+        <input
+          ref={restoreDraftRef}
+          type="file"
+          accept=".json"
+          onChange={handleRestoreDraft}
+          className="hidden"
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".epub"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void parseUploadedFile(f)
+            e.target.value = ''
+          }}
+        />
+        <CardHeader className={cn('flex flex-row flex-wrap items-center justify-between gap-3', parsedBook ? 'p-4' : 'p-5 pb-3')}>
+          <div className="min-w-0 space-y-0.5">
+            <CardTitle className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground sm:text-base">
+              <span>{parsedBook ? 'فایل EPUB بارگذاری شد' : 'بارگذاری فایل کتاب (EPUB)'}</span>
+              {parsedBook && (
+                <span className="max-w-xs truncate rounded-lg border border-border/60 bg-muted/40 px-2 py-0.5 text-xs font-medium text-muted-foreground" dir="ltr">
+                  {file?.name || parsedBook.title}
+                </span>
+              )}
             </CardTitle>
-            <CardDescription className="text-xs text-muted-foreground">
-              فصل‌ها، متن اصلی، تصاویر، جدول‌ها و خطوط OCR به‌صورت خودکار استخراج می‌شوند.
-            </CardDescription>
+            {!parsedBook && (
+              <CardDescription className="text-xs text-muted-foreground">
+                فصل‌ها، متن اصلی، تصاویر، جدول‌ها و خطوط OCR به‌صورت خودکار استخراج می‌شوند.
+              </CardDescription>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              ref={restoreDraftRef}
-              type="file"
-              accept=".json"
-              onChange={handleRestoreDraft}
-              className="hidden"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            {parsedBook && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={parsing}
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 gap-1.5 rounded-xl text-xs"
+              >
+                <FileUp className={cn('h-3.5 w-3.5', parsing && 'animate-spin')} />
+                <span>{parsing ? 'در حال تحلیل...' : 'تغییر فایل EPUB'}</span>
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -964,66 +958,57 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
           </div>
         </CardHeader>
 
-        <CardContent className="p-5 pt-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".epub"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) void parseUploadedFile(f)
-              e.target.value = ''
-            }}
-          />
-          <div
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault()
-              setDragging(false)
-              const f = e.dataTransfer.files?.[0]
-              if (f) void parseUploadedFile(f)
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+        {!parsedBook && (
+          <CardContent className="p-5 pt-2">
+            <div
+              onDragOver={(e) => {
                 e.preventDefault()
-                fileInputRef.current?.click()
-              }
-            }}
-            className={cn(
-              'flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              dragging
-                ? 'border-primary bg-primary/10'
-                : 'border-border bg-muted/35 hover:border-primary/50 hover:bg-muted/55',
-            )}
-          >
-            {parsing ? (
-              <>
-                <RefreshCw className="h-8 w-8 animate-spin text-primary" />
-                <p className="text-sm font-semibold text-foreground">
-                  در حال استخراج ساختار و صفحات کتاب...
-                </p>
-              </>
-            ) : (
-              <>
-                <UploadCloud className="h-8 w-8 text-primary" />
-                <p className="text-sm font-semibold text-foreground">
-                  {file ? file.name : 'فایل EPUB را اینجا رها کنید یا کلیک کنید'}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  حداکثر حجم ۱۰۰ مگابایت · پشتیبانی از متن، فصل، جدول و تصاویر
-                </p>
-              </>
-            )}
-          </div>
-        </CardContent>
+                setDragging(true)
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDragging(false)
+                const f = e.dataTransfer.files?.[0]
+                if (f) void parseUploadedFile(f)
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
+              className={cn(
+                'flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                dragging
+                  ? 'border-primary bg-primary/10'
+                  : 'border-border bg-muted/35 hover:border-primary/50 hover:bg-muted/55',
+              )}
+            >
+              {parsing ? (
+                <>
+                  <RefreshCw className="h-8 w-8 animate-spin text-primary" />
+                  <p className="text-sm font-semibold text-foreground">
+                    در حال استخراج ساختار و صفحات کتاب...
+                  </p>
+                </>
+              ) : (
+                <>
+                  <UploadCloud className="h-8 w-8 text-primary" />
+                  <p className="text-sm font-semibold text-foreground">
+                    {file ? file.name : 'فایل EPUB را اینجا رها کنید یا کلیک کنید'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    حداکثر حجم ۱۰۰ مگابایت · پشتیبانی از متن، فصل، جدول و تصاویر
+                  </p>
+                </>
+              )}
+            </div>
+          </CardContent>
+        )}
       </Card>
 
       {/* Main Workspace after EPUB parse */}

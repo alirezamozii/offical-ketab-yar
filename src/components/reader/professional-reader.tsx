@@ -27,7 +27,7 @@ import {
 } from '@/lib/admin-helpers';
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
 import { saveOfflineBookPages } from '@/lib/offline-cache';
-import { parsePageMeta } from '@/lib/reader/page-meta';
+import { parsePageMeta, syncProseToMetaBlocks } from '@/lib/reader/page-meta';
 import { getHighlightBg, type HighlightColor } from '@/lib/reader/rich-inline-format';
 import {
   EMPTY_READER_COPY,
@@ -313,7 +313,18 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       const isTextPatch =
         patchKeys === 'english' || patchKeys === 'farsi' || patchKeys === 'english,farsi';
       commitPages(
-        (prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)),
+        (prev) =>
+          prev.map((p, i) => {
+            if (i !== index) return p;
+            const merged = { ...p, ...patch };
+            const parsedMeta = parsePageMeta(merged.meta);
+            const shouldSyncProse =
+              (patch.english !== undefined || patch.farsi !== undefined) &&
+              Boolean(parsedMeta?.blocks && parsedMeta.blocks.length > 0);
+            return shouldSyncProse
+              ? { ...merged, meta: syncProseToMetaBlocks(parsedMeta, merged.english, merged.farsi) }
+              : merged;
+          }),
         isTextPatch ? { typingKey: `page:${index}:${patchKeys}` } : undefined,
       );
     },
@@ -569,19 +580,102 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
               selection.addRange(range);
             }
           }
-        } else if (kind === 'heading') {
-          const current = getCurrentBlock();
-          const isHeadingBlock =
-            current &&
-            (current.tagName === 'H2' || current.getAttribute('data-bz-block') === 'heading');
-          document.execCommand('formatBlock', false, isHeadingBlock ? 'p' : 'h2');
-        } else if (kind === 'quote') {
-          const current = getCurrentBlock();
-          const isQuoteBlock =
-            current &&
-            (current.tagName === 'BLOCKQUOTE' ||
-              current.getAttribute('data-bz-block') === 'quote');
-          document.execCommand('formatBlock', false, isQuoteBlock ? 'p' : 'blockquote');
+        } else if (kind === 'heading' || kind === 'quote') {
+          // If the current block is a multi-line `<p>` joined by `<br>`, split it into
+          // line blocks first so heading/quote formatting applies ONLY to the active line(s).
+          const isolateActiveLineBlocks = (rootBlock: HTMLElement | null): HTMLElement[] => {
+            if (!rootBlock || !Array.from(rootBlock.childNodes).some((n) => n.nodeName === 'BR')) {
+              return rootBlock ? [rootBlock] : [];
+            }
+            const tag = rootBlock.tagName.toLowerCase();
+            const lineSegments: Node[][] = [[]];
+            for (const child of Array.from(rootBlock.childNodes)) {
+              if (child.nodeName === 'BR') {
+                lineSegments.push([]);
+              } else {
+                lineSegments[lineSegments.length - 1].push(child);
+              }
+            }
+
+            const parent = rootBlock.parentNode;
+            if (!parent) return [rootBlock];
+
+            const activeSegments: HTMLElement[] = [];
+            const createdSiblings: HTMLElement[] = [];
+            const savedStartContainer = range.startContainer;
+            const savedStartOffset = range.startOffset;
+            const savedEndContainer = range.endContainer;
+            const savedEndOffset = range.endOffset;
+
+            for (const seg of lineSegments) {
+              const p = document.createElement(tag === 'h2' || tag === 'blockquote' ? tag : 'p');
+              const containsStart = seg.some((node) => node === savedStartContainer || node.contains(savedStartContainer));
+              const containsEnd = seg.some((node) => node === savedEndContainer || node.contains(savedEndContainer));
+              for (const node of seg) {
+                p.appendChild(node);
+              }
+              if (!p.hasChildNodes()) {
+                p.appendChild(document.createElement('br'));
+              }
+              createdSiblings.push(p);
+              if (containsStart || containsEnd || p.contains(savedStartContainer) || p.contains(savedEndContainer)) {
+                activeSegments.push(p);
+              }
+            }
+
+            for (const sib of createdSiblings) {
+              parent.insertBefore(sib, rootBlock);
+            }
+            parent.removeChild(rootBlock);
+
+            if (activeSegments.length === 0 && createdSiblings.length > 0) {
+              activeSegments.push(createdSiblings[0]);
+            }
+
+            // Restore selection across split DOM nodes
+            try {
+              const nextRange = document.createRange();
+              nextRange.setStart(savedStartContainer, savedStartOffset);
+              nextRange.setEnd(savedEndContainer, savedEndOffset);
+              selection.removeAllRanges();
+              selection.addRange(nextRange);
+            } catch {
+              const fallbackTarget = activeSegments[0];
+              if (fallbackTarget) {
+                const nextRange = document.createRange();
+                nextRange.selectNodeContents(fallbackTarget);
+                selection.removeAllRanges();
+                selection.addRange(nextRange);
+              }
+            }
+            return activeSegments;
+          };
+
+          const rawCurrent = getCurrentBlock();
+          const lineBlocks = isolateActiveLineBlocks(rawCurrent);
+          const targetTag = kind === 'heading' ? 'h2' : 'blockquote';
+          const attrName = kind === 'heading' ? 'heading' : 'quote';
+
+          if (lineBlocks.length > 0) {
+            for (const blk of lineBlocks) {
+              const alreadyTarget =
+                blk.tagName.toLowerCase() === targetTag ||
+                blk.getAttribute('data-bz-block') === attrName;
+              const nextTag = alreadyTarget ? 'p' : targetTag;
+              if (blk.tagName.toLowerCase() !== nextTag) {
+                const replacement = document.createElement(nextTag);
+                while (blk.firstChild) replacement.appendChild(blk.firstChild);
+                blk.parentNode?.replaceChild(replacement, blk);
+                const newRange = document.createRange();
+                newRange.selectNodeContents(replacement);
+                newRange.collapse(false);
+                selection.removeAllRanges();
+                selection.addRange(newRange);
+              }
+            }
+          } else {
+            document.execCommand('formatBlock', false, targetTag);
+          }
         }
 
         // Normalize visual styling on newly created headings/blockquotes/paragraphs

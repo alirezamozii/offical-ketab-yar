@@ -135,6 +135,14 @@ const mockDb = {
 
 vi.mock('@/lib/db', () => ({
   db: mockDb,
+  isDbOffline: vi.fn(() => false),
+  safeQuery: vi.fn(async <T>(queryFn: () => Promise<T>, fallback: T) => {
+    try {
+      return await queryFn()
+    } catch {
+      return fallback
+    }
+  }),
 }))
 
 // ── Browser APIs Stubs ──────────────────────────────────────────────────────

@@ -146,6 +146,20 @@ function parseSafeOffset(cursor?: string): number {
 /** Convert a Prisma Book record (with optional Author relation) to BookListItem */
 function toListItem(b: any): BookListItem {
   const author = b.author && typeof b.author === 'object' ? b.author : null;
+  const realReviews = Array.isArray(b.reviews) ? b.reviews : null;
+  const reviewCount = realReviews ? realReviews.length : (b.reviewCount ?? 0);
+  const rating = realReviews
+    ? realReviews.length > 0
+      ? Number(
+          (
+            realReviews.reduce((sum: number, r: { rating?: number }) => sum + (Number(r.rating) || 0), 0) /
+            realReviews.length
+          ).toFixed(2),
+        )
+      : 0
+    : reviewCount > 0
+      ? (b.rating ?? 0)
+      : 0;
   return {
     id: b.id,
     slug: b.slug,
@@ -163,8 +177,8 @@ function toListItem(b: any): BookListItem {
     coverBlurhash: b.coverBlurhash ?? '',
     genres: parseGenres(b.genres),
     level: b.level,
-    rating: b.rating ?? 0,
-    reviewCount: b.reviewCount ?? 0,
+    rating,
+    reviewCount,
     viewCount: b.viewCount ?? 0,
     pageCount: b.pageCount ?? 0,
     isPremium: !!b.isPremium,
@@ -203,6 +217,11 @@ const bookSelect = {
       name: true,
       nameFa: true,
       slug: true,
+    },
+  },
+  reviews: {
+    select: {
+      rating: true,
     },
   },
 } as const;
@@ -385,18 +404,40 @@ export const getBookBySlug = cache(async function getBookBySlug(
   }));
 
   const base = seedToListItem(seed);
+  const seedChapters =
+    seed.chapters && seed.chapters.length > 0
+      ? seed.chapters.map((c, idx, arr) => ({
+          id: `ch-${c.order}-${slug}`,
+          title: c.title,
+          titleFa: c.titleFa || '',
+          slug: slugify(c.title) || `chapter-${c.order}`,
+          order: c.order,
+          startPage:
+            idx === 0
+              ? 1
+              : Math.min(seed.pages.length, Math.floor((idx * seed.pages.length) / arr.length) + 1),
+        }))
+      : [
+          {
+            id: `ch-1-${slug}`,
+            title: 'Chapter 1',
+            titleFa: 'فصل اول',
+            slug: 'chapter-1',
+            order: 1,
+            startPage: 1,
+          },
+        ];
+  const realCount = seedReviews.length;
+  const realAvg =
+    realCount > 0
+      ? Number((seedReviews.reduce((s, r) => s + r.rating, 0) / realCount).toFixed(2))
+      : 0;
+
   return {
     ...base,
-    chapters: [
-      {
-        id: `ch-1-${slug}`,
-        title: 'Chapter 1',
-        titleFa: 'فصل اول',
-        slug: 'chapter-1',
-        order: 1,
-        startPage: 1,
-      },
-    ],
+    rating: realAvg,
+    reviewCount: realCount,
+    chapters: seedChapters,
     reviews: seedReviews,
   };
 });
@@ -476,6 +517,30 @@ export const getReaderBook = cache(async function getReaderBook(
     pages = pages.slice(Math.max(0, from - 1), to);
   }
 
+  const seedChapters =
+    seed.chapters && seed.chapters.length > 0
+      ? seed.chapters.map((c, idx, arr) => ({
+          id: `ch-${c.order}-${seed.slug}`,
+          title: c.title,
+          titleFa: c.titleFa || '',
+          slug: slugify(c.title) || `chapter-${c.order}`,
+          order: c.order,
+          startPage:
+            idx === 0
+              ? 1
+              : Math.min(seed.pages.length, Math.floor((idx * seed.pages.length) / arr.length) + 1),
+        }))
+      : [
+          {
+            id: `ch-1-${seed.slug}`,
+            title: 'Chapter 1',
+            titleFa: 'فصل اول',
+            slug: 'chapter-1',
+            order: 1,
+            startPage: 1,
+          },
+        ];
+
   return {
     slug: seed.slug,
     title: seed.title,
@@ -486,16 +551,7 @@ export const getReaderBook = cache(async function getReaderBook(
     coverImageUrl: seed.coverImageUrl ?? '',
     coverBlurhash: '',
     pageCount: seed.pages.length,
-    chapters: [
-      {
-        id: `ch-1-${seed.slug}`,
-        title: 'Chapter 1',
-        titleFa: 'فصل اول',
-        slug: 'chapter-1',
-        order: 1,
-        startPage: 1,
-      },
-    ],
+    chapters: seedChapters,
     pages: pages.map((p, i) => ({
       pageNumber: (from ?? 1) + i,
       items: [

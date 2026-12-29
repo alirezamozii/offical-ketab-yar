@@ -467,3 +467,152 @@ export function hasUntranslatedBlockContent(block: ReaderBlock): boolean {
       return false;
   }
 }
+
+function splitProseParagraphs(text: string | null | undefined): string[] {
+  if (!text || !text.trim()) return [];
+  return text
+    .split(/\n{2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function cleanHeadingPrefix(text: string): string {
+  return text.replace(/^#{1,3}\s+/, '').trim();
+}
+
+function normalizeProseMatchKey(text: string): string {
+  return text.replace(/^#{1,3}\s+/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * Hydrate `meta.blocks` prose (`heading` & `paragraph`) with page-level
+ * `english` and `farsi` text so Reading Mode (`ReaderBlocksView`) never shows
+ * missing or stale Farsi translations when edits were saved on the page record.
+ */
+export function hydrateBlocksWithPageProse(
+  blocks: ReaderBlock[],
+  pageEnglish?: string | null,
+  pageFarsi?: string | null,
+): ReaderBlock[] {
+  const enTrim = (pageEnglish || '').trim();
+  const faTrim = (pageFarsi || '').trim();
+  if (!blocks || blocks.length === 0) return blocks;
+
+  const proseIndices: number[] = [];
+  let hasQuoteListOrCallout = false;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.type === 'heading' || b.type === 'paragraph') {
+      proseIndices.push(i);
+    } else if (b.type === 'quote' || b.type === 'list' || b.type === 'callout') {
+      hasQuoteListOrCallout = true;
+    }
+  }
+
+  // If this page only has images/tables/dividers in meta.blocks but also has prose on page,
+  // append a synthetic paragraph block so prose edited in Edit Mode isn't hidden in Read Mode.
+  if (proseIndices.length === 0) {
+    if (!hasQuoteListOrCallout && (enTrim || faTrim)) {
+      return [
+        ...blocks,
+        {
+          id: 'page-prose-0',
+          type: 'paragraph',
+          english: enTrim,
+          farsi: faTrim || undefined,
+        },
+      ];
+    }
+    return blocks;
+  }
+
+  if (!enTrim && !faTrim) return blocks;
+
+  const enParas = splitProseParagraphs(enTrim);
+  const faParas = splitProseParagraphs(faTrim);
+
+  // Build normalized English -> Farsi map when counts match
+  const exactFaByEn = new Map<string, string>();
+  if (enParas.length > 0 && enParas.length === faParas.length) {
+    for (let i = 0; i < enParas.length; i++) {
+      const key = normalizeProseMatchKey(enParas[i]);
+      if (key && faParas[i]) exactFaByEn.set(key, faParas[i]);
+    }
+  }
+
+  const next = blocks.slice();
+  const allMissingFarsi = proseIndices.every((idx) => {
+    const b = blocks[idx];
+    return (b.type === 'heading' || b.type === 'paragraph') && !b.farsi?.trim();
+  });
+
+  if (proseIndices.length === 1) {
+    const idx = proseIndices[0];
+    const blk = blocks[idx];
+    if (blk.type === 'heading' || blk.type === 'paragraph') {
+      const nextEn = enTrim ? (blk.type === 'heading' ? cleanHeadingPrefix(enTrim) : enTrim) : blk.english;
+      const nextFa = faTrim
+        ? blk.type === 'heading'
+          ? cleanHeadingPrefix(faTrim)
+          : faTrim
+        : blk.farsi;
+      if (nextEn !== blk.english || nextFa !== blk.farsi) {
+        next[idx] = { ...blk, english: nextEn, ...(nextFa ? { farsi: nextFa } : {}) };
+      }
+    }
+    return next;
+  }
+
+  proseIndices.forEach((idx, order) => {
+    const blk = blocks[idx];
+    if (blk.type !== 'heading' && blk.type !== 'paragraph') return;
+    const rawEn = enParas[order];
+    const nextEn =
+      enParas.length === proseIndices.length && rawEn
+        ? blk.type === 'heading'
+          ? cleanHeadingPrefix(rawEn)
+          : rawEn
+        : blk.english;
+
+    const matchedFa =
+      exactFaByEn.get(normalizeProseMatchKey(blk.english)) ||
+      (faParas.length === proseIndices.length ? faParas[order] : undefined) ||
+      (!blk.farsi?.trim() && order < faParas.length ? faParas[order] : undefined) ||
+      (allMissingFarsi && order === 0 && faParas.length === 1 ? faParas[0] : undefined);
+
+    const nextFa = matchedFa
+      ? blk.type === 'heading'
+        ? cleanHeadingPrefix(matchedFa)
+        : matchedFa
+      : blk.farsi;
+
+    if (nextEn !== blk.english || nextFa !== blk.farsi) {
+      next[idx] = {
+        ...blk,
+        english: nextEn,
+        ...(nextFa ? { farsi: nextFa } : {}),
+      };
+    }
+  });
+
+  return next;
+}
+
+/**
+ * Sync edited page-level `english` / `farsi` text back into `meta.blocks`
+ * so saved `BookPage.meta` JSON stays aligned with prose edits and EPUB imports.
+ */
+export function syncProseToMetaBlocks(
+  meta: ReaderPageMeta | undefined,
+  pageEnglish?: string | null,
+  pageFarsi?: string | null,
+): ReaderPageMeta | undefined {
+  if (!meta?.blocks || meta.blocks.length === 0) return meta;
+  const hydrated = hydrateBlocksWithPageProse(meta.blocks, pageEnglish, pageFarsi);
+  if (hydrated === meta.blocks) return meta;
+  return {
+    ...meta,
+    blocks: hydrated,
+  };
+}
+

@@ -1,11 +1,23 @@
-import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { toPersianDigits } from '@/lib/typography'
+import {
+  DASHBOARD_BADGE_REFRESH_EVENT,
+  dismissDueSrsBadgeForToday,
+  isDueSrsBadgeDismissedToday,
+  markAllDashboardNotificationsRead,
+  readDashboardNotifications,
+  readDueSrsCount,
+  REWARD_STORAGE_KEYS,
+  type DashboardNotificationItem,
+  type StorageLike,
+} from '@/lib/reward-notifications'
 
-const DASHBOARD_ALERT_KEY = 'ky_dashboard_alert'
-export const DASHBOARD_BADGE_EVENT = 'bookzi:dashboard-badge-refresh'
+export const DASHBOARD_BADGE_EVENT = DASHBOARD_BADGE_REFRESH_EVENT
 
 export interface DashboardBadgeState {
   dueCount: number
+  visibleDueCount: number
+  unreadRewardsCount: number
+  unreadItems: DashboardNotificationItem[]
   hasCelebration: boolean
   totalCount: number
   label: string
@@ -14,10 +26,10 @@ export interface DashboardBadgeState {
 export function markDashboardAlert(kind: 'achievement' | 'level-up'): void {
   if (typeof window === 'undefined') return
   try {
-    const raw = localStorage.getItem(DASHBOARD_ALERT_KEY)
+    const raw = localStorage.getItem(REWARD_STORAGE_KEYS.dashboardAlert)
     const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {}
     parsed[kind] = Date.now()
-    localStorage.setItem(DASHBOARD_ALERT_KEY, JSON.stringify(parsed))
+    localStorage.setItem(REWARD_STORAGE_KEYS.dashboardAlert, JSON.stringify(parsed))
     window.dispatchEvent(new CustomEvent(DASHBOARD_BADGE_EVENT))
   } catch {}
 }
@@ -25,44 +37,78 @@ export function markDashboardAlert(kind: 'achievement' | 'level-up'): void {
 export function clearDashboardAlert(): void {
   if (typeof window === 'undefined') return
   try {
-    if (localStorage.getItem(DASHBOARD_ALERT_KEY)) {
-      localStorage.removeItem(DASHBOARD_ALERT_KEY)
+    if (localStorage.getItem(REWARD_STORAGE_KEYS.dashboardAlert)) {
+      localStorage.removeItem(REWARD_STORAGE_KEYS.dashboardAlert)
       window.dispatchEvent(new CustomEvent(DASHBOARD_BADGE_EVENT))
     }
   } catch {}
 }
 
-export function readDashboardBadgeState(): DashboardBadgeState {
-  if (typeof window === 'undefined') {
-    return { dueCount: 0, hasCelebration: false, totalCount: 0, label: 'داشبورد' }
+export function dismissAllDashboardBadgeItems(
+  storage?: StorageLike | null,
+  now: Date = new Date(),
+): void {
+  const due = readDueSrsCount(storage, now.getTime())
+  markAllDashboardNotificationsRead(storage)
+  if (due > 0) {
+    dismissDueSrsBadgeForToday(due, storage, now)
   }
-  let dueCount = 0
-  let hasCelebration = false
+}
+
+export function readDashboardBadgeState(
+  storage?: StorageLike | null,
+  now: Date = new Date(),
+): DashboardBadgeState {
+  if (typeof window === 'undefined' && !storage) {
+    return {
+      dueCount: 0,
+      visibleDueCount: 0,
+      unreadRewardsCount: 0,
+      unreadItems: [],
+      hasCelebration: false,
+      totalCount: 0,
+      label: 'داشبورد',
+    }
+  }
+  const activeStorage =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null
+
+  const dueCount = readDueSrsCount(activeStorage, now.getTime())
+  const srsDismissed = isDueSrsBadgeDismissedToday(dueCount, activeStorage, now)
+  const visibleDueCount = srsDismissed ? 0 : dueCount
+
+  const unreadItems = readDashboardNotifications(activeStorage).filter((n) => !n.read)
+
+  let legacyAlert = false
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.srs)
-    const values = raw
-      ? Object.values(JSON.parse(raw) as Record<string, { nextReview?: number }>)
-      : []
-    const now = Date.now()
-    dueCount = values.filter(
-      (value) => typeof value?.nextReview === 'number' && value.nextReview <= now,
-    ).length
-  } catch {}
-  try {
-    const alertRaw = localStorage.getItem(DASHBOARD_ALERT_KEY)
-    if (alertRaw) {
+    const alertRaw = activeStorage?.getItem(REWARD_STORAGE_KEYS.dashboardAlert)
+    if (alertRaw && unreadItems.length === 0) {
       const parsed = JSON.parse(alertRaw) as Record<string, number>
-      hasCelebration = Boolean(parsed.achievement || parsed['level-up'])
+      legacyAlert = Boolean(parsed.achievement || parsed['level-up'])
     }
   } catch {}
 
-  const totalCount = dueCount + (hasCelebration ? 1 : 0)
+  const unreadRewardsCount = unreadItems.length + (legacyAlert ? 1 : 0)
+  const hasCelebration = unreadRewardsCount > 0
+  const totalCount = visibleDueCount + unreadRewardsCount
+
   const parts: string[] = []
-  if (dueCount > 0) parts.push(`${toPersianDigits(dueCount)} مرور سررسید`)
-  if (hasCelebration) parts.push('دستاورد یا ارتقای سطح جدید')
+  if (unreadRewardsCount > 0) {
+    parts.push(`${toPersianDigits(unreadRewardsCount)} دستاورد یا ارتقای سطح جدید`)
+  }
+  if (visibleDueCount > 0) {
+    parts.push(`${toPersianDigits(visibleDueCount)} واژه آماده مرور`)
+  }
 
   return {
     dueCount,
+    visibleDueCount,
+    unreadRewardsCount,
+    unreadItems,
     hasCelebration,
     totalCount,
     label: parts.length > 0 ? `داشبورد، ${parts.join(' و ')}` : 'داشبورد',
@@ -76,15 +122,16 @@ export function syncDashboardBadgesInDom(): void {
   badges.forEach((badge) => {
     if (state.totalCount > 0) {
       badge.hidden = false
-      badge.textContent =
-        state.dueCount > 0 ? toPersianDigits(Math.min(99, state.dueCount)) : '•'
+      badge.textContent = toPersianDigits(Math.min(99, state.totalCount))
       const link = badge.closest('a')
       link?.setAttribute('aria-label', state.label)
+      link?.setAttribute('title', state.label)
     } else {
       badge.hidden = true
       badge.textContent = ''
       const link = badge.closest('a')
       link?.setAttribute('aria-label', 'داشبورد')
+      link?.removeAttribute('title')
     }
   })
 }

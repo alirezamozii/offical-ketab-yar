@@ -65,6 +65,11 @@ export function getLocalProgressFor(slug: string): ProgressEntry | undefined {
   return getLocalProgress()[slug]
 }
 
+function notifyProgressUpdated() {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('ky:progress-updated'))
+}
+
 /** Overwrite the progress entry for a book (replaces any existing entry). */
 export function setLocalProgress(slug: string, entry: ProgressEntry) {
   if (typeof window === 'undefined') return
@@ -74,6 +79,7 @@ export function setLocalProgress(slug: string, entry: ProgressEntry) {
   try {
     localStorage.setItem(KEY, JSON.stringify(map))
     syncCollectionForProgress(slug, entry.percent)
+    notifyProgressUpdated()
   } catch {}
 }
 
@@ -106,6 +112,7 @@ export function mergeLocalProgress(
     if (typeof next.percent === 'number') {
       syncCollectionForProgress(slug, next.percent)
     }
+    notifyProgressUpdated()
   } catch {}
 }
 
@@ -118,5 +125,6 @@ export function clearLocalProgress(slug: string) {
     localStorage.setItem(KEY, JSON.stringify(map))
     removeBookFromCollection('default-completed', slug)
     removeBookFromCollection('default-reading', slug)
+    notifyProgressUpdated()
   } catch {}
 }

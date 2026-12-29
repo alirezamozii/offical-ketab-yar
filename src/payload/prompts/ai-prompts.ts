@@ -802,6 +802,7 @@ export function buildEpubBatchAiPrompt(
     bookTitle?: string;
     authorName?: string;
     chapterTitle?: string;
+    chapters?: Array<{ order: number; title: string; titleFa?: string; startPage?: number }>;
     genres?: string[];
     level?: string;
     includeRules?: boolean;
@@ -811,6 +812,7 @@ export function buildEpubBatchAiPrompt(
     bookTitle = 'کتاب',
     authorName,
     chapterTitle,
+    chapters = [],
     genres = [],
     level = 'B2',
     includeRules = true,
@@ -823,12 +825,10 @@ export function buildEpubBatchAiPrompt(
     return { p, blocks };
   });
 
+  const hasChapters = chapters.length > 0;
   const hasRichBlocks = extractedPages.some((item) => item.blocks.length > 0);
   const hasRichImageBlocks = extractedPages.some((item) =>
     item.blocks.some((b) => b.type === 'image'),
-  );
-  const hasRichOnlyPages = extractedPages.some(
-    (item) => !item.p.english?.trim() && item.blocks.length > 0,
   );
 
   const payloadJson = JSON.stringify(
@@ -836,6 +836,15 @@ export function buildEpubBatchAiPrompt(
       bookTitle,
       author: authorName,
       chapter: chapterTitle,
+      ...(hasChapters
+        ? {
+            chapters: chapters.map((c) => ({
+              order: c.order,
+              title: c.title,
+              ...(c.titleFa?.trim() ? { titleFa: c.titleFa.trim() } : {}),
+            })),
+          }
+        : {}),
       level,
       genres: genres.length > 0 ? genres : undefined,
       pages: extractedPages.map(({ p, blocks }) =>
@@ -852,18 +861,22 @@ export function buildEpubBatchAiPrompt(
     ? `\n- 🖼️ کانتکست بصری تصاویر پیوست: همراه این پرامپت، تصویر(های) واقعی صفحات انتخاب‌شده با نوار عنوان دقیق «Page <pageNumber> | <blockId>» نیز ارسال می‌شود. هنگام ترجمه کپشن، برچسب‌ها و به‌ویژه آرایه «ocrLinesFa»، حتماً به تصویر واقعی همان «blockId» نگاه کنید تا اصطلاحات بصری، جهت فلش‌ها، محورهای نمودار و متن‌های کوتاه روی تصویر دقیقاً متناسب با تصویر واقعی ترجمه شوند.`
     : '';
 
+  const chaptersInstruction = hasChapters
+    ? `\n- 📖 ترجمه عنوان فصل‌ها: اگر آرایه "chapters" در ورودی وجود دارد، در ریشه خروجی JSON آرایه "chapters": [{ "order": number, "titleFa": "ترجمه روان و دقیق عنوان فصل به فارسی" }] را برای تمام فصل‌های ارسالی برگردانید.`
+    : '';
+
   const richBlockInstruction = hasRichBlocks
     ? `
-- متون عادی و تیترهای صفحه فقط در فیلد "en" آمده‌اند و در "fa" ترجمه می‌شوند؛ اما آرایه "blocks" در هر صفحه منحصراً شامل عناصر ساختاریافته و تصویری است (تصاویر با متن OCR، کپشن و برچسب نمودارها، جدول‌ها، فهرست‌ها، نکته‌ها، نقل‌قول‌ها و پانویس‌ها).${imageVisualContextInstruction}
-- اگر صفحه‌ای فقط تصویر/نمودار/جدول دارد و فیلد "en" آن خالی است ("")، در خروجی برای آن صفحه فیلد "fa" را "" بگذارید (یا حذف کنید) و ترجمه تمام اجزای آن را داخل "blocks" برگردانید.
-- برای هر صفحه دارای آرایه "blocks"، در خروجی همان صفحه کلید "blocks" را به‌صورت آبجکت (Object) با همان کلید دقیق "id" هر بلوک برگردانید. هرگز "id"، URL تصویر یا ساختار آرایه‌ها را تغییر ندهید:
+- متون عادی و تیترهای صفحه در فیلد "en" آمده‌اند و در "fa" ترجمه می‌شوند؛ آرایه "blocks" در هر صفحه شامل عناصر ساختاریافته و تصویری است (تصاویر با متن OCR، کپشن، منبع، عنوان، برچسب نمودارها، جدول‌ها، فهرست‌ها، نکته‌ها، نقل‌قول‌ها و پانویس‌ها).${imageVisualContextInstruction}
+- اگر صفحه‌ای فقط تصویر/نمودار/جدول دارد و فیلد "en" آن خالی است ("")، در خروجی برای آن صفحه فیلد "fa" را "" بگذارید و ترجمه تمام اجزای آن را داخل "blocks" برگردانید؛ و اگر هم "en" دارد و هم "blocks"، حتماً هر دو را کامل ترجمه کنید.
+- برای هر صفحه دارای آرایه "blocks"، در خروجی همان صفحه کلید "blocks" را به‌صورت آبجکت (Object) با همان کلید دقیق "id" هر بلوک برگردانید. هر فیلدی که در بلوک ورودی هست را به فارسی پر کنید (فیلدهایی که در ورودی نیستند را خالی بگذارید یا نیاورید). هرگز "id"، URL تصویر یا ساختار آرایه‌ها را تغییر ندهید:
   * image (بسیار مهم برای جایگزینی درجا روی نمودار و تصویر):
     - "altFa": ترجمه کوتاه متن جایگزین تصویر (در صورت وجود "alt")
-    - "figureLabelFa": برچسب بالای تصویر (مثلاً "شکل ۱")
-    - "titleFa": عنوان تصویر
+    - "figureLabelFa": برچسب بالای تصویر (در صورت وجود "figureLabel"، مثلاً "شکل ۱")
+    - "titleFa": عنوان بالای تصویر (در صورت وجود "titleEn")
     - "sideLabelsFa": آرایه هم‌طول و هم‌ترتیب با "sideLabelsEn" (مثلاً ["قبل", "بعد"])
-    - "captionFa": ترجمه کامل کپشن زیر تصویر
-    - "creditFa": ترجمه منبع/اعتبار تصویر
+    - "captionFa": ترجمه کامل کپشن زیر تصویر (در صورت وجود "captionEn")
+    - "creditFa": ترجمه منبع/اعتبار تصویر (در صورت وجود "creditEn")
     - "ocrLinesFa": ⚠️ حیاتی! اگر بلوک دارای "ocrText" است، آرایه‌ای از ترجمه‌های فارسی دقیقاً با همان تعداد عنصر و همان ترتیب خطوط "ocrText" برگردانید. اعداد، واحدها، نمادهای ریاضی، معادلات و کدها را ترجمه نکنید (عیناً نگه دارید یا در صورت عدد تنها همان را برگردانید). ترجمه هر خط باید کوتاه، فشرده و مناسب برچسب روی نمودار باشد تا در کادر تصویر جا شود.
     - "labels": در صورت وجود، آرایه هم‌طول با شکل [{ "en": "متن دقیق انگلیسی", "fa": "معادل کوتاه فارسی" }]
   * table: { "tableLabelFa": "...", "titleFa": "...", "captionFa": "...", "creditFa": "...", "headersFa": [...], "rowsFa": [[...]], "sectionsFa": [{ "headingFa": "...", "itemsFa": [...] }] } — تعداد ستون‌های headersFa، تعداد ردیف‌ها و سلول‌های rowsFa، و تعداد بخش‌ها و موارد sectionsFa باید دقیقاً برابر ورودی باشد.
@@ -872,9 +885,9 @@ export function buildEpubBatchAiPrompt(
   * footnote: { "fa": "ترجمه کامل پانویس" }
 - هرگز اعداد تنها، واحدهای اندازه‌گیری (kg, %, px)، نمادها، فرمول‌ها، URLها، شناسه‌های بلوک (id) یا بلوک‌های کد را ترجمه یا تغییر ندهید.
 
-نمونه دقیق خروجی صفحه دارای تصویر OCR و جدول:
+نمونه دقیق خروجی صفحه دارای فصل، تصویر OCR و جدول:
 \`\`\`json
-{
+{${hasChapters ? '\n  "chapters": [{ "order": 1, "titleFa": "فصل اول: قدرت شگفت‌انگیز عادت‌های اتمی" }],' : ''}
   "pages": [
     {
       "pageNumber": 12,
@@ -883,7 +896,9 @@ export function buildEpubBatchAiPrompt(
         "c01-b0004": {
           "altFa": "نمودار فلات پتانسیل پنهان",
           "figureLabelFa": "شکل ۲",
+          "titleFa": "فلات پتانسیل نهفته",
           "captionFa": "تغییرات کوچک در ابتدا نامحسوس به نظر می‌رسند.",
+          "creditFa": "برگرفته از عادت‌های اتمی",
           "ocrLinesFa": ["نتایج", "انتظار شما", "آنچه واقعاً رخ می‌دهد", "زمان"],
           "labels": [
             { "en": "RESULTS", "fa": "نتایج" },
@@ -903,7 +918,7 @@ export function buildEpubBatchAiPrompt(
     : '';
 
   if (!includeRules) {
-    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs (if en is empty and the page only has blocks, set "fa": "" and translate "blocks"); (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding; (4) for image blocks with "ocrText", return "ocrLinesFa" with the EXACT same length and order as "ocrText", concise enough to fit inside diagram label boxes, leaving lone numbers, units, symbols, equations, IDs, URLs, and code untouched; (5) for tables, lists, and callouts preserve exact array dimensions.${hasRichImageBlocks ? ' (6) Use any attached visual context images labeled "Page <pageNumber> | <blockId>" to translate diagram labels and captions accurately in context.' : ''}${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
+    return `Translate the following English pages${hasChapters ? ' and chapter titles' : ''} into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { ${hasChapters ? '"chapters"?: [{ "order": number, "titleFa": string }], ' : ''}"pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs (if en is empty and the page only has blocks, set "fa": "" and translate "blocks"); (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding; (4) for every populated image metadata field present in input (alt, figureLabel, titleEn, captionEn, creditEn, sideLabelsEn, labels, ocrText), supply its matching Persian translation (altFa, figureLabelFa, titleFa, captionFa, creditFa, sideLabelsFa, labels, ocrLinesFa with exact length and order, leaving lone numbers/units/symbols/equations/IDs/URLs/code untouched); (5) for tables, lists, and callouts preserve exact array dimensions.${hasRichImageBlocks ? ' (6) Use any attached visual context images labeled "Page <pageNumber> | <blockId>" to translate diagram labels and captions accurately in context.' : ''}${chaptersInstruction}${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
   }
 
   // Genre detection heuristics for tailored hints
@@ -958,11 +973,11 @@ ${specializedGenreGuideline}
 ═══════════════════════════════════════════════════════════════════════
 ۱. قالب الزامی خروجی (Strict JSON Schema):
 ═══════════════════════════════════════════════════════════════════════
-خروجی شما باید منحصراً یک بلاک کد JSON معتبر با کلید «pages» باشد.
+خروجی شما باید منحصراً یک بلاک کد JSON معتبر با کلید «pages»${hasChapters ? ' و در صورت وجود فصل‌ها کلید «chapters»' : ''} باشد.
 هیچ‌گونه متن، سلام، مقدمه یا پانویس خارج از بلاک کد JSON ننویسید:
 
 \`\`\`json
-{
+{${hasChapters ? `\n  "chapters": [\n    {\n      "order": ${chapters[0]?.order || 1},\n      "titleFa": "ترجمه فارسی عنوان فصل"\n    }\n  ],` : ''}
   "pages": [
     {
       "pageNumber": ${pages[0]?.pageNumber || 1},
@@ -975,7 +990,7 @@ ${specializedGenreGuideline}
 ═══════════════════════════════════════════════════════════════════════
 ۲. قانون تناظر ۱ به ۱ پاراگراف‌ها (Strict Paragraph Parity):
 ═══════════════════════════════════════════════════════════════════════
-- هر صفحه ورودی شامل یک یا چند پاراگراف است که با دو سرخط (\\n\\n) از هم تفکیک شده‌اند.${hasRichOnlyPages ? ' (اگر فیلد "en" صفحه‌ای خالی است، صفحه تمام‌تصویر یا تمام‌جدول است؛ "fa" را "" بگذارید و "blocks" را ترجمه کنید.)' : ''}
+- هر صفحه ورودی شامل یک یا چند پاراگراف است که با دو سرخط (\\n\\n) از هم تفکیک شده‌اند.${extractedPages.some((item) => !item.p.english?.trim() && item.blocks.length > 0) ? ' (اگر فیلد "en" صفحه‌ای خالی است، صفحه تمام‌تصویر یا تمام‌جدول است؛ "fa" را "" بگذارید و "blocks" را ترجمه کنید.)' : ''}
 - در خروجی فارسی هر صفحه (فیلد "fa")، باید دقیقاً به همان تعداد پاراگراف متناظر فارسی با (\\n\\n) وجود داشته باشد.
 - هیچ دو پاراگرافی را ادغام نکنید و هیچ پاراگرافی را نشکنید؛ هم‌ترازی کتاب‌خوان دوزبانه به این برابری وابسته است.
 - پاراگراف انگلیسی تک‌جمله‌ای باید در فارسی نیز یک پاراگراف تک‌جمله‌ای بماند.
@@ -991,7 +1006,7 @@ ${specializedGenreGuideline}
   ۳) نثر فارسی روان، بی‌غلط و بدون لحن ماشینی باشد.
 
 ۲-۳. کامل‌بودن فیلدهای خروجی:
-- تک‌تک صفحات ورودی باید در خروجی با همان pageNumber حضور داشته باشند.${richBlockInstruction ? `\n\n۲-۴. ترجمه بلوک‌های غنی (تصویر، نمودار و OCR، جدول، فهرست، نکته، نقل‌قول، پانویس):${richBlockInstruction}` : ''}
+- تک‌تک صفحات ورودی باید در خروجی با همان pageNumber حضور داشته باشند.${chaptersInstruction}${richBlockInstruction ? `\n\n۲-۴. ترجمه بلوک‌های غنی (تصویر، نمودار و OCR، جدول، فهرست، نکته، نقل‌قول، پانویس):${richBlockInstruction}` : ''}
 
 ═══════════════════════════════════════════════════════════════════════
 📜 ۳. منشور جامع ترجمه ادبی، تخصصی و طبیعی‌سازی روایی بوکزی:

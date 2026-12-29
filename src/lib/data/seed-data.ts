@@ -55,7 +55,7 @@ export const SEED_BOOKS: SeedBook[] = [
     coverBlurhash: '',
     genres: ['Classic Literature', 'Fiction', 'Tragedy'],
     level: 'B2',
-    rating: 4.8,
+    rating: 5,
     reviewCount: 1,
     viewCount: 29,
     publishedYear: 1937,

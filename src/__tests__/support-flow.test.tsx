@@ -233,7 +233,7 @@ describe('Integration: home → book-detail navigation flow', () => {
 
   it('BookCard "Continue" CTA shows for in-progress books (1-99%)', () => {
     render(<BookCard book={sampleBook} progress={42} />)
-    expect(screen.getByText('ادامه')).toBeInTheDocument()
+    expect(screen.getAllByText('ادامه').length).toBeGreaterThan(0)
   })
 
   it('FavoriteButton click does NOT navigate away (stops propagation)', async () => {

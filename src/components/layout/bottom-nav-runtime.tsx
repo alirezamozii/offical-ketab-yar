@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { DASHBOARD_BADGE_EVENT, syncDashboardBadgesInDom } from '@/lib/dashboard-badge'
+import { REWARD_NOTIFICATIONS_EVENT } from '@/lib/reward-notifications'
 
 export function BottomNavRuntime() {
   useEffect(() => {
@@ -42,6 +43,7 @@ export function BottomNavRuntime() {
     refreshBadges()
     addEventListener('storage', refreshBadges)
     addEventListener('ky_srs:change', refreshBadges)
+    addEventListener(REWARD_NOTIFICATIONS_EVENT, refreshBadges)
     addEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
 
     const onClick = () => {
@@ -55,6 +57,7 @@ export function BottomNavRuntime() {
       removeEventListener('scroll', onScroll)
       removeEventListener('storage', refreshBadges)
       removeEventListener('ky_srs:change', refreshBadges)
+      removeEventListener(REWARD_NOTIFICATIONS_EVENT, refreshBadges)
       removeEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
       nav?.removeEventListener('click', onClick)
       backToTop?.removeEventListener('click', onBackToTop)

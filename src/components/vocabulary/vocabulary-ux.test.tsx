@@ -137,15 +137,16 @@ describe('Vocabulary UX & Mobile Layout', () => {
     expect(within(tabGroup).getByRole('button', { name: 'آشنا' })).toBeInTheDocument();
     expect(within(tabGroup).getByRole('button', { name: 'تسلط یافته' })).toBeInTheDocument();
 
-    // Practice modes use responsive wrapping 2-column grid on mobile
-    const practiceLink = screen.getByRole('link', { name: 'تمرین' });
-    const practiceRow = practiceLink.parentElement as HTMLElement;
-    expect(practiceRow.className).toContain('grid-cols-2');
-    expect(practiceRow.className).toContain('sm:flex-wrap');
-    expect(screen.getByRole('link', { name: 'هجی‌کردن' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'شنیداری' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'تطبیق' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'بازی واژگان' }).className).toContain('col-span-2');
+    // Interactive 6-game arcade hub uses responsive 2-column grid on mobile
+    const arcadeSection = screen.getByRole('region', { name: '۶ بازی تعاملی واژگان' });
+    expect(arcadeSection.className).toContain('grid-cols-2');
+    expect(arcadeSection.className).toContain('lg:grid-cols-6');
+    expect(screen.getByRole('link', { name: /مرور هوشمند/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /کوئیز سریع/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /شنیداری/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /تطبیق سریع/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /جمله‌سازی/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /بازی املا/ })).toBeInTheDocument();
 
     // Only ONE unified daily review banner (inside DailyWordsSection)
     expect(screen.getAllByText(/بررسی روزانه:/)).toHaveLength(1);

@@ -11,17 +11,43 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { clearPrivateClientCaches } from '@/lib/client-logout'
-import { LogOut, ShieldCheck, User } from 'lucide-react'
+import {
+  DASHBOARD_BADGE_EVENT,
+  readDashboardBadgeState,
+  type DashboardBadgeState,
+} from '@/lib/dashboard-badge'
+import { REWARD_NOTIFICATIONS_EVENT } from '@/lib/reward-notifications'
+import { toPersianDigits } from '@/lib/typography'
+import { Bell, LogOut, ShieldCheck, User } from 'lucide-react'
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 
 export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
   const isAdmin = user.role === 'ADMIN' || user.role === 'OWNER'
+  const [badgeState, setBadgeState] = useState<DashboardBadgeState | null>(null)
+
+  useEffect(() => {
+    const refresh = () => setBadgeState(readDashboardBadgeState())
+    refresh()
+    window.addEventListener('storage', refresh)
+    window.addEventListener('ky_srs:change', refresh)
+    window.addEventListener(REWARD_NOTIFICATIONS_EVENT, refresh)
+    window.addEventListener(DASHBOARD_BADGE_EVENT, refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('ky_srs:change', refresh)
+      window.removeEventListener(REWARD_NOTIFICATIONS_EVENT, refresh)
+      window.removeEventListener(DASHBOARD_BADGE_EVENT, refresh)
+    }
+  }, [])
 
   async function logout() {
     await clearPrivateClientCaches()
     const { signOut } = await import('next-auth/react')
     await signOut({ callbackUrl: '/' })
   }
+
+  const totalBadge = badgeState?.totalCount ?? 0
 
   return (
     <DropdownMenu>
@@ -39,7 +65,7 @@ export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
           </Avatar>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 rounded-2xl backdrop-blur-xl">
+      <DropdownMenuContent align="end" className="w-60 rounded-2xl backdrop-blur-xl">
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="font-medium">{user.name || user.username || 'کاربر'}</span>
           {user.email && (
@@ -50,11 +76,27 @@ export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/dashboard" className="cursor-pointer gap-2">
-            <User className="h-4 w-4" />
-            داشبورد
+          <Link href="/dashboard" className="flex w-full cursor-pointer items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <User className="h-4 w-4" />
+              داشبورد
+            </span>
+            {totalBadge > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/15 px-2 py-0.5 text-[11px] font-bold text-gold-700 tabular-nums dark:text-gold-300">
+                <Bell className="h-3 w-3" aria-hidden="true" />
+                {toPersianDigits(totalBadge)}
+              </span>
+            )}
           </Link>
         </DropdownMenuItem>
+        {totalBadge > 0 && badgeState && (
+          <div className="px-2.5 pb-1.5 text-[11px] leading-snug text-muted-foreground">
+            {badgeState.unreadItems[0]?.title ||
+              (badgeState.visibleDueCount > 0
+                ? `${toPersianDigits(badgeState.visibleDueCount)} واژه آماده مرور در واژگان`
+                : 'اعلان جدید در داشبورد')}
+          </div>
+        )}
         {isAdmin && (
           <DropdownMenuItem asChild>
             <Link href="/admin" className="cursor-pointer gap-2">

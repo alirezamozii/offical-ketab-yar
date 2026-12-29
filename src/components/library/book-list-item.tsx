@@ -70,7 +70,7 @@ export function BookListItemRow({
               <Badge variant="secondary" className="bg-primary/10 text-primary">
                 {book.level}
               </Badge>
-              {book.rating > 0 && (
+              {book.rating > 0 && book.reviewCount > 0 && (
                 <span className="hidden items-center gap-1 rounded-full bg-gold-500/15 px-2 py-0.5 text-[11px] font-semibold text-gold-800 dark:text-gold-300 sm:inline-flex">
                   <Star className="h-3 w-3 fill-gold-400 text-gold-400" />
                   {toPersianDigits(book.rating.toFixed(1))}

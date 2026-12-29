@@ -3,10 +3,10 @@
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
 import {
-  clearDashboardAlert,
   DASHBOARD_BADGE_EVENT,
   syncDashboardBadgesInDom,
 } from '@/lib/dashboard-badge'
+import { REWARD_NOTIFICATIONS_EVENT } from '@/lib/reward-notifications'
 
 export function SiteHeaderRuntime() {
   const pathname = usePathname()
@@ -18,9 +18,6 @@ export function SiteHeaderRuntime() {
       if (active) link.setAttribute('aria-current', 'page')
       else link.removeAttribute('aria-current')
     })
-    if (pathname?.startsWith('/dashboard')) {
-      clearDashboardAlert()
-    }
     syncDashboardBadgesInDom()
   }, [pathname])
 
@@ -32,6 +29,7 @@ export function SiteHeaderRuntime() {
     window.addEventListener('bookzi:achievement-unlocked', refreshBadges)
     window.addEventListener('bookzi:achievement-closed', refreshBadges)
     window.addEventListener('bookzi:level-up', refreshBadges)
+    window.addEventListener(REWARD_NOTIFICATIONS_EVENT, refreshBadges)
     window.addEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
     return () => {
       window.removeEventListener('storage', refreshBadges)
@@ -39,6 +37,7 @@ export function SiteHeaderRuntime() {
       window.removeEventListener('bookzi:achievement-unlocked', refreshBadges)
       window.removeEventListener('bookzi:achievement-closed', refreshBadges)
       window.removeEventListener('bookzi:level-up', refreshBadges)
+      window.removeEventListener(REWARD_NOTIFICATIONS_EVENT, refreshBadges)
       window.removeEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
     }
   }, [])

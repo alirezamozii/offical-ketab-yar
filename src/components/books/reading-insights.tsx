@@ -85,7 +85,7 @@ export function ReadingInsights({
     {
       icon: Star,
       label: 'امتیاز',
-      value: averageRating > 0 ? toPersian(Number(averageRating.toFixed(1))) : '—',
+      value: reviewCount > 0 && averageRating > 0 ? toPersian(Number(averageRating.toFixed(1))) : '—',
       sub: reviewCount > 0 ? `${toPersian(reviewCount)} نظر` : 'بدون نظر',
       iconBg: 'from-amber-400/20 to-orange-600/10 text-amber-700 dark:text-amber-400',
     },

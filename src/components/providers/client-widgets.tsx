@@ -24,6 +24,10 @@ const OfflineBanner = dynamic(
   () => import('@/components/pwa/offline-banner').then((m) => m.OfflineBanner),
   { ssr: false },
 );
+const GlobalCelebrations = dynamic(
+  () => import('@/components/dashboard/global-celebrations').then((m) => m.GlobalCelebrations),
+  { ssr: false },
+);
 const LazyToaster = dynamic(() => import('sonner').then((m) => m.Toaster), { ssr: false });
 
 export function ClientWidgets() {
@@ -44,6 +48,7 @@ export function ClientWidgets() {
       <OfflineBanner />
       <OnboardingTrigger />
       <NotificationsProvider />
+      <GlobalCelebrations />
       <SignupPrompt />
     </>
   );

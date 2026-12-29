@@ -3,14 +3,13 @@
 import { BookCard } from '@/components/books/book-card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AchievementCelebration } from '@/components/dashboard/achievement-celebration';
 import { AchievementsWidget } from '@/components/dashboard/achievements-widget';
 import { ActivityFeed } from '@/components/dashboard/activity-feed';
 import { DailyChallenges } from '@/components/dashboard/daily-challenges';
 import { DailyGoalCard } from '@/components/dashboard/daily-goal-card';
+import { DashboardNotificationsBanner } from '@/components/dashboard/dashboard-notifications-banner';
 import { DashboardSection } from '@/components/dashboard/dashboard-section';
 import { GettingStartedGuide } from '@/components/dashboard/getting-started-guide';
-import { LevelUpCelebration } from '@/components/dashboard/level-up-celebration';
 import { MonthlyStreakCalendar } from '@/components/dashboard/monthly-streak-calendar';
 import { RecommendationsWidget } from '@/components/dashboard/recommendations-widget';
 import { RecentSessionsWidget } from '@/components/dashboard/recent-sessions-widget';
@@ -282,8 +281,8 @@ export function DashboardClient() {
 
   return (
     <div className="space-y-6 sm:space-y-7">
-      <AchievementCelebration />
-      <LevelUpCelebration />
+      {/* Transparent notifications & rewards inbox explaining the nav badge */}
+      <DashboardNotificationsBanner />
 
       {/* First-session welcome card — only renders right after onboarding */}
       <WelcomeWidget />
@@ -298,7 +297,9 @@ export function DashboardClient() {
 
       <SectionDivider />
 
-      <XPBar />
+      <div id="xp-section">
+        <XPBar />
+      </div>
       <DailyChallenges />
       <ResumeCard />
 

@@ -95,6 +95,12 @@ const STATIC_KEYS = {
   onboarding: 'ky_onboarding',
   /** boolean — true once the user has dismissed the notifications-permission banner so it doesn't re-appear. */
   notifBannerDismissed: 'ky_notif_banner_dismissed',
+  /** PendingCelebration[] — queued achievement & level-up celebration modals waiting to show outside Reader. */
+  pendingCelebrations: 'ky_pending_celebrations',
+  /** DashboardNotificationItem[] — clear, dismissible notification center entries surfaced on /dashboard & menu. */
+  dashboardNotifications: 'ky_dashboard_notifications',
+  /** { dateKey: string; ackCount: number } — suppresses today's SRS badge reminder once dismissed on /dashboard. */
+  srsBadgeAck: 'ky_srs_badge_ack',
 } as const
 
 // ---------------------------------------------------------------------------
@@ -212,6 +218,9 @@ export function clearableStaticKeys(): readonly string[] {
     STATIC_KEYS.savedQuotes,
     STATIC_KEYS.onboarding,
     STATIC_KEYS.notifBannerDismissed,
+    STATIC_KEYS.pendingCelebrations,
+    STATIC_KEYS.dashboardNotifications,
+    STATIC_KEYS.srsBadgeAck,
   ]
 }
 

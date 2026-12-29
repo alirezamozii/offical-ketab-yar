@@ -19,7 +19,7 @@ describe('rich-inline-format', () => {
       { type: 'text', value: ', ' },
       { type: 'italic', value: 'italic' },
       { type: 'text', value: ', ' },
-      { type: 'highlight', value: 'bright' },
+      { type: 'highlight', value: 'bright', color: 'gold' },
       { type: 'text', value: ', and ' },
       { type: 'vocab', value: 'lexicon' },
       { type: 'text', value: '.' },

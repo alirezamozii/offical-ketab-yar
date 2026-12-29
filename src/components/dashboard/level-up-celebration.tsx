@@ -2,18 +2,22 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Sparkles, X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toPersianNumber } from '@/lib/gamification';
 import { onXPUpdate } from '@/lib/xp-events';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
-import { markDashboardAlert } from '@/lib/dashboard-badge';
+import {
+  acknowledgePendingCelebration,
+  enqueueLevelUp,
+  isReaderPathname,
+  readPendingCelebrations,
+  REWARD_NOTIFICATIONS_EVENT,
+  type PendingCelebration,
+} from '@/lib/reward-notifications';
 
-interface LevelUpDetail {
-  level: number;
-  title: string;
-  totalXP: number;
-}
+type LevelUpPendingItem = Extract<PendingCelebration, { kind: 'level-up' }>;
 
 interface XPStatsResponse {
   level: number;
@@ -50,56 +54,62 @@ function isAnotherModalOpen(): boolean {
 }
 
 /**
- * Full-screen portal celebration when leveling up.
- * - Uses `createPortal(..., document.body)` so backdrop ALWAYS fills 100dvh.
- * - Replaces laggy 80-piece rainbow confetti with a calm golden halo ring.
- * - Queues politely behind Onboarding and Achievement modals (zero collision!).
+ * Global full-screen portal celebration when leveling up.
+ * - Detects level-ups on any route (including inside Reader).
+ * - Suppresses rendering inside the Reader (`/books/read/...`) and queues cleanly
+ *   into persistent storage so the user sees it right after exiting or on next launch.
  */
 export function LevelUpCelebration() {
   const reduceMotion = useReducedMotion();
+  const pathname = usePathname();
+  const inReader = isReaderPathname(pathname);
+
   const [mounted, setMounted] = useState(false);
-  const [show, setShow] = useState(false);
-  const [pending, setPending] = useState<LevelUpDetail | null>(null);
-  const [detail, setDetail] = useState<LevelUpDetail | null>(null);
+  const [detail, setDetail] = useState<LevelUpPendingItem | null>(null);
+  const [queueTick, setQueueTick] = useState(0);
 
   useEffect(() => {
     setMounted(true);
-  }, []);
-
-  const tryShow = useCallback((d: LevelUpDetail) => {
-    saveLastLevel(d.level);
-    markDashboardAlert('level-up');
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('bookzi:level-up'));
-    }
-    if (isAnotherModalOpen()) {
-      setPending(d);
-      return;
-    }
-    setDetail(d);
-    setShow(true);
-  }, []);
-
-  // Release pending level-up modal once other modals close
-  useEffect(() => {
-    if (!pending) return;
-    const check = () => {
-      if (!isAnotherModalOpen()) {
-        const d = pending;
-        setPending(null);
-        setDetail(d);
-        setShow(true);
-      }
-    };
-    window.addEventListener('bookzi:onboarding-closed', check);
-    window.addEventListener('bookzi:achievement-closed', check);
+    const bump = () => setQueueTick((t) => t + 1);
+    window.addEventListener('bookzi:onboarding-closed', bump);
+    window.addEventListener('bookzi:achievement-closed', bump);
+    window.addEventListener(REWARD_NOTIFICATIONS_EVENT, bump);
     return () => {
-      window.removeEventListener('bookzi:onboarding-closed', check);
-      window.removeEventListener('bookzi:achievement-closed', check);
+      window.removeEventListener('bookzi:onboarding-closed', bump);
+      window.removeEventListener('bookzi:achievement-closed', bump);
+      window.removeEventListener(REWARD_NOTIFICATIONS_EVENT, bump);
     };
-  }, [pending]);
+  }, []);
 
-  // 1. On mount, check cross-page level changes
+  const recordLevelUp = useCallback(
+    (d: { level: number; title: string; totalXP: number }) => {
+      saveLastLevel(d.level);
+      enqueueLevelUp(d);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bookzi:level-up'));
+      }
+      setQueueTick((t) => t + 1);
+    },
+    [],
+  );
+
+  // Immediately close without losing queue if navigating into Reader
+  useEffect(() => {
+    if (inReader && detail) {
+      setDetail(null);
+    }
+  }, [inReader, detail]);
+
+  const close = useCallback(() => {
+    setDetail((prev) => {
+      if (prev) {
+        acknowledgePendingCelebration(prev.key);
+      }
+      return null;
+    });
+  }, []);
+
+  // 1. On mount, check cross-page / cross-session level changes
   useEffect(() => {
     let alive = true;
     fetch('/api/xp', { cache: 'no-store' })
@@ -108,7 +118,7 @@ export function LevelUpCelebration() {
         if (!alive || !data) return;
         const last = getLastLevel();
         if (last !== null && data.level > last) {
-          tryShow({
+          recordLevelUp({
             level: data.level,
             title: data.levelTitle,
             totalXP: data.totalXP,
@@ -121,13 +131,13 @@ export function LevelUpCelebration() {
     return () => {
       alive = false;
     };
-  }, [tryShow]);
+  }, [recordLevelUp]);
 
-  // 2. Listen to XP updates & manual trigger
+  // 2. Listen to XP updates & manual trigger across all routes
   useEffect(() => {
     const onCustom = (e: Event) => {
-      const ce = e as CustomEvent<LevelUpDetail>;
-      if (ce.detail) tryShow(ce.detail);
+      const ce = e as CustomEvent<{ level: number; title: string; totalXP: number }>;
+      if (ce.detail) recordLevelUp(ce.detail);
     };
     window.addEventListener('ky:level-up', onCustom as EventListener);
 
@@ -135,7 +145,7 @@ export function LevelUpCelebration() {
       if (!response.leveledUp) return;
       const lvl = response.newLevel ?? response.level ?? 0;
       if (lvl > 0) {
-        tryShow({
+        recordLevelUp({
           level: lvl,
           title: response.levelTitle || '',
           totalXP: response.totalXP ?? 0,
@@ -147,19 +157,47 @@ export function LevelUpCelebration() {
       window.removeEventListener('ky:level-up', onCustom as EventListener);
       unsubscribe();
     };
-  }, [tryShow]);
+  }, [recordLevelUp]);
 
+  // 3. Drain pending level-up queue whenever outside Reader and no other modal blocks
   useEffect(() => {
-    if (!show) return;
-    const t = setTimeout(() => setShow(false), 6500);
-    return () => clearTimeout(t);
-  }, [show]);
+    if (!mounted || inReader || detail) return;
+    if (isAnotherModalOpen()) return;
 
-  if (!mounted) return null;
+    const pending = readPendingCelebrations().filter(
+      (item): item is LevelUpPendingItem => item.kind === 'level-up',
+    );
+    if (pending.length === 0) return;
+
+    const next = pending[0];
+    const t = setTimeout(() => {
+      if (isAnotherModalOpen()) return;
+      setDetail(next);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [mounted, inReader, detail, queueTick]);
+
+  // 4. Acknowledge after being viewed for 1.5s, and auto-close at 6.5s
+  useEffect(() => {
+    if (!detail || inReader) return;
+    const key = detail.key;
+    const seenTimer = setTimeout(() => {
+      acknowledgePendingCelebration(key);
+    }, 1500);
+    const autoCloseTimer = setTimeout(() => {
+      close();
+    }, 6500);
+    return () => {
+      clearTimeout(seenTimer);
+      clearTimeout(autoCloseTimer);
+    };
+  }, [detail, inReader, close]);
+
+  if (!mounted || inReader) return null;
 
   return createPortal(
     <AnimatePresence>
-      {show && detail && (
+      {detail && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -170,13 +208,8 @@ export function LevelUpCelebration() {
           aria-modal="true"
           aria-label="ارتقای سطح"
         >
-          {/* Full-screen frosted backdrop */}
-          <div
-            className="absolute inset-0 bg-[#0d0a07]/75 backdrop-blur-md"
-            onClick={() => setShow(false)}
-          />
+          <div className="absolute inset-0 bg-[#0d0a07]/75 backdrop-blur-md" onClick={close} />
 
-          {/* Calm warm golden glow */}
           {!reduceMotion && (
             <motion.div
               aria-hidden="true"
@@ -187,7 +220,6 @@ export function LevelUpCelebration() {
             />
           )}
 
-          {/* Card */}
           <motion.div
             initial={reduceMotion ? false : { scale: 0.88, y: 24, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
@@ -197,7 +229,7 @@ export function LevelUpCelebration() {
           >
             <button
               type="button"
-              onClick={() => setShow(false)}
+              onClick={close}
               className="absolute end-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
               aria-label="بستن"
             >
@@ -230,9 +262,11 @@ export function LevelUpCelebration() {
             </div>
 
             <h3 className="text-2xl font-black text-foreground">تبریک!</h3>
-            <p className="mt-1 text-lg font-bold text-gold-700 dark:text-gold-300">
-              {detail.title}
-            </p>
+            {detail.title && (
+              <p className="mt-1 text-lg font-bold text-gold-700 dark:text-gold-300">
+                {detail.title}
+              </p>
+            )}
             <p className="mt-2 text-sm text-muted-foreground">
               به سطح {toPersianNumber(detail.level)} رسیدی — {toPersianNumber(detail.totalXP)} XP
               جمع‌آوری کرده‌ای. به مطالعه ادامه بده!
@@ -240,10 +274,10 @@ export function LevelUpCelebration() {
 
             <button
               type="button"
-              onClick={() => setShow(false)}
+              onClick={close}
               className="mt-6 w-full rounded-xl bg-gradient-to-r from-[#f0c66c] to-[#d0953b] px-5 py-2.5 text-sm font-extrabold text-[#2b1a07] shadow-lg shadow-gold-500/30 transition-transform hover:scale-[1.02]"
             >
-              ادامه مطالعه
+              ادامه
             </button>
           </motion.div>
         </motion.div>

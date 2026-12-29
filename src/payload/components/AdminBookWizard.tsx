@@ -17,6 +17,7 @@ import {
   Languages,
   Loader2,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   UploadCloud,
   UserPlus,
@@ -62,6 +63,7 @@ import {
 import {
   listAuthorsAdminAction,
   listBooksAdminAction,
+  saveAuthorAdminAction,
   saveBookWithAuthorAdminAction,
   toggleBookPublishAdminAction,
 } from './cms-crud-actions'
@@ -133,7 +135,8 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [promptPasteOpen, setPromptPasteOpen] = useState(false)
   const [promptJsonInput, setPromptJsonInput] = useState('')
   const [copiedPrompt, setCopiedPrompt] = useState(false)
-  const [showPromptPreview, setShowPromptPreview] = useState(false)
+  const [copiedFactCheckPrompt, setCopiedFactCheckPrompt] = useState(false)
+  const [showPromptPreview, setShowPromptPreview] = useState<'smart' | 'factcheck' | null>(null)
 
   // Book fields
   const [title, setTitle] = useState(editingBook?.title || '')
@@ -161,39 +164,122 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     editingBook ? editingBook.allowDownload : true,
   )
 
-  // Author selection / inline new author form (never auto-default to first author)
+  // Author selection / inline bilingual author form (never auto-default to first author)
   const [authorMode, setAuthorMode] = useState<'existing' | 'new'>(
     editingBook?.authorId || authors.length > 0 ? 'existing' : 'new',
   )
   const [authorId, setAuthorId] = useState(editingBook?.authorId || '')
   const [authorTab, setAuthorTab] = useState<AuthorTab>('fa')
 
-  // Full new author fields
-  const [authorName, setAuthorName] = useState('')
-  const [authorNameFa, setAuthorNameFa] = useState('')
-  const [authorSlug, setAuthorSlug] = useState('')
-  const [authorNationality, setAuthorNationality] = useState('')
-  const [authorNationalityFa, setAuthorNationalityFa] = useState('')
-  const [authorEra, setAuthorEra] = useState<AdminAuthorRecord['era']>('Modern')
-  const [authorEraFa, setAuthorEraFa] = useState('')
-  const [authorBirthYear, setAuthorBirthYear] = useState('')
-  const [authorDeathYear, setAuthorDeathYear] = useState('')
-  const [authorBio, setAuthorBio] = useState('')
-  const [authorBioFa, setAuthorBioFa] = useState('')
-  const [authorBiography, setAuthorBiography] = useState('')
-  const [authorBiographyFa, setAuthorBiographyFa] = useState('')
-  const [authorNotableWorks, setAuthorNotableWorks] = useState('')
-  const [authorTags, setAuthorTags] = useState('')
-  const [authorWebsite, setAuthorWebsite] = useState('')
-  const [authorWikipedia, setAuthorWikipedia] = useState('')
-  const [authorFeatured, setAuthorFeatured] = useState(false)
+  const initialExistingAuthor = useMemo(
+    () =>
+      (editingBook?.authorId || authors.length > 0) && editingBook?.authorId
+        ? authors.find((a) => a.id === editingBook.authorId) || null
+        : null,
+    [authors, editingBook?.authorId],
+  )
+
+  // Full editable author fields (used in BOTH 'existing' and 'new' modes)
+  const [authorName, setAuthorName] = useState(initialExistingAuthor?.name || '')
+  const [authorNameFa, setAuthorNameFa] = useState(initialExistingAuthor?.nameFa || '')
+  const [authorSlug, setAuthorSlug] = useState(initialExistingAuthor?.slug || '')
+  const [authorNationality, setAuthorNationality] = useState(initialExistingAuthor?.nationality || '')
+  const [authorNationalityFa, setAuthorNationalityFa] = useState(
+    initialExistingAuthor?.nationalityFa || '',
+  )
+  const [authorEra, setAuthorEra] = useState<AdminAuthorRecord['era']>(
+    initialExistingAuthor?.era || 'Modern',
+  )
+  const [authorEraFa, setAuthorEraFa] = useState(initialExistingAuthor?.eraFa || '')
+  const [authorBirthYear, setAuthorBirthYear] = useState(
+    initialExistingAuthor?.birthYear !== null && initialExistingAuthor?.birthYear !== undefined
+      ? String(initialExistingAuthor.birthYear)
+      : '',
+  )
+  const [authorDeathYear, setAuthorDeathYear] = useState(
+    initialExistingAuthor?.deathYear !== null && initialExistingAuthor?.deathYear !== undefined
+      ? String(initialExistingAuthor.deathYear)
+      : '',
+  )
+  const [authorBio, setAuthorBio] = useState(initialExistingAuthor?.bio || '')
+  const [authorBioFa, setAuthorBioFa] = useState(initialExistingAuthor?.bioFa || '')
+  const [authorBiography, setAuthorBiography] = useState(initialExistingAuthor?.biography || '')
+  const [authorBiographyFa, setAuthorBiographyFa] = useState(
+    initialExistingAuthor?.biographyFa || '',
+  )
+  const [authorNotableWorks, setAuthorNotableWorks] = useState(
+    joinCsvList(initialExistingAuthor?.notableWorks),
+  )
+  const [authorTags, setAuthorTags] = useState(joinCsvList(initialExistingAuthor?.tags))
+  const [authorWebsite, setAuthorWebsite] = useState(initialExistingAuthor?.website || '')
+  const [authorWikipedia, setAuthorWikipedia] = useState(initialExistingAuthor?.wikipedia || '')
+  const [authorFeatured, setAuthorFeatured] = useState(Boolean(initialExistingAuthor?.featured))
 
   const epubInputRef = useRef<HTMLInputElement | null>(null)
+  const lastLoadedAuthorIdRef = useRef<string | null>(initialExistingAuthor?.id ?? null)
 
   const selectedAuthor = useMemo(
     () => authors.find((a) => a.id === authorId) || null,
     [authors, authorId],
   )
+
+  useEffect(() => {
+    if (authorMode !== 'existing') {
+      lastLoadedAuthorIdRef.current = null
+      return
+    }
+    const targetId = selectedAuthor?.id || ''
+    if (lastLoadedAuthorIdRef.current === targetId) return
+    lastLoadedAuthorIdRef.current = targetId
+
+    if (selectedAuthor) {
+      setAuthorName(selectedAuthor.name || '')
+      setAuthorNameFa(selectedAuthor.nameFa || '')
+      setAuthorSlug(selectedAuthor.slug || '')
+      setAuthorNationality(selectedAuthor.nationality || '')
+      setAuthorNationalityFa(selectedAuthor.nationalityFa || '')
+      setAuthorEra(selectedAuthor.era || 'Modern')
+      setAuthorEraFa(selectedAuthor.eraFa || '')
+      setAuthorBirthYear(
+        selectedAuthor.birthYear !== null && selectedAuthor.birthYear !== undefined
+          ? String(selectedAuthor.birthYear)
+          : '',
+      )
+      setAuthorDeathYear(
+        selectedAuthor.deathYear !== null && selectedAuthor.deathYear !== undefined
+          ? String(selectedAuthor.deathYear)
+          : '',
+      )
+      setAuthorBio(selectedAuthor.bio || '')
+      setAuthorBioFa(selectedAuthor.bioFa || '')
+      setAuthorBiography(selectedAuthor.biography || '')
+      setAuthorBiographyFa(selectedAuthor.biographyFa || '')
+      setAuthorNotableWorks(joinCsvList(selectedAuthor.notableWorks))
+      setAuthorTags(joinCsvList(selectedAuthor.tags))
+      setAuthorWebsite(selectedAuthor.website || '')
+      setAuthorWikipedia(selectedAuthor.wikipedia || '')
+      setAuthorFeatured(Boolean(selectedAuthor.featured))
+    } else {
+      setAuthorName('')
+      setAuthorNameFa('')
+      setAuthorSlug('')
+      setAuthorNationality('')
+      setAuthorNationalityFa('')
+      setAuthorEra('Modern')
+      setAuthorEraFa('')
+      setAuthorBirthYear('')
+      setAuthorDeathYear('')
+      setAuthorBio('')
+      setAuthorBioFa('')
+      setAuthorBiography('')
+      setAuthorBiographyFa('')
+      setAuthorNotableWorks('')
+      setAuthorTags('')
+      setAuthorWebsite('')
+      setAuthorWikipedia('')
+      setAuthorFeatured(false)
+    }
+  }, [authorMode, selectedAuthor])
 
   const duplicateBook = useMemo(
     () =>
@@ -325,7 +411,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       },
     ]
 
-    if (authorMode === 'new') {
+    if (authorMode === 'new' || (authorMode === 'existing' && Boolean(selectedAuthor))) {
       list.push(
         {
           key: 'name',
@@ -477,6 +563,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     authorEra,
     authorEraFa,
     authorMode,
+    selectedAuthor,
     authorName,
     authorNameFa,
     authorNationality,
@@ -514,7 +601,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     [promptFields],
   )
 
-  const builtPrompt = useMemo(() => {
+  const includeAuthorInPrompt = authorMode === 'new' || (authorMode === 'existing' && Boolean(selectedAuthor))
+
+  const promptNormalizedContext = useMemo(() => {
     const remappedOverrides: FieldCheckOverrides = {}
     for (const f of effectiveSmartFields) {
       if (Object.prototype.hasOwnProperty.call(fieldOverrides, f._overrideId)) {
@@ -526,22 +615,67 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       ...f,
       key: f.key === 'slug' && f.group === 'author' ? 'author.__slug__' : f.key,
     }))
+    const entityLabel = includeAuthorInPrompt
+      ? authorMode === 'new'
+        ? 'این کتاب و نویسنده جدید'
+        : 'این کتاب و نویسنده انتخاب‌شده'
+      : 'این کتاب'
+    const extraContext = epubData
+      ? `کتاب استخراج‌شده از EPUB: «${epubData.title || title}» (${epubData.chapters?.length || 0} فصل، ${epubData.totalPages || epubData.pages?.length || 0} صفحه).`
+      : authorMode === 'existing' && selectedAuthor
+        ? `نویسنده انتخاب‌شده: ${authorNameFa || selectedAuthor.nameFa || authorName || selectedAuthor.name} (${authorName || selectedAuthor.name})`
+        : undefined
+    return {
+      remappedOverrides,
+      normalizedFields,
+      entityLabel,
+      extraContext,
+      nestedBookAuthor: includeAuthorInPrompt,
+    }
+  }, [
+    authorMode,
+    authorName,
+    authorNameFa,
+    effectiveSmartFields,
+    epubData,
+    fieldOverrides,
+    includeAuthorInPrompt,
+    selectedAuthor,
+    title,
+  ])
+
+  const builtPrompt = useMemo(() => {
     const res = buildSmartFieldPrompt({
-      entityLabel: authorMode === 'new' ? 'این کتاب و نویسنده جدید' : 'این کتاب',
-      fields: normalizedFields,
-      overrides: remappedOverrides,
-      nestedBookAuthor: authorMode === 'new',
-      extraContext: epubData
-        ? `کتاب استخراج‌شده از EPUB: «${epubData.title || title}» (${epubData.chapters?.length || 0} فصل، ${epubData.totalPages || epubData.pages?.length || 0} صفحه).`
-        : authorMode === 'existing' && selectedAuthor
-          ? `نویسنده انتخاب‌شده: ${selectedAuthor.nameFa || selectedAuthor.name} (${selectedAuthor.name})`
-          : undefined,
+      entityLabel: promptNormalizedContext.entityLabel,
+      fields: promptNormalizedContext.normalizedFields,
+      overrides: promptNormalizedContext.remappedOverrides,
+      nestedBookAuthor: promptNormalizedContext.nestedBookAuthor,
+      extraContext: promptNormalizedContext.extraContext,
     })
     return {
       ...res,
-      prompt: res.prompt.replaceAll('author.__slug__', 'slug').replaceAll('author.author.slug', 'author.slug'),
+      prompt: res.prompt
+        .replaceAll('author.__slug__', 'slug')
+        .replaceAll('author.author.slug', 'author.slug'),
     }
-  }, [authorMode, effectiveSmartFields, epubData, fieldOverrides, selectedAuthor, title])
+  }, [promptNormalizedContext])
+
+  const builtFactCheckPrompt = useMemo(() => {
+    const res = buildSmartFieldPrompt({
+      entityLabel: promptNormalizedContext.entityLabel,
+      fields: promptNormalizedContext.normalizedFields,
+      overrides: promptNormalizedContext.remappedOverrides,
+      nestedBookAuthor: promptNormalizedContext.nestedBookAuthor,
+      extraContext: promptNormalizedContext.extraContext,
+      factCheckOnly: true,
+    })
+    return {
+      ...res,
+      prompt: res.prompt
+        .replaceAll('author.__slug__', 'slug')
+        .replaceAll('author.author.slug', 'author.slug'),
+    }
+  }, [promptNormalizedContext])
 
   const activeFieldCount = builtPrompt.activeCount
 
@@ -658,8 +792,23 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       setCopiedPrompt(true)
       setTimeout(() => setCopiedPrompt(false), 1800)
     } catch {
-      setFeedback({ type: 'error', text: 'دسترسی به کلیپ‌بورد مسدود است؛ از «مشاهده متن» کپی کنید.' })
-      setShowPromptPreview(true)
+      setFeedback({ type: 'error', text: 'دسترسی به کلیپ‌بورد مسدود است؛ از «مشاهده» کپی کنید.' })
+      setShowPromptPreview('smart')
+    }
+  }
+
+  const handleCopyFactCheckPrompt = async () => {
+    if (!builtFactCheckPrompt.prompt) {
+      setFeedback({ type: 'error', text: 'هیچ فیلد پرشده‌ای برای فکت‌چک وجود ندارد.' })
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(builtFactCheckPrompt.prompt)
+      setCopiedFactCheckPrompt(true)
+      setTimeout(() => setCopiedFactCheckPrompt(false), 1800)
+    } catch {
+      setFeedback({ type: 'error', text: 'دسترسی به کلیپ‌بورد مسدود است؛ پیش‌نمایش فکت‌چک باز شد.' })
+      setShowPromptPreview('factcheck')
     }
   }
 
@@ -738,94 +887,123 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     if (authorObj) {
       const aName = typeof authorObj.name === 'string' ? authorObj.name.trim() : ''
       const aSlug = typeof authorObj.slug === 'string' ? authorObj.slug.trim() : ''
-      const matched =
-        authorMode === 'existing'
-          ? authors.find(
-              (a) =>
-                (aSlug && a.slug.toLowerCase() === aSlug.toLowerCase()) ||
-                (aName && a.name.toLowerCase() === aName.toLowerCase()),
-            )
-          : null
 
-      if (matched) {
-        setAuthorId(matched.id)
-      } else {
-        setAuthorMode('new')
-        if (aName) {
-          setAuthorName(aName)
-          updatedKeys.push('name')
+      // If user is on 'existing' mode without a picked author yet, try matching first;
+      // otherwise apply returned JSON updates directly in place without flipping mode to 'new'.
+      if (authorMode === 'existing' && !selectedAuthor) {
+        const matched = authors.find(
+          (a) =>
+            (aSlug && a.slug.toLowerCase() === aSlug.toLowerCase()) ||
+            (aName && a.name.toLowerCase() === aName.toLowerCase()),
+        )
+        if (matched) {
+          lastLoadedAuthorIdRef.current = matched.id
+          setAuthorId(matched.id)
+          setAuthorName(matched.name || '')
+          setAuthorNameFa(matched.nameFa || '')
+          setAuthorSlug(matched.slug || '')
+          setAuthorNationality(matched.nationality || '')
+          setAuthorNationalityFa(matched.nationalityFa || '')
+          setAuthorEra(matched.era || 'Modern')
+          setAuthorEraFa(matched.eraFa || '')
+          setAuthorBirthYear(
+            matched.birthYear !== null && matched.birthYear !== undefined
+              ? String(matched.birthYear)
+              : '',
+          )
+          setAuthorDeathYear(
+            matched.deathYear !== null && matched.deathYear !== undefined
+              ? String(matched.deathYear)
+              : '',
+          )
+          setAuthorBio(matched.bio || '')
+          setAuthorBioFa(matched.bioFa || '')
+          setAuthorBiography(matched.biography || '')
+          setAuthorBiographyFa(matched.biographyFa || '')
+          setAuthorNotableWorks(joinCsvList(matched.notableWorks))
+          setAuthorTags(joinCsvList(matched.tags))
+          setAuthorWebsite(matched.website || '')
+          setAuthorWikipedia(matched.wikipedia || '')
+          setAuthorFeatured(Boolean(matched.featured))
+        } else {
+          setAuthorMode('new')
         }
-        if (typeof authorObj.nameFa === 'string' && authorObj.nameFa.trim()) {
-          setAuthorNameFa(authorObj.nameFa.trim())
-          updatedKeys.push('nameFa')
-        }
-        if (aSlug) {
-          setAuthorSlug(aSlug)
-          updatedKeys.push('authorSlug')
-        }
-        if (typeof authorObj.nationality === 'string' && authorObj.nationality.trim()) {
-          setAuthorNationality(authorObj.nationality.trim())
-          updatedKeys.push('nationality')
-        }
-        if (typeof authorObj.nationalityFa === 'string' && authorObj.nationalityFa.trim()) {
-          setAuthorNationalityFa(authorObj.nationalityFa.trim())
-          updatedKeys.push('nationalityFa')
-        }
-        if (AUTHOR_ERAS.some((e) => e.value === authorObj.era)) {
-          setAuthorEra(authorObj.era as AdminAuthorRecord['era'])
-          updatedKeys.push('era')
-        }
-        if (typeof authorObj.eraFa === 'string' && authorObj.eraFa.trim()) {
-          setAuthorEraFa(authorObj.eraFa.trim())
-          updatedKeys.push('eraFa')
-        }
-        if (authorObj.birthYear !== undefined && authorObj.birthYear !== null) {
-          setAuthorBirthYear(String(authorObj.birthYear))
-          updatedKeys.push('birthYear')
-        }
-        if (authorObj.deathYear === null) {
-          setAuthorDeathYear('')
-          updatedKeys.push('deathYear')
-        } else if (authorObj.deathYear !== undefined) {
-          setAuthorDeathYear(String(authorObj.deathYear))
-          updatedKeys.push('deathYear')
-        }
-        if (typeof authorObj.bio === 'string' && authorObj.bio.trim()) {
-          setAuthorBio(authorObj.bio.trim())
-          updatedKeys.push('bio')
-        }
-        if (typeof authorObj.bioFa === 'string' && authorObj.bioFa.trim()) {
-          setAuthorBioFa(authorObj.bioFa.trim())
-          updatedKeys.push('bioFa')
-        }
-        if (typeof authorObj.biography === 'string' && authorObj.biography.trim()) {
-          setAuthorBiography(authorObj.biography.trim())
-          updatedKeys.push('biography')
-        }
-        if (typeof authorObj.biographyFa === 'string' && authorObj.biographyFa.trim()) {
-          setAuthorBiographyFa(authorObj.biographyFa.trim())
-          updatedKeys.push('biographyFa')
-        }
-        const worksCsv = listToCsv(authorObj.notableWorks)
-        if (worksCsv) {
-          setAuthorNotableWorks(worksCsv)
-          updatedKeys.push('notableWorks')
-        }
-        const tagsCsv = listToCsv(authorObj.tags)
-        if (tagsCsv) {
-          setAuthorTags(tagsCsv)
-          updatedKeys.push('tags')
-        }
-        if (typeof authorObj.website === 'string' && authorObj.website.trim()) {
-          setAuthorWebsite(authorObj.website.trim())
-          updatedKeys.push('website')
-        }
-        if (typeof authorObj.wikipedia === 'string' && authorObj.wikipedia.trim()) {
-          setAuthorWikipedia(authorObj.wikipedia.trim())
-          updatedKeys.push('wikipedia')
-        }
-        if (typeof authorObj.featured === 'boolean') setAuthorFeatured(authorObj.featured)
       }
+
+      if (aName) {
+        setAuthorName(aName)
+        updatedKeys.push('name')
+      }
+      if (typeof authorObj.nameFa === 'string' && authorObj.nameFa.trim()) {
+        setAuthorNameFa(authorObj.nameFa.trim())
+        updatedKeys.push('nameFa')
+      }
+      if (aSlug) {
+        setAuthorSlug(aSlug)
+        updatedKeys.push('authorSlug')
+      }
+      if (typeof authorObj.nationality === 'string' && authorObj.nationality.trim()) {
+        setAuthorNationality(authorObj.nationality.trim())
+        updatedKeys.push('nationality')
+      }
+      if (typeof authorObj.nationalityFa === 'string' && authorObj.nationalityFa.trim()) {
+        setAuthorNationalityFa(authorObj.nationalityFa.trim())
+        updatedKeys.push('nationalityFa')
+      }
+      if (AUTHOR_ERAS.some((e) => e.value === authorObj.era)) {
+        setAuthorEra(authorObj.era as AdminAuthorRecord['era'])
+        updatedKeys.push('era')
+      }
+      if (typeof authorObj.eraFa === 'string' && authorObj.eraFa.trim()) {
+        setAuthorEraFa(authorObj.eraFa.trim())
+        updatedKeys.push('eraFa')
+      }
+      if (authorObj.birthYear !== undefined && authorObj.birthYear !== null) {
+        setAuthorBirthYear(String(authorObj.birthYear))
+        updatedKeys.push('birthYear')
+      }
+      if (authorObj.deathYear === null) {
+        setAuthorDeathYear('')
+        updatedKeys.push('deathYear')
+      } else if (authorObj.deathYear !== undefined) {
+        setAuthorDeathYear(String(authorObj.deathYear))
+        updatedKeys.push('deathYear')
+      }
+      if (typeof authorObj.bio === 'string' && authorObj.bio.trim()) {
+        setAuthorBio(authorObj.bio.trim())
+        updatedKeys.push('bio')
+      }
+      if (typeof authorObj.bioFa === 'string' && authorObj.bioFa.trim()) {
+        setAuthorBioFa(authorObj.bioFa.trim())
+        updatedKeys.push('bioFa')
+      }
+      if (typeof authorObj.biography === 'string' && authorObj.biography.trim()) {
+        setAuthorBiography(authorObj.biography.trim())
+        updatedKeys.push('biography')
+      }
+      if (typeof authorObj.biographyFa === 'string' && authorObj.biographyFa.trim()) {
+        setAuthorBiographyFa(authorObj.biographyFa.trim())
+        updatedKeys.push('biographyFa')
+      }
+      const worksCsv = listToCsv(authorObj.notableWorks)
+      if (worksCsv) {
+        setAuthorNotableWorks(worksCsv)
+        updatedKeys.push('notableWorks')
+      }
+      const tagsCsv = listToCsv(authorObj.tags)
+      if (tagsCsv) {
+        setAuthorTags(tagsCsv)
+        updatedKeys.push('tags')
+      }
+      if (typeof authorObj.website === 'string' && authorObj.website.trim()) {
+        setAuthorWebsite(authorObj.website.trim())
+        updatedKeys.push('website')
+      }
+      if (typeof authorObj.wikipedia === 'string' && authorObj.wikipedia.trim()) {
+        setAuthorWikipedia(authorObj.wikipedia.trim())
+        updatedKeys.push('wikipedia')
+      }
+      if (typeof authorObj.featured === 'boolean') setAuthorFeatured(authorObj.featured)
     }
 
     setFieldOverrides((prev) => clearOverridesForKeys(prev, updatedKeys))
@@ -911,20 +1089,18 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     const effectiveSlugValue =
       slug.trim() || savedBook?.slug || epubData?.slug || buildSmartSlug(title)
     const parsedYearNum = Number.parseInt(publishedYear, 10)
-    const nextAuthor =
-      authorMode === 'existing' && selectedAuthor
-        ? {
-            name: selectedAuthor.name,
-            nameFa: selectedAuthor.nameFa || selectedAuthor.name,
-            slug: selectedAuthor.slug,
-          }
-        : authorName.trim()
-          ? {
-              name: authorName.trim(),
-              nameFa: authorNameFa.trim(),
-              slug: authorSlug.trim() || buildSmartSlug(authorName),
-            }
-          : undefined
+    const resolvedAuthorName = authorName.trim() || selectedAuthor?.name || ''
+    const resolvedAuthorNameFa = authorNameFa.trim() || selectedAuthor?.nameFa || ''
+    const resolvedAuthorSlug =
+      authorSlug.trim() || selectedAuthor?.slug || (resolvedAuthorName ? buildSmartSlug(resolvedAuthorName) : '')
+
+    const nextAuthor = resolvedAuthorName
+      ? {
+          name: resolvedAuthorName,
+          nameFa: resolvedAuthorNameFa || resolvedAuthorName,
+          slug: resolvedAuthorSlug,
+        }
+      : undefined
 
     return {
       title: title.trim() || savedBook?.title || undefined,
@@ -947,7 +1123,6 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     savedBook,
     epubData?.slug,
     publishedYear,
-    authorMode,
     selectedAuthor,
     authorName,
     authorNameFa,
@@ -966,20 +1141,18 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     const nextDescription = serializeBilingualText({ fa: descriptionFa, en: descriptionEn })
     const nextGenres = splitCsvList(genresText)
     const parsedYearNum = Number.parseInt(publishedYear, 10)
-    const nextAuthor =
-      authorMode === 'existing' && selectedAuthor
-        ? {
-            name: selectedAuthor.name,
-            nameFa: selectedAuthor.nameFa || selectedAuthor.name,
-            slug: selectedAuthor.slug,
-          }
-        : authorName.trim()
-          ? {
-              name: authorName.trim(),
-              nameFa: authorNameFa.trim(),
-              slug: authorSlug.trim() || buildSmartSlug(authorName),
-            }
-          : epubData.author
+    const resolvedAuthorName = authorName.trim() || selectedAuthor?.name || ''
+    const resolvedAuthorNameFa = authorNameFa.trim() || selectedAuthor?.nameFa || ''
+    const resolvedAuthorSlug =
+      authorSlug.trim() || selectedAuthor?.slug || (resolvedAuthorName ? buildSmartSlug(resolvedAuthorName) : '')
+
+    const nextAuthor = resolvedAuthorName
+      ? {
+          name: resolvedAuthorName,
+          nameFa: resolvedAuthorNameFa || resolvedAuthorName,
+          slug: resolvedAuthorSlug,
+        }
+      : epubData.author
 
     return {
       ...epubData,
@@ -1013,6 +1186,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       setFeedback({ type: 'error', text: 'یک نویسنده انتخاب کنید یا گزینه نویسنده جدید را بزنید.' })
       return
     }
+    if (authorMode === 'existing' && selectedAuthor && !authorName.trim()) {
+      setFeedback({ type: 'error', text: 'نام انگلیسی نویسنده انتخاب‌شده نمی‌تواند خالی باشد.' })
+      return
+    }
     if (authorMode === 'new' && !authorName.trim()) {
       setFeedback({ type: 'error', text: 'نام انگلیسی نویسنده جدید الزامی است.' })
       return
@@ -1031,36 +1208,43 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         onEpubParsed?.(syncedDraft)
       }
 
+      const resolvedAuthorName = authorName.trim() || selectedAuthor?.name || ''
+      const authorEditablePayload = {
+        name: resolvedAuthorName,
+        nameFa: authorNameFa.trim(),
+        slug: authorSlug.trim() || buildSmartSlug(resolvedAuthorName),
+        nationality: authorNationality.trim(),
+        nationalityFa: authorNationalityFa.trim(),
+        era: authorEra,
+        eraFa: authorEraFa.trim(),
+        birthYear: birth !== null && Number.isFinite(birth) ? birth : null,
+        deathYear: death !== null && Number.isFinite(death) ? death : null,
+        bio: authorBio.trim(),
+        bioFa: authorBioFa.trim(),
+        biography: authorBiography.trim(),
+        biographyFa: authorBiographyFa.trim(),
+        notableWorks: splitCsvList(authorNotableWorks),
+        tags: splitCsvList(authorTags),
+        website: authorWebsite.trim(),
+        wikipedia: authorWikipedia.trim(),
+        featured: authorFeatured,
+      }
+
+      let updatedExistingAuthor: AdminAuthorRecord | undefined
+      if (authorMode === 'existing' && selectedAuthor) {
+        const authorRes = await saveAuthorAdminAction({
+          id: selectedAuthor.id,
+          ...authorEditablePayload,
+        })
+        if (!authorRes.success) {
+          setFeedback({ type: 'error', text: authorRes.message || 'خطا در ذخیره ویرایش نویسنده.' })
+          return
+        }
+        updatedExistingAuthor = authorRes.data
+      }
+
       // If an EPUB was uploaded first and not yet committed, persist book + author + chapters + pages in one step!
       if (epubData && !epubCommitted && !savedBook?.id) {
-        const authorPayload =
-          authorMode === 'existing' && selectedAuthor
-            ? {
-                name: selectedAuthor.name,
-                nameFa: selectedAuthor.nameFa || selectedAuthor.name,
-                slug: selectedAuthor.slug,
-              }
-            : {
-                name: authorName.trim(),
-                nameFa: authorNameFa.trim(),
-                slug: authorSlug.trim() || buildSmartSlug(authorName),
-                nationality: authorNationality.trim(),
-                nationalityFa: authorNationalityFa.trim(),
-                era: authorEra,
-                eraFa: authorEraFa.trim(),
-                birthYear: birth !== null && Number.isFinite(birth) ? birth : undefined,
-                deathYear: death !== null && Number.isFinite(death) ? death : undefined,
-                bio: authorBio.trim(),
-                bioFa: authorBioFa.trim(),
-                biography: authorBiography.trim(),
-                biographyFa: authorBiographyFa.trim(),
-                notableWorks: splitCsvList(authorNotableWorks),
-                tags: splitCsvList(authorTags),
-                website: authorWebsite.trim(),
-                wikipedia: authorWikipedia.trim(),
-                featured: authorFeatured,
-              }
-
         const serializedDescription = serializeBilingualText({
           fa: descriptionFa,
           en: descriptionEn,
@@ -1080,7 +1264,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
             coverImageUrl: epubData.cover?.url || undefined,
             coverBlurhash: epubData.cover?.blurhash || undefined,
           },
-          author: authorPayload,
+          author: {
+            ...authorEditablePayload,
+            birthYear: authorEditablePayload.birthYear ?? undefined,
+            deathYear: authorEditablePayload.deathYear ?? undefined,
+          },
           chapters: epubData.chapters || [],
           pages: epubData.pages || [],
         }
@@ -1098,12 +1286,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         const createdBook = nextBooks.find(
           (b) => b.slug === (res.bookSlug || effectiveSlug),
         )
-        const createdAuthor =
-          authorMode === 'new'
-            ? nextAuthors.find(
-                (a) => a.name.toLowerCase() === authorName.trim().toLowerCase(),
-              )
-            : undefined
+        const resolvedSavedAuthor =
+          updatedExistingAuthor ||
+          nextAuthors.find(
+            (a) => a.name.toLowerCase() === authorEditablePayload.name.toLowerCase(),
+          )
 
         if (createdBook) {
           // importFullBookBundleAction defaults isPublished=true; honor user's choice accurately.
@@ -1115,12 +1302,12 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
           setSavedBook(finalBook)
           setSlug(finalBook.slug)
           setEpubCommitted(true)
-          onSaved({ book: finalBook, author: createdAuthor })
+          onSaved({ book: finalBook, author: resolvedSavedAuthor })
         }
         await onRefreshAfterImport?.(res.bookSlug || effectiveSlug)
         setFeedback({
           type: 'success',
-          text: 'کتاب و تمام فصل‌ها و صفحات EPUB با موفقیت ذخیره شدند.',
+          text: 'کتاب، مشخصات نویسنده و تمام فصل‌ها و صفحات EPUB با موفقیت ذخیره شدند.',
         })
         setStep(2)
         return
@@ -1142,29 +1329,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         allowDownload,
         authorMode,
         authorId: authorMode === 'existing' ? authorId : undefined,
-        newAuthor:
-          authorMode === 'new'
-            ? {
-                name: authorName.trim(),
-                nameFa: authorNameFa.trim(),
-                slug: authorSlug.trim() || undefined,
-                nationality: authorNationality.trim(),
-                nationalityFa: authorNationalityFa.trim(),
-                era: authorEra,
-                eraFa: authorEraFa.trim(),
-                birthYear: birth !== null && Number.isFinite(birth) ? birth : null,
-                deathYear: death !== null && Number.isFinite(death) ? death : null,
-                bio: authorBio.trim(),
-                bioFa: authorBioFa.trim(),
-                biography: authorBiography.trim(),
-                biographyFa: authorBiographyFa.trim(),
-                notableWorks: splitCsvList(authorNotableWorks),
-                tags: splitCsvList(authorTags),
-                website: authorWebsite.trim(),
-                wikipedia: authorWikipedia.trim(),
-                featured: authorFeatured,
-              }
-            : undefined,
+        newAuthor: authorMode === 'new' ? authorEditablePayload : undefined,
       })
 
       if (!result.success || !result.data) {
@@ -1174,7 +1339,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
       setSavedBook(result.data.book)
       setSlug(result.data.book.slug)
-      onSaved(result.data)
+      onSaved({
+        book: result.data.book,
+        author: result.data.author || updatedExistingAuthor,
+      })
       setFeedback({ type: 'success', text: result.message })
       setStep(2)
     } catch (err: any) {
@@ -1434,8 +1602,16 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={!builtPrompt.prompt}
-                  onClick={() => setShowPromptPreview((prev) => !prev)}
+                  disabled={!builtPrompt.prompt && !builtFactCheckPrompt.prompt}
+                  onClick={() =>
+                    setShowPromptPreview((prev) =>
+                      prev
+                        ? null
+                        : builtPrompt.prompt
+                          ? 'smart'
+                          : 'factcheck',
+                    )
+                  }
                   className="h-8 rounded-lg px-2 text-[11px]"
                 >
                   {showPromptPreview ? 'مخفی کردن' : 'مشاهده'}
@@ -1453,11 +1629,23 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedPrompt
-                    ? 'کپی شد'
-                    : activeFieldCount === 0 && builtPrompt.factCheckCount > 0
-                      ? 'کپی پرامپت فکت‌چک'
-                      : 'کپی پرامپت'}
+                  {copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!builtFactCheckPrompt.prompt}
+                  onClick={() => void handleCopyFactCheckPrompt()}
+                  className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                  title="ساخت پرامپت اختصاصی برای راستی‌آزمایی تمام فیلدهای پرشده"
+                >
+                  {copiedFactCheckPrompt ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                  )}
+                  {copiedFactCheckPrompt ? 'فکت‌چک کپی شد' : 'کپی پرامپت فکت‌چک'}
                 </Button>
                 <Button
                   type="button"
@@ -1476,9 +1664,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
               </div>
             </div>
 
-            {showPromptPreview && builtPrompt.prompt && (
+            {showPromptPreview && (
               <pre className="mt-3 max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-[11px] leading-6 text-foreground">
-                {builtPrompt.prompt}
+                {showPromptPreview === 'factcheck'
+                  ? builtFactCheckPrompt.prompt
+                  : builtPrompt.prompt || builtFactCheckPrompt.prompt}
               </pre>
             )}
 
@@ -1797,9 +1987,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     {title.trim() || 'Book Title'}
                   </p>
                   <p className="mt-1 text-xs opacity-90">
-                    {authorMode === 'existing'
-                      ? selectedAuthor?.name || 'Author'
-                      : authorName.trim() || 'Author'}
+                    {authorName.trim() || selectedAuthor?.name || 'Author'}
                   </p>
                 </div>
               </div>
@@ -1888,7 +2076,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
               </div>
             </div>
 
-            {authorMode === 'existing' ? (
+            {authorMode === 'existing' && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <SearchableSelect
                   value={authorId}
@@ -1902,15 +2090,20 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 />
                 {selectedAuthor && (
                   <div className="flex items-center text-xs text-muted-foreground">
-                    {[selectedAuthor.nationalityFa || selectedAuthor.nationality, selectedAuthor.eraFa || selectedAuthor.era]
+                    {[
+                      authorNationalityFa || selectedAuthor.nationalityFa || authorNationality || selectedAuthor.nationality,
+                      authorEraFa || selectedAuthor.eraFa || authorEra || selectedAuthor.era,
+                    ]
                       .filter(Boolean)
                       .join(' · ') || '—'}
                   </div>
                 )}
               </div>
-            ) : (
+            )}
+
+            {(authorMode === 'new' || (authorMode === 'existing' && Boolean(selectedAuthor))) && (
               <div className="space-y-4 border-t border-border/50 pt-4">
-                {duplicateAuthor && (
+                {authorMode === 'new' && duplicateAuthor && (
                   <div
                     role="alert"
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"

@@ -66,12 +66,13 @@ export function buildSmartFieldPrompt(params: {
   overrides: FieldCheckOverrides
   extraContext?: string
   nestedBookAuthor?: boolean
+  factCheckOnly?: boolean
 }): { prompt: string; activeCount: number; replaceCount: number; factCheckCount: number } {
-  const { entityLabel, fields, overrides, extraContext, nestedBookAuthor } = params
-  const active = getActivePromptFields(fields, overrides)
-  const factCheckFields = fields.filter(
-    (f) => !isFieldChecked(f.key, f.value, overrides) && isFieldFilled(f.value),
-  )
+  const { entityLabel, fields, overrides, extraContext, nestedBookAuthor, factCheckOnly } = params
+  const active = factCheckOnly ? [] : getActivePromptFields(fields, overrides)
+  const factCheckFields = factCheckOnly
+    ? fields.filter((f) => isFieldFilled(f.value))
+    : fields.filter((f) => !isFieldChecked(f.key, f.value, overrides) && isFieldFilled(f.value))
 
   const replaceCount = active.filter((f) => isFieldFilled(f.value)).length
   const factCheckCount = factCheckFields.length
@@ -84,7 +85,7 @@ export function buildSmartFieldPrompt(params: {
     `شما یک ویراستار، پژوهشگر ادبی و کارشناس ارشد محتوای فارسی و انگلیسی برای پلتفرم کتاب‌خوانی «بوکزی» هستید.`,
     active.length > 0
       ? `برای ${entityLabel} دو مأموریت داری:\n۱) تمام فیلدهای خواسته‌شده در بخش «تکمیل / بازنویسی» را حتماً در JSON خروجی تولید کن.\n۲) فیلدهای ثبت‌شده فعلی را فکت‌چک (راستی‌آزمایی) کن؛ اگر فیلدی اشتباه علمی/تاریخی، غلط املایی، ترجمه ناقص یا ناهماهنگی دوزبانه دارد، نسخه اصلاح‌شده‌اش را هم با همان کلید در JSON برگردان (فیلدهای کاملاً درست را در خروجی تکرار نکن).`
-      : `همه فیلدهای ${entityLabel} از قبل پر شده‌اند. مأموریت تو فکت‌چک (راستی‌آزمایی و کنترل کیفیت) تک‌تک آن‌هاست: تاریخ‌ها، املا، صحت ادبی، لحن و هماهنگی فارسی/انگلیسی را بررسی کن. هر فیلدی که کاملاً درست است در خروجی نیاور؛ فقط کلید فیلدهایی که اشتباه، ناقص یا نیازمند اصلاح هستند را با مقدار اصلاح‌شده در JSON برگردان. اگر همه چیز ۱۰۰٪ دقیق است، فقط {} برگردان.`,
+      : `مأموریت تو فکت‌چک (راستی‌آزمایی و کنترل کیفیت دقیق) تمام فیلدهای ثبت‌شده ${entityLabel} است: تاریخ‌ها، نام‌ها، املا، اطلاعات کتاب‌شناختی، صحت ادبی، لحن و هماهنگی فارسی/انگلیسی را با منابع معتبر بررسی کن. هر فیلدی که کاملاً درست و دقیق است در خروجی نیاور؛ فقط کلید فیلدهایی که اشتباه، ناقص یا نیازمند اصلاح هستند را با مقدار اصلاح‌شده در JSON برگردان. اگر همه چیز ۱۰۰٪ دقیق است، فقط {} برگردان.`,
   ]
 
   if (extraContext?.trim()) {

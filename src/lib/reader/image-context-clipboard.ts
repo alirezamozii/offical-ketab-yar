@@ -207,15 +207,38 @@ export function computeContextSheetLayout(
 }
 
 function loadHtmlImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    if (/^https?:\/\//i.test(url)) {
-      img.crossOrigin = 'anonymous'
-    }
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error(`Image load failed: ${url}`))
-    img.src = url
-  })
+  const loadDirect = (targetUrl: string, useCors: boolean, onDone?: () => void) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image()
+      if (useCors && /^https?:\/\//i.test(targetUrl)) {
+        img.crossOrigin = 'anonymous'
+      }
+      img.onload = () => {
+        onDone?.()
+        resolve(img)
+      }
+      img.onerror = () => {
+        onDone?.()
+        reject(new Error(`Image load failed: ${url}`))
+      }
+      img.src = targetUrl
+    })
+
+  // Prefer fetch -> Blob -> ObjectURL so same-origin & CORS-enabled assets never taint the canvas
+  if (typeof fetch !== 'undefined' && typeof URL !== 'undefined' && !url.startsWith('data:') && !url.startsWith('blob:')) {
+    return fetch(url, { mode: /^https?:\/\//i.test(url) ? 'cors' : 'same-origin' })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.blob()
+      })
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob)
+        return loadDirect(objectUrl, false, () => URL.revokeObjectURL(objectUrl))
+      })
+      .catch(() => loadDirect(url, true))
+  }
+
+  return loadDirect(url, true)
 }
 
 async function renderUrlToPngBlob(url: string): Promise<Blob> {

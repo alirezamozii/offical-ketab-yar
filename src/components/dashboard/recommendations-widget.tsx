@@ -190,13 +190,15 @@ export function RecommendationsWidget() {
 
                   {/* meta chips */}
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <Badge
-                      variant="outline"
-                      className="gap-1 border-gold-400/40 bg-gold-500/10 px-1.5 py-0 text-[10px] font-bold text-gold-700 dark:text-gold-400"
-                    >
-                      <Star className="h-2.5 w-2.5 fill-current" />
-                      {toPersianDigits(b.rating.toFixed(1))}
-                    </Badge>
+                    {b.rating > 0 && b.reviewCount > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="gap-1 border-gold-400/40 bg-gold-500/10 px-1.5 py-0 text-[10px] font-bold text-gold-700 dark:text-gold-400"
+                      >
+                        <Star className="h-2.5 w-2.5 fill-current" />
+                        {toPersianDigits(b.rating.toFixed(1))}
+                      </Badge>
+                    )}
                     <Badge
                       variant="outline"
                       className="gap-1 px-1.5 py-0 text-[10px]"

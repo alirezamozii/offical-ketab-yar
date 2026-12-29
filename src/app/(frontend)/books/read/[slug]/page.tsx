@@ -100,10 +100,10 @@ export default async function ReaderRoute({ params, searchParams }: PageProps) {
       <ProfessionalReader
         book={book}
         adminMode={
-          isAdmin
+          isAdmin && mode === 'edit'
             ? {
                 enabled: true,
-                initialMode: mode === 'edit' ? 'edit' : 'read',
+                initialMode: 'edit',
                 backHref: '/admin?tab=library',
                 backLabel: 'پنل مدیریت',
               }

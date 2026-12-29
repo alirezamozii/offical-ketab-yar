@@ -93,7 +93,7 @@ function incrementPageViews(): number {
   }
 }
 
-const SKIP_PREFIXES = ['/auth', '/api', '/admin', '/onboarding']
+const SKIP_PREFIXES = ['/auth', '/api', '/admin', '/onboarding', '/books/read']
 
 export function SignupPrompt() {
   const pathname = usePathname()
@@ -101,8 +101,24 @@ export function SignupPrompt() {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
-    // Skip on certain routes
-    if (SKIP_PREFIXES.some((p) => pathname.startsWith(p))) return
+    if (typeof document === 'undefined') return
+    if (visible) {
+      document.body.dataset.signupPromptOpen = 'true'
+    } else {
+      delete document.body.dataset.signupPromptOpen
+    }
+    window.dispatchEvent(new CustomEvent('bookzi:signup-prompt-changed'))
+    return () => {
+      delete document.body.dataset.signupPromptOpen
+    }
+  }, [visible])
+
+  useEffect(() => {
+    // Skip on certain routes (never interrupt active reading!)
+    if (SKIP_PREFIXES.some((p) => pathname.startsWith(p))) {
+      setVisible(false)
+      return
+    }
     // Skip if user is logged in or session is loading
     if (status === 'loading') return
     if (session?.user) return

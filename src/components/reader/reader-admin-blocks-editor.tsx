@@ -13,7 +13,6 @@ import {
   ChevronUp,
   Code2,
   Frame,
-  GripVertical,
   Image as ImageIcon,
   Languages,
   List,
@@ -23,7 +22,7 @@ import {
   PanelRight,
   Plus,
   Quote,
-  SlidersHorizontal,
+  ScanText,
   Table2,
   Trash2,
   Type,
@@ -729,6 +728,19 @@ export function ReaderAdminBlocksEditor({
                 ? blocks[blockIdxInPage + 1]
                 : undefined;
 
+            const hasTranslatablePayload =
+              block.type !== 'image' ||
+              Boolean(
+                block.alt?.trim() ||
+                  block.figureLabel?.trim() ||
+                  block.titleEn?.trim() ||
+                  block.captionEn?.trim() ||
+                  block.creditEn?.trim() ||
+                  block.sideLabelsEn?.length ||
+                  block.labels?.length ||
+                  block.ocrLines?.length,
+              );
+
             return (
               <div
                 key={block.id}
@@ -792,23 +804,25 @@ export function ReaderAdminBlocksEditor({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleAutoTranslateBlock(block)}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium disabled:opacity-50"
-                      style={{
-                        borderColor: themeStyle.border,
-                        color: themeStyle.accent,
-                      }}
-                    >
-                      {isBusy ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Languages className="h-3 w-3" />
-                      )}
-                      <span>{isBusy ? 'در حال ترجمه...' : 'ترجمه هوشمند'}</span>
-                    </button>
+                    {hasTranslatablePayload && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleAutoTranslateBlock(block)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium disabled:opacity-50"
+                        style={{
+                          borderColor: themeStyle.border,
+                          color: themeStyle.accent,
+                        }}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Languages className="h-3 w-3" />
+                        )}
+                        <span>{isBusy ? 'در حال ترجمه...' : 'ترجمه هوشمند'}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1241,6 +1255,11 @@ function InteractiveImageBlockEditor({
   const ocrStageRef = useRef<HTMLDivElement | null>(null);
   const replaceFileRef = useRef<HTMLInputElement | null>(null);
 
+  const [isSelected, setIsSelected] = useState(false);
+  const [isMovingImage, setIsMovingImage] = useState(false);
+  const [showManualOcr, setShowManualOcr] = useState(false);
+  const [showEmptyMetaFields, setShowEmptyMetaFields] = useState(false);
+
   const diagStyle = getDiagramImageStyle(block, readerTheme);
   const ocrLines = block.ocrLines || [];
   const currentAlign: ImageBlockAlign = block.align || 'center';
@@ -1260,10 +1279,11 @@ function InteractiveImageBlockEditor({
     ),
   );
 
-  // Drag horizontal edge handles to naturally resize figure width %
-  const startWidthDrag = (side: 'left' | 'right', e: React.PointerEvent) => {
+  // Corner drag handles — Photoshop-style proportional scale from any of 4 corners
+  const startCornerResize = (corner: 'nw' | 'ne' | 'sw' | 'se', e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    setIsSelected(true);
     const stageEl = columnStageRef.current;
     if (!stageEl) return;
     const stageRect = stageEl.getBoundingClientRect();
@@ -1271,13 +1291,14 @@ function InteractiveImageBlockEditor({
 
     const startX = e.clientX;
     const startPct = currentWidthPct;
+    const isRightSide = corner === 'ne' || corner === 'se';
     setDraggingWidth(true);
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const deltaPct = (dx / stageRect.width) * 100;
       const multiplier = currentAlign === 'center' ? 2 : 1;
-      const signedDelta = side === 'right' ? deltaPct * multiplier : -deltaPct * multiplier;
+      const signedDelta = isRightSide ? deltaPct * multiplier : -deltaPct * multiplier;
       const nextPct = Math.max(20, Math.min(100, Math.round(startPct + signedDelta)));
       updateBlock((prev) => ({
         ...(prev as Extract<ReaderBlock, { type: 'image' }>),
@@ -1287,6 +1308,59 @@ function InteractiveImageBlockEditor({
 
     const onUp = () => {
       setDraggingWidth(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // Drag image body directly left / center / right across column stage
+  const startImagePositionDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-bz-handle]') || target.closest('[data-bz-ocr-box]')) return;
+
+    setIsSelected(true);
+    const stageEl = columnStageRef.current;
+    if (!stageEl) return;
+    const stageRect = stageEl.getBoundingClientRect();
+    if (stageRect.width <= 0) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 8) return;
+      if (!moved) {
+        moved = true;
+        setIsMovingImage(true);
+      }
+
+      const relX = (ev.clientX - stageRect.left) / stageRect.width;
+      const nextAlign: ImageBlockAlign =
+        relX < 0.34 ? 'left' : relX > 0.66 ? 'right' : 'center';
+
+      updateBlock((prev) => {
+        const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+        if (img.align === nextAlign) return img;
+        return {
+          ...img,
+          align: nextAlign,
+          maxWidthPct:
+            nextAlign !== 'center' && (!img.maxWidthPct || img.maxWidthPct > 85)
+              ? 70
+              : img.maxWidthPct,
+        };
+      });
+    };
+
+    const onUp = () => {
+      setIsMovingImage(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -1378,446 +1452,493 @@ function InteractiveImageBlockEditor({
             : { marginLeft: 'auto', marginRight: 'auto' }),
   };
 
+  const hasPopulatedMeta = Boolean(
+    block.figureLabel?.trim() ||
+      block.figureLabelFa?.trim() ||
+      block.titleEn?.trim() ||
+      block.titleFa?.trim() ||
+      block.alt?.trim() ||
+      block.altFa?.trim() ||
+      block.creditEn?.trim() ||
+      block.creditFa?.trim() ||
+      block.captionEn?.trim() ||
+      block.captionFa?.trim() ||
+      block.sideLabelsEn?.length,
+  );
+
+  const showOcrPanel = block.presentation === 'diagram' || ocrLines.length > 0 || showManualOcr;
+
   return (
-    <div className="space-y-4">
-      {/* Live Column Preview Stage (shows alignment, float text-wrap, drag handles, & draggable OCR) */}
+    <div className="space-y-3">
+      {/* Photoshop-style Direct On-Canvas Stage (single crisp frame, 4 corner handles, anchored floating toolbar) */}
       <div
-        className="rounded-xl border p-3.5"
-        style={{
-          borderColor: themeStyle.border,
-          background: `color-mix(in srgb, ${themeStyle.text} 1.5%, ${themeStyle.bg})`,
+        ref={columnStageRef}
+        dir="ltr"
+        className="flow-root w-full py-1"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setIsSelected(false);
         }}
       >
-        <div ref={columnStageRef} dir="ltr" className="flow-root w-full">
-          <div
-            className="relative transition-[width] duration-75"
-            style={previewWrapperStyle}
-          >
-            {/* Interactive Left & Right Edge Width-Drag Handles */}
-            <button
-              type="button"
-              onPointerDown={(e) => startWidthDrag('left', e)}
-              title="بکشید تا اندازه تصویر تغییر کند"
-              aria-label="تغییر اندازه تصویر از لبه چپ"
-              className="absolute inset-y-2 -left-2.5 z-20 flex w-4 cursor-ew-resize items-center justify-center rounded-full border shadow-xs transition-opacity hover:opacity-100"
+        <div
+          className="group/canvas relative transition-[width] duration-75"
+          style={previewWrapperStyle}
+          onPointerDown={startImagePositionDrag}
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsSelected(true);
+          }}
+        >
+          {/* Floating Photoshop Toolbar when Selected */}
+          {isSelected && (
+            <div
+              dir="rtl"
+              data-bz-handle="toolbar"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 shadow-md"
               style={{
-                borderColor: themeStyle.border,
+                borderColor: themeStyle.accent,
                 background: themeStyle.bg,
-                color: themeStyle.accent,
-                opacity: isDraggingWidth ? 1 : 0.8,
+                color: themeStyle.text,
               }}
             >
-              <GripVertical className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onPointerDown={(e) => startWidthDrag('right', e)}
-              title="بکشید تا اندازه تصویر تغییر کند"
-              aria-label="تغییر اندازه تصویر از لبه راست"
-              className="absolute inset-y-2 -right-2.5 z-20 flex w-4 cursor-ew-resize items-center justify-center rounded-full border shadow-xs transition-opacity hover:opacity-100"
-              style={{
-                borderColor: themeStyle.border,
-                background: themeStyle.bg,
-                color: themeStyle.accent,
-                opacity: isDraggingWidth ? 1 : 0.8,
-              }}
-            >
-              <GripVertical className="h-3 w-3" />
-            </button>
+              {/* Align & Float Icons */}
+              <div className="flex flex-wrap items-center gap-0.5">
+                {ALIGN_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = currentAlign === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      title={opt.label}
+                      aria-label={opt.label}
+                      onClick={() =>
+                        updateBlock((prev) => {
+                          const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                          const switchingToFloat =
+                            (opt.value === 'float-left' || opt.value === 'float-right') &&
+                            (!img.maxWidthPct || img.maxWidthPct >= 85);
+                          return {
+                            ...img,
+                            align: opt.value,
+                            maxWidthPct: switchingToFloat ? 46 : img.maxWidthPct,
+                          };
+                        })
+                      }
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border px-1.5 text-[10px] font-medium transition-colors"
+                      style={{
+                        borderColor: active ? themeStyle.accent : 'transparent',
+                        background: active ? `${themeStyle.accent}22` : 'transparent',
+                        color: active ? themeStyle.accent : themeStyle.text,
+                      }}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* Live width pill while dragging */}
-            {isDraggingWidth && (
-              <span
-                className="pointer-events-none absolute left-1/2 top-2 z-30 -translate-x-1/2 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-sm"
+              {/* Width Presets (No slider!) */}
+              <div className="flex flex-wrap items-center gap-1">
+                {WIDTH_PRESETS.map((pct) => {
+                  const active = Math.abs(currentWidthPct - pct) <= 2;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() =>
+                        updateBlock((prev) => ({
+                          ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                          maxWidthPct: pct,
+                        }))
+                      }
+                      className="h-6 rounded-md border px-1.5 text-[10px] font-semibold bz-tabular"
+                      style={{
+                        borderColor: active ? themeStyle.accent : themeStyle.border,
+                        background: active ? `${themeStyle.accent}20` : 'transparent',
+                        color: active ? themeStyle.accent : themeStyle.muted,
+                      }}
+                    >
+                      {formatFaNumber(pct)}٪
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Frame, Spacing, Type, OCR & Replace */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order: ImageBlockSpacing[] = ['compact', 'normal', 'relaxed'];
+                    const nextSpacing = order[(order.indexOf(currentSpacing) + 1) % order.length];
+                    updateBlock((prev) => ({
+                      ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                      spacing: nextSpacing,
+                    }));
+                  }}
+                  title="فاصله عمودی"
+                  className="h-6 rounded-md border px-1.5 text-[10px]"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.muted }}
+                >
+                  فاصله: {SPACING_OPTIONS.find((s) => s.value === currentSpacing)?.label}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlock((prev) => {
+                      const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                      return { ...img, showFrame: img.showFrame === false ? true : false };
+                    })
+                  }
+                  className="inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px]"
+                  style={{
+                    borderColor: showFrame ? themeStyle.accent : themeStyle.border,
+                    background: showFrame ? `${themeStyle.accent}18` : 'transparent',
+                    color: showFrame ? themeStyle.accent : themeStyle.muted,
+                  }}
+                >
+                  <Frame className="h-3 w-3" />
+                  <span>{showFrame ? 'کادر' : 'بدون کادر'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlock((prev) => {
+                      const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                      return {
+                        ...img,
+                        presentation: img.presentation === 'diagram' ? 'photo' : 'diagram',
+                      };
+                    })
+                  }
+                  className="h-6 rounded-md border px-1.5 text-[10px]"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+                >
+                  {block.presentation === 'diagram' ? 'نمودار' : 'عکس'}
+                </button>
+
+                {!showOcrPanel && (
+                  <button
+                    type="button"
+                    onClick={() => setShowManualOcr(true)}
+                    className="inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px]"
+                    style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
+                    title="افزودن یا ویرایش متن OCR روی تصویر"
+                  >
+                    <ScanText className="h-3 w-3" />
+                    <span>+ OCR</span>
+                  </button>
+                )}
+
+                <input
+                  ref={replaceFileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={onReplaceFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => replaceFileRef.current?.click()}
+                  title="جایگزینی با فایل جدید"
+                  className="inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px]"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+                >
+                  <Upload className="h-3 w-3" />
+                  <span>فایل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleReplace}
+                  className="h-6 rounded-md border px-1.5 text-[10px]"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
+                >
+                  آدرس
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSelected(false)}
+                  aria-label="بستن نوار ابزار تصویر"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:opacity-75"
+                  style={{ color: themeStyle.muted }}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isReplaceOpen && isSelected && (
+            <div
+              dir="rtl"
+              data-bz-handle="replace"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border p-2"
+              style={{ borderColor: themeStyle.border, background: themeStyle.bg }}
+            >
+              <input
+                type="text"
+                dir="ltr"
+                value={replaceUrlInput}
+                onChange={(e) => setReplaceUrlInput(e.target.value)}
+                placeholder="آدرس جدید تصویر..."
+                className="min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-xs focus:outline-none"
+                style={inputStyle}
+              />
+              <button
+                type="button"
+                disabled={!replaceUrlInput.trim()}
+                onClick={() => {
+                  updateBlock((prev) => ({
+                    ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                    url: replaceUrlInput.trim(),
+                  }));
+                  onToggleReplace();
+                }}
+                className="rounded-lg px-3 py-1 text-[11px] font-semibold disabled:opacity-45"
                 style={{
                   background: themeStyle.accent,
                   color: themeStyle.accentFg || '#1a140e',
                 }}
               >
-                {formatFaNumber(currentWidthPct)}٪
-              </span>
-            )}
-
-            <div
-              className={`relative w-full ${showFrame ? diagStyle.frameClass : 'border-0 bg-transparent p-0 shadow-none'}`}
-              style={showFrame ? diagStyle.frameStyle : {}}
-            >
-              <div ref={ocrStageRef} className="relative w-full select-none">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={block.url}
-                  alt={block.altFa || block.alt || ''}
-                  draggable={false}
-                  className="mx-auto block max-h-72 w-full select-none object-contain"
-                  style={diagStyle.imgStyle}
-                />
-
-                {ocrLines.map((line, lIdx) => {
-                  const ocrKey = `${block.id}:${lIdx}`;
-                  const isFocused = focusedOcrKey === ocrKey;
-                  const left = Math.max(0, Math.min(95, line.x));
-                  const top = Math.max(0, Math.min(95, line.y));
-                  const width = Math.max(5, Math.min(100 - left, line.w || 20));
-                  const height = Math.max(4, Math.min(100 - top, line.h || 7));
-                  const label = line.fa?.trim() || line.text;
-                  const hasFa = Boolean(line.fa?.trim());
-                  return (
-                    <div
-                      key={lIdx}
-                      role="button"
-                      tabIndex={0}
-                      onPointerDown={(e) => startOcrDragOrResize(lIdx, 'move', e)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onFocusOcrInput(block.id, lIdx);
-                        }
-                      }}
-                      title={`${line.text}${line.fa ? ` ← ${line.fa}` : ''} — بکشید تا جابه‌جا شود؛ گوشه را بکشید تا تغییر اندازه دهد`}
-                      dir={hasFa ? 'rtl' : 'ltr'}
-                      className="group/ocrbox absolute flex cursor-grab items-center justify-center rounded px-1 text-[10px] font-semibold shadow-xs active:cursor-grabbing"
-                      style={{
-                        left: `${left}%`,
-                        top: `${top}%`,
-                        width: `${width}%`,
-                        height: `${height}%`,
-                        touchAction: 'none',
-                        background: hasFa ? themeStyle.bg : `${themeStyle.accent}24`,
-                        color: hasFa ? themeStyle.text : themeStyle.accent,
-                        border: `1.5px ${hasFa ? 'solid' : 'dashed'} ${
-                          isFocused ? themeStyle.accent : hasFa ? themeStyle.border : themeStyle.accent
-                        }`,
-                        boxShadow: isFocused ? `0 0 0 2px ${themeStyle.accent}45` : undefined,
-                      }}
-                    >
-                      <span className="pointer-events-none truncate">{label}</span>
-                      {/* Corner resize knob */}
-                      <span
-                        onPointerDown={(e) => startOcrDragOrResize(lIdx, 'resize', e)}
-                        title="کشیدن برای تغییر اندازه کادر OCR"
-                        className="absolute -bottom-1 -right-1 h-2.5 w-2.5 cursor-nwse-resize rounded-xs border opacity-65 transition-opacity group-hover/ocrbox:opacity-100"
-                        style={{
-                          borderColor: themeStyle.bg,
-                          background: themeStyle.accent,
-                          opacity: isFocused ? 1 : undefined,
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Visual text-wrap guide only when float-left / float-right is active */}
-          {isPreviewFloated && (
-            <div dir="rtl" className="space-y-1.5 pt-1 text-[11px] leading-relaxed opacity-50" style={{ color: themeStyle.muted }}>
-              <p>پیش‌نمایش چرخش متن کنار تصویر: وقتی حالت «شناور» فعال است، پاراگراف‌های صفحه در حالت مطالعه به‌صورت خودکار در کنار این تصویر می‌نشینند.</p>
-              <p className="hidden sm:block">عرض تصویر را با دستگیره‌های کناری یا اسلایدر زیر تنظیم کنید تا تناسب متن و نمودار دقیقاً دلخواه شما باشد.</p>
+                ثبت آدرس
+              </button>
             </div>
           )}
-        </div>
 
-        <p className="mt-2.5 text-center text-[10px]" style={{ color: themeStyle.muted }}>
-          دستگیره‌های چپ و راست کادر را بکشید تا اندازه تصویر تغییر کند{ocrLines.length > 0 ? ' · برچسب‌های OCR روی عکس با کشیدن جابه‌جا و با گوشه کوچک تغییر اندازه می‌یابند.' : '.'}
-        </p>
-      </div>
-
-      {/* Natural Size, Alignment / Float, Frame, Type & Replace Bar */}
-      <div
-        className="space-y-3 rounded-xl border p-3"
-        style={{ borderColor: themeStyle.border }}
-      >
-        {/* Width Slider + Presets */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[11px] font-semibold" style={{ color: themeStyle.text }}>
-            <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: themeStyle.accent }} />
-            <span>اندازه عرض تصویر:</span>
-            <span className="bz-tabular font-bold" style={{ color: themeStyle.accent }}>
-              {formatFaNumber(currentWidthPct)}٪
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1">
-            {WIDTH_PRESETS.map((pct) => {
-              const active = Math.abs(currentWidthPct - pct) <= 2;
-              return (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() =>
-                    updateBlock((prev) => ({
-                      ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-                      maxWidthPct: pct,
-                    }))
-                  }
-                  className="rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors"
-                  style={{
-                    borderColor: active ? themeStyle.accent : themeStyle.border,
-                    background: active ? `${themeStyle.accent}20` : 'transparent',
-                    color: active ? themeStyle.accent : themeStyle.muted,
-                  }}
-                >
-                  {formatFaNumber(pct)}٪
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <input
-          type="range"
-          min={20}
-          max={100}
-          step={1}
-          value={currentWidthPct}
-          onChange={(e) => {
-            const nextPct = Number(e.target.value);
-            updateBlock((prev) => ({
-              ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-              maxWidthPct: nextPct,
-            }));
-          }}
-          aria-label="اسلایدر اندازه عرض تصویر"
-          className="h-1.5 w-full cursor-pointer accent-current"
-          style={{ color: themeStyle.accent }}
-        />
-
-        {/* Alignment & Float Wrap Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="text-[11px] font-medium" style={{ color: themeStyle.muted }}>
-            موقعیت و چرخش متن:
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {ALIGN_OPTIONS.map((opt) => {
-              const Icon = opt.icon;
-              const active = currentAlign === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() =>
-                    updateBlock((prev) => {
-                      const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                      const switchingToFloat =
-                        (opt.value === 'float-left' || opt.value === 'float-right') &&
-                        (!img.maxWidthPct || img.maxWidthPct >= 85);
-                      return {
-                        ...img,
-                        align: opt.value,
-                        maxWidthPct: switchingToFloat ? 46 : img.maxWidthPct,
-                      };
-                    })
-                  }
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors"
-                  style={{
-                    borderColor: active ? themeStyle.accent : themeStyle.border,
-                    background: active ? `${themeStyle.accent}20` : 'transparent',
-                    color: active ? themeStyle.accent : themeStyle.text,
-                  }}
-                >
-                  <Icon className="h-3 w-3 shrink-0" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Spacing + Frame + Type + Swap Image */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: themeStyle.border }}>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px]" style={{ color: themeStyle.muted }}>فاصله:</span>
-            {SPACING_OPTIONS.map((sp) => {
-              const active = currentSpacing === sp.value;
-              return (
-                <button
-                  key={sp.value}
-                  type="button"
-                  onClick={() =>
-                    updateBlock((prev) => ({
-                      ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-                      spacing: sp.value,
-                    }))
-                  }
-                  className="rounded-md border px-2 py-0.5 text-[10px]"
-                  style={{
-                    borderColor: active ? themeStyle.accent : themeStyle.border,
-                    background: active ? `${themeStyle.accent}1a` : 'transparent',
-                    color: active ? themeStyle.accent : themeStyle.muted,
-                  }}
-                >
-                  {sp.label}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() =>
-                updateBlock((prev) => {
-                  const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                  return { ...img, showFrame: img.showFrame === false ? true : false };
-                })
-              }
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px]"
-              style={{
-                borderColor: showFrame ? themeStyle.accent : themeStyle.border,
-                background: showFrame ? `${themeStyle.accent}14` : 'transparent',
-                color: showFrame ? themeStyle.accent : themeStyle.muted,
-              }}
-            >
-              <Frame className="h-3 w-3" />
-              <span>{showFrame ? 'کادر: روشن' : 'کادر: خاموش'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateBlock((prev) => {
-                  const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                  return {
-                    ...img,
-                    presentation: img.presentation === 'diagram' ? 'photo' : 'diagram',
-                  };
-                })
-              }
-              className="rounded-md border px-2 py-0.5 text-[10px]"
-              style={{ borderColor: themeStyle.border, color: themeStyle.text }}
-            >
-              نوع: {block.presentation === 'diagram' ? 'نمودار' : 'عکس'}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <input
-              ref={replaceFileRef}
-              type="file"
-              accept="image/*"
-              onChange={onReplaceFile}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => replaceFileRef.current?.click()}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium hover:opacity-85"
-              style={{ borderColor: themeStyle.border, color: themeStyle.text }}
-            >
-              <Upload className="h-3 w-3" />
-              <span>جایگزینی با فایل</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleReplace}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium hover:opacity-85"
-              style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
-            >
-              <span>تغییر آدرس عکس</span>
-            </button>
-          </div>
-        </div>
-
-        {isReplaceOpen && (
-          <div className="flex flex-wrap items-center gap-2 border-t pt-2.5" style={{ borderColor: themeStyle.border }}>
-            <input
-              type="text"
-              dir="ltr"
-              value={replaceUrlInput}
-              onChange={(e) => setReplaceUrlInput(e.target.value)}
-              placeholder="آدرس جدید تصویر..."
-              className="min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-xs focus:outline-none"
-              style={inputStyle}
-            />
-            <button
-              type="button"
-              disabled={!replaceUrlInput.trim()}
-              onClick={() => {
-                updateBlock((prev) => ({
-                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-                  url: replaceUrlInput.trim(),
-                }));
-                onToggleReplace();
-              }}
-              className="rounded-lg px-3 py-1 text-[11px] font-semibold disabled:opacity-45"
+          {/* Live Scale / Alignment HUD Badge */}
+          {(isDraggingWidth || isMovingImage) && (
+            <span
+              className="pointer-events-none absolute left-1/2 top-2 z-30 -translate-x-1/2 rounded-full px-2.5 py-0.5 text-[10px] font-bold shadow-sm"
               style={{
                 background: themeStyle.accent,
                 color: themeStyle.accentFg || '#1a140e',
               }}
             >
-              ثبت آدرس جدید
-            </button>
+              {isDraggingWidth
+                ? `${formatFaNumber(currentWidthPct)}٪`
+                : ALIGN_OPTIONS.find((o) => o.value === currentAlign)?.label || currentAlign}
+            </span>
+          )}
+
+          {/* Single Selection Canvas Container (no double outer card!) */}
+          <div
+            className={`relative w-full transition-shadow ${
+              isSelected ? 'cursor-move' : 'cursor-pointer'
+            } ${showFrame ? diagStyle.frameClass : 'border-0 bg-transparent p-0 shadow-none'}`}
+            style={{
+              ...(showFrame ? diagStyle.frameStyle : {}),
+              outline: isSelected ? `2px solid ${themeStyle.accent}` : undefined,
+              outlineOffset: isSelected ? '2px' : undefined,
+            }}
+          >
+            {/* 4 Corner Proportional Resize Handles (Photoshop Transform Box) */}
+            {isSelected &&
+              (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                <button
+                  key={corner}
+                  type="button"
+                  data-bz-handle={corner}
+                  onPointerDown={(e) => startCornerResize(corner, e)}
+                  aria-label={`تغییر اندازه متناسب از گوشه ${corner}`}
+                  className={`absolute z-30 h-3.5 w-3.5 rounded-sm border-2 shadow-sm transition-transform hover:scale-125 ${
+                    corner === 'nw'
+                      ? '-left-2 -top-2 cursor-nwse-resize'
+                      : corner === 'ne'
+                        ? '-right-2 -top-2 cursor-nesw-resize'
+                        : corner === 'sw'
+                          ? '-bottom-2 -left-2 cursor-nesw-resize'
+                          : '-bottom-2 -right-2 cursor-nwse-resize'
+                  }`}
+                  style={{
+                    borderColor: themeStyle.accent,
+                    background: themeStyle.bg,
+                  }}
+                />
+              ))}
+
+            <div ref={ocrStageRef} className="relative w-full select-none">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={block.url}
+                alt={block.altFa || block.alt || ''}
+                draggable={false}
+                className="mx-auto block max-h-80 w-full select-none object-contain"
+                style={diagStyle.imgStyle}
+              />
+
+              {ocrLines.map((line, lIdx) => {
+                const ocrKey = `${block.id}:${lIdx}`;
+                const isFocused = focusedOcrKey === ocrKey;
+                const left = Math.max(0, Math.min(95, line.x));
+                const top = Math.max(0, Math.min(95, line.y));
+                const width = Math.max(5, Math.min(100 - left, line.w || 20));
+                const height = Math.max(4, Math.min(100 - top, line.h || 7));
+                const label = line.fa?.trim() || line.text;
+                const hasFa = Boolean(line.fa?.trim());
+                return (
+                  <div
+                    key={lIdx}
+                    data-bz-ocr-box="true"
+                    role="button"
+                    tabIndex={0}
+                    onPointerDown={(e) => startOcrDragOrResize(lIdx, 'move', e)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onFocusOcrInput(block.id, lIdx);
+                      }
+                    }}
+                    title={`${line.text}${line.fa ? ` ← ${line.fa}` : ''} — بکشید تا جابه‌جا شود`}
+                    dir={hasFa ? 'rtl' : 'ltr'}
+                    className="group/ocrbox absolute flex cursor-grab items-center justify-center rounded px-1 text-[10px] font-semibold shadow-xs active:cursor-grabbing"
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      width: `${width}%`,
+                      height: `${height}%`,
+                      touchAction: 'none',
+                      background: hasFa ? themeStyle.bg : `${themeStyle.accent}24`,
+                      color: hasFa ? themeStyle.text : themeStyle.accent,
+                      border: `1.5px ${hasFa ? 'solid' : 'dashed'} ${
+                        isFocused ? themeStyle.accent : hasFa ? themeStyle.border : themeStyle.accent
+                      }`,
+                      boxShadow: isFocused ? `0 0 0 2px ${themeStyle.accent}45` : undefined,
+                    }}
+                  >
+                    <span className="pointer-events-none truncate">{label}</span>
+                    <span
+                      data-bz-handle="ocr-resize"
+                      onPointerDown={(e) => startOcrDragOrResize(lIdx, 'resize', e)}
+                      title="کشیدن برای تغییر اندازه کادر OCR"
+                      className="absolute -bottom-1 -right-1 h-2.5 w-2.5 cursor-nwse-resize rounded-xs border opacity-65 transition-opacity group-hover/ocrbox:opacity-100"
+                      style={{
+                        borderColor: themeStyle.bg,
+                        background: themeStyle.accent,
+                        opacity: isFocused ? 1 : undefined,
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </div>
+
+          {!isSelected && (
+            <p className="mt-1.5 text-center text-[10px] opacity-60 transition-opacity group-hover/canvas:opacity-95" style={{ color: themeStyle.muted }}>
+              برای تغییر اندازه از گوشه‌ها، چیدمان و کادر، روی تصویر کلیک کنید ({formatFaNumber(currentWidthPct)}٪)
+            </p>
+          )}
+        </div>
+
+        {isPreviewFloated && (
+          <p dir="rtl" className="pt-1 text-[11px] leading-relaxed opacity-55" style={{ color: themeStyle.muted }}>
+            پیش‌نمایش چرخش متن کنار تصویر: متن صفحه در حالت مطالعه کنار این تصویر قرار می‌گیرد.
+          </p>
         )}
       </div>
 
-      {/* Caption & Metadata Fields */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <LabeledInput
-          label="برچسب شکل (فارسی)"
-          placeholder={block.figureLabel || 'مثلاً شکل ۱'}
-          value={block.figureLabelFa || ''}
-          onChange={(val) =>
-            updateBlock((prev) => ({
-              ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-              figureLabelFa: val,
-            }))
-          }
-          style={inputStyle}
-          muted={themeStyle.muted}
-        />
-        <LabeledInput
-          label="عنوان بالای تصویر (فارسی)"
-          placeholder={block.titleEn || ''}
-          value={block.titleFa || ''}
-          onChange={(val) =>
-            updateBlock((prev) => ({
-              ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-              titleFa: val,
-            }))
-          }
-          style={inputStyle}
-          muted={themeStyle.muted}
-        />
-        <LabeledInput
-          label="متن جایگزین (alt فارسی)"
-          placeholder={block.alt || ''}
-          value={block.altFa || ''}
-          onChange={(val) =>
-            updateBlock((prev) => ({
-              ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-              altFa: val,
-            }))
-          }
-          style={inputStyle}
-          muted={themeStyle.muted}
-        />
-        <LabeledInput
-          label="منبع / اعتبار (فارسی)"
-          placeholder={block.creditEn || ''}
-          value={block.creditFa || ''}
-          onChange={(val) =>
-            updateBlock((prev) => ({
-              ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-              creditFa: val,
-            }))
-          }
-          style={inputStyle}
-          muted={themeStyle.muted}
-        />
-        <div className="sm:col-span-2">
-          <LabeledInput
-            label={`کپشن زیر تصویر (فارسی)${block.captionEn ? ` — اصلی: ${block.captionEn.slice(0, 70)}` : ''}`}
-            value={block.captionFa || ''}
-            onChange={(val) =>
-              updateBlock((prev) => ({
-                ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-                captionFa: val,
-              }))
-            }
-            style={inputStyle}
-            muted={themeStyle.muted}
-          />
+      {/* Caption & Metadata Fields — populated fields shown directly; empty optional fields tucked cleanly behind toggle */}
+      {(hasPopulatedMeta || showEmptyMetaFields) && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {(block.figureLabel?.trim() || block.figureLabelFa?.trim() || showEmptyMetaFields) && (
+            <LabeledInput
+              label="برچسب شکل (فارسی)"
+              placeholder={block.figureLabel || 'مثلاً شکل ۱'}
+              value={block.figureLabelFa || ''}
+              onChange={(val) =>
+                updateBlock((prev) => ({
+                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                  figureLabelFa: val,
+                }))
+              }
+              style={inputStyle}
+              muted={themeStyle.muted}
+            />
+          )}
+          {(block.titleEn?.trim() || block.titleFa?.trim() || showEmptyMetaFields) && (
+            <LabeledInput
+              label="عنوان بالای تصویر (فارسی)"
+              placeholder={block.titleEn || ''}
+              value={block.titleFa || ''}
+              onChange={(val) =>
+                updateBlock((prev) => ({
+                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                  titleFa: val,
+                }))
+              }
+              style={inputStyle}
+              muted={themeStyle.muted}
+            />
+          )}
+          {(block.alt?.trim() || block.altFa?.trim() || showEmptyMetaFields) && (
+            <LabeledInput
+              label="متن جایگزین (alt فارسی)"
+              placeholder={block.alt || ''}
+              value={block.altFa || ''}
+              onChange={(val) =>
+                updateBlock((prev) => ({
+                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                  altFa: val,
+                }))
+              }
+              style={inputStyle}
+              muted={themeStyle.muted}
+            />
+          )}
+          {(block.creditEn?.trim() || block.creditFa?.trim() || showEmptyMetaFields) && (
+            <LabeledInput
+              label="منبع / اعتبار (فارسی)"
+              placeholder={block.creditEn || ''}
+              value={block.creditFa || ''}
+              onChange={(val) =>
+                updateBlock((prev) => ({
+                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                  creditFa: val,
+                }))
+              }
+              style={inputStyle}
+              muted={themeStyle.muted}
+            />
+          )}
+          {(block.captionEn?.trim() || block.captionFa?.trim() || showEmptyMetaFields) && (
+            <div className="sm:col-span-2">
+              <LabeledInput
+                label={`کپشن زیر تصویر (فارسی)${block.captionEn ? ` — اصلی: ${block.captionEn.slice(0, 70)}` : ''}`}
+                value={block.captionFa || ''}
+                onChange={(val) =>
+                  updateBlock((prev) => ({
+                    ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                    captionFa: val,
+                  }))
+                }
+                style={inputStyle}
+                muted={themeStyle.muted}
+              />
+            </div>
+          )}
         </div>
-      </div>
+      )}
+
+      {!showEmptyMetaFields && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowEmptyMetaFields(true)}
+            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium opacity-75 hover:opacity-100"
+            style={{ borderColor: themeStyle.border, color: themeStyle.muted }}
+          >
+            <Plus className="h-3 w-3" />
+            <span>{hasPopulatedMeta ? 'نمایش سایر فیلدهای اختیاری تصویر' : 'افزودن کپشن، عنوان یا منبع تصویر'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Side-by-side comparison labels (BEFORE / AFTER) */}
       {block.sideLabelsEn && block.sideLabelsEn.length > 0 && (
@@ -1842,181 +1963,183 @@ function InteractiveImageBlockEditor({
         </div>
       )}
 
-      {/* OCR LINE-BY-LINE IN-PLACE TRANSLATION + COORD FINE-TUNE */}
-      <div className="space-y-2 border-t pt-3" style={{ borderColor: themeStyle.border }}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
-            خطوط متن داخل تصویر (جایگزینی درجا روی نمودار)
-            {ocrLines.length > 0 && (
-              <>
-                {' — '}
-                <span className="bz-tabular font-normal" style={{ color: themeStyle.muted }}>
-                  {formatFaNumber(ocrLines.filter((l) => l.fa?.trim()).length)} از{' '}
-                  {formatFaNumber(ocrLines.length)} خط
-                </span>
-              </>
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              updateBlock((prev) => {
-                const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                const cur = img.ocrLines || [];
-                const nextLine: OcrLineBox = {
-                  text: '',
-                  fa: '',
-                  x: 20,
-                  y: Math.min(82, 12 + cur.length * 10),
-                  w: 28,
-                  h: 8,
-                  words: [],
-                };
-                return {
-                  ...img,
-                  ocrLines: [...cur, nextLine],
-                };
-              })
-            }
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium hover:opacity-80"
-            style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
-          >
-            <Plus className="h-3 w-3" />
-            <span>افزودن برچسب OCR</span>
-          </button>
-        </div>
+      {/* CONDITIONAL OCR LINE-BY-LINE EDITOR (shown only for diagrams or images with OCR boxes) */}
+      {showOcrPanel && (
+        <div className="space-y-2 border-t pt-3" style={{ borderColor: themeStyle.border }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
+              خطوط متن داخل تصویر (جایگزینی درجا روی نمودار)
+              {ocrLines.length > 0 && (
+                <>
+                  {' — '}
+                  <span className="bz-tabular font-normal" style={{ color: themeStyle.muted }}>
+                    {formatFaNumber(ocrLines.filter((l) => l.fa?.trim()).length)} از{' '}
+                    {formatFaNumber(ocrLines.length)} خط
+                  </span>
+                </>
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                updateBlock((prev) => {
+                  const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                  const cur = img.ocrLines || [];
+                  const nextLine: OcrLineBox = {
+                    text: '',
+                    fa: '',
+                    x: 20,
+                    y: Math.min(82, 12 + cur.length * 10),
+                    w: 28,
+                    h: 8,
+                    words: [],
+                  };
+                  return {
+                    ...img,
+                    ocrLines: [...cur, nextLine],
+                  };
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium hover:opacity-80"
+              style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
+            >
+              <Plus className="h-3 w-3" />
+              <span>افزودن برچسب OCR</span>
+            </button>
+          </div>
 
-        {ocrLines.length > 0 && (
-          <div className="space-y-2">
-            {ocrLines.map((line, lIdx) => {
-              const ocrKey = `${block.id}:${lIdx}`;
-              const showCoords = Boolean(openOcrCoordKeys[ocrKey]);
-              return (
-                <div
-                  key={lIdx}
-                  className="space-y-1.5 rounded-lg border p-2"
-                  style={{
-                    borderColor: focusedOcrKey === ocrKey ? themeStyle.accent : themeStyle.border,
-                  }}
-                >
-                  <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12">
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={line.text}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateBlock((prev) => {
-                          const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                          const nextLines = (img.ocrLines || []).map((ol, i) =>
-                            i === lIdx ? { ...ol, text: val } : ol,
-                          );
-                          return { ...img, ocrLines: nextLines };
-                        });
-                      }}
-                      placeholder="متن انگلیسی روی تصویر..."
-                      aria-label={`متن انگلیسی OCR خط ${lIdx + 1}`}
-                      className="rounded-md border px-2 py-1 font-mono text-[11px] focus:outline-none sm:col-span-5"
-                      style={inputStyle}
-                    />
-                    <input
-                      ref={(el) => {
-                        ocrInputRefs.current[ocrKey] = el;
-                      }}
-                      type="text"
-                      dir="rtl"
-                      value={line.fa || ''}
-                      onFocus={() => setFocusedOcrKey(ocrKey)}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        updateBlock((prev) => {
-                          const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                          const nextLines = (img.ocrLines || []).map((ol, i) =>
-                            i === lIdx ? { ...ol, fa: val } : ol,
-                          );
-                          return { ...img, ocrLines: nextLines };
-                        });
-                      }}
-                      placeholder="ترجمه کوتاه فارسی برای نمایش روی عکس..."
-                      aria-label={`ترجمه فارسی خط OCR: ${line.text || lIdx + 1}`}
-                      className="rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-1 sm:col-span-5"
-                      style={inputStyle}
-                    />
-                    <div className="flex items-center justify-end gap-1 sm:col-span-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenOcrCoordKeys((prev) => ({
-                            ...prev,
-                            [ocrKey]: !prev[ocrKey],
-                          }))
-                        }
-                        title="تنظیم عددی موقعیت و ابعاد کادر (x, y, w, h)"
-                        aria-label={`تنظیم عددی مختصات OCR ${lIdx + 1}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded border text-[10px]"
-                        style={{
-                          borderColor: showCoords ? themeStyle.accent : themeStyle.border,
-                          color: showCoords ? themeStyle.accent : themeStyle.muted,
-                        }}
-                      >
-                        <Move className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+          {ocrLines.length > 0 && (
+            <div className="space-y-2">
+              {ocrLines.map((line, lIdx) => {
+                const ocrKey = `${block.id}:${lIdx}`;
+                const showCoords = Boolean(openOcrCoordKeys[ocrKey]);
+                return (
+                  <div
+                    key={lIdx}
+                    className="space-y-1.5 rounded-lg border p-2"
+                    style={{
+                      borderColor: focusedOcrKey === ocrKey ? themeStyle.accent : themeStyle.border,
+                    }}
+                  >
+                    <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={line.text}
+                        onChange={(e) => {
+                          const val = e.target.value;
                           updateBlock((prev) => {
                             const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                            return {
-                              ...img,
-                              ocrLines: (img.ocrLines || []).filter((_, i) => i !== lIdx),
-                            };
-                          })
-                        }
-                        aria-label={`حذف خط OCR ${lIdx + 1}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-red-600 hover:bg-red-500/15 dark:text-red-400"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                            const nextLines = (img.ocrLines || []).map((ol, i) =>
+                              i === lIdx ? { ...ol, text: val } : ol,
+                            );
+                            return { ...img, ocrLines: nextLines };
+                          });
+                        }}
+                        placeholder="متن انگلیسی روی تصویر..."
+                        aria-label={`متن انگلیسی OCR خط ${lIdx + 1}`}
+                        className="rounded-md border px-2 py-1 font-mono text-[11px] focus:outline-none sm:col-span-5"
+                        style={inputStyle}
+                      />
+                      <input
+                        ref={(el) => {
+                          ocrInputRefs.current[ocrKey] = el;
+                        }}
+                        type="text"
+                        dir="rtl"
+                        value={line.fa || ''}
+                        onFocus={() => setFocusedOcrKey(ocrKey)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateBlock((prev) => {
+                            const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                            const nextLines = (img.ocrLines || []).map((ol, i) =>
+                              i === lIdx ? { ...ol, fa: val } : ol,
+                            );
+                            return { ...img, ocrLines: nextLines };
+                          });
+                        }}
+                        placeholder="ترجمه کوتاه فارسی برای نمایش روی عکس..."
+                        aria-label={`ترجمه فارسی خط OCR: ${line.text || lIdx + 1}`}
+                        className="rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-1 sm:col-span-5"
+                        style={inputStyle}
+                      />
+                      <div className="flex items-center justify-end gap-1 sm:col-span-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenOcrCoordKeys((prev) => ({
+                              ...prev,
+                              [ocrKey]: !prev[ocrKey],
+                            }))
+                          }
+                          title="تنظیم عددی موقعیت و ابعاد کادر (x, y, w, h)"
+                          aria-label={`تنظیم عددی مختصات OCR ${lIdx + 1}`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border text-[10px]"
+                          style={{
+                            borderColor: showCoords ? themeStyle.accent : themeStyle.border,
+                            color: showCoords ? themeStyle.accent : themeStyle.muted,
+                          }}
+                        >
+                          <Move className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlock((prev) => {
+                              const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                              return {
+                                ...img,
+                                ocrLines: (img.ocrLines || []).filter((_, i) => i !== lIdx),
+                              };
+                            })
+                          }
+                          aria-label={`حذف خط OCR ${lIdx + 1}`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded text-red-600 hover:bg-red-500/15 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {showCoords && (
-                    <div dir="ltr" className="grid grid-cols-4 gap-1.5 border-t pt-1.5 text-[10px]" style={{ borderColor: themeStyle.border }}>
-                      {(['x', 'y', 'w', 'h'] as const).map((field) => (
-                        <label key={field} className="flex items-center gap-1">
-                          <span className="font-mono uppercase opacity-70" style={{ color: themeStyle.muted }}>
-                            {field}%
-                          </span>
-                          <input
-                            type="number"
-                            step={0.5}
-                            min={field === 'w' ? 5 : field === 'h' ? 4 : 0}
-                            max={100}
-                            value={Math.round((line[field] || 0) * 10) / 10}
-                            onChange={(e) => {
-                              const num = Number(e.target.value);
-                              if (!Number.isFinite(num)) return;
-                              updateBlock((prev) => {
-                                const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                                const nextLines = (img.ocrLines || []).map((ol, i) =>
-                                  i === lIdx ? { ...ol, [field]: Math.max(0, Math.min(100, num)) } : ol,
-                                );
-                                return { ...img, ocrLines: nextLines };
-                              });
-                            }}
-                            className="w-full rounded border px-1.5 py-0.5 font-mono text-[10px]"
-                            style={inputStyle}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                    {showCoords && (
+                      <div dir="ltr" className="grid grid-cols-4 gap-1.5 border-t pt-1.5 text-[10px]" style={{ borderColor: themeStyle.border }}>
+                        {(['x', 'y', 'w', 'h'] as const).map((field) => (
+                          <label key={field} className="flex items-center gap-1">
+                            <span className="font-mono uppercase opacity-70" style={{ color: themeStyle.muted }}>
+                              {field}%
+                            </span>
+                            <input
+                              type="number"
+                              step={0.5}
+                              min={field === 'w' ? 5 : field === 'h' ? 4 : 0}
+                              max={100}
+                              value={Math.round((line[field] || 0) * 10) / 10}
+                              onChange={(e) => {
+                                const num = Number(e.target.value);
+                                if (!Number.isFinite(num)) return;
+                                updateBlock((prev) => {
+                                  const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                  const nextLines = (img.ocrLines || []).map((ol, i) =>
+                                    i === lIdx ? { ...ol, [field]: Math.max(0, Math.min(100, num)) } : ol,
+                                  );
+                                  return { ...img, ocrLines: nextLines };
+                                });
+                              }}
+                              className="w-full rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                              style={inputStyle}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Glossary Labels */}
       {block.labels && block.labels.length > 0 && (

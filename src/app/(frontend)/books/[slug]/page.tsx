@@ -186,10 +186,11 @@ export default async function BookDetailPage({ params }: PageProps) {
 
   const related = await ensureRelated(slug, book.genres);
 
+  const totalReviews = book.reviews.length;
   const avg =
-    book.reviews.length > 0
-      ? book.reviews.reduce((s, r) => s + r.rating, 0) / book.reviews.length
-      : book.rating;
+    totalReviews > 0
+      ? book.reviews.reduce((s, r) => s + r.rating, 0) / totalReviews
+      : 0;
 
   const canonical = `${SITE_URL}/books/${book.slug}`;
 
@@ -199,11 +200,6 @@ export default async function BookDetailPage({ params }: PageProps) {
   const cleanDescription = descParts.fa || descParts.en;
   const showPreview = cleanDescription.trim().length >= 120;
   const previewText = cleanDescription.trim();
-
-  // Rating distribution buckets — used inline in the hero. The full
-  // interactive distribution lives in ReviewsSection; this is just the
-  // quick-glance summary in the hero meta card.
-  const totalReviews = Math.max(book.reviewCount, book.reviews.length);
 
   // --- Structured data: Book -------------------------------------------------
   const reviewsLd = book.reviews.slice(0, 5).map((r) => ({
@@ -487,9 +483,17 @@ export default async function BookDetailPage({ params }: PageProps) {
               {/* Stats */}
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <Stat
-                  icon={<Star className="h-4 w-4 fill-gold-500 text-gold-500" />}
-                  value={avg.toFixed(1)}
-                  label={`امتیاز (${fa(totalReviews)} نظر)`}
+                  icon={
+                    <Star
+                      className={
+                        totalReviews > 0
+                          ? 'h-4 w-4 fill-gold-500 text-gold-500'
+                          : 'h-4 w-4 text-muted-foreground/60'
+                      }
+                    />
+                  }
+                  value={totalReviews > 0 ? avg.toFixed(1) : '—'}
+                  label={totalReviews > 0 ? `امتیاز (${fa(totalReviews)} نظر)` : 'بدون نظر'}
                 />
                 <Stat
                   icon={<BookOpen className="h-4 w-4" />}
@@ -623,55 +627,79 @@ export default async function BookDetailPage({ params }: PageProps) {
               <Star className="h-4 w-4 fill-gold-500 text-gold-500" />
               امتیاز خوانندگان
             </h2>
-            <div className="flex items-center gap-5">
-              <div className="flex flex-col items-center justify-center">
-                <span className="text-4xl font-extrabold text-gold-700 dark:text-gold-300">
-                  {avg.toFixed(1)}
-                </span>
-                <div className="mt-1 flex gap-0.5">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Star
-                      key={i}
-                      className={
-                        i < Math.round(avg)
-                          ? 'h-3.5 w-3.5 fill-gold-500 text-gold-500'
-                          : 'h-3.5 w-3.5 text-muted-foreground/40'
-                      }
-                    />
-                  ))}
+            {totalReviews === 0 ? (
+              <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-dashed border-border/80 bg-muted/20 p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-foreground">
+                    هنوز دیدگاهی ثبت نشده است
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    اولین نفری باشید که درباره این کتاب نظر و امتیاز خود را ثبت می‌کند تا دیگران هم با تجربه‌ی شما آشنا شوند.
+                  </p>
                 </div>
-                <span className="mt-1 text-xs text-muted-foreground">
-                  از {fa(totalReviews)} نظر
-                </span>
+                <a
+                  href="#ky-reviews-anchor"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-semibold text-gold-800 transition-colors hover:bg-gold-500/20 dark:text-gold-300"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  ثبت اولین نظر و امتیاز
+                </a>
               </div>
-              <div className="flex-1 space-y-1.5">
-                {ratingBuckets.map(({ star, count, pct }) => (
-                  <div
-                    key={star}
-                    className="flex items-center gap-2 text-xs"
-                    role="img"
-                    aria-label={`${fa(count)} نفر به این کتاب ${fa(star)} ستاره دادند`}
-                  >
-                    <span className="flex w-8 shrink-0 items-center gap-0.5 font-medium">
-                      <span className="tabular-nums">{fa(star)}</span>
-                      <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
+            ) : (
+              <>
+                <div className="flex items-center gap-5">
+                  <div className="flex flex-col items-center justify-center">
+                    <span className="text-4xl font-extrabold text-gold-700 dark:text-gold-300">
+                      {avg.toFixed(1)}
                     </span>
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-l from-gold-400 to-gold-600"
-                        style={{ width: `${pct}%` }}
-                      />
+                    <div className="mt-1 flex gap-0.5">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className={
+                            i < Math.round(avg)
+                              ? 'h-3.5 w-3.5 fill-gold-500 text-gold-500'
+                              : 'h-3.5 w-3.5 text-muted-foreground/40'
+                          }
+                        />
+                      ))}
                     </div>
-                    <span className="w-8 shrink-0 text-start text-muted-foreground tabular-nums">
-                      {count > 0 ? fa(count) : '—'}
+                    <span className="mt-1 text-xs text-muted-foreground">
+                      از {fa(totalReviews)} نظر
                     </span>
                   </div>
-                ))}
-              </div>
-            </div>
-            <p className="mt-4 text-xs text-muted-foreground">
-              برای دیدن نظرات کامل به پایین صفحه بروید.
-            </p>
+                  <div className="flex-1 space-y-1.5">
+                    {ratingBuckets.map(({ star, count, pct }) => (
+                      <div
+                        key={star}
+                        className="flex items-center gap-2 text-xs"
+                        role="img"
+                        aria-label={`${fa(count)} نفر به این کتاب ${fa(star)} ستاره دادند`}
+                      >
+                        <span className="flex w-8 shrink-0 items-center gap-0.5 font-medium">
+                          <span className="tabular-nums">{fa(star)}</span>
+                          <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
+                        </span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-l from-gold-400 to-gold-600"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="w-8 shrink-0 text-start text-muted-foreground tabular-nums">
+                          {count > 0 ? fa(count) : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-4 text-xs text-muted-foreground">
+                  <a href="#ky-reviews-anchor" className="hover:text-foreground hover:underline">
+                    برای دیدن نظرات کامل به پایین صفحه بروید.
+                  </a>
+                </p>
+              </>
+            )}
           </div>
         </section>
 

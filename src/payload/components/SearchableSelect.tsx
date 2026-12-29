@@ -199,7 +199,15 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       }
     })
 
-    const onUpdate = () => computePosition()
+    const onUpdate = (e?: Event) => {
+      if (e?.type === 'scroll') {
+        const target = e.target as Node | null
+        if (target && menuRef.current?.contains(target)) {
+          return
+        }
+      }
+      computePosition()
+    }
     window.addEventListener('resize', onUpdate)
     window.addEventListener('scroll', onUpdate, true)
 

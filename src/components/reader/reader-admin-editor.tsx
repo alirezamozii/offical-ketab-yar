@@ -755,15 +755,27 @@ export function ReaderAdminEditor() {
               style={{ borderColor: `color-mix(in srgb, ${themeStyle.border} 55%, transparent)` }}
             >
               {startingChapter && (
-                <div
-                  className="mb-4 font-bold tracking-tight"
-                  style={{
-                    color: themeStyle.accent,
-                    fontSize: `${prefs.fontSize + 4}px`,
-                    lineHeight: 1.35,
-                  }}
-                >
-                  {startingChapter.titleFa || startingChapter.title}
+                <div className="mb-4 space-y-0.5">
+                  <div
+                    className="font-bold tracking-tight"
+                    dir={startingChapter.titleFa ? 'rtl' : 'ltr'}
+                    style={{
+                      color: themeStyle.accent,
+                      fontSize: `${prefs.fontSize + 4}px`,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {startingChapter.titleFa || startingChapter.title}
+                  </div>
+                  {startingChapter.titleFa && startingChapter.title && (
+                    <div
+                      className="text-xs font-medium opacity-75"
+                      dir="ltr"
+                      style={{ color: themeStyle.muted }}
+                    >
+                      {startingChapter.title}
+                    </div>
+                  )}
                 </div>
               )}
 

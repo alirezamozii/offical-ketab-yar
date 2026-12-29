@@ -78,10 +78,12 @@ export function DesktopHoverPreview({
               </p>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="inline-flex items-center gap-1 rounded-md bg-gold-500/10 px-1.5 py-0.5 text-xs font-bold text-gold-700 dark:text-gold-300">
-                  <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
-                  {toPersianDigits(book.rating.toFixed(1))}
-                </span>
+                {book.rating > 0 && book.reviewCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-gold-500/10 px-1.5 py-0.5 text-xs font-bold text-gold-700 dark:text-gold-300">
+                    <Star className="h-3 w-3 fill-gold-500 text-gold-500" />
+                    {toPersianDigits(book.rating.toFixed(1))}
+                  </span>
+                )}
                 <span className="rounded-md border border-border/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                   {book.level}
                 </span>

@@ -1699,7 +1699,13 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
 
   const epigraphEntries = useMemo(() => {
     if (!isEpigraph) return null;
-    const entries: Array<{ word: string; phonetic?: string; defs: string[] }> = [];
+    const entries: Array<{
+      wordEn: string;
+      wordFa?: string;
+      phonetic?: string;
+      defsEn: string[];
+      defsFa?: string[];
+    }> = [];
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       if (b.type === 'paragraph' && b.english.includes('·') && b.english.length < 40) {
@@ -1713,8 +1719,15 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
             ? next.english
             : undefined;
         const listBlk = phonetic ? nextNext : next;
-        const defs = listBlk && listBlk.type === 'list' ? listBlk.itemsEn : [];
-        entries.push({ word: b.english, phonetic, defs });
+        const defsEn = listBlk && listBlk.type === 'list' ? listBlk.itemsEn : [];
+        const defsFa = listBlk && listBlk.type === 'list' ? listBlk.itemsFa : undefined;
+        entries.push({
+          wordEn: b.english,
+          wordFa: b.farsi?.trim() || undefined,
+          phonetic,
+          defsEn,
+          defsFa,
+        });
         i += (phonetic ? 1 : 0) + (listBlk && listBlk.type === 'list' ? 1 : 0);
       }
     }
@@ -1752,37 +1765,71 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
             <span>دیباچه · تعریف واژه‌های کلیدی عنوان کتاب</span>
           </span>
         </div>
-        <div className="divide-y" style={{ borderColor: s.border }} dir="ltr" lang="en">
-          {epigraphEntries.map((entry, idx) => (
-            <div key={idx} className="py-5 first:pt-0 last:pb-0" style={{ borderColor: s.border }}>
-              <div className="mb-2 flex flex-wrap items-baseline gap-3">
-                <h3
-                  className="text-2xl font-extrabold tracking-tight sm:text-3xl"
-                  style={{ color: accent }}
-                >
-                  {entry.word}
-                </h3>
-                {entry.phonetic && (
-                  <span
-                    className="rounded-md px-2 py-0.5 font-mono text-sm opacity-80"
-                    style={{ background: accent + '14', color: s.muted }}
+        <div className="divide-y" style={{ borderColor: s.border }} dir={primaryDir}>
+          {epigraphEntries.map((entry, idx) => {
+            const wordMain = isFaPrimary ? entry.wordFa || entry.wordEn : entry.wordEn;
+            const wordSub =
+              prefs.showSubtitles && entry.wordFa
+                ? isFaPrimary
+                  ? entry.wordEn
+                  : entry.wordFa
+                : undefined;
+            const defsMain =
+              isFaPrimary && entry.defsFa?.length ? entry.defsFa : entry.defsEn;
+            const defsSub =
+              prefs.showSubtitles && entry.defsFa?.length
+                ? isFaPrimary
+                  ? entry.defsEn
+                  : entry.defsFa
+                : undefined;
+            return (
+              <div key={idx} className="py-5 first:pt-0 last:pb-0" style={{ borderColor: s.border }}>
+                <div className="mb-2 flex flex-wrap items-baseline gap-3">
+                  <h3
+                    className="text-2xl font-extrabold tracking-tight sm:text-3xl"
+                    style={{ color: accent }}
                   >
-                    /{entry.phonetic}/
-                  </span>
+                    {wordMain}
+                  </h3>
+                  {entry.phonetic && (
+                    <span
+                      dir="ltr"
+                      className="rounded-md px-2 py-0.5 font-mono text-sm opacity-80"
+                      style={{ background: accent + '14', color: s.muted }}
+                    >
+                      /{entry.phonetic}/
+                    </span>
+                  )}
+                </div>
+                {wordSub && (
+                  <p className="mb-2 text-sm font-semibold opacity-75" dir={secondaryDir} style={{ color: s.muted }}>
+                    {wordSub}
+                  </p>
+                )}
+                {defsMain.length > 0 && (
+                  <ol
+                    className="list-decimal space-y-2 ps-5 text-[0.95em] leading-relaxed"
+                    style={{ color: s.text }}
+                  >
+                    {defsMain.map((d, dIdx) => (
+                      <li key={dIdx}>
+                        <span>{d}</span>
+                        {defsSub?.[dIdx] && (
+                          <span
+                            className="mt-1 block text-[0.86em] opacity-75"
+                            dir={secondaryDir}
+                            style={{ color: s.muted }}
+                          >
+                            {defsSub[dIdx]}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
                 )}
               </div>
-              {entry.defs.length > 0 && (
-                <ol
-                  className="list-decimal space-y-1.5 ps-5 text-[0.95em] leading-relaxed"
-                  style={{ color: s.text }}
-                >
-                  {entry.defs.map((d, dIdx) => (
-                    <li key={dIdx}>{d}</li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -1874,26 +1921,48 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               );
             }
 
+            const mainRichText = isFaPrimary ? block.farsi?.trim() || block.english : block.english;
+            const subRichText =
+              prefs.showSubtitles && block.farsi?.trim()
+                ? isFaPrimary
+                  ? block.english
+                  : block.farsi.trim()
+                : undefined;
+
             return (
-              <p
-                key={block.id}
-                data-block-id={block.id}
-                dir={primaryDir}
-                className="text-inherit"
-                style={{
-                  textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
-                  lineHeight: prefs.lineHeight,
-                }}
-              >
-                <TTSSyncedRichText
-                  text={isFaPrimary ? block.farsi || block.english : block.english}
-                  runs={isFaPrimary ? block.runsFa : block.runsEn}
-                  accent={accent}
-                  blockId={block.id}
-                  pageIndex={pageIndex}
-                  onFootnoteClick={handleFootnoteClick}
-                />
-              </p>
+              <div key={block.id} data-block-id={block.id}>
+                <p
+                  dir={primaryDir}
+                  className="text-inherit"
+                  style={{
+                    textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
+                    lineHeight: prefs.lineHeight,
+                  }}
+                >
+                  <TTSSyncedRichText
+                    text={mainRichText}
+                    runs={isFaPrimary ? block.runsFa : block.runsEn}
+                    accent={accent}
+                    blockId={block.id}
+                    pageIndex={pageIndex}
+                    onFootnoteClick={handleFootnoteClick}
+                  />
+                </p>
+                {subRichText && (
+                  <p
+                    className="mt-2 text-[0.88em] opacity-80"
+                    dir={secondaryDir}
+                    style={{
+                      borderInlineStart: `3px solid ${accent}`,
+                      paddingInlineStart: '0.85rem',
+                      lineHeight: prefs.lineHeight,
+                      color: 'inherit',
+                    }}
+                  >
+                    {subRichText}
+                  </p>
+                )}
+              </div>
             );
           }
 

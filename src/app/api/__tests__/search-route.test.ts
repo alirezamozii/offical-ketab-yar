@@ -3,7 +3,10 @@ import { NextRequest } from 'next/server'
 import { cache } from '@/lib/cache'
 
 const mocks = vi.hoisted(() => ({ pages: vi.fn(), books: vi.fn() }))
-vi.mock('@/lib/db', () => ({ db: { bookPage: { findMany: mocks.pages }, book: { findMany: mocks.books } } }))
+vi.mock('@/lib/db', () => ({
+  isDbOffline: () => false,
+  db: { bookPage: { findMany: mocks.pages }, book: { findMany: mocks.books } },
+}))
 import { GET } from '../search/route'
 
 beforeEach(() => {

@@ -5,9 +5,14 @@ import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
 import { getLocalProgress } from '@/hooks/reader/use-local-progress'
 import { onXPUpdate } from '@/lib/xp-events'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
-import { markDashboardAlert } from '@/lib/dashboard-badge'
+import {
+  ACHIEVEMENT_XP_MAP,
+  enqueueAchievementUnlock,
+  readAchievementsSeen,
+  readPendingCelebrations,
+  REWARD_NOTIFICATIONS_EVENT,
+} from '@/lib/reward-notifications'
 
-const SEEN_KEY = STORAGE_KEYS.achievementsSeen
 const GAMES_PLAYED_KEY = STORAGE_KEYS.vocabGamesPlayed
 
 export interface Achievement {
@@ -18,23 +23,6 @@ export interface Achievement {
   color: string // gradient
   unlocked: boolean
   progress?: number // 0-100 for locked achievements
-}
-
-function loadSeen(): Set<string> {
-  if (typeof window === 'undefined') return new Set()
-  try {
-    const raw = localStorage.getItem(SEEN_KEY)
-    if (!raw) return new Set()
-    return new Set(JSON.parse(raw))
-  } catch {
-    return new Set()
-  }
-}
-
-function saveSeen(set: Set<string>) {
-  try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...set]))
-  } catch {}
 }
 
 function loadGamesPlayed(): number {
@@ -53,15 +41,13 @@ export function useAchievements() {
   const [newlyUnlocked, setNewlyUnlocked] = useState<string[]>([])
   const [seen, setSeen] = useState<Set<string>>(() => new Set())
   const [gamesPlayed, setGamesPlayed] = useState(0)
-  // `seen` starts EMPTY and is hydrated from localStorage in an effect — the
-  // detection effect below must not run before that, or every mount would
-  // re-report already-seen achievements as "newly unlocked" and the dashboard
-  // celebration popup would fire on every visit.
+  const [progressTick, setProgressTick] = useState(0)
   const [loaded, setLoaded] = useState(false)
 
-  // compute current progress data only after client mount (`loaded`) so
+  // Compute current progress data only after client mount (`loaded`) so
   // SSR HTML and initial client hydration produce identical output.
-  const progressMap = loaded ? getLocalProgress() : {}
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- progressTick intentionally invalidates localStorage read
+  const progressMap = useMemo(() => (loaded ? getLocalProgress() : {}), [loaded, progressTick])
   const booksStarted = Object.keys(progressMap).length
   const booksCompleted = Object.values(progressMap).filter(
     (p) => p.percent >= 100,
@@ -74,32 +60,53 @@ export function useAchievements() {
     ? (window as unknown as { __kyVocabCount?: number }).__kyVocabCount || 0
     : 0
 
-  // load seen + games played from localStorage on mount. Also subscribe to
-  // cross-tab `storage` events so achievements unlocked in another tab are
-  // reflected here without a manual refresh. A `ky_progress` write in another
-  // tab (e.g. the user finishing a book) also bumps `seen`/`gamesPlayed`
-  // state, which triggers a re-render and re-reads `progressMap` below.
   useEffect(() => {
-    setSeen(loadSeen())
+    setSeen(readAchievementsSeen())
     setGamesPlayed(loadGamesPlayed())
     setLoaded(true)
+
+    const refresh = () => {
+      setSeen(readAchievementsSeen())
+      setGamesPlayed(loadGamesPlayed())
+      setProgressTick((t) => t + 1)
+    }
+
     const onStorage = (e: StorageEvent) => {
-      if (e.key === SEEN_KEY) setSeen(loadSeen())
-      if (e.key === GAMES_PLAYED_KEY) setGamesPlayed(loadGamesPlayed())
-      // ky_progress changes flip achievement unlock state — force a re-render
-      // so the memoized achievements array recomputes against fresh progress.
-      if (e.key === STORAGE_KEYS.progress) {
-        setSeen((s) => new Set(s))
+      if (
+        e.key === STORAGE_KEYS.achievementsSeen ||
+        e.key === GAMES_PLAYED_KEY ||
+        e.key === STORAGE_KEYS.progress ||
+        e.key === STORAGE_KEYS.pendingCelebrations
+      ) {
+        refresh()
       }
     }
+
+    const onLocalStorage = (e: Event) => {
+      const ce = e as CustomEvent<{ key?: string }>
+      if (
+        !ce.detail?.key ||
+        ce.detail.key === STORAGE_KEYS.progress ||
+        ce.detail.key === STORAGE_KEYS.achievementsSeen ||
+        ce.detail.key === GAMES_PLAYED_KEY
+      ) {
+        refresh()
+      }
+    }
+
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    window.addEventListener('ky:storage', onLocalStorage)
+    window.addEventListener('ky:progress-updated', refresh)
+    window.addEventListener(REWARD_NOTIFICATIONS_EVENT, refresh)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('ky:storage', onLocalStorage)
+      window.removeEventListener('ky:progress-updated', refresh)
+      window.removeEventListener(REWARD_NOTIFICATIONS_EVENT, refresh)
+    }
   }, [])
 
-  // Detect game plays by listening for XP-update events whose request body
-  // carried `vocabGameXP > 0` (the marker the vocab games POST when a session
-  // ends). Replaces the previous window.fetch monkey-patch which was fragile
-  // under sibling-unmount ordering. See `src/lib/xp-events.ts`.
+  // Detect game plays & XP updates (which may follow reading progress or vocab games)
   useEffect(() => {
     const unsubscribe = onXPUpdate(({ body }) => {
       if (Number(body.vocabGameXP) > 0) {
@@ -109,13 +116,11 @@ export function useAchievements() {
         } catch {}
         setGamesPlayed(next)
       }
+      setProgressTick((t) => t + 1)
     })
     return unsubscribe
   }, [])
 
-  // Memoize so consumers (AchievementCelebration's effect) don't re-run
-  // every render. Deps are the primitive values the array is derived from;
-  // when none of them change, the array reference is stable.
   const achievements: Achievement[] = useMemo<Achievement[]>(() => [
     {
       id: 'first-book',
@@ -189,7 +194,6 @@ export function useAchievements() {
       unlocked: booksCompleted >= 3,
       progress: Math.min(100, (booksCompleted / 3) * 100),
     },
-    // ——— A7 expansion (4 new achievements) ———
     {
       id: 'vocab-50',
       title: 'واژه‌شناس',
@@ -228,38 +232,39 @@ export function useAchievements() {
     },
   ], [booksStarted, booksCompleted, longestStreak, totalReadingDays, currentStreak, vocabCount, gamesPlayed])
 
-  // detect newly unlocked achievements. We intentionally do NOT include
-  // `achievements` in the dep array — it's memoized above on the same
-  // primitives we already list here, so depending on the primitives is
-  // sufficient (and avoids an extra reference check).
+  // Detect newly unlocked achievements and enqueue them persistently.
+  // Crucially, we do NOT mark `achievementsSeen` here — that happens only
+  // when AchievementCelebration presents/dismisses the modal outside Reader.
   useEffect(() => {
     if (!loaded) return
+    const pendingKeys = new Set(readPendingCelebrations().map((p) => p.key))
     const newly: string[] = []
+
     for (const a of achievements) {
       if (a.unlocked && !seen.has(a.id)) {
         newly.push(a.id)
+        if (!pendingKeys.has(`ach:${a.id}`)) {
+          enqueueAchievementUnlock({
+            id: a.id,
+            title: a.title,
+            description: a.description,
+            icon: a.icon,
+            color: a.color,
+            xp: ACHIEVEMENT_XP_MAP[a.id] ?? 100,
+          })
+        }
       }
     }
+
     if (newly.length > 0) {
       setNewlyUnlocked(newly)
-      const next = new Set(seen)
-      newly.forEach((id) => next.add(id))
-      setSeen(next)
-      saveSeen(next)
-      markDashboardAlert('achievement')
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('bookzi:achievement-unlocked'))
       }
+    } else {
+      setNewlyUnlocked([])
     }
   }, [loaded, achievements, seen, booksStarted, booksCompleted, longestStreak, totalReadingDays, currentStreak, vocabCount, gamesPlayed])
-
-  // Clear the "newly unlocked" notification after a 6-second delay. Lives in
-  // its own effect so the timer isn't cancelled by unrelated re-renders.
-  useEffect(() => {
-    if (newlyUnlocked.length === 0) return
-    const t = setTimeout(() => setNewlyUnlocked([]), 6000)
-    return () => clearTimeout(t)
-  }, [newlyUnlocked])
 
   const unlockedCount = achievements.filter((a) => a.unlocked).length
 

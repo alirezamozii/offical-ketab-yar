@@ -508,7 +508,11 @@ export function computeRichTranslationProgress(
         continue;
       }
 
-      if (type === 'heading' || type === 'paragraph' || type === 'footnote' || type === 'quote') {
+      if (type === 'heading' || type === 'paragraph') {
+        continue;
+      }
+
+      if (type === 'footnote' || type === 'quote') {
         if (!String(b.english || '').trim()) continue;
         blocksTotal++;
         if (String(b.farsi || '').trim()) blocksTranslated++;

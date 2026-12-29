@@ -5,6 +5,7 @@ import { useReaderAdmin } from '@/components/reader/reader-admin-context';
 import { ReaderAdminEditor } from '@/components/reader/reader-admin-editor';
 import { ReaderBlocksView } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
+import { hydrateBlocksWithPageProse } from '@/lib/reader/page-meta';
 
 import { Sparkles } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -216,7 +217,11 @@ export function ReaderContent() {
             >
               {page.meta?.blocks && page.meta.blocks.length > 0 ? (
                 <ReaderBlocksView
-                  blocks={page.meta.blocks}
+                  blocks={hydrateBlocksWithPageProse(
+                    page.meta.blocks,
+                    page.items[0]?.english,
+                    page.items[0]?.farsi,
+                  )}
                   prefs={prefs}
                   accent={themeStyle.accent}
                   chapterTitle={page.meta.chapterTitle}
@@ -236,7 +241,11 @@ export function ReaderContent() {
                   <div key={j} data-item-index={j}>
                     {item.meta?.blocks && item.meta.blocks.length > 0 ? (
                       <ReaderBlocksView
-                        blocks={item.meta.blocks}
+                        blocks={hydrateBlocksWithPageProse(
+                          item.meta.blocks,
+                          item.english,
+                          item.farsi,
+                        )}
                         prefs={prefs}
                         accent={themeStyle.accent}
                         chapterTitle={item.meta.chapterTitle}
