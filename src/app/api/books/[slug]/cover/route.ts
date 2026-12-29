@@ -32,7 +32,7 @@ import path from 'path'
  */
 const MAX_SIZE = 5 * 1024 * 1024 // 5MB
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
-const COVERS_DIR = path.join(process.cwd(), 'public', 'covers')
+const COVERS_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), 'public', 'covers')
 
 /**
  * GET /api/books/[slug]/cover
@@ -164,11 +164,11 @@ export async function POST(
     // 6. Ensure the covers directory exists, then write the WebP file safely inside COVERS_DIR.
     await mkdir(COVERS_DIR, { recursive: true })
     const safeFilename = `${path.basename(slug)}.webp`
-    const outputPath = path.resolve(COVERS_DIR, safeFilename)
-    if (!outputPath.startsWith(path.resolve(COVERS_DIR) + path.sep)) {
+    const outputPath = path.resolve(/* turbopackIgnore: true */ COVERS_DIR, safeFilename)
+    if (!outputPath.startsWith(path.resolve(/* turbopackIgnore: true */ COVERS_DIR) + path.sep)) {
       return NextResponse.json({ error: 'شناسه کتاب نامعتبر است.' }, { status: 400 })
     }
-    await writeFile(outputPath, imageBuffer)
+    await writeFile(/* turbopackIgnore: true */ outputPath, imageBuffer)
 
     // 7. Update the book in the database with the extracted colors +
     //    the cover image URL.
@@ -233,7 +233,7 @@ export async function DELETE(
       data: { coverImage: null },
     })
     if (book.coverImage?.startsWith('/covers/')) {
-      await unlink(path.join(COVERS_DIR, path.basename(book.coverImage))).catch(() => {})
+      await unlink(path.join(/* turbopackIgnore: true */ COVERS_DIR, path.basename(book.coverImage))).catch(() => {})
     }
 
     return NextResponse.json({ slug, coverImage: null })

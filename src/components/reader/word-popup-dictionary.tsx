@@ -1154,7 +1154,7 @@ export function useWordPopupState(
             word: targetWord,
             definition,
             translation,
-            context,
+            context: context ?? '',
             bookSlug: targetSlug,
           });
           setBookVocab((prev) =>

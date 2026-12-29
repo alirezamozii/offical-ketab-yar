@@ -53,7 +53,7 @@ const nextConfig: NextConfig = {
     },
   },
   outputFileTracingExcludes: {
-    '*': ['node:*', 'node:inspector', 'node:crypto', 'node:sqlite'],
+    '*': ['node:*', 'node:inspector', 'node:crypto', 'node:sqlite', 'video-studio/**', 'docs/**'],
   },
   serverExternalPackages: [
     'node:inspector',

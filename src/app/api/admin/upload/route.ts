@@ -88,16 +88,16 @@ export async function POST(req: NextRequest) {
     const mediumName = `${baseId}-md.webp`;
     const smallName = `${baseId}-sm.webp`;
 
-    const uploadDir = join(process.cwd(), 'public', 'uploads');
-    await mkdir(uploadDir, { recursive: true });
+    const uploadDir = join(/* turbopackIgnore: true */ process.cwd(), 'public', 'uploads');
+    await mkdir(/* turbopackIgnore: true */ uploadDir, { recursive: true });
 
-    const filepath = join(uploadDir, filename);
-    const mediumPath = join(uploadDir, mediumName);
-    const smallPath = join(uploadDir, smallName);
+    const filepath = join(/* turbopackIgnore: true */ uploadDir, filename);
+    const mediumPath = join(/* turbopackIgnore: true */ uploadDir, mediumName);
+    const smallPath = join(/* turbopackIgnore: true */ uploadDir, smallName);
     await Promise.all([
-      writeFile(filepath, image.data, { flag: 'wx' }),
-      writeFile(mediumPath, mediumBuf, { flag: 'wx' }),
-      writeFile(smallPath, smallBuf, { flag: 'wx' }),
+      writeFile(/* turbopackIgnore: true */ filepath, image.data, { flag: 'wx' }),
+      writeFile(/* turbopackIgnore: true */ mediumPath, mediumBuf, { flag: 'wx' }),
+      writeFile(/* turbopackIgnore: true */ smallPath, smallBuf, { flag: 'wx' }),
     ]);
 
     const publicUrl = `/uploads/${filename}`;

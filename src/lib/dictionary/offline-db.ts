@@ -79,8 +79,8 @@ let cachedStmts: {
 
 function resolveDbPath(): string {
   const custom = (process.env.OFFLINE_DICT_DB_PATH || '').trim();
-  if (custom) return path.resolve(custom);
-  return path.join(process.cwd(), 'data', 'dictionary', 'bookzi-offline.db');
+  if (custom) return path.resolve(/* turbopackIgnore: true */ custom);
+  return path.join(/* turbopackIgnore: true */ process.cwd(), 'data', 'dictionary', 'bookzi-offline.db');
 }
 
 function loadSqliteModule(): NodeSqliteModule | null {
@@ -112,7 +112,7 @@ function getDb(): {
   const dbPath = resolveDbPath();
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(dbPath);
+    stat = fs.statSync(/* turbopackIgnore: true */ dbPath);
     if (!stat.isFile() || stat.size === 0) return null;
   } catch {
     return null;
@@ -639,7 +639,7 @@ export function getOfflineDictStatus(): OfflineDictStatus {
   const dbPath = resolveDbPath();
   let sizeBytes = 0;
   try {
-    sizeBytes = fs.statSync(dbPath).size;
+    sizeBytes = fs.statSync(/* turbopackIgnore: true */ dbPath).size;
   } catch {
     return {
       available: false,

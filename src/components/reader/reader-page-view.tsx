@@ -668,7 +668,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
             const primaryPrefix = detectBlockPrefix(firstPrimary);
             const hasInlineOverlays =
               primaryOverlays.length > 0 || secondaryOverlays.length > 0;
-            const renderPrimaryWithEngine = usePhraseEngine && primaryPrefix.kind === 'plain';
+            const renderPrimaryWithEngine = usePhraseEngine && primaryPrefix.kind === 'paragraph';
             return (
               <div key={group.pIdx} className="bilingual-para-block transition-all duration-150">
                 {/* Primary Paragraph / Heading / Quote */}

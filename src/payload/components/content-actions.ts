@@ -1126,14 +1126,14 @@ export async function parseEpubFileAction(formData: FormData): Promise<{
     const { mkdir, writeFile } = await import('fs/promises');
     const { join, basename } = await import('path');
     const safeSlug = parsed.slug.replace(/[^a-z0-9_-]/gi, '').slice(0, 80) || 'book';
-    const mediaDir = join(process.cwd(), 'public', 'uploads', 'books', safeSlug);
+    const mediaDir = join(/* turbopackIgnore: true */ process.cwd(), 'public', 'uploads', 'books', safeSlug);
 
     if (parsed.assets && parsed.assets.length > 0) {
-      await mkdir(mediaDir, { recursive: true });
+      await mkdir(/* turbopackIgnore: true */ mediaDir, { recursive: true });
       for (const asset of parsed.assets) {
         const safeFile = basename(asset.filename);
         if (!safeFile) continue;
-        await writeFile(join(mediaDir, safeFile), asset.processed.data);
+        await writeFile(join(/* turbopackIgnore: true */ mediaDir, safeFile), asset.processed.data);
       }
 
       // Run zero-reader-cost precomputed OCR once at upload time (Windows native OCR
@@ -1178,9 +1178,9 @@ export async function parseEpubFileAction(formData: FormData): Promise<{
     if (parsed.cover && parsed.assets) {
       const coverAsset = parsed.assets.find((a) => a.url === parsed.cover?.url);
       if (coverAsset) {
-        const coversDir = join(process.cwd(), 'public', 'covers');
-        await mkdir(coversDir, { recursive: true });
-        await writeFile(join(coversDir, `${safeSlug}.webp`), coverAsset.processed.data);
+        const coversDir = join(/* turbopackIgnore: true */ process.cwd(), 'public', 'covers');
+        await mkdir(/* turbopackIgnore: true */ coversDir, { recursive: true });
+        await writeFile(join(/* turbopackIgnore: true */ coversDir, `${safeSlug}.webp`), coverAsset.processed.data);
       }
     }
 
