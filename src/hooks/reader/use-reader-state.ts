@@ -95,6 +95,7 @@ export function useReaderState(book: ReaderBook) {
     selectedText: selection.selectedText,
     selectedRange: selection.selectedRange,
     selectedLocation: selection.selectedLocation,
+    draftSelection: selection.draftSelection,
     emit,
   });
 
@@ -290,9 +291,13 @@ export function useReaderState(book: ReaderBook) {
     addHighlight: highlights.addHighlight,
     removeHighlight: highlights.removeHighlight,
     setHighlightNote: highlights.setHighlightNote,
+    updateHighlightColor: highlights.updateHighlightColor,
+    updateHighlightSpans: highlights.updateHighlightSpans,
     clearAllHighlights: highlights.clearAllHighlights,
     editingHighlightId: highlights.editingHighlightId,
     setEditingHighlightId: highlights.setEditingHighlightId,
+    hoveredQuoteId: highlights.hoveredQuoteId,
+    setHoveredQuoteId: highlights.setHoveredQuoteId,
     // bookmarks
     bookmarks: highlights.bookmarks,
     isParagraphBookmarked: highlights.isParagraphBookmarked,
@@ -301,6 +306,7 @@ export function useReaderState(book: ReaderBook) {
     // text selection
     selectedText: selection.selectedText,
     selectedLocation: selection.selectedLocation,
+    draftSelection: selection.draftSelection,
     clearSelection: selection.clearSelection,
     showTextMenu: selection.showTextMenu,
     setShowTextMenu: selection.setShowTextMenu,

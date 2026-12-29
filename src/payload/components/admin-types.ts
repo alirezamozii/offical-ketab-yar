@@ -14,6 +14,7 @@ export type AdminBookRecord = {
   coverFrom: string
   coverTo: string
   coverAccent: string
+  coverImageId?: string
   coverImageUrl: string
   isPublished: boolean
   isPremium: boolean
@@ -42,6 +43,7 @@ export type AdminAuthorRecord = {
   tags: string[]
   website: string
   wikipedia: string
+  photoId?: string
   photoUrl: string
   featured: boolean
 }

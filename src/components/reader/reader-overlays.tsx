@@ -94,6 +94,7 @@ export function ReaderOverlays() {
     menuPosition,
     selectedText,
     selectedLocation,
+    draftSelection,
     addHighlight,
     handleShowDictionary,
     handleAddToVocab,
@@ -122,6 +123,8 @@ export function ReaderOverlays() {
     highlights,
     removeHighlight,
     setHighlightNote,
+    updateHighlightColor,
+    updateHighlightSpans,
     clearAllHighlights,
     editingHighlightId,
     setEditingHighlightId,
@@ -196,6 +199,14 @@ export function ReaderOverlays() {
             position={menuPosition}
             theme={prefs.theme}
             selectedText={selectedText}
+            previewText={
+              draftSelection
+                ? draftSelection.sourceLang === 'en'
+                  ? draftSelection.faText
+                  : draftSelection.enText
+                : undefined
+            }
+            previewDir={draftSelection?.sourceLang === 'en' ? 'rtl' : 'ltr'}
             onHighlight={addHighlight}
             onShowDictionary={handleShowDictionary}
             onAddToVocabulary={handleAddToVocab}
@@ -311,6 +322,8 @@ export function ReaderOverlays() {
               editingHighlightId={editingHighlightId}
               onEditNote={setEditingHighlightId}
               onSaveNote={setHighlightNote}
+              onUpdateColor={updateHighlightColor}
+              onUpdateSpans={updateHighlightSpans}
               open={showHighlights}
               onClose={() => setShowHighlights(false)}
               onDelete={removeHighlight}
@@ -325,13 +338,13 @@ export function ReaderOverlays() {
                 scrollToParagraph(p);
                 setShowHighlights(false);
                 // Exact jump: after the paragraph scrolls into view, center the
-                // highlight's own DOM span (the paragraph can be very tall).
+                // highlight's own `<mark>` or legacy span.
                 if (hlId) {
                   if (hlJumpTimerRef.current) clearTimeout(hlJumpTimerRef.current);
                   hlJumpTimerRef.current = setTimeout(() => {
                     const el =
                       document.querySelector(
-                        `[data-hl-id="${hlId}"], [data-hl-pair-for="${hlId}"]`,
+                        `[data-quote-ids~="${hlId}"], [data-hl-id="${hlId}"], [data-hl-pair-for="${hlId}"]`,
                       ) ?? document.querySelector(`[data-paragraph-index="${p}"]`);
                     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }, 450);

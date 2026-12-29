@@ -7,6 +7,7 @@
  * -----------------------------------------------------------------------------
  */
 
+import type { AlignmentPair } from '@/types/alignment';
 import type { BilingualItemType, DiagramLabelPair, ReaderBlock, ReaderPageMeta } from './types';
 
 const VALID_ITEM_TYPES = new Set<BilingualItemType>([
@@ -91,6 +92,8 @@ export interface BlockTranslationPatch {
   labels?: DiagramLabelPair[];
   /** Line-by-line Persian translations matching `block.ocrLines` order and count */
   ocrLinesFa?: string[];
+  /** Optional phrase-level EN↔FA UTF-16 alignment map generated automatically */
+  a?: AlignmentPair[];
 }
 
 export interface ApplyBlockPatchesResult {
@@ -130,10 +133,19 @@ export function applyBlockPatches(
     appliedCount++;
 
     switch (block.type) {
-      case 'heading':
-      case 'paragraph': {
+      case 'heading': {
         const fa = (patch.fa ?? patch.farsi ?? '').trim();
         return fa ? { ...block, farsi: fa } : block;
+      }
+      case 'paragraph': {
+        const fa = (patch.fa ?? patch.farsi ?? '').trim();
+        const hasAlignment = Array.isArray(patch.a) && patch.a.length > 0;
+        if (!fa && !hasAlignment) return block;
+        return {
+          ...block,
+          ...(fa ? { farsi: fa } : {}),
+          ...(hasAlignment ? { a: patch.a } : fa ? { a: undefined } : {}),
+        };
       }
       case 'quote': {
         const fa = (patch.fa ?? patch.farsi ?? '').trim();
@@ -557,7 +569,16 @@ export function hydrateBlocksWithPageProse(
           : faTrim
         : blk.farsi;
       if (nextEn !== blk.english || nextFa !== blk.farsi) {
-        next[idx] = { ...blk, english: nextEn, ...(nextFa ? { farsi: nextFa } : {}) };
+        if (blk.type === 'paragraph') {
+          next[idx] = {
+            ...blk,
+            english: nextEn,
+            ...(nextFa ? { farsi: nextFa } : {}),
+            a: undefined,
+          };
+        } else {
+          next[idx] = { ...blk, english: nextEn, ...(nextFa ? { farsi: nextFa } : {}) };
+        }
       }
     }
     return next;
@@ -587,11 +608,20 @@ export function hydrateBlocksWithPageProse(
       : blk.farsi;
 
     if (nextEn !== blk.english || nextFa !== blk.farsi) {
-      next[idx] = {
-        ...blk,
-        english: nextEn,
-        ...(nextFa ? { farsi: nextFa } : {}),
-      };
+      if (blk.type === 'paragraph') {
+        next[idx] = {
+          ...blk,
+          english: nextEn,
+          ...(nextFa ? { farsi: nextFa } : {}),
+          a: undefined,
+        };
+      } else {
+        next[idx] = {
+          ...blk,
+          english: nextEn,
+          ...(nextFa ? { farsi: nextFa } : {}),
+        };
+      }
     }
   });
 

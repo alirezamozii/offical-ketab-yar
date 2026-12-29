@@ -2,6 +2,9 @@
 
 import { cn } from '@/lib/utils';
 import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
+import type { HighlightOverlayItem } from '@/lib/reader/highlight-engine';
+import { useOptionalReaderHighlightBridge } from '@/components/reader/reader-context';
+import { TextWithHighlights } from '@/components/reader/text-with-highlights';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
 import { detectBlockPrefix, getHighlightBg, parseInlineTokens } from '@/lib/reader/rich-inline-format';
@@ -13,6 +16,7 @@ interface ParagraphBlockProps {
   accent: string;
   pageIndex?: number;
   blockId?: string;
+  pId?: string;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }
@@ -193,6 +197,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   accent,
   pageIndex,
   blockId,
+  pId,
   onMouseUp,
   onTouchEnd,
 }: ParagraphBlockProps) {
@@ -203,7 +208,13 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   const isHeading = item.type === 'heading';
   const primaryDir = primaryLang === 'english' ? 'ltr' : 'rtl';
   const secondaryDir = secondaryLang === 'english' ? 'ltr' : 'rtl';
+  const effectivePid = pId ?? blockId ?? (pageIndex !== undefined ? `p_${pageIndex}_0` : undefined);
+  const alignmentJson = useMemo(
+    () => (item.a && item.a.length > 0 ? JSON.stringify(item.a) : undefined),
+    [item.a],
+  );
 
+  const highlightBridge = useOptionalReaderHighlightBridge();
   const tts = useTTSWordSync();
 
   const isAudioFa = useMemo(() => {
@@ -292,6 +303,85 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     secondary,
     sentencePairs,
   ]);
+
+  // Build exact UTF-16 overlays for saved highlights + Live Preview on both EN and FA
+  const { enOverlays, faOverlays } = useMemo<{
+    enOverlays: HighlightOverlayItem[];
+    faOverlays: HighlightOverlayItem[];
+  }>(() => {
+    const enList: HighlightOverlayItem[] = [];
+    const faList: HighlightOverlayItem[] = [];
+    if (!effectivePid || !highlightBridge) return { enOverlays: enList, faOverlays: faList };
+
+    for (const hl of highlightBridge.highlights) {
+      if (hl.enSpans) {
+        for (const sp of hl.enSpans) {
+          if (sp.pId === effectivePid) {
+            enList.push({ id: hl.id, start: sp.start, end: sp.end, color: hl.color });
+          }
+        }
+      }
+      if (hl.faSpans) {
+        for (const sp of hl.faSpans) {
+          if (sp.pId === effectivePid) {
+            faList.push({ id: hl.id, start: sp.start, end: sp.end, color: hl.color });
+          }
+        }
+      }
+    }
+
+    const draft = highlightBridge.draftSelection;
+    if (draft && draft.pIds.includes(effectivePid)) {
+      // Show dashed Live Preview on the counterpart language before saving!
+      if (draft.sourceLang === 'en') {
+        for (const sp of draft.faSpans) {
+          if (sp.pId === effectivePid) {
+            faList.push({
+              id: '__draft__',
+              start: sp.start,
+              end: sp.end,
+              color: 'gold',
+              isPreview: true,
+              priority: 10,
+            });
+          }
+        }
+      } else {
+        for (const sp of draft.enSpans) {
+          if (sp.pId === effectivePid) {
+            enList.push({
+              id: '__draft__',
+              start: sp.start,
+              end: sp.end,
+              color: 'gold',
+              isPreview: true,
+              priority: 10,
+            });
+          }
+        }
+      }
+    }
+
+    return { enOverlays: enList, faOverlays: faList };
+  }, [effectivePid, highlightBridge]);
+
+  const usePhraseEngine =
+    !isHeading &&
+    prefs.translationMode === 'paragraph' &&
+    paragraphGroups.length === 1 &&
+    targetWordInParagraph < 0 &&
+    Boolean(effectivePid);
+
+  const primaryOverlays = primaryLang === 'english' ? enOverlays : faOverlays;
+  const secondaryOverlays = secondaryLang === 'english' ? enOverlays : faOverlays;
+  const primaryLangAttr: 'en' | 'fa' = primaryLang === 'english' ? 'en' : 'fa';
+  const secondaryLangAttr: 'en' | 'fa' = secondaryLang === 'english' ? 'en' : 'fa';
+
+  const handleClickQuote = (id: string) => {
+    if (!highlightBridge) return;
+    highlightBridge.setEditingHighlightId(id);
+    highlightBridge.setShowHighlights(true);
+  };
 
   const renderFormattedText = (raw: string) => {
     const cleaned = raw.replace(/^(#{1,3}|>)\s+/gm, '');
@@ -567,13 +657,18 @@ export const ParagraphBlock = memo(function ParagraphBlock({
           ))}
         </div>
       ) : (
-        // Render each paragraph as matched sentence spans; hovering any
-        // sentence lights up its counterpart in the other language.
+        // Render each paragraph cleanly. When in phrase-engine paragraph mode,
+        // attach `data-pid`, `data-lang`, and `data-alignment` and render exact
+        // non-overlapping `<mark data-quote-ids="...">` segments (with Linked Hover
+        // and Live Preview). Sentence-aligned spans & TTS word sync stay intact!
         <div className="space-y-6">
           {paragraphGroups.map((group) => {
             const hasSecondary = group.pairs.some((p) => p.secondary);
             const firstPrimary = group.pairs[0]?.primary || '';
             const primaryPrefix = detectBlockPrefix(firstPrimary);
+            const hasInlineOverlays =
+              primaryOverlays.length > 0 || secondaryOverlays.length > 0;
+            const renderPrimaryWithEngine = usePhraseEngine && primaryPrefix.kind === 'plain';
             return (
               <div key={group.pIdx} className="bilingual-para-block transition-all duration-150">
                 {/* Primary Paragraph / Heading / Quote */}
@@ -610,12 +705,27 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                   <p
                     className="mb-0 text-inherit transition-colors"
                     dir={primaryDir}
+                    data-pid={usePhraseEngine ? effectivePid : undefined}
+                    data-lang={usePhraseEngine ? primaryLangAttr : undefined}
+                    data-alignment={usePhraseEngine ? alignmentJson : undefined}
                     style={{
                       textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
                       lineHeight: prefs.lineHeight,
                     }}
                   >
-                    {renderPairSequence(group.pairs, 'primary')}
+                    {renderPrimaryWithEngine && hasInlineOverlays ? (
+                      <TextWithHighlights
+                        text={primary}
+                        overlays={primaryOverlays}
+                        hoveredQuoteId={highlightBridge?.hoveredQuoteId ?? null}
+                        onHoverQuote={(id) => highlightBridge?.setHoveredQuoteId(id)}
+                        onClickQuote={handleClickQuote}
+                        accent={accent}
+                        fallbackRender={renderFormattedText}
+                      />
+                    ) : (
+                      renderPairSequence(group.pairs, 'primary')
+                    )}
                   </p>
                 )}
 
@@ -627,6 +737,9 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                       'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1',
                     )}
                     dir={secondaryDir}
+                    data-pid={usePhraseEngine ? effectivePid : undefined}
+                    data-lang={usePhraseEngine ? secondaryLangAttr : undefined}
+                    data-alignment={usePhraseEngine ? alignmentJson : undefined}
                     style={{
                       borderInlineStart: `3px solid ${accent}`,
                       paddingInlineStart: '0.85rem',
@@ -635,7 +748,19 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                       opacity: 0.8,
                     }}
                   >
-                    {renderPairSequence(group.pairs, 'secondary')}
+                    {usePhraseEngine && hasInlineOverlays ? (
+                      <TextWithHighlights
+                        text={secondary}
+                        overlays={secondaryOverlays}
+                        hoveredQuoteId={highlightBridge?.hoveredQuoteId ?? null}
+                        onHoverQuote={(id) => highlightBridge?.setHoveredQuoteId(id)}
+                        onClickQuote={handleClickQuote}
+                        accent={accent}
+                        fallbackRender={renderFormattedText}
+                      />
+                    ) : (
+                      renderPairSequence(group.pairs, 'secondary')
+                    )}
                   </div>
                 )}
               </div>

@@ -1911,11 +1911,13 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                       english: block.english,
                       farsi: block.farsi || '',
                       type: 'text',
+                      a: block.a,
                     }}
                     prefs={prefs}
                     accent={accent}
                     pageIndex={pageIndex}
                     blockId={block.id}
+                    pId={block.id}
                   />
                 </div>
               );

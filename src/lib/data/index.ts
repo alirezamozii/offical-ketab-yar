@@ -97,6 +97,7 @@ export type BookListItem = {
   authorId?: string;
   authorSlug?: string;
   authorNameFa?: string;
+  authorPhotoUrl?: string;
   description: string;
   coverFrom: string;
   coverTo: string;
@@ -168,6 +169,7 @@ function toListItem(b: any): BookListItem {
     authorId: author?.id ?? b.authorId,
     authorSlug: author?.slug,
     authorNameFa: author?.nameFa,
+    authorPhotoUrl: author?.photoUrl || '',
     description: b.description || '',
     coverFrom: b.coverFrom || '#b8956a',
     coverTo: b.coverTo || '#6d523a',
@@ -217,6 +219,7 @@ const bookSelect = {
       name: true,
       nameFa: true,
       slug: true,
+      photoUrl: true,
     },
   },
   reviews: {

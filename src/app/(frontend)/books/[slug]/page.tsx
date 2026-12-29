@@ -198,8 +198,8 @@ export default async function BookDetailPage({ params }: PageProps) {
   // there's enough text to be a meaningful teaser.
   const descParts = parseBilingualText(book.description);
   const cleanDescription = descParts.fa || descParts.en;
-  const showPreview = cleanDescription.trim().length >= 120;
-  const previewText = cleanDescription.trim();
+  const showPreview =
+    descParts.fa.trim().length >= 120 || descParts.en.trim().length >= 120;
 
   // --- Structured data: Book -------------------------------------------------
   const reviewsLd = book.reviews.slice(0, 5).map((r) => ({
@@ -471,12 +471,30 @@ export default async function BookDetailPage({ params }: PageProps) {
                 {book.authorSlug ? (
                   <Link
                     href={`/authors/${book.authorSlug}`}
-                    className="inline-block text-lg text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
+                    className="inline-flex items-center gap-2.5 text-lg text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
                   >
-                    {book.author}
+                    {book.authorPhotoUrl ? (
+                      <img
+                        src={book.authorPhotoUrl}
+                        alt={book.authorNameFa || book.author}
+                        referrerPolicy="no-referrer"
+                        className="h-8 w-8 shrink-0 rounded-full border border-gold-500/30 object-cover shadow-sm"
+                      />
+                    ) : null}
+                    <span>{book.author}</span>
                   </Link>
                 ) : (
-                  <p className="text-lg text-muted-foreground">{book.author}</p>
+                  <p className="inline-flex items-center gap-2.5 text-lg text-muted-foreground">
+                    {book.authorPhotoUrl ? (
+                      <img
+                        src={book.authorPhotoUrl}
+                        alt={book.authorNameFa || book.author}
+                        referrerPolicy="no-referrer"
+                        className="h-8 w-8 shrink-0 rounded-full border border-gold-500/30 object-cover shadow-sm"
+                      />
+                    ) : null}
+                    <span>{book.author}</span>
+                  </p>
                 )}
               </div>
 
@@ -718,14 +736,20 @@ export default async function BookDetailPage({ params }: PageProps) {
         {showPreview && (
           <section className="mt-10">
             <div className="rounded-2xl border border-gold-500/30 bg-gold-500/5 p-5 sm:p-6">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-gold-700 dark:text-gold-300">
-                <Quote className="h-4 w-4" />
-                پیش‌نمایش کتاب
-              </h2>
-              <p className="leading-relaxed text-foreground/90">{previewText}</p>
+              <BilingualTextToggle
+                heading={
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-gold-700 dark:text-gold-300">
+                    <Quote className="h-4 w-4" />
+                    پیش‌نمایش کتاب
+                  </h2>
+                }
+                faText={descParts.fa}
+                enText={descParts.en}
+                multiline
+              />
               <Link
                 href={`/books/read/${book.slug}`}
-                className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-gold-700 hover:underline dark:text-gold-400"
+                className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-gold-700 hover:underline dark:text-gold-400"
               >
                 مطالعه کامل
                 <ChevronLeft className="h-4 w-4" />

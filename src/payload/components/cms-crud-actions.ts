@@ -141,6 +141,7 @@ function mapAuthorDoc(doc: any): AdminAuthorRecord {
     tags: normalizeStringArray(doc.tags),
     website: doc.website || '',
     wikipedia: doc.wikipedia || '',
+    photoId: photo?.id !== undefined && photo?.id !== null ? String(photo.id) : '',
     photoUrl: photo?.url || '',
     featured: Boolean(doc.featured),
   }
@@ -165,6 +166,7 @@ function mapBookDoc(doc: any): AdminBookRecord {
     coverFrom: doc.coverFrom || '',
     coverTo: doc.coverTo || '',
     coverAccent: doc.coverAccent || '',
+    coverImageId: cover?.id !== undefined && cover?.id !== null ? String(cover.id) : '',
     coverImageUrl: cover?.url || '',
     isPublished: doc.isPublished !== false,
     isPremium: Boolean(doc.isPremium),
@@ -260,6 +262,8 @@ export interface SaveAuthorInput {
   tags?: string[]
   website?: string
   wikipedia?: string
+  /** Pass media ID to set/replace, null or '' to remove, or undefined to keep unchanged */
+  photoId?: string | null
   featured?: boolean
 }
 
@@ -294,6 +298,15 @@ export async function saveAuthorAdminAction(
       website: input.website?.trim() || '',
       wikipedia: input.wikipedia?.trim() || '',
       featured: Boolean(input.featured),
+    }
+
+    if (input.photoId !== undefined) {
+      const trimmedPhotoId = input.photoId ? String(input.photoId).trim() : ''
+      data.photo = trimmedPhotoId
+        ? /^\d+$/.test(trimmedPhotoId)
+          ? Number(trimmedPhotoId)
+          : trimmedPhotoId
+        : null
     }
 
     const doc = input.id
@@ -356,6 +369,8 @@ export interface SaveBookWithAuthorInput {
   coverFrom?: string
   coverTo?: string
   coverAccent?: string
+  /** Pass media ID to set/replace, null or '' to remove, or undefined to keep unchanged */
+  coverImageId?: string | null
   isPublished?: boolean
   isPremium?: boolean
   allowDownload?: boolean
@@ -413,6 +428,14 @@ export async function saveBookWithAuthorAdminAction(
         wikipedia: na.wikipedia?.trim() || '',
         featured: Boolean(na.featured),
       }
+      if (na.photoId !== undefined) {
+        const trimmedPhotoId = na.photoId ? String(na.photoId).trim() : ''
+        authorData.photo = trimmedPhotoId
+          ? /^\d+$/.test(trimmedPhotoId)
+            ? Number(trimmedPhotoId)
+            : trimmedPhotoId
+          : null
+      }
       const authorDoc =
         existingAuthor.docs.length > 0
           ? await payload.update({
@@ -459,6 +482,14 @@ export async function saveBookWithAuthorAdminAction(
     if (input.coverFrom?.trim()) bookData.coverFrom = input.coverFrom.trim()
     if (input.coverTo?.trim()) bookData.coverTo = input.coverTo.trim()
     if (input.coverAccent?.trim()) bookData.coverAccent = input.coverAccent.trim()
+    if (input.coverImageId !== undefined) {
+      const trimmedCoverId = input.coverImageId ? String(input.coverImageId).trim() : ''
+      bookData.coverImage = trimmedCoverId
+        ? /^\d+$/.test(trimmedCoverId)
+          ? Number(trimmedCoverId)
+          : trimmedCoverId
+        : null
+    }
 
     const doc = input.id
       ? await payload.update({ collection: 'books', id: input.id, data: bookData, depth: 1 })

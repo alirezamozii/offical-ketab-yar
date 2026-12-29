@@ -278,6 +278,7 @@ export default async function AuthorDetailPage({ params }: PageProps) {
                 src={photoUrl}
                 alt={author.name}
                 fill
+                referrerPolicy="no-referrer"
                 className="object-cover"
                 sizes="128px"
                 priority
@@ -476,12 +477,25 @@ export default async function AuthorDetailPage({ params }: PageProps) {
                   href={`/authors/${rel.slug}`}
                   className="group flex items-center gap-3 rounded-2xl border border-border/60 bg-card p-4 transition-all hover:border-gold-500/40 hover:shadow-md"
                 >
-                  <div
-                    aria-hidden="true"
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-white font-bold shadow-md"
-                  >
-                    {getInitials(rel.name)}
-                  </div>
+                  {rel.photoUrl ? (
+                    <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full border border-gold-500/30 shadow-md">
+                      <Image
+                        src={rel.photoUrl}
+                        alt={relBio?.nameFa || rel.name}
+                        fill
+                        referrerPolicy="no-referrer"
+                        className="object-cover"
+                        sizes="48px"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-white font-bold shadow-md"
+                    >
+                      {getInitials(rel.name)}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-bold text-foreground group-hover:text-gold-600 dark:group-hover:text-gold-400">
                       {rel.name}

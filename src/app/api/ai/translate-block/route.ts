@@ -11,6 +11,7 @@ import {
   parsePageMeta,
   type BlockTranslationPatch,
 } from '@/lib/reader/page-meta';
+import { autoTranslateAndAlignParagraph } from '@/lib/reader/pipeline/auto-align';
 import { buildSingleBlockTranslatePrompt } from '@/payload/prompts/ai-prompts';
 
 const TranslateBlockSchema = z.object({
@@ -103,6 +104,43 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Automatically run single-stage EN→FA translation + phrase-level alignment for prose paragraphs
+    if (block.type === 'paragraph' && block.english.trim()) {
+      const aligned = await autoTranslateAndAlignParagraph(block.english, {
+        bookTitle: book.title,
+      });
+      if (!aligned.fa) {
+        return apiError('پاسخ ترجمه هوشمند در قالب معتبر دریافت نشد. دوباره تلاش کنید.', 502);
+      }
+
+      const candidate: BlockTranslationPatch = {
+        farsi: aligned.fa,
+        ...(aligned.a.length > 0 ? { a: aligned.a } : {}),
+      };
+      const merged = applyBlockPatches([block], { [blockId]: candidate });
+      const responsePayload = {
+        blockId,
+        patch: candidate,
+        block: merged.blocks[0],
+        warnings: merged.warnings,
+        alignmentMethod: aligned.method,
+        alignmentCoverage: aligned.coverage,
+      };
+
+      setAiCache(cacheKey, {
+        blockId,
+        patch: candidate,
+        warnings: merged.warnings,
+      });
+
+      return NextResponse.json(responsePayload, {
+        headers: {
+          'X-AI-Cache': 'MISS',
+          'X-AI-Quota-Remaining': String(quota.remaining),
+        },
+      });
+    }
+
     const { system, user } = buildSingleBlockTranslatePrompt(block, {
       bookTitle: book.title,
       level: book.level,

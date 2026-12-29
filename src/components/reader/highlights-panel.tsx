@@ -59,6 +59,13 @@ interface HighlightsPanelProps {
   onEditNote: (id: string | null) => void;
   /** Persist a (possibly empty) note on a highlight. */
   onSaveNote: (id: string, note: string) => void;
+  /** Change color of an existing highlight. */
+  onUpdateColor?: (id: string, color: Highlight['color']) => void;
+  /** Manually adjust extracted counterpart quote text. */
+  onUpdateSpans?: (
+    id: string,
+    patch: { enText?: string; faText?: string },
+  ) => void;
   open: boolean;
   onClose: () => void;
   onDelete: (id: string) => void;
@@ -82,6 +89,8 @@ export function HighlightsPanel({
   editingHighlightId,
   onEditNote,
   onSaveNote,
+  onUpdateColor,
+  onUpdateSpans,
   open,
   onClose,
   onDelete,
@@ -98,6 +107,7 @@ export function HighlightsPanel({
   const [query, setQuery] = useState('');
   const [activeColor, setActiveColor] = useState<Highlight['color'] | null>(null);
   const [draftNote, setDraftNote] = useState('');
+  const [draftMirror, setDraftMirror] = useState('');
   const [studioOpen, setStudioOpen] = useState(false);
   const [selectedHighlight, setSelectedHighlight] = useState<Highlight | null>(null);
   const [collapsedChapters, setCollapsedChapters] = useState<Set<string>>(() => new Set());
@@ -470,94 +480,131 @@ export function HighlightsPanel({
                                 style={cardVars}
                               >
                                 <div className="mb-1.5 flex items-center justify-between">
-                                  <span className="flex items-center gap-1.5 text-[11px] font-medium opacity-75">
-                                    <span
-                                      className="h-2.5 w-2.5 rounded-full"
-                                      style={{ background: HIGHLIGHT_COLORS[h.color] }}
-                                    />
-                                    {HIGHLIGHT_LABELS[h.color]}
-                                  </span>
-                                  <div className="flex gap-0.5">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9"
-                                      onClick={() => {
-                                        if (isEditing) {
-                                          onSaveNote(h.id, draftNote);
-                                          onEditNote(null);
-                                        } else {
-                                          setDraftNote(h.note ?? '');
-                                          onEditNote(h.id);
-                                        }
-                                      }}
-                                      aria-label={isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'}
-                                      title={isEditing ? 'ذخیره یادداشت' : 'یادداشت'}
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9 text-gold-600 hover:text-gold-700 dark:text-gold-400"
-                                      onClick={() => {
-                                        setSelectedHighlight(h);
-                                        setStudioOpen(true);
-                                      }}
-                                      aria-label="ساخت کارت کاغذی استوری"
-                                      title="ساخت کارت کاغذی استوری"
-                                    >
-                                      <Palette className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9"
-                                      onClick={() => onCopy(h.text)}
-                                      aria-label="کپی"
-                                    >
-                                      <Copy className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9 text-red-500 hover:text-red-600"
-                                      onClick={() => onDelete(h.id)}
-                                      aria-label="حذف"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
+                                    <span className="flex items-center gap-1.5 text-[11px] font-medium opacity-75">
+                                      <span
+                                        className="h-2.5 w-2.5 rounded-full"
+                                        style={{ background: HIGHLIGHT_COLORS[h.color] }}
+                                      />
+                                      {HIGHLIGHT_LABELS[h.color]}
+                                      {h.isCustomAdjusted && (
+                                        <span className="text-[10px] opacity-60">• اصلاح‌شده</span>
+                                      )}
+                                    </span>
+                                    <div className="flex gap-0.5">
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9"
+                                        onClick={() => {
+                                          if (isEditing) {
+                                            onSaveNote(h.id, draftNote);
+                                            if (onUpdateSpans && draftMirror.trim()) {
+                                              const isFaSrc = h.sourceLang === 'fa' || isPersianText(h.text);
+                                              onUpdateSpans(
+                                                h.id,
+                                                isFaSrc
+                                                  ? { enText: draftMirror.trim() }
+                                                  : { faText: draftMirror.trim() },
+                                              );
+                                            }
+                                            onEditNote(null);
+                                          } else {
+                                            setDraftNote(h.note ?? '');
+                                            const existingMirror =
+                                              h.sourceLang === 'fa'
+                                                ? h.enText ?? h.mirrorText ?? ''
+                                                : h.faText ?? h.mirrorText ?? '';
+                                            setDraftMirror(existingMirror);
+                                            onEditNote(h.id);
+                                          }
+                                        }}
+                                        aria-label={isEditing ? 'ذخیره یادداشت' : 'افزودن یادداشت'}
+                                        title={isEditing ? 'ذخیره یادداشت' : 'یادداشت'}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9 text-gold-600 hover:text-gold-700 dark:text-gold-400"
+                                        onClick={() => {
+                                          setSelectedHighlight(h);
+                                          setStudioOpen(true);
+                                        }}
+                                        aria-label="ساخت کارت کاغذی استوری"
+                                        title="ساخت کارت کاغذی استوری"
+                                      >
+                                        <Palette className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9"
+                                        onClick={() => onCopy(h.text)}
+                                        aria-label="کپی"
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9 text-red-500 hover:text-red-600"
+                                        onClick={() => onDelete(h.id)}
+                                        aria-label="حذف"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </div>
                                   </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => onJumpToPage(h.page, h.id)}
-                                  className="block w-full cursor-pointer rounded-md p-0.5 text-start transition-opacity hover:opacity-80"
-                                  aria-label="پرش به این هایلایت در متن"
-                                >
-                                  <span
-                                    className={cn(
-                                      'line-clamp-3 block text-sm leading-relaxed',
-                                      isPersianText(h.text) ? 'text-right' : 'text-left',
-                                    )}
-                                    dir={isPersianText(h.text) ? 'rtl' : 'ltr'}
+                                  <button
+                                    type="button"
+                                    onClick={() => onJumpToPage(h.page, h.id)}
+                                    className="block w-full cursor-pointer rounded-md p-0.5 text-start transition-opacity hover:opacity-80"
+                                    aria-label="پرش به این هایلایت در متن"
                                   >
-                                    {h.text}
-                                  </span>
-                                  {/* Counterpart sentence(s) in the other language */}
-                                  {h.mirrorText && (
                                     <span
                                       className={cn(
-                                        'mt-1.5 line-clamp-2 block rounded-md px-2 py-1 text-xs leading-relaxed',
-                                        isPersianText(h.mirrorText) ? 'text-right' : 'text-left',
+                                        'line-clamp-3 block text-sm leading-relaxed',
+                                        isPersianText(h.enText && h.sourceLang === 'en' ? h.enText : h.text)
+                                          ? 'text-right'
+                                          : 'text-left',
                                       )}
-                                      dir={isPersianText(h.mirrorText) ? 'rtl' : 'ltr'}
-                                      style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
+                                      dir={isPersianText(h.enText && h.sourceLang === 'en' ? h.enText : h.text) ? 'rtl' : 'ltr'}
                                     >
-                                      {h.mirrorText}
+                                      {h.sourceLang === 'en' && h.enText
+                                        ? h.enText
+                                        : h.sourceLang === 'fa' && h.faText
+                                          ? h.faText
+                                          : h.text}
                                     </span>
-                                  )}
-                                </button>
+                                    {/* Counterpart phrase(s) — discontinuous Persian spans joined with `...` */}
+                                    {(h.sourceLang === 'fa' ? h.enText || h.mirrorText : h.faText || h.mirrorText) && (
+                                      <span
+                                        className={cn(
+                                          'mt-1.5 line-clamp-3 block rounded-md px-2 py-1 text-xs leading-relaxed',
+                                          isPersianText(
+                                            (h.sourceLang === 'fa' ? h.enText : h.faText) ||
+                                              h.mirrorText ||
+                                              '',
+                                          )
+                                            ? 'text-right'
+                                            : 'text-left',
+                                        )}
+                                        dir={
+                                          isPersianText(
+                                            (h.sourceLang === 'fa' ? h.enText : h.faText) ||
+                                              h.mirrorText ||
+                                              '',
+                                          )
+                                            ? 'rtl'
+                                            : 'ltr'
+                                        }
+                                        style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
+                                      >
+                                        {(h.sourceLang === 'fa' ? h.enText : h.faText) || h.mirrorText}
+                                      </span>
+                                    )}
+                                  </button>
 
                                 {/* ---- Existing note (read view) ---- */}
                                 {h.note && !isEditing && (
@@ -576,9 +623,39 @@ export function HighlightsPanel({
                                   </div>
                                 )}
 
-                                {/* ---- Inline note editor ---- */}
+                                {/* ---- Inline note, color & translation editor ---- */}
                                 {isEditing && (
                                   <div className="overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200">
+                                    {onUpdateColor && (
+                                      <div className="mt-2 flex items-center gap-1.5">
+                                        {COLOR_FILTERS.map((c) => (
+                                          <button
+                                            key={c}
+                                            type="button"
+                                            onClick={() => onUpdateColor(h.id, c)}
+                                            aria-label={`تغییر رنگ به ${HIGHLIGHT_LABELS[c]}`}
+                                            className="h-5 w-5 rounded-full border transition-transform hover:scale-110"
+                                            style={{
+                                              background: HIGHLIGHT_COLORS[c],
+                                              borderColor: h.color === c ? s.accent : 'transparent',
+                                              borderWidth: h.color === c ? 2 : 1,
+                                            }}
+                                          />
+                                        ))}
+                                      </div>
+                                    )}
+                                    {onUpdateSpans && (
+                                      <textarea
+                                        value={draftMirror}
+                                        onChange={(e) => setDraftMirror(e.target.value)}
+                                        placeholder="اصلاح محدوده/متن ترجمه متناظر…"
+                                        dir="auto"
+                                        rows={2}
+                                        className="mt-2 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-xs leading-relaxed outline-none focus-visible:ring-1"
+                                        style={{ borderColor: s.border }}
+                                        aria-label="اصلاح متن ترجمه متناظر"
+                                      />
+                                    )}
                                     <textarea
                                       value={draftNote}
                                       onChange={(e) => setDraftNote(e.target.value)}
@@ -609,6 +686,15 @@ export function HighlightsPanel({
                                         }}
                                         onClick={() => {
                                           onSaveNote(h.id, draftNote);
+                                          if (onUpdateSpans && draftMirror.trim()) {
+                                            const isFaSrc = h.sourceLang === 'fa' || isPersianText(h.text);
+                                            onUpdateSpans(
+                                              h.id,
+                                              isFaSrc
+                                                ? { enText: draftMirror.trim() }
+                                                : { faText: draftMirror.trim() },
+                                            );
+                                          }
                                           onEditNote(null);
                                         }}
                                       >

@@ -1,3 +1,5 @@
+import type { AlignmentPair, QuoteSpan } from '@/types/alignment';
+
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast';
 
 export type ReaderLanguage = 'english' | 'farsi';
@@ -81,6 +83,8 @@ export type ReaderBlock =
       runsEn?: InlineRun[];
       runsFa?: InlineRun[];
       leadIn?: boolean;
+      /** Optional phrase-level EN <-> FA UTF-16 alignment map (raw text remains untagged). */
+      a?: AlignmentPair[];
     }
   | {
       id: string;
@@ -201,6 +205,8 @@ export interface ReaderPageMeta {
   chapterTitle?: string;
   printPage?: string;
   blocks?: ReaderBlock[];
+  /** Optional page-level phrase alignment map for legacy single-prose pages. */
+  a?: AlignmentPair[];
   [key: string]: unknown;
 }
 
@@ -222,6 +228,8 @@ export interface BilingualItem {
   farsi: string;
   type: BilingualItemType;
   meta?: ReaderPageMeta;
+  /** Optional phrase-level EN <-> FA UTF-16 alignment map. */
+  a?: AlignmentPair[];
 }
 
 export interface ReaderPage {
@@ -289,6 +297,18 @@ export interface Highlight {
   pageNumber?: number;
   /** Optional user note attached to the highlight. */
   note?: string;
+  /** Source language the user originally selected ('en' | 'fa'). */
+  sourceLang?: 'en' | 'fa';
+  /** Exact UTF-16 spans in the English paragraph(s). */
+  enSpans?: QuoteSpan[];
+  /** Exact UTF-16 spans in the Persian paragraph(s) (may be discontinuous for split verbs). */
+  faSpans?: QuoteSpan[];
+  /** Extracted English quote text (joined with `...` if discontinuous). */
+  enText?: string;
+  /** Extracted Persian quote text (joined with `...` if discontinuous). */
+  faText?: string;
+  /** True if the user manually adjusted the mapped counterpart spans. */
+  isCustomAdjusted?: boolean;
   timestamp: number;
 }
 

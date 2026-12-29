@@ -32,7 +32,13 @@
  */
 
 import type { ReaderEmit } from '@/hooks/reader/use-reader-events';
+import {
+  buildDraftQuoteFromSelections,
+  getSelectionOffsetsInParagraph,
+  type ParagraphSelectionSlice,
+} from '@/lib/reader/highlight-engine';
 import type { ReaderBook, ReaderLanguage } from '@/lib/reader/types';
+import type { AlignmentPair, BilingualParagraphData, DraftSelectionPreview } from '@/types/alignment';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface UseReaderSelectionOptions {
@@ -61,6 +67,7 @@ export function useReaderSelection({
 }: UseReaderSelectionOptions) {
   const [selectedText, setSelectedText] = useState('');
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
+  const [draftSelection, setDraftSelection] = useState<DraftSelectionPreview | null>(null);
   const [showTextMenu, setShowTextMenu] = useState(false);
   const [menuPosition, setMenuPosition] = useState({ x: 0, y: 0 });
   const [selectedRange, setSelectedRange] = useState<Range | null>(null);
@@ -97,6 +104,7 @@ export function useReaderSelection({
         setSelectedRange(null);
         setSelectedText('');
         setSelectedLocation(null);
+        setDraftSelection(null);
         return;
       }
       const text = sel.toString().trim();
@@ -109,6 +117,7 @@ export function useReaderSelection({
         setSelectedRange(null);
         setSelectedText('');
         setSelectedLocation(null);
+        setDraftSelection(null);
       }
     };
 
@@ -199,6 +208,7 @@ export function useReaderSelection({
       setSelectedRange(null);
       setSelectedText('');
       setSelectedLocation(null);
+      setDraftSelection(null);
       return;
     }
 
@@ -208,6 +218,7 @@ export function useReaderSelection({
       setSelectedRange(null);
       setSelectedText('');
       setSelectedLocation(null);
+      setDraftSelection(null);
       return;
     }
 
@@ -217,6 +228,7 @@ export function useReaderSelection({
       setSelectedRange(null);
       setSelectedText('');
       setSelectedLocation(null);
+      setDraftSelection(null);
       return;
     }
 
@@ -329,6 +341,94 @@ export function useReaderSelection({
           : null,
       );
 
+      // Build live bidirectional DraftSelectionPreview across single or multi-paragraph `[data-pid]` nodes
+      let computedDraft: DraftSelectionPreview | null = null;
+      const startPidEl = startEl?.closest<HTMLElement>('[data-pid][data-lang]');
+      const endPidEl = endEl?.closest<HTMLElement>('[data-pid][data-lang]');
+      const sourceLangAttr = (startPidEl?.getAttribute('data-lang') ?? endPidEl?.getAttribute('data-lang')) as
+        | 'en'
+        | 'fa'
+        | null;
+
+      if (sourceLangAttr === 'en' || sourceLangAttr === 'fa') {
+        const candidateEls: HTMLElement[] = [];
+        const commonRoot = toElement(range.commonAncestorContainer);
+        if (commonRoot) {
+          if (commonRoot.matches?.(`[data-pid][data-lang="${sourceLangAttr}"]`)) {
+            candidateEls.push(commonRoot);
+          } else {
+            commonRoot.querySelectorAll<HTMLElement>(`[data-pid][data-lang="${sourceLangAttr}"]`).forEach((el) => {
+              if (range.intersectsNode(el)) candidateEls.push(el);
+            });
+          }
+        }
+        if (candidateEls.length === 0 && startPidEl) candidateEls.push(startPidEl);
+
+        const slices: ParagraphSelectionSlice[] = [];
+        const paraMap = new Map<string, BilingualParagraphData>();
+
+        for (const el of candidateEls) {
+          const pId = el.getAttribute('data-pid');
+          if (!pId) continue;
+          const clamped = document.createRange();
+          const elRange = document.createRange();
+          elRange.selectNodeContents(el);
+
+          clamped.setStart(
+            range.compareBoundaryPoints(Range.START_TO_START, elRange) > 0
+              ? range.startContainer
+              : elRange.startContainer,
+            range.compareBoundaryPoints(Range.START_TO_START, elRange) > 0
+              ? range.startOffset
+              : elRange.startOffset,
+          );
+          clamped.setEnd(
+            range.compareBoundaryPoints(Range.END_TO_END, elRange) < 0
+              ? range.endContainer
+              : elRange.endContainer,
+            range.compareBoundaryPoints(Range.END_TO_END, elRange) < 0
+              ? range.endOffset
+              : elRange.endOffset,
+          );
+
+          const offsets = getSelectionOffsetsInParagraph(el, clamped);
+          if (!offsets) continue;
+
+          // Resolve raw EN/FA/alignment from DOM counterpart and book data
+          const escapedPid =
+            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+              ? CSS.escape(pId)
+              : pId.replace(/["\\]/g, '\\$&');
+          const enEl = document.querySelector<HTMLElement>(
+            `[data-pid="${escapedPid}"][data-lang="en"]`,
+          );
+          const faEl = document.querySelector<HTMLElement>(
+            `[data-pid="${escapedPid}"][data-lang="fa"]`,
+          );
+          const enText = enEl?.textContent ?? '';
+          const faText = faEl?.textContent ?? '';
+
+          let alignment: AlignmentPair[] | undefined;
+          const rawAlignJson = el.getAttribute('data-alignment') ?? enEl?.getAttribute('data-alignment');
+          if (rawAlignJson) {
+            try {
+              const parsed = JSON.parse(rawAlignJson);
+              if (Array.isArray(parsed)) alignment = parsed as AlignmentPair[];
+            } catch {
+              alignment = undefined;
+            }
+          }
+
+          slices.push({ pId, range: offsets });
+          paraMap.set(pId, { id: pId, en: enText, fa: faText, a: alignment });
+        }
+
+        if (slices.length > 0) {
+          computedDraft = buildDraftQuoteFromSelections(slices, sourceLangAttr, paraMap);
+        }
+      }
+      setDraftSelection(computedDraft);
+
       const rect = range.getBoundingClientRect();
       const MENU_H = 56;
       const MENU_HALF = 180;
@@ -349,6 +449,7 @@ export function useReaderSelection({
       setSelectedRange(null);
       setSelectedText('');
       setSelectedLocation(null);
+      setDraftSelection(null);
     }
   }, []);
 
@@ -366,6 +467,7 @@ export function useReaderSelection({
       setSelectedRange(null);
       setSelectedText('');
       setSelectedLocation(null);
+      setDraftSelection(null);
       return;
     }
     if (pendingMenuTimerRef.current) {
@@ -481,6 +583,7 @@ export function useReaderSelection({
     setSelectedText('');
     setSelectedRange(null);
     setSelectedLocation(null);
+    setDraftSelection(null);
     setShowTextMenu(false);
     try {
       window.getSelection()?.removeAllRanges();
@@ -491,6 +594,7 @@ export function useReaderSelection({
     selectedText,
     selectedRange,
     selectedLocation,
+    draftSelection,
     showTextMenu,
     setShowTextMenu,
     closeTextMenu,

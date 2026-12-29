@@ -57,6 +57,7 @@ import {
   saveAuthorAdminAction,
 } from './cms-crud-actions'
 import { importAuthorAction } from './content-actions'
+import { AdminImageUploader } from './AdminImageUploader'
 import { FieldPromptCheck } from './FieldPromptCheck'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
 import { SearchableSelect, type SearchableOption } from './SearchableSelect'
@@ -93,6 +94,8 @@ const EMPTY_FORM = {
   tags: '',
   website: '',
   wikipedia: '',
+  photoId: '',
+  photoUrl: '',
   featured: false,
 }
 
@@ -139,6 +142,7 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminAuthorRecord | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [photoDirty, setPhotoDirty] = useState(false)
   const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
   const [dialogFeedback, setDialogFeedback] = useState<{
     type: 'success' | 'error'
@@ -294,8 +298,11 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
       tags: joinCsvList(author.tags),
       website: author.website,
       wikipedia: author.wikipedia,
+      photoId: author.photoId || '',
+      photoUrl: author.photoUrl || '',
       featured: author.featured,
     })
+    setPhotoDirty(false)
     setFieldOverrides({})
     setDialogFeedback(null)
     setDialogTab('primary')
@@ -378,6 +385,7 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
   const openCreate = () => {
     setForm(EMPTY_FORM)
+    setPhotoDirty(false)
     setFieldOverrides({})
     setDialogFeedback(null)
     setDialogTab('primary')
@@ -412,6 +420,7 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
         tags: splitCsvList(form.tags),
         website: form.website.trim(),
         wikipedia: form.wikipedia.trim(),
+        ...(photoDirty ? { photoId: form.photoId ? form.photoId : null } : {}),
         featured: form.featured,
       })
       if (!res.success || !res.data) {
@@ -956,6 +965,22 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
             {dialogTab === 'primary' ? (
               <div className="space-y-4">
+                <AdminImageUploader
+                  variant="avatar"
+                  label="تصویر پرتره نویسنده"
+                  hint="فرمت‌های JPG، PNG یا WebP تا ۱۰ مگابایت — در صفحه نویسندگان، جزئیات کتاب و کتاب روز نمایش داده می‌شود."
+                  imageUrl={form.photoUrl}
+                  alt={form.nameFa || form.name || 'تصویر نویسنده'}
+                  fallbackInitial={form.nameFa || form.name || '؟'}
+                  onUploaded={({ id, url }) => {
+                    setForm((prev) => ({ ...prev, photoId: id, photoUrl: url }))
+                    setPhotoDirty(true)
+                  }}
+                  onRemove={() => {
+                    setForm((prev) => ({ ...prev, photoId: '', photoUrl: '' }))
+                    setPhotoDirty(true)
+                  }}
+                />
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <label className="inline-flex items-center gap-2 text-xs font-medium">

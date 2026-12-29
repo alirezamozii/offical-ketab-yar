@@ -7,7 +7,11 @@ import {
   BLOG_POST_PROMPT,
   QUOTES_PROMPT,
   ALL_AI_PROMPTS,
+  SHARED_TRANSLATION_MASTERCLASS_CHARTER,
+  buildEpubBatchAiPrompt,
+  buildSingleBlockTranslatePrompt,
 } from '@/payload/prompts/ai-prompts'
+import { SYSTEM_PROMPTS } from '@/lib/ai'
 import {
   normalizeTextList,
   parseAuthorNameAndInput,
@@ -68,6 +72,38 @@ describe('AI Prompts & Schemas Validation Suite', () => {
     expect(FULL_BOOK_BUNDLE_PROMPT.systemPrompt).toContain('پکیج کامل')
     expect(BLOG_POST_PROMPT.systemPrompt).toContain('Markdown')
     expect(QUOTES_PROMPT.systemPrompt).toContain('نقل‌قول')
+  })
+
+  it('embeds the adaptive, genre-independent Persian translation super-prompt across translation surfaces', () => {
+    expect(SHARED_TRANSLATION_MASTERCLASS_CHARTER).toContain('متن را ترجمه کن، نه اینکه واژه‌هایش را جابه‌جا کنی')
+    expect(SHARED_TRANSLATION_MASTERCLASS_CHARTER).toContain('هرگز صرفاً بر اساس عنوان کتاب لحن را قفل نکن')
+    expect(SHARED_TRANSLATION_MASTERCLASS_CHARTER).toContain('اولویت‌های تصمیم‌گیری هنگام تعارض')
+    expect(SHARED_TRANSLATION_MASTERCLASS_CHARTER).toContain('می‌باشد')
+
+    const batchWithSample = buildEpubBatchAiPrompt(
+      [{ pageNumber: 1, english: 'The findings suggest that sleep may help.' }],
+      {
+        bookTitle: 'Sleep Notes',
+        genres: ['Science'],
+        includeRules: true,
+        styleSample: 'نتایج نشان می‌دهد خواب ممکن است بر تمرکز اثر بگذارد.',
+      },
+    )
+    expect(batchWithSample).toContain('نمونهٔ سبک مطلوب کاربر')
+    expect(batchWithSample).toContain('فقط نقطهٔ شروع‌اند')
+    expect(batchWithSample).toContain('نتایج نشان می‌دهد خواب ممکن است بر تمرکز اثر بگذارد.')
+    expect(batchWithSample).toContain('قالب الزامی خروجی')
+
+    const single = buildSingleBlockTranslatePrompt(
+      { id: 'p1', type: 'paragraph', english: 'He was at a loss for words.' },
+      { bookTitle: 'Sample' },
+    )
+    expect(single.system).toContain('genre-adaptive')
+    expect(single.system).toContain('association and causation')
+
+    expect(SYSTEM_PROMPTS.TRANSLATE).toContain('genre-adaptive')
+    expect(SYSTEM_PROMPTS.TRANSLATE).toContain('STRICT JSON only')
+    expect(SYSTEM_PROMPTS.TRANSLATE).toContain('correlation vs causation')
   })
 
   it('normalizes text lists, parses author inputs, and builds book data accurately', () => {

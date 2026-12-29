@@ -30,6 +30,11 @@
 import type { ReaderEmit } from '@/hooks/reader/use-reader-events';
 import { resolveBilingualCounterpart } from '@/lib/reader/bilingual-pair';
 import { getStorageKey } from '@/lib/storage-keys';
+import type {
+  AlignmentPair,
+  DraftSelectionPreview,
+  QuoteSpan,
+} from '@/types/alignment';
 import {
   HIGHLIGHT_COLORS,
   type Highlight,
@@ -68,6 +73,7 @@ interface UseReaderHighlightsOptions {
     pairId?: string;
     pairIds?: string[];
   } | null;
+  draftSelection?: DraftSelectionPreview | null;
   emit: ReaderEmit;
 }
 
@@ -131,11 +137,13 @@ export function useReaderHighlights({
   selectedText,
   selectedRange,
   selectedLocation,
+  draftSelection,
   emit,
 }: UseReaderHighlightsOptions) {
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [bookmarks, setBookmarks] = useState<ReaderBookmark[]>([]);
   const [editingHighlightId, setEditingHighlightId] = useState<string | null>(null);
+  const [hoveredQuoteId, setHoveredQuoteId] = useState<string | null>(null);
   const hydratedBookRef = useRef<string | null>(null);
   const idSeqRef = useRef(0);
 
@@ -240,6 +248,11 @@ export function useReaderHighlights({
       for (const c of colors) buckets.set(c, []);
 
       highlights.forEach((hl) => {
+        // Span-based highlights are rendered cleanly via React `<mark data-quote-ids="...">`
+        // (supports linked hover, click-to-edit, split Persian verbs, and Safari/iOS).
+        if ((hl.enSpans && hl.enSpans.length > 0) || (hl.faSpans && hl.faSpans.length > 0)) {
+          return;
+        }
         if (hl.page < 0 || hl.page >= totalPages) return;
         const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
         if (!paraEl) return;
@@ -311,6 +324,9 @@ export function useReaderHighlights({
 
     if (highlights.length === 0) return;
     highlights.forEach((hl) => {
+      if ((hl.enSpans && hl.enSpans.length > 0) || (hl.faSpans && hl.faSpans.length > 0)) {
+        return;
+      }
       if (hl.page < 0 || hl.page >= totalPages) return;
       const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
       if (!paraEl) return;
@@ -460,7 +476,18 @@ export function useReaderHighlights({
       if (!trimmedText) return;
 
       const pairIds = capturePairIds();
-      const mirrorText = captureMirrorText(pairIds);
+      const sourceLang: 'en' | 'fa' =
+        draftSelection?.sourceLang ?? (FA_SCRIPT_RE.test(trimmedText) ? 'fa' : 'en');
+      const enSpans = draftSelection?.enSpans && draftSelection.enSpans.length > 0
+        ? draftSelection.enSpans
+        : undefined;
+      const faSpans = draftSelection?.faSpans && draftSelection.faSpans.length > 0
+        ? draftSelection.faSpans
+        : undefined;
+      const enText = draftSelection?.enText || (sourceLang === 'en' ? trimmedText : undefined);
+      const faText = draftSelection?.faText || (sourceLang === 'fa' ? trimmedText : undefined);
+      const mirrorText =
+        (sourceLang === 'en' ? faText : enText) || captureMirrorText(pairIds);
       const pageNumber = book.pages[targetHighlightPage]?.pageNumber ?? targetHighlightPage + 1;
       const id = `hl_${Date.now()}_${++idSeqRef.current}`;
       setHighlights((prev) => {
@@ -484,6 +511,11 @@ export function useReaderHighlights({
             itemIndex: selectedLocation?.itemIndex ?? updated[existingIdx].itemIndex,
             pairIds: pairIds.length > 0 ? pairIds : updated[existingIdx].pairIds,
             mirrorText: mirrorText ?? updated[existingIdx].mirrorText,
+            sourceLang,
+            enSpans: enSpans ?? updated[existingIdx].enSpans,
+            faSpans: faSpans ?? updated[existingIdx].faSpans,
+            enText: enText ?? updated[existingIdx].enText,
+            faText: faText ?? updated[existingIdx].faText,
             bookTitle: book.title || updated[existingIdx].bookTitle,
             bookAuthor: book.author || updated[existingIdx].bookAuthor,
             pageNumber,
@@ -503,6 +535,11 @@ export function useReaderHighlights({
             color,
             pairIds: pairIds.length > 0 ? pairIds : undefined,
             mirrorText,
+            sourceLang,
+            enSpans,
+            faSpans,
+            enText,
+            faText,
             bookTitle: book.title || undefined,
             bookAuthor: book.author || undefined,
             pageNumber,
@@ -521,6 +558,7 @@ export function useReaderHighlights({
       totalPages,
       targetHighlightPage,
       selectedLocation,
+      draftSelection,
       book.pages,
       book.title,
       book.author,
@@ -558,6 +596,45 @@ export function useReaderHighlights({
       prev.map((h) => (h.id === id ? { ...h, note: note.trim() || undefined } : h)),
     );
   }, []);
+
+  /** Update highlight color in place. */
+  const updateHighlightColor = useCallback((id: string, color: Highlight['color']) => {
+    setHighlights((prev) =>
+      prev.map((h) => (h.id === id ? { ...h, color, timestamp: Date.now() } : h)),
+    );
+  }, []);
+
+  /** Manually adjust mapped EN/FA spans and mark quote as `isCustomAdjusted`. */
+  const updateHighlightSpans = useCallback(
+    (
+      id: string,
+      patch: { enSpans?: QuoteSpan[]; faSpans?: QuoteSpan[]; enText?: string; faText?: string },
+    ) => {
+      setHighlights((prev) =>
+        prev.map((h) => {
+          if (h.id !== id) return h;
+          const nextEnText = patch.enText ?? h.enText;
+          const nextFaText = patch.faText ?? h.faText;
+          const nextMirror =
+            h.sourceLang === 'fa' ? nextEnText ?? h.mirrorText : nextFaText ?? h.mirrorText;
+          return {
+            ...h,
+            enSpans: patch.enSpans ?? h.enSpans,
+            faSpans: patch.faSpans ?? h.faSpans,
+            enText: nextEnText,
+            faText: nextFaText,
+            mirrorText: nextMirror,
+            isCustomAdjusted: true,
+            timestamp: Date.now(),
+          };
+        }),
+      );
+    },
+    [],
+  );
+
+  /** Unused type keep-alive guard removed cleanly */
+  void (undefined as AlignmentPair | undefined);
 
   /** Wipe every highlight for this book. */
   const clearAllHighlights = useCallback(() => {
@@ -623,9 +700,13 @@ export function useReaderHighlights({
     addHighlight,
     removeHighlight,
     setHighlightNote,
+    updateHighlightColor,
+    updateHighlightSpans,
     clearAllHighlights,
     editingHighlightId,
     setEditingHighlightId,
+    hoveredQuoteId,
+    setHoveredQuoteId,
     restoreHighlights,
     bookmarks,
     isParagraphBookmarked,

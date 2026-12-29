@@ -263,10 +263,11 @@ export function ReaderContent() {
                     ) : (
                       <ParagraphBlock
                         key={j}
-                        item={item}
+                        item={item.a || !page.meta?.a ? item : { ...item, a: page.meta.a }}
                         prefs={prefs}
                         accent={themeStyle.accent}
                         pageIndex={i}
+                        pId={`p_${i}_${j}`}
                         onMouseUp={(e) => {
                           e.stopPropagation();
                           setTimeout(handleTextSelection, 20);

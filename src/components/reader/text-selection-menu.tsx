@@ -24,6 +24,8 @@ interface TextSelectionMenuProps {
   position: { x: number; y: number };
   theme: ReaderTheme;
   selectedText: string;
+  previewText?: string;
+  previewDir?: 'ltr' | 'rtl';
   onHighlight: (color: Highlight['color']) => void;
   onShowDictionary?: () => void;
   onAddToVocabulary?: () => void;
@@ -51,6 +53,8 @@ const SWATCH_COLORS: Highlight['color'][] = ['yellow', 'orange', 'gold', 'green'
 export function TextSelectionMenu({
   position,
   theme,
+  previewText,
+  previewDir = 'rtl',
   onHighlight,
   onShowDictionary,
   onAddToVocabulary,
@@ -151,6 +155,18 @@ export function TextSelectionMenu({
         top: `${coords.top}px`,
       }}
     >
+      {previewText && (
+        <div
+          dir={previewDir}
+          className={cn(
+            'mx-1.5 mb-1.5 line-clamp-2 border-b pb-1.5 text-[11px] leading-snug opacity-80',
+            previewDir === 'rtl' ? 'text-right' : 'text-left',
+            dark ? 'border-gold-500/20' : 'border-gold-500/15',
+          )}
+        >
+          {previewText}
+        </div>
+      )}
       {/* Row 1: 6 highlight swatches — perfectly centered & evenly spaced across full width */}
       <div className="grid w-full grid-cols-6 place-items-center">
         {SWATCH_COLORS.map((color) => {

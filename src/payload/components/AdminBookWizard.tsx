@@ -73,6 +73,7 @@ import {
   importFullBookBundleAction,
   parseEpubFileAction,
 } from './content-actions'
+import { AdminImageUploader } from './AdminImageUploader'
 import { EpubBatchStudio } from './EpubBatchStudio'
 import { FieldPromptCheck } from './FieldPromptCheck'
 import { GenreSelector } from './GenreSelector'
@@ -158,6 +159,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [coverFrom, setCoverFrom] = useState(editingBook?.coverFrom || '#3b2d1f')
   const [coverTo, setCoverTo] = useState(editingBook?.coverTo || '#1a140e')
   const [coverAccent, setCoverAccent] = useState(editingBook?.coverAccent || '#d4a843')
+  const [coverImageId, setCoverImageId] = useState(editingBook?.coverImageId || '')
+  const [coverImageUrl, setCoverImageUrl] = useState(editingBook?.coverImageUrl || '')
+  const [coverBlurhash, setCoverBlurhash] = useState('')
+  const [coverDirty, setCoverDirty] = useState(false)
   const [isPublished, setIsPublished] = useState(editingBook ? editingBook.isPublished : false)
   const [isPremium, setIsPremium] = useState(Boolean(editingBook?.isPremium))
   const [allowDownload, setAllowDownload] = useState(
@@ -213,6 +218,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [authorTags, setAuthorTags] = useState(joinCsvList(initialExistingAuthor?.tags))
   const [authorWebsite, setAuthorWebsite] = useState(initialExistingAuthor?.website || '')
   const [authorWikipedia, setAuthorWikipedia] = useState(initialExistingAuthor?.wikipedia || '')
+  const [authorPhotoId, setAuthorPhotoId] = useState(initialExistingAuthor?.photoId || '')
+  const [authorPhotoUrl, setAuthorPhotoUrl] = useState(initialExistingAuthor?.photoUrl || '')
+  const [authorPhotoDirty, setAuthorPhotoDirty] = useState(false)
   const [authorFeatured, setAuthorFeatured] = useState(Boolean(initialExistingAuthor?.featured))
 
   const epubInputRef = useRef<HTMLInputElement | null>(null)
@@ -258,6 +266,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       setAuthorTags(joinCsvList(selectedAuthor.tags))
       setAuthorWebsite(selectedAuthor.website || '')
       setAuthorWikipedia(selectedAuthor.wikipedia || '')
+      setAuthorPhotoId(selectedAuthor.photoId || '')
+      setAuthorPhotoUrl(selectedAuthor.photoUrl || '')
+      setAuthorPhotoDirty(false)
       setAuthorFeatured(Boolean(selectedAuthor.featured))
     } else {
       setAuthorName('')
@@ -277,6 +288,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       setAuthorTags('')
       setAuthorWebsite('')
       setAuthorWikipedia('')
+      setAuthorPhotoId('')
+      setAuthorPhotoUrl('')
+      setAuthorPhotoDirty(false)
       setAuthorFeatured(false)
     }
   }, [authorMode, selectedAuthor])
@@ -1227,6 +1241,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         tags: splitCsvList(authorTags),
         website: authorWebsite.trim(),
         wikipedia: authorWikipedia.trim(),
+        ...(authorPhotoDirty ? { photoId: authorPhotoId ? authorPhotoId : null } : {}),
         featured: authorFeatured,
       }
 
@@ -1261,8 +1276,8 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
             coverFrom,
             coverTo,
             coverAccent,
-            coverImageUrl: epubData.cover?.url || undefined,
-            coverBlurhash: epubData.cover?.blurhash || undefined,
+            coverImageUrl: coverImageUrl || epubData.cover?.url || undefined,
+            coverBlurhash: coverBlurhash || epubData.cover?.blurhash || undefined,
           },
           author: {
             ...authorEditablePayload,
@@ -1299,8 +1314,33 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
             const toggleRes = await toggleBookPublishAdminAction(createdBook.id, false)
             if (toggleRes.success && toggleRes.data) finalBook = toggleRes.data
           }
+          // If the user explicitly uploaded a custom cover image, link its Payload media ID as well.
+          if (coverDirty && coverImageId) {
+            const coverRes = await saveBookWithAuthorAdminAction({
+              id: finalBook.id,
+              title: finalBook.title,
+              slug: finalBook.slug,
+              description: finalBook.description,
+              level: finalBook.level,
+              genres: finalBook.genres,
+              publishedYear: finalBook.publishedYear,
+              coverFrom,
+              coverTo,
+              coverAccent,
+              coverImageId,
+              isPublished: finalBook.isPublished,
+              isPremium,
+              allowDownload,
+              authorMode: 'existing',
+              authorId: finalBook.authorId,
+            })
+            if (coverRes.success && coverRes.data?.book) {
+              finalBook = coverRes.data.book
+            }
+          }
           setSavedBook(finalBook)
           setSlug(finalBook.slug)
+          setCoverDirty(false)
           setEpubCommitted(true)
           onSaved({ book: finalBook, author: resolvedSavedAuthor })
         }
@@ -1324,6 +1364,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         coverFrom,
         coverTo,
         coverAccent,
+        ...(coverDirty ? { coverImageId: coverImageId ? coverImageId : null } : {}),
         isPublished,
         isPremium,
         allowDownload,
@@ -1339,6 +1380,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
       setSavedBook(result.data.book)
       setSlug(result.data.book.slug)
+      setCoverImageId(result.data.book.coverImageId || '')
+      setCoverImageUrl(result.data.book.coverImageUrl || '')
+      setCoverDirty(false)
+      setAuthorPhotoDirty(false)
       onSaved({
         book: result.data.book,
         author: result.data.author || updatedExistingAuthor,
@@ -1964,9 +2009,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   background: `linear-gradient(150deg, ${coverFrom} 0%, ${coverTo} 100%)`,
                 }}
               >
-                {epubData?.cover?.url && (
+                {(coverImageUrl || (!coverDirty && epubData?.cover?.url)) && (
                   <img
-                    src={epubData.cover.url}
+                    src={coverImageUrl || epubData?.cover?.url}
                     alt={title || 'جلد'}
                     referrerPolicy="no-referrer"
                     className="pointer-events-none absolute inset-0 h-full w-full object-cover"
@@ -2021,6 +2066,26 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   />
                 </label>
               </div>
+
+              <AdminImageUploader
+                variant="compact"
+                label="آپلود تصویر جلد"
+                hint="در حالت افزودن و ویرایش کتاب می‌توانید تصویر جلد را اضافه یا تعویض کنید."
+                imageUrl={coverImageUrl || (!coverDirty ? epubData?.cover?.url : '')}
+                alt={title || 'تصویر جلد کتاب'}
+                onUploaded={({ id, url, blurhash }) => {
+                  setCoverImageId(id)
+                  setCoverImageUrl(url)
+                  setCoverBlurhash(blurhash || '')
+                  setCoverDirty(true)
+                }}
+                onRemove={() => {
+                  setCoverImageId('')
+                  setCoverImageUrl('')
+                  setCoverBlurhash('')
+                  setCoverDirty(true)
+                }}
+              />
 
               <div className="grid grid-cols-3 gap-1.5 pt-1">
                 {BOOK_COVER_PRESETS.map((preset) => (
@@ -2150,6 +2215,24 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
                 {authorTab === 'fa' ? (
                   <div className="space-y-4">
+                    <AdminImageUploader
+                      variant="avatar"
+                      label="تصویر پرتره نویسنده"
+                      hint="تصویر نویسنده در صفحه نویسندگان، جزئیات کتاب و بخش کتاب روز نمایش داده می‌شود."
+                      imageUrl={authorPhotoUrl}
+                      alt={authorNameFa || authorName || 'تصویر نویسنده'}
+                      fallbackInitial={authorNameFa || authorName || '؟'}
+                      onUploaded={({ id, url }) => {
+                        setAuthorPhotoId(id)
+                        setAuthorPhotoUrl(url)
+                        setAuthorPhotoDirty(true)
+                      }}
+                      onRemove={() => {
+                        setAuthorPhotoId('')
+                        setAuthorPhotoUrl('')
+                        setAuthorPhotoDirty(true)
+                      }}
+                    />
                     <div className="grid gap-4 sm:grid-cols-3">
                       <div className="space-y-1.5">
                         <label htmlFor="bz-na-name" className="inline-flex items-center gap-2 text-xs font-medium">

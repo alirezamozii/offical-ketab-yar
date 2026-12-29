@@ -94,6 +94,7 @@ export type ReaderSelectionSlice = Pick<
   ReaderState,
   | 'selectedText'
   | 'selectedLocation'
+  | 'draftSelection'
   | 'clearSelection'
   | 'showTextMenu'
   | 'setShowTextMenu'
@@ -113,9 +114,13 @@ export type ReaderHighlightsSlice = Pick<
   | 'addHighlight'
   | 'removeHighlight'
   | 'setHighlightNote'
+  | 'updateHighlightColor'
+  | 'updateHighlightSpans'
   | 'clearAllHighlights'
   | 'editingHighlightId'
   | 'setEditingHighlightId'
+  | 'hoveredQuoteId'
+  | 'setHoveredQuoteId'
   | 'bookmarks'
   | 'isParagraphBookmarked'
   | 'toggleBookmark'
@@ -216,6 +221,7 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
     () => ({
       selectedText: value.selectedText,
       selectedLocation: value.selectedLocation,
+      draftSelection: value.draftSelection,
       clearSelection: value.clearSelection,
       showTextMenu: value.showTextMenu,
       setShowTextMenu: value.setShowTextMenu,
@@ -230,6 +236,7 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
     [
       value.selectedText,
       value.selectedLocation,
+      value.draftSelection,
       value.clearSelection,
       value.showTextMenu,
       value.setShowTextMenu,
@@ -289,9 +296,13 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
       addHighlight: value.addHighlight,
       removeHighlight: value.removeHighlight,
       setHighlightNote: value.setHighlightNote,
+      updateHighlightColor: value.updateHighlightColor,
+      updateHighlightSpans: value.updateHighlightSpans,
       clearAllHighlights: value.clearAllHighlights,
       editingHighlightId: value.editingHighlightId,
       setEditingHighlightId: value.setEditingHighlightId,
+      hoveredQuoteId: value.hoveredQuoteId,
+      setHoveredQuoteId: value.setHoveredQuoteId,
       bookmarks: value.bookmarks,
       isParagraphBookmarked: value.isParagraphBookmarked,
       toggleBookmark: value.toggleBookmark,
@@ -303,9 +314,13 @@ export function ReaderProvider({ value, children }: { value: ReaderState; childr
       value.addHighlight,
       value.removeHighlight,
       value.setHighlightNote,
+      value.updateHighlightColor,
+      value.updateHighlightSpans,
       value.clearAllHighlights,
       value.editingHighlightId,
       value.setEditingHighlightId,
+      value.hoveredQuoteId,
+      value.setHoveredQuoteId,
       value.bookmarks,
       value.isParagraphBookmarked,
       value.toggleBookmark,
@@ -467,6 +482,21 @@ export function useReaderCoreSlice(): ReaderCoreSlice {
 // Reading 7 contexts in one hook is by design: it preserves the exact
 // pre-refactor behaviour for unmigrated consumers.
 // ---------------------------------------------------------------------------
+
+export function useOptionalReaderHighlightBridge() {
+  const highlights = useContext(ReaderHighlightsContext);
+  const selection = useContext(ReaderSelectionContext);
+  const panels = useContext(ReaderPanelsContext);
+  if (!highlights || !selection || !panels) return null;
+  return {
+    highlights: highlights.highlights,
+    hoveredQuoteId: highlights.hoveredQuoteId,
+    setHoveredQuoteId: highlights.setHoveredQuoteId,
+    setEditingHighlightId: highlights.setEditingHighlightId,
+    draftSelection: selection.draftSelection,
+    setShowHighlights: panels.setShowHighlights,
+  };
+}
 
 export function useReader(): ReaderState {
   const core = useContext(ReaderCoreContext);
