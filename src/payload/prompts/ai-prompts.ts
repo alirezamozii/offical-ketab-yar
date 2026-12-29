@@ -824,6 +824,9 @@ export function buildEpubBatchAiPrompt(
   });
 
   const hasRichBlocks = extractedPages.some((item) => item.blocks.length > 0);
+  const hasRichImageBlocks = extractedPages.some((item) =>
+    item.blocks.some((b) => b.type === 'image'),
+  );
   const hasRichOnlyPages = extractedPages.some(
     (item) => !item.p.english?.trim() && item.blocks.length > 0,
   );
@@ -845,9 +848,13 @@ export function buildEpubBatchAiPrompt(
     2,
   );
 
+  const imageVisualContextInstruction = hasRichImageBlocks
+    ? `\n- 🖼️ کانتکست بصری تصاویر پیوست: همراه این پرامپت، تصویر(های) واقعی صفحات انتخاب‌شده با نوار عنوان دقیق «Page <pageNumber> | <blockId>» نیز ارسال می‌شود. هنگام ترجمه کپشن، برچسب‌ها و به‌ویژه آرایه «ocrLinesFa»، حتماً به تصویر واقعی همان «blockId» نگاه کنید تا اصطلاحات بصری، جهت فلش‌ها، محورهای نمودار و متن‌های کوتاه روی تصویر دقیقاً متناسب با تصویر واقعی ترجمه شوند.`
+    : '';
+
   const richBlockInstruction = hasRichBlocks
     ? `
-- متون عادی و تیترهای صفحه فقط در فیلد "en" آمده‌اند و در "fa" ترجمه می‌شوند؛ اما آرایه "blocks" در هر صفحه منحصراً شامل عناصر ساختاریافته و تصویری است (تصاویر با متن OCR، کپشن و برچسب نمودارها، جدول‌ها، فهرست‌ها، نکته‌ها، نقل‌قول‌ها و پانویس‌ها).
+- متون عادی و تیترهای صفحه فقط در فیلد "en" آمده‌اند و در "fa" ترجمه می‌شوند؛ اما آرایه "blocks" در هر صفحه منحصراً شامل عناصر ساختاریافته و تصویری است (تصاویر با متن OCR، کپشن و برچسب نمودارها، جدول‌ها، فهرست‌ها، نکته‌ها، نقل‌قول‌ها و پانویس‌ها).${imageVisualContextInstruction}
 - اگر صفحه‌ای فقط تصویر/نمودار/جدول دارد و فیلد "en" آن خالی است ("")، در خروجی برای آن صفحه فیلد "fa" را "" بگذارید (یا حذف کنید) و ترجمه تمام اجزای آن را داخل "blocks" برگردانید.
 - برای هر صفحه دارای آرایه "blocks"، در خروجی همان صفحه کلید "blocks" را به‌صورت آبجکت (Object) با همان کلید دقیق "id" هر بلوک برگردانید. هرگز "id"، URL تصویر یا ساختار آرایه‌ها را تغییر ندهید:
   * image (بسیار مهم برای جایگزینی درجا روی نمودار و تصویر):
@@ -896,7 +903,7 @@ export function buildEpubBatchAiPrompt(
     : '';
 
   if (!includeRules) {
-    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs (if en is empty and the page only has blocks, set "fa": "" and translate "blocks"); (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding; (4) for image blocks with "ocrText", return "ocrLinesFa" with the EXACT same length and order as "ocrText", concise enough to fit inside diagram label boxes, leaving lone numbers, units, symbols, equations, IDs, URLs, and code untouched; (5) for tables, lists, and callouts preserve exact array dimensions.${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
+    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs (if en is empty and the page only has blocks, set "fa": "" and translate "blocks"); (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding; (4) for image blocks with "ocrText", return "ocrLinesFa" with the EXACT same length and order as "ocrText", concise enough to fit inside diagram label boxes, leaving lone numbers, units, symbols, equations, IDs, URLs, and code untouched; (5) for tables, lists, and callouts preserve exact array dimensions.${hasRichImageBlocks ? ' (6) Use any attached visual context images labeled "Page <pageNumber> | <blockId>" to translate diagram labels and captions accurately in context.' : ''}${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
   }
 
   // Genre detection heuristics for tailored hints

@@ -18,6 +18,8 @@ export type ReadingLayout = 'continuous' | 'paginated';
 export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans';
 
 export type ImagePresentation = 'diagram' | 'photo' | 'cover' | 'logo' | 'divider';
+export type ImageBlockAlign = 'center' | 'left' | 'right' | 'float-left' | 'float-right';
+export type ImageBlockSpacing = 'compact' | 'normal' | 'relaxed';
 
 export type InlineRun =
   | { type: 'text'; text: string }
@@ -115,6 +117,12 @@ export type ReaderBlock =
       isMonochrome: boolean;
       isTransparent?: boolean;
       maxWidthPct?: number;
+      /** Horizontal alignment or text-wrapping float placement on sm+ screens */
+      align?: ImageBlockAlign;
+      /** Vertical spacing preset around the figure */
+      spacing?: ImageBlockSpacing;
+      /** Set false to strip border/background frame */
+      showFrame?: boolean;
       /** Original filename inside the EPUB (for matching/dedup) */
       sourceHref?: string;
     }

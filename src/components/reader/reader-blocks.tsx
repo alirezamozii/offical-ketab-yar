@@ -875,22 +875,58 @@ function FigureBlock({
     }
   };
 
-  // On phones, diagrams always use full width so labels stay readable;
-  // on desktop (sm+), respect the book's intended centered width.
+  // On phones, diagrams stay legible at full width;
+  // on desktop (sm+), respect custom maxWidthPct (18..100%) and alignment/float settings.
+  const clampedPct =
+    typeof block.maxWidthPct === 'number' && Number.isFinite(block.maxWidthPct)
+      ? Math.max(18, Math.min(100, Math.round(block.maxWidthPct)))
+      : null;
+
+  const resolvedAlign = !isSmallLogo ? block.align || 'center' : 'center';
+  const isFloated = resolvedAlign === 'float-left' || resolvedAlign === 'float-right';
+
   const desktopMaxWidth = isSmallLogo
     ? '140px'
-    : block.maxWidthPct && block.maxWidthPct < 100
-      ? `${Math.max(48, block.maxWidthPct)}%`
-      : block.aspectRatio && block.aspectRatio < 0.9
-        ? '76%'
-        : '100%';
+    : clampedPct !== null
+      ? `${clampedPct}%`
+      : isFloated
+        ? '46%'
+        : block.aspectRatio && block.aspectRatio < 0.9
+          ? '76%'
+          : '100%';
+
+  const spacingClass = isSmallLogo
+    ? 'my-5 opacity-80'
+    : isFloated
+      ? 'my-5 sm:mt-1 sm:mb-4'
+      : block.spacing === 'compact'
+        ? 'my-4 sm:my-5'
+        : block.spacing === 'relaxed'
+          ? 'my-10 sm:my-14'
+          : 'my-7 sm:my-9';
+
+  const alignClass = isFloated
+    ? resolvedAlign === 'float-left'
+      ? 'sm:float-left sm:mr-6 sm:w-[var(--fig-max)]'
+      : 'sm:float-right sm:ml-6 sm:w-[var(--fig-max)]'
+    : resolvedAlign === 'left'
+      ? 'sm:ml-0 sm:mr-auto sm:max-w-[var(--fig-max)]'
+      : resolvedAlign === 'right'
+        ? 'sm:mr-0 sm:ml-auto sm:max-w-[var(--fig-max)]'
+        : 'mx-auto sm:max-w-[var(--fig-max)]';
+
+  const resolvedFrameClass =
+    block.showFrame === false ? 'bg-transparent border-0 shadow-none p-0' : frameClass;
+  const resolvedFrameStyle = block.showFrame === false ? {} : frameStyle;
 
   return (
     <>
       <figure
         className={cn(
-          'mx-auto my-8 flex w-full flex-col items-center sm:my-10 sm:max-w-[var(--fig-max)]',
-          isSmallLogo ? 'my-5 max-w-[140px] opacity-80' : 'max-w-full',
+          'flex w-full flex-col items-center',
+          spacingClass,
+          alignClass,
+          isSmallLogo ? 'max-w-[140px]' : 'max-w-full',
         )}
         style={{ '--fig-max': desktopMaxWidth } as React.CSSProperties}
         onClick={(e) => e.stopPropagation()}
@@ -971,10 +1007,10 @@ function FigureBlock({
         <div
           className={cn(
             'group/fig relative w-full transition-transform duration-200',
-            frameClass,
+            resolvedFrameClass,
             !isSmallLogo && !hasOcr ? 'cursor-zoom-in' : '',
           )}
-          style={frameStyle}
+          style={resolvedFrameStyle}
           role={!isSmallLogo && !hasOcr ? 'button' : undefined}
           tabIndex={!isSmallLogo && !hasOcr ? 0 : undefined}
           aria-label={
@@ -1405,7 +1441,7 @@ function TableBlockView({
 
   return (
     <div
-      className="my-8 overflow-hidden rounded-2xl border"
+      className="clear-both my-8 overflow-hidden rounded-2xl border"
       style={{
         borderColor: s.border,
         background: accent + '06',
@@ -1754,7 +1790,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
 
   return (
     <div
-      className="space-y-5"
+      className="flow-root space-y-5"
       style={{
         fontSize: `${prefs.fontSize}px`,
         lineHeight: prefs.lineHeight,
@@ -1778,7 +1814,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 : undefined;
 
             return (
-              <div key={block.id} data-block-id={block.id} className="pt-3" dir={primaryDir}>
+              <div key={block.id} data-block-id={block.id} className="clear-both pt-3" dir={primaryDir}>
                 <Tag
                   className="font-bold tracking-tight"
                   style={{
@@ -2067,7 +2103,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               <div
                 key={block.id}
                 aria-hidden="true"
-                className="my-8 flex items-center justify-center gap-3 opacity-45"
+                className="clear-both my-8 flex items-center justify-center gap-3 opacity-45"
                 style={{ color: accent }}
               >
                 {block.style === 'line' ? (
@@ -2090,7 +2126,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
       {/* Footnotes tray (expanded automatically when a superscript pill is clicked) */}
       {footnotes.length > 0 && (
         <div
-          className="mt-8 space-y-2 border-t pt-4 text-[0.8em]"
+          className="clear-both mt-8 space-y-2 border-t pt-4 text-[0.8em]"
           style={{ borderColor: s.border, color: s.muted }}
           dir={primaryDir}
           onClick={(e) => e.stopPropagation()}

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  Archive,
   BookOpen,
   Check,
   CheckCircle2,
@@ -11,6 +12,8 @@ import {
   Eye,
   FileUp,
   GitCompare,
+  Image as ImageIcon,
+  Layers,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -27,6 +30,15 @@ import {
 } from './content-actions'
 import { parseAnyJsonPayload } from '@/lib/json-payload-helpers'
 import { applyBlockPatches, type BlockTranslationPatch } from '@/lib/reader/page-meta'
+import {
+  copyContextSheetToClipboard,
+  copyImageUrlAsPngToClipboard,
+  copyPromptAndImagesToClipboard,
+  downloadContextImagesZip,
+  downloadSingleContextImage,
+  extractContextImagesFromPages,
+  type PromptContextImage,
+} from '@/lib/reader/image-context-clipboard'
 import { ProfessionalReader } from '@/components/reader/professional-reader'
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -110,7 +122,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     initialParsedBook?.totalPages ? Math.min(25, initialParsedBook.totalPages) : 20,
   )
   const [includeRules, setIncludeRules] = useState(true)
+  const [copyImagesWithPrompt, setCopyImagesWithPrompt] = useState(true)
   const [copiedPrompt, setCopiedPrompt] = useState(false)
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null)
+  const [copyingImages, setCopyingImages] = useState(false)
+  const [zipBusy, setZipBusy] = useState(false)
+  const [copiedThumbKey, setCopiedThumbKey] = useState<string | null>(null)
   const [showPromptModal, setShowPromptModal] = useState(false)
 
   // Step 3: translation ingestion
@@ -317,20 +334,87 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     })
   }, [parsedBook, selectedPages, effectiveTitle, effectiveAuthor, activeChapterTitle, effectiveGenres, effectiveLevel, includeRules])
 
+  const selectedContextImages = useMemo(
+    () => extractContextImagesFromPages(selectedPages),
+    [selectedPages],
+  )
+
   const translationProgress = useMemo(
     () => computeRichTranslationProgress(parsedBook?.pages || []),
     [parsedBook],
   )
 
+  const flashCopyFeedback = (msg: string) => {
+    setCopyFeedback(msg)
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedPrompt(false)
+      setCopyFeedback(null)
+    }, 3400)
+  }
+
   const handleCopyPrompt = async () => {
+    if (!generatedAiPrompt) return
+    const res = await copyPromptAndImagesToClipboard(
+      generatedAiPrompt,
+      selectedContextImages,
+      copyImagesWithPrompt,
+    )
+    if (res.ok) {
+      setCopiedPrompt(true)
+    }
+    flashCopyFeedback(res.message)
+  }
+
+  const handleCopyTextOnly = async () => {
     if (!generatedAiPrompt) return
     try {
       await navigator.clipboard.writeText(generatedAiPrompt)
       setCopiedPrompt(true)
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = setTimeout(() => setCopiedPrompt(false), 1800)
+      flashCopyFeedback('متن پرامپت (بدون تصویر) کپی شد.')
     } catch {
-      // Clipboard unavailable
+      flashCopyFeedback('دسترسی به کلیپ‌بورد مسدود است.')
+    }
+  }
+
+  const handleCopyContextImagesSheet = async () => {
+    if (selectedContextImages.length === 0 || copyingImages) return
+    setCopyingImages(true)
+    try {
+      const res = await copyContextSheetToClipboard(selectedContextImages)
+      flashCopyFeedback(res.message)
+    } finally {
+      setCopyingImages(false)
+    }
+  }
+
+  const handleDownloadContextZip = async () => {
+    if (selectedContextImages.length === 0 || zipBusy) return
+    setZipBusy(true)
+    try {
+      const res = await downloadContextImagesZip(
+        selectedContextImages,
+        parsedBook?.slug || 'book',
+      )
+      flashCopyFeedback(
+        res.ok
+          ? `فایل ZIP شامل ${formatFaNumber(res.count)} تصویر آماده دانلود شد.`
+          : 'امکان دریافت تصاویر برای ساخت فایل ZIP وجود نداشت.',
+      )
+    } finally {
+      setZipBusy(false)
+    }
+  }
+
+  const handleCopySingleContextImage = async (imgMeta: PromptContextImage) => {
+    const ok = await copyImageUrlAsPngToClipboard(imgMeta.url)
+    const key = `${imgMeta.pageNumber}:${imgMeta.blockId}`
+    if (ok) {
+      setCopiedThumbKey(key)
+      setTimeout(() => setCopiedThumbKey((prev) => (prev === key ? null : prev)), 1800)
+      flashCopyFeedback(`تصویر صفحه ${formatFaNumber(imgMeta.pageNumber)} (${imgMeta.blockId}) کپی شد.`)
+    } else {
+      flashCopyFeedback('کپی مستقیم این تصویر ممکن نشد — از دانلود تکی یا ZIP استفاده کنید.')
     }
   }
 
@@ -1357,55 +1441,195 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={includeRules}
-                      onChange={(e) => setIncludeRules(e.target.checked)}
-                      className="h-4 w-4 rounded accent-primary"
-                    />
-                    <span>افزودن کامل قواعد ترجمه ادبی و تناظر پاراگراف‌ها</span>
-                  </label>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={includeRules}
+                          onChange={(e) => setIncludeRules(e.target.checked)}
+                          className="h-4 w-4 rounded accent-primary"
+                        />
+                        <span>افزودن کامل قواعد ترجمه ادبی و تناظر پاراگراف‌ها</span>
+                      </label>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowPromptModal(true)}
-                      disabled={!generatedAiPrompt}
-                      className="h-9 gap-1.5 rounded-xl text-xs"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>مشاهده</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownloadPrompt}
-                      disabled={!generatedAiPrompt}
-                      className="h-9 gap-1.5 rounded-xl text-xs"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>دانلود .txt</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleCopyPrompt()}
-                      disabled={!generatedAiPrompt}
-                      className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
-                    >
-                      {copiedPrompt ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                      {selectedContextImages.length > 0 && (
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={copyImagesWithPrompt}
+                            onChange={(e) => setCopyImagesWithPrompt(e.target.checked)}
+                            className="h-4 w-4 rounded accent-primary"
+                          />
+                          <span>
+                            کپی هم‌زمان {formatFaNumber(selectedContextImages.length)} تصویر کانتکست همراه پرامپت
+                          </span>
+                        </label>
                       )}
-                      <span>{copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}</span>
-                    </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowPromptModal(true)}
+                        disabled={!generatedAiPrompt}
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>مشاهده</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDownloadPrompt}
+                        disabled={!generatedAiPrompt}
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>دانلود .txt</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleCopyPrompt()}
+                        disabled={!generatedAiPrompt}
+                        className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold"
+                      >
+                        {copiedPrompt ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {copiedPrompt
+                            ? 'کپی شد'
+                            : copyImagesWithPrompt && selectedContextImages.length > 0
+                              ? 'کپی پرامپت + تصاویر'
+                              : 'کپی پرامپت'}
+                        </span>
+                      </Button>
+                    </div>
                   </div>
+
+                  {copyFeedback && (
+                    <p className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-[11px] font-medium text-primary">
+                      {copyFeedback}
+                    </p>
+                  )}
+
+                  {selectedContextImages.length > 0 && (
+                    <div className="space-y-2.5 rounded-xl border border-border/60 bg-muted/20 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                          <ImageIcon className="h-3.5 w-3.5 text-primary" />
+                          <span>
+                            کانتکست بصری بازه انتخاب‌شده ({formatFaNumber(selectedContextImages.length)} تصویر)
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={copyingImages}
+                            onClick={() => void handleCopyContextImagesSheet()}
+                            className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
+                            title="یک فایل PNG منظم از تمام تصاویر با برچسب Page و blockId برای Paste مستقیم در چت هوش مصنوعی"
+                          >
+                            {copyingImages ? (
+                              <RefreshCw className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Layers className="h-3 w-3" />
+                            )}
+                            <span>کپی تصویر کانتکست</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleCopyTextOnly()}
+                            className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>کپی فقط متن</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={zipBusy}
+                            onClick={() => void handleDownloadContextZip()}
+                            className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
+                          >
+                            <Archive className="h-3 w-3" />
+                            <span>دانلود ZIP تصاویر</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2.5 overflow-x-auto pb-1">
+                        {selectedContextImages.map((imgMeta) => {
+                          const thumbKey = `${imgMeta.pageNumber}:${imgMeta.blockId}`
+                          const isThumbCopied = copiedThumbKey === thumbKey
+                          return (
+                            <div
+                              key={thumbKey}
+                              className="flex w-36 shrink-0 flex-col justify-between rounded-lg border border-border/60 bg-background p-1.5 shadow-xs"
+                            >
+                              <div className="flex h-20 items-center justify-center overflow-hidden rounded bg-white p-1">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={imgMeta.url}
+                                  alt={imgMeta.label}
+                                  className="max-h-full max-w-full object-contain"
+                                />
+                              </div>
+                              <div className="mt-1.5 space-y-1">
+                                <div className="flex items-center justify-between gap-1 text-[10px]">
+                                  <span className="font-semibold text-primary">
+                                    ص {formatFaNumber(imgMeta.pageNumber)}
+                                  </span>
+                                  <span dir="ltr" className="truncate font-mono text-muted-foreground">
+                                    {imgMeta.blockId}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopySingleContextImage(imgMeta)}
+                                    className="inline-flex h-6 flex-1 items-center justify-center gap-1 rounded border border-border/60 bg-muted/40 text-[10px] font-medium hover:bg-muted"
+                                    title="کپی این تصویر در کلیپ‌بورد"
+                                  >
+                                    {isThumbCopied ? (
+                                      <Check className="h-2.5 w-2.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-2.5 w-2.5" />
+                                    )}
+                                    <span>{isThumbCopied ? 'کپی شد' : 'کپی عکس'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      downloadSingleContextImage(imgMeta, parsedBook?.slug || 'book')
+                                    }
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded border border-border/60 bg-muted/40 hover:bg-muted"
+                                    title="دانلود تصویر PNG"
+                                    aria-label={`دانلود تصویر صفحه ${imgMeta.pageNumber}`}
+                                  >
+                                    <Download className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

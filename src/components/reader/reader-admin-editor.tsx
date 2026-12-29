@@ -1071,6 +1071,8 @@ export function ReaderAdminEditor() {
               <ReaderAdminBlocksEditor
                 pageNumber={page.pageNumber}
                 meta={page.meta}
+                pageEnglish={page.english}
+                pageFarsi={page.farsi}
                 bookTitle={title}
                 bookLevel={level}
                 readerTheme={prefs.theme}
