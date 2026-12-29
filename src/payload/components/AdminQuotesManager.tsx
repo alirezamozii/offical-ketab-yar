@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
-import { Eye, EyeOff, Loader2, PencilLine, Plus, Search, Trash2 } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Download, Eye, EyeOff, Loader2, PencilLine, Plus, Search, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,14 +12,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  classifyQuoteLength,
+  countWords,
+  downloadCsvFile,
+} from '@/lib/admin-automation'
+import { formatFaNumber } from '@/lib/admin-helpers'
+import { cn } from '@/lib/utils'
 import {
   QUOTE_LENGTHS,
   joinCsvList,
@@ -35,10 +35,13 @@ import {
 } from './cms-crud-actions'
 import { importQuoteAction } from './content-actions'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
+import { SearchableSelect } from './SearchableSelect'
 
 export interface AdminQuotesManagerProps {
   quotes: AdminQuoteRecord[]
   books: AdminBookRecord[]
+  initialEditId?: string | null
+  onClearFocusId?: () => void
   onQuotesChange: (quotes: AdminQuoteRecord[]) => void
   onNotify: (type: 'success' | 'error', text: string) => void
 }
@@ -62,35 +65,21 @@ const EMPTY_FORM = {
 export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
   quotes,
   books,
+  initialEditId,
+  onClearFocusId,
   onQuotesChange,
   onNotify,
 }) => {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
+  const [bookFilter, setBookFilter] = useState<string>('all')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<AdminQuoteRecord | null>(null)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return quotes.filter((item) => {
-      if (statusFilter === 'active' && !item.isActive) return false
-      if (statusFilter === 'inactive' && item.isActive) return false
-      if (!q) return true
-      return (
-        item.text.toLowerCase().includes(q) ||
-        item.textFa.toLowerCase().includes(q) ||
-        item.bookTitle.toLowerCase().includes(q) ||
-        item.bookAuthor.toLowerCase().includes(q)
-      )
-    })
-  }, [query, quotes, statusFilter])
-
-  const openCreate = () => {
-    setForm(EMPTY_FORM)
-    setDialogOpen(true)
-  }
 
   const openEdit = (quote: AdminQuoteRecord) => {
     setForm({
@@ -111,20 +100,96 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
     setDialogOpen(true)
   }
 
+  useEffect(() => {
+    if (!initialEditId) return
+    const target = quotes.find((q) => q.id === initialEditId)
+    if (target) {
+      openEdit(target)
+      onClearFocusId?.()
+    }
+  }, [initialEditId, onClearFocusId, quotes])
+
+  useEffect(() => {
+    setSelectedIds((prev) => prev.filter((id) => quotes.some((q) => q.id === id)))
+  }, [quotes])
+
+  const bookOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const q of quotes) {
+      if (q.bookSlug) map.set(q.bookSlug, q.bookTitle || q.bookSlug)
+      else if (q.bookTitle) map.set(q.bookTitle, q.bookTitle)
+    }
+    return Array.from(map.entries()).map(([value, label]) => ({ value, label }))
+  }, [quotes])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return quotes.filter((item) => {
+      if (statusFilter === 'active' && !item.isActive) return false
+      if (statusFilter === 'inactive' && item.isActive) return false
+      if (bookFilter !== 'all') {
+        const key = item.bookSlug || item.bookTitle
+        if (key !== bookFilter) return false
+      }
+      if (!q) return true
+      return (
+        item.text.toLowerCase().includes(q) ||
+        item.textFa.toLowerCase().includes(q) ||
+        item.bookTitle.toLowerCase().includes(q) ||
+        item.bookAuthor.toLowerCase().includes(q)
+      )
+    })
+  }, [bookFilter, query, quotes, statusFilter])
+
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((q) => selectedIds.includes(q.id))
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      const visible = new Set(filtered.map((q) => q.id))
+      setSelectedIds((prev) => prev.filter((id) => !visible.has(id)))
+    } else {
+      const next = new Set(selectedIds)
+      for (const q of filtered) next.add(q.id)
+      setSelectedIds(Array.from(next))
+    }
+  }
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  const openCreate = () => {
+    setForm(EMPTY_FORM)
+    setDialogOpen(true)
+  }
+
   const handleBookPick = (bookId: string) => {
     if (bookId === 'none') {
-      setForm({ ...form, bookId: 'none' })
+      // Clear stale book metadata when disconnecting a quote from its book.
+      setForm({
+        ...form,
+        bookId: 'none',
+        bookSlug: '',
+        bookTitle: '',
+        bookAuthor: '',
+      })
       return
     }
     const found = books.find((b) => b.id === bookId)
     setForm({
       ...form,
       bookId,
-      bookSlug: found?.slug || form.bookSlug,
-      bookTitle: found?.title || form.bookTitle,
-      bookAuthor: found ? found.authorNameFa || found.authorName : form.bookAuthor,
+      bookSlug: found?.slug || '',
+      bookTitle: found?.title || '',
+      bookAuthor: found ? found.authorNameFa || found.authorName : '',
     })
   }
+
+  const quoteWordCount = useMemo(() => countWords(form.text), [form.text])
+  const suggestedLength = useMemo(() => classifyQuoteLength(form.text), [form.text])
 
   const handleSave = async () => {
     if (!form.text.trim()) {
@@ -182,18 +247,25 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
       : typeof first.themes === 'string'
         ? first.themes
         : ''
+    const nextText = typeof first.text === 'string' ? first.text : ''
     const validLength = QUOTE_LENGTHS.some((l) => l.value === first.length)
       ? (first.length as AdminQuoteRecord['length'])
-      : form.length
+      : nextText
+        ? classifyQuoteLength(nextText)
+        : form.length
 
     setForm((prev) => ({
       ...prev,
       slug: typeof first.slug === 'string' ? first.slug : prev.slug,
-      text: typeof first.text === 'string' ? first.text : prev.text,
+      text: nextText || prev.text,
       textFa: typeof first.textFa === 'string' ? first.textFa : prev.textFa,
       bookId: matchedBook ? matchedBook.id : prev.bookId,
-      bookSlug: typeof first.bookSlug === 'string' ? first.bookSlug : matchedBook?.slug || prev.bookSlug,
-      bookTitle: typeof first.bookTitle === 'string' ? first.bookTitle : matchedBook?.title || prev.bookTitle,
+      bookSlug:
+        typeof first.bookSlug === 'string' ? first.bookSlug : matchedBook?.slug || prev.bookSlug,
+      bookTitle:
+        typeof first.bookTitle === 'string'
+          ? first.bookTitle
+          : matchedBook?.title || prev.bookTitle,
       bookAuthor:
         typeof first.bookAuthor === 'string'
           ? first.bookAuthor
@@ -215,9 +287,13 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
     if (openModalAfter) {
       setDialogOpen(true)
     }
-    const count = Array.isArray(raw) ? raw.length : Array.isArray(raw?.quotes) ? raw.quotes.length : 1
+    const count = Array.isArray(raw)
+      ? raw.length
+      : Array.isArray(raw?.quotes)
+        ? raw.quotes.length
+        : 1
     return count > 1
-      ? `اولین نقل‌قول از ${count.toLocaleString('fa-IR')} مورد در فرم قرار گرفت. برای ثبت همه آن‌ها از دکمه «ثبت مستقیم نقل‌قول‌ها» استفاده کنید.`
+      ? `اولین نقل‌قول از ${formatFaNumber(count)} مورد در فرم قرار گرفت. برای ثبت همه آن‌ها از دکمه «ثبت مستقیم نقل‌قول‌ها» استفاده کنید.`
       : 'مشخصات نقل‌قول در فرم قرار گرفت.'
   }
 
@@ -247,6 +323,71 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
     onNotify('success', res.message)
   }
 
+  const handleBulkToggle = async (activate: boolean) => {
+    if (selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const targets = quotes.filter((q) => selectedIds.includes(q.id) && q.isActive !== activate)
+      if (targets.length === 0) {
+        onNotify('success', activate ? 'همه موارد انتخاب‌شده فعال هستند.' : 'همه موارد انتخاب‌شده مخفی هستند.')
+        return
+      }
+      const updated = new Map<string, AdminQuoteRecord>()
+      let failures = 0
+      for (const quote of targets) {
+        const res = await toggleQuoteActiveAdminAction(quote.id, activate)
+        if (res.success && res.data) updated.set(res.data.id, res.data)
+        else failures++
+      }
+      if (updated.size > 0) {
+        onQuotesChange(quotes.map((q) => updated.get(q.id) || q))
+      }
+      setSelectedIds([])
+      if (failures === 0) {
+        onNotify(
+          'success',
+          `${formatFaNumber(updated.size)} نقل‌قول ${activate ? 'فعال' : 'مخفی'} شد.`,
+        )
+      } else {
+        onNotify(
+          'error',
+          `${formatFaNumber(updated.size)} مورد به‌روزرسانی شد، ${formatFaNumber(failures)} مورد ناموفق بود.`,
+        )
+      }
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const removed = new Set<string>()
+      let failures = 0
+      for (const id of selectedIds) {
+        const res = await deleteQuoteAdminAction(id)
+        if (res.success) removed.add(id)
+        else failures++
+      }
+      if (removed.size > 0) {
+        onQuotesChange(quotes.filter((q) => !removed.has(q.id)))
+      }
+      setSelectedIds([])
+      setBulkDeleteOpen(false)
+      if (failures === 0) {
+        onNotify('success', `${formatFaNumber(removed.size)} نقل‌قول حذف شد.`)
+      } else {
+        onNotify(
+          'error',
+          `${formatFaNumber(removed.size)} نقل‌قول حذف شد، ${formatFaNumber(failures)} مورد ناموفق بود.`,
+        )
+      }
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   const handleDelete = async () => {
     if (!deleteTarget) return
     setSaving(true)
@@ -264,26 +405,55 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
     }
   }
 
+  const handleExportCsv = () => {
+    downloadCsvFile(
+      'bookzi-quotes',
+      ['متن فارسی', 'متن انگلیسی', 'کتاب', 'نویسنده', 'صفحه', 'طول', 'وضعیت'],
+      filtered.map((q) => [
+        q.textFa || '',
+        q.text,
+        q.bookTitle || '',
+        q.bookAuthor || '',
+        q.pageNumber || 1,
+        q.length,
+        q.isActive ? 'فعال' : 'غیرفعال',
+      ]),
+    )
+    onNotify('success', `خروجی CSV شامل ${formatFaNumber(filtered.length)} نقل‌قول آماده شد.`)
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-foreground">نقل‌قول‌ها</h1>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {quotes.length.toLocaleString('fa-IR')} نقل‌قول ·{' '}
-            {quotes.filter((q) => q.isActive).length.toLocaleString('fa-IR')} فعال در سایت
+            {formatFaNumber(quotes.length)} نقل‌قول ·{' '}
+            {formatFaNumber(quotes.filter((q) => q.isActive).length)} فعال در سایت
           </p>
         </div>
-        <Button type="button" onClick={openCreate} className="rounded-lg">
-          <Plus className="ml-1.5 h-4 w-4" />
-          افزودن نقل‌قول
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            className="h-9 rounded-lg text-xs"
+          >
+            <Download className="ml-1.5 h-3.5 w-3.5" />
+            خروجی CSV
+          </Button>
+          <Button type="button" size="sm" onClick={openCreate} className="h-9 rounded-lg text-xs">
+            <Plus className="ml-1.5 h-3.5 w-3.5" />
+            افزودن نقل‌قول
+          </Button>
+        </div>
       </div>
 
       {/* Contextual Quotes Prompt & Batch JSON Importer */}
       <InlinePromptAssistant
         promptIds={['quotes']}
-        title="پرامپت و ورود دسته‌ای نقل‌قول‌ها با JSON"
+        title="پرامپت و ورود دسته‌ای نقل‌قول‌ها"
         description="پرامپت استخراج نقل‌قول را کپی کنید و یک یا چند نقل‌قول JSON را مستقیماً ثبت یا در فرم بارگذاری نمایید."
         onApplyToForm={(parsed) => applyQuoteJson(parsed, true)}
         applyLabel="پر کردن فرم (اولین مورد)"
@@ -292,17 +462,36 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
       />
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="جستجو در متن، کتاب یا نویسنده..."
-            className="rounded-lg pr-9"
+            className="h-9 rounded-lg pr-9 text-xs"
           />
         </div>
-        <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-1">
+
+        <SearchableSelect
+          value={bookFilter}
+          onValueChange={setBookFilter}
+          options={[
+            { value: 'all', label: 'همه کتاب‌ها', keywords: 'all همه' },
+            ...bookOptions.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+              keywords: `${opt.value} ${opt.label}`,
+            })),
+          ]}
+          placeholder="همه کتاب‌ها"
+          searchPlaceholder="جستجوی کتاب..."
+          ariaLabel="فیلتر بر اساس کتاب"
+          className="h-9 w-[190px] text-xs"
+        />
+
+        <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5">
           {(
             [
               { id: 'all', label: 'همه' },
@@ -314,11 +503,12 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
               key={item.id}
               type="button"
               onClick={() => setStatusFilter(item.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={cn(
+                'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
                 statusFilter === item.id
-                  ? 'bg-card font-semibold text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+                  ? 'bg-card font-semibold text-foreground'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
             >
               {item.label}
             </button>
@@ -326,78 +516,169 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
         </div>
       </div>
 
-      {/* List */}
-      <div className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card">
-        {filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center text-xs text-muted-foreground">
-            نقل‌قولی یافت نشد.
-          </div>
-        ) : (
-          filtered.map((quote) => (
-            <div
-              key={quote.id}
-              className="flex flex-col gap-3 p-4 transition-colors hover:bg-muted/25 sm:flex-row sm:items-start sm:justify-between"
+      {/* Bulk Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-foreground tabular-nums">
+            {formatFaNumber(selectedIds.length)} نقل‌قول انتخاب شده است
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkToggle(true)}
+              className="h-8 rounded-lg text-xs"
             >
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <p className="text-sm font-medium leading-relaxed text-foreground">
-                  {quote.textFa || quote.text}
-                </p>
-                {quote.textFa && (
-                  <p dir="ltr" className="text-left text-xs leading-relaxed text-muted-foreground">
-                    {quote.text}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <span>{quote.bookTitle || 'بدون کتاب'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{quote.bookAuthor || 'نویسنده نامشخص'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{quote.length}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className={quote.isActive ? 'text-emerald-600 dark:text-emerald-400' : ''}>
-                    {quote.isActive ? 'فعال' : 'غیرفعال'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void handleToggleActive(quote)}
-                  className="h-8 rounded-lg px-2.5 text-xs"
-                >
-                  {quote.isActive ? (
-                    <EyeOff className="ml-1 h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="ml-1 h-3.5 w-3.5" />
-                  )}
-                  {quote.isActive ? 'مخفی' : 'فعال'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => openEdit(quote)}
-                  className="h-8 rounded-lg px-2.5 text-xs"
-                >
-                  <PencilLine className="ml-1 h-3.5 w-3.5" />
-                  ویرایش
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="حذف نقل‌قول"
-                  onClick={() => setDeleteTarget(quote)}
-                  className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))
+              {bulkBusy ? <Loader2 className="ml-1.5 h-3.5 w-3.5 animate-spin" /> : <Eye className="ml-1.5 h-3.5 w-3.5" />}
+              فعال‌سازی گروهی
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkToggle(false)}
+              className="h-8 rounded-lg text-xs"
+            >
+              <EyeOff className="ml-1.5 h-3.5 w-3.5" />
+              مخفی‌سازی گروهی
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => setBulkDeleteOpen(true)}
+              className="h-8 rounded-lg text-xs"
+            >
+              <Trash2 className="ml-1.5 h-3.5 w-3.5" />
+              حذف گروهی
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds([])}
+              className="h-8 rounded-lg text-xs text-muted-foreground"
+            >
+              لغو انتخاب
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* List */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+        {filtered.length > 0 && (
+          <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2 text-[11px] text-muted-foreground">
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={allFilteredSelected}
+                onChange={toggleSelectAll}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              <span>انتخاب همه ({formatFaNumber(filtered.length)} مورد)</span>
+            </label>
+          </div>
         )}
+
+        <div className="divide-y divide-border/60">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-12 text-center text-xs text-muted-foreground">
+              نقل‌قولی یافت نشد.
+            </div>
+          ) : (
+            filtered.map((quote) => {
+              const checked = selectedIds.includes(quote.id)
+              return (
+                <div
+                  key={quote.id}
+                  className={cn(
+                    'flex flex-col gap-3 p-4 transition-colors hover:bg-muted/25 sm:flex-row sm:items-start sm:justify-between',
+                    checked && 'bg-primary/[0.04]',
+                  )}
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSelectOne(quote.id)}
+                      aria-label="انتخاب نقل‌قول"
+                      className="mt-1 h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border accent-primary"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-sm font-medium leading-relaxed text-foreground">
+                        {quote.textFa || quote.text}
+                      </p>
+                      {quote.textFa && (
+                        <p
+                          dir="ltr"
+                          className="text-left text-xs leading-relaxed text-muted-foreground"
+                        >
+                          {quote.text}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <span>{quote.bookTitle || 'بدون کتاب'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{quote.bookAuthor || 'نویسنده نامشخص'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{quote.length}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={
+                            quote.isActive ? 'text-emerald-600 dark:text-emerald-400' : ''
+                          }
+                        >
+                          {quote.isActive ? 'فعال' : 'غیرفعال'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 pr-6 sm:pr-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleToggleActive(quote)}
+                      className="h-8 rounded-lg px-2.5 text-xs"
+                    >
+                      {quote.isActive ? (
+                        <EyeOff className="ml-1 h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="ml-1 h-3.5 w-3.5" />
+                      )}
+                      {quote.isActive ? 'مخفی' : 'فعال'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openEdit(quote)}
+                      className="h-8 rounded-lg px-2.5 text-xs"
+                    >
+                      <PencilLine className="ml-1 h-3.5 w-3.5" />
+                      ویرایش
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="حذف نقل‌قول"
+                      onClick={() => setDeleteTarget(quote)}
+                      className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
       </div>
 
       {/* Create/Edit dialog */}
@@ -411,7 +692,7 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
               {form.id ? 'ویرایش نقل‌قول' : 'افزودن نقل‌قول جدید'}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              با انتخاب کتاب منبع، عنوان و نویسنده به‌صورت خودکار پر می‌شوند.
+              با انتخاب کتاب منبع، عنوان و نویسنده به‌صورت خودکار پر یا با قطع اتصال پاک می‌شوند.
             </DialogDescription>
           </DialogHeader>
 
@@ -425,12 +706,36 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
             />
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">متن انگلیسی نقل‌قول *</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium">متن انگلیسی نقل‌قول *</label>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {formatFaNumber(quoteWordCount)} کلمه
+                  {quoteWordCount > 0 && suggestedLength !== form.length && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, length: suggestedLength })}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        تنظیم طول به «{suggestedLength}»
+                      </button>
+                    </>
+                  )}
+                </span>
+              </div>
               <Textarea
                 dir="ltr"
                 rows={3}
                 value={form.text}
-                onChange={(e) => setForm({ ...form, text: e.target.value })}
+                onChange={(e) => {
+                  const nextText = e.target.value
+                  setForm((prev) => ({
+                    ...prev,
+                    text: nextText,
+                    length: !prev.id ? classifyQuoteLength(nextText) : prev.length,
+                  }))
+                }}
                 className="rounded-lg text-left"
               />
             </div>
@@ -448,37 +753,39 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium">کتاب منبع</label>
-                <Select value={form.bookId} onValueChange={handleBookPick}>
-                  <SelectTrigger className="rounded-lg">
-                    <SelectValue placeholder="انتخاب کتاب..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">بدون اتصال به کتاب</SelectItem>
-                    {books.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
-                        {b.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={form.bookId}
+                  onValueChange={handleBookPick}
+                  options={[
+                    { value: 'none', label: 'بدون اتصال به کتاب', keywords: 'none بدون' },
+                    ...books.map((b) => ({
+                      value: b.id,
+                      label: b.title,
+                      subtitle: b.authorName || undefined,
+                      keywords: `${b.title} ${b.slug} ${b.authorName || ''}`,
+                    })),
+                  ]}
+                  placeholder="انتخاب کتاب..."
+                  searchPlaceholder="جستجوی نام کتاب یا نویسنده..."
+                  ariaLabel="کتاب منبع نقل‌قول"
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium">طول نقل‌قول</label>
-                <Select
+                <SearchableSelect
                   value={form.length}
-                  onValueChange={(v) => setForm({ ...form, length: v as AdminQuoteRecord['length'] })}
-                >
-                  <SelectTrigger className="rounded-lg">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {QUOTE_LENGTHS.map((l) => (
-                      <SelectItem key={l.value} value={l.value}>
-                        {l.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onValueChange={(v) =>
+                    setForm({ ...form, length: v as AdminQuoteRecord['length'] })
+                  }
+                  options={QUOTE_LENGTHS.map((l) => ({
+                    value: l.value,
+                    label: l.label,
+                    keywords: l.label,
+                  }))}
+                  placeholder="انتخاب طول..."
+                  searchPlaceholder="جستجو..."
+                  ariaLabel="طول نقل‌قول"
+                />
               </div>
             </div>
 
@@ -545,10 +852,20 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
           </div>
 
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} className="rounded-lg">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDialogOpen(false)}
+              className="rounded-lg"
+            >
               انصراف
             </Button>
-            <Button type="button" disabled={saving} onClick={() => void handleSave()} className="rounded-lg">
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="rounded-lg"
+            >
               {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
               ذخیره نقل‌قول
             </Button>
@@ -556,7 +873,7 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirm */}
+      {/* Single Delete confirm */}
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
           <DialogHeader>
@@ -566,7 +883,12 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} className="rounded-lg">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-lg"
+            >
               انصراف
             </Button>
             <Button
@@ -576,7 +898,40 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
               onClick={() => void handleDelete()}
               className="rounded-lg"
             >
+              {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
               حذف نهایی
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Delete confirm */}
+      <Dialog open={bulkDeleteOpen} onOpenChange={(o) => !o && setBulkDeleteOpen(false)}>
+        <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">حذف گروهی نقل‌قول‌ها</DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              آیا از حذف {formatFaNumber(selectedIds.length)} نقل‌قول انتخاب‌شده اطمینان دارید؟
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBulkDeleteOpen(false)}
+              className="rounded-lg"
+            >
+              انصراف
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={bulkBusy || selectedIds.length === 0}
+              onClick={() => void handleBulkDelete()}
+              className="rounded-lg"
+            >
+              {bulkBusy && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
+              حذف نهایی ({formatFaNumber(selectedIds.length)})
             </Button>
           </DialogFooter>
         </DialogContent>

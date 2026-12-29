@@ -23,6 +23,8 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { Separator } from '@/components/ui/separator';
+import { BilingualTextToggle } from '@/components/shared/bilingual-text-toggle';
+import { getPreferredBilingualText, parseBilingualText } from '@/lib/bilingual-text';
 import { getBookBySlug, getHighestRatedBooks, getRelatedBooks } from '@/lib/data';
 import { toPersianDigits } from '@/lib/typography';
 import {
@@ -68,10 +70,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
   const canonical = `${SITE_URL}/books/${book.slug}`;
+  const cleanDescription = getPreferredBilingualText(book.description, 'fa');
   const ogImage = `/api/og?title=${encodeURIComponent(book.title)}&subtitle=${encodeURIComponent(book.author)}`;
   return {
     title: `${book.title} — ${book.author}`,
-    description: `${book.description} — خلاصه، ترجمه فارسی و مطالعه دوزبانه در بوکزی.`,
+    description: `${cleanDescription} — خلاصه، ترجمه فارسی و مطالعه دوزبانه در بوکزی.`,
     keywords: [
       book.title,
       book.author,
@@ -92,7 +95,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       locale: 'fa_IR',
       url: canonical,
       title: `${book.title} — ${book.author}`,
-      description: book.description,
+      description: cleanDescription,
       siteName: 'بوکزی',
       images: [
         {
@@ -109,7 +112,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     twitter: {
       card: 'summary_large_image',
       title: `${book.title} — ${book.author}`,
-      description: book.description,
+      description: cleanDescription,
       images: [ogImage],
     },
     robots: {
@@ -189,10 +192,12 @@ export default async function BookDetailPage({ params }: PageProps) {
 
   const canonical = `${SITE_URL}/books/${book.slug}`;
 
-  // Preview teaser — first ~280 chars of the description, shown when there's
-  // enough text to be a meaningful teaser.
-  const showPreview = book.description.trim().length >= 120;
-  const previewText = book.description.trim();
+  // Preview teaser — first ~280 chars of the preferred description, shown when
+  // there's enough text to be a meaningful teaser.
+  const descParts = parseBilingualText(book.description);
+  const cleanDescription = descParts.fa || descParts.en;
+  const showPreview = cleanDescription.trim().length >= 120;
+  const previewText = cleanDescription.trim();
 
   // Rating distribution buckets — used inline in the hero. The full
   // interactive distribution lives in ReviewsSection; this is just the
@@ -222,7 +227,7 @@ export default async function BookDetailPage({ params }: PageProps) {
     '@type': 'Book',
     '@id': `${canonical}#book`,
     name: book.title,
-    description: book.description,
+    description: cleanDescription,
     inLanguage: ['en', 'fa'],
     bookEdition: 'Bilingual',
     bookFormat: 'https://schema.org/EBook',
@@ -268,7 +273,7 @@ export default async function BookDetailPage({ params }: PageProps) {
     '@type': 'Article',
     '@id': `${canonical}#article`,
     headline: book.title,
-    description: book.description,
+    description: cleanDescription,
     inLanguage: ['en', 'fa'],
     datePublished: `${book.publishedYear}-01-01`,
     dateModified: book.reviews[0]?.createdAt?.slice(0, 10) || `${book.publishedYear}-01-01`,
@@ -509,18 +514,17 @@ export default async function BookDetailPage({ params }: PageProps) {
 
               <Separator />
 
-              <div>
-                <h2 className="mb-2 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">
-                  <FileText className="h-4 w-4" />
-                  معرفی کتاب
-                </h2>
-                <p
-                  dir={/[\u0600-\u06FF]/.test(book.description) ? 'rtl' : 'ltr'}
-                  className="text-start leading-relaxed text-foreground/90"
-                >
-                  {book.description}
-                </p>
-              </div>
+              <BilingualTextToggle
+                heading={
+                  <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                    <FileText className="h-4 w-4" />
+                    معرفی کتاب
+                  </h2>
+                }
+                faText={descParts.fa}
+                enText={descParts.en}
+                multiline
+              />
 
               <div className="pt-2">
                 <BookDetailActions slug={book.slug} totalPages={book.pageCount} />

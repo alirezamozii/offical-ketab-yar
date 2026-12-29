@@ -238,11 +238,49 @@ textarea {
    Navigating to /admin/collections/* unmounts [data-bz-admin-shell]
    so Payload's CMS sidebar and header return automatically.
    ============================================================ */
+html:has([data-bz-admin-shell]) {
+  font-size: 16px !important;
+}
+
 body:has([data-bz-admin-shell]),
 body.bz-admin-shell-active {
   background-color: hsl(var(--background)) !important;
   color: hsl(var(--foreground)) !important;
+  font-size: 1rem;
+  line-height: 1.5;
   overflow-x: clip;
+}
+
+[data-bz-admin-shell],
+[data-bz-admin-shell] *,
+[data-bz-admin-shell] ::before,
+[data-bz-admin-shell] ::after,
+[role='dialog'],
+[role='dialog'] *,
+[role='dialog'] ::before,
+[role='dialog'] ::after {
+  border-color: hsl(var(--border));
+}
+
+[data-bz-admin-shell] button,
+[role='dialog'] button {
+  cursor: pointer;
+}
+
+[data-bz-admin-shell] button:disabled,
+[role='dialog'] button:disabled {
+  cursor: not-allowed;
+}
+
+[data-bz-admin-shell] input[type='checkbox'],
+[role='dialog'] input[type='checkbox'] {
+  accent-color: hsl(var(--primary));
+}
+
+.bz-wysiwyg-editor::selection,
+.bz-wysiwyg-editor *::selection {
+  background: rgba(160, 140, 110, 0.24) !important;
+  color: inherit !important;
 }
 
 body:has([data-bz-admin-shell]) .nav,

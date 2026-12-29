@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { BookOpen, Clock, Quote, Star } from 'lucide-react'
 import Link from 'next/link'
 import type { BookListItem } from '@/lib/data'
+import { getPreferredBilingualText } from '@/lib/bilingual-text'
 import { toPersianDigits } from '@/lib/typography'
 
 interface DesktopHoverPreviewProps {
@@ -120,7 +121,7 @@ export function DesktopHoverPreview({
           {/* Description */}
           {book.description && (
             <p className="text-xs leading-relaxed text-muted-foreground line-clamp-2">
-              {book.description}
+              {getPreferredBilingualText(book.description, 'fa')}
             </p>
           )}
 

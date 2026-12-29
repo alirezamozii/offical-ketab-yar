@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext } from 'react'
 import type { EditableChapter, EditablePage, InlineFormatKind } from '@/lib/admin-helpers'
+import type { HighlightColor } from '@/lib/reader/rich-inline-format'
 
 export type ReaderViewMode = 'read' | 'edit'
 
@@ -48,7 +49,7 @@ export interface ReaderAdminContextValue {
   saveMessage: { type: 'success' | 'error'; text: string } | null
   clearSaveMessage: () => void
   saveNow: () => Promise<void>
-  applyFormat: (kind: InlineFormatKind) => void
+  applyFormat: (kind: InlineFormatKind, highlightColor?: HighlightColor) => void
   registerActiveField: (
     pageIndex: number,
     lang: 'english' | 'farsi',

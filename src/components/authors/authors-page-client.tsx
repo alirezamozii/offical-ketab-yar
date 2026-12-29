@@ -3,6 +3,7 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { getPreferredBilingualText } from '@/lib/bilingual-text'
 import {
   Select,
   SelectContent,
@@ -462,7 +463,7 @@ function AuthorCard({ author }: AuthorCardProps) {
 
       {/* Bio preview */}
       <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-        {bio?.bioFa ?? bio?.bio ?? author.books[0]?.description ?? '—'}
+        {bio?.bioFa ?? bio?.bio ?? (author.books[0]?.description ? getPreferredBilingualText(author.books[0].description, 'fa') : '—')}
       </p>
 
       {/* Tags preview */}

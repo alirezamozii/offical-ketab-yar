@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useReader } from '@/components/reader/reader-context';
 import { useReaderAdmin } from '@/components/reader/reader-admin-context';
+import { HIGHLIGHT_SWATCHES } from '@/lib/reader/rich-inline-format';
 import { formatSessionTime } from '@/hooks/reader/use-reading-session-timer';
 import { toPersianDigits, type ReaderTheme } from '@/lib/reader/types';
 import {
@@ -113,13 +114,240 @@ export function ReaderToolbar() {
           ? 'شب'
           : 'کنتراست بالا';
 
+  // Dedicated, uncluttered Edit Mode toolbar — prevents overlapping with Reader controls
+  if (admin?.mode === 'edit') {
+    const formatBtns = [
+      { kind: 'bold', label: 'ضخیم (Ctrl+B)', icon: Bold },
+      { kind: 'italic', label: 'مورب (Ctrl+I)', icon: Italic },
+      { kind: 'heading', label: 'تیتر', icon: Heading2 },
+      { kind: 'quote', label: 'نقل‌قول', icon: Quote },
+      { kind: 'highlight', label: 'برجسته', icon: Highlighter },
+      { kind: 'vocab', label: 'واژه کلیدی', icon: BookMarked },
+    ] as const;
+
+    return (
+      <header
+        className={cn(
+          admin.embedded ? 'sticky inset-x-0 top-0 z-30' : 'fixed inset-x-0 top-0 z-40',
+          'flex h-14 shrink-0 items-center border-b backdrop-blur-md shadow-xs pt-safe',
+        )}
+        style={{
+          background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
+          borderColor: themeStyle.border,
+          color: themeStyle.text,
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
+          {/* Start: Back/Close + Title + Read/Edit switcher */}
+          <div className="flex min-w-0 items-center gap-2">
+            {admin.onClose ? (
+              <button
+                type="button"
+                onClick={admin.onClose}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 transition-opacity hover:opacity-70"
+                aria-label="بستن کتاب‌خوان"
+                title="بستن کتاب‌خوان"
+              >
+                <X className="h-4 w-4 shrink-0" />
+              </button>
+            ) : (
+              <a
+                href={admin.backHref || `/books/${book.slug}`}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 transition-opacity hover:opacity-70"
+                aria-label={admin.backLabel || 'بازگشت'}
+                title={admin.backLabel || 'بازگشت'}
+              >
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              </a>
+            )}
+
+            <span className="hidden max-w-[140px] truncate text-xs font-bold sm:inline lg:max-w-[200px]">
+              {admin.title || book.title}
+            </span>
+
+            <div
+              role="tablist"
+              aria-label="تغییر حالت کتاب‌خوان"
+              className="flex h-8 shrink-0 items-center rounded-lg border p-0.5"
+              style={{
+                borderColor: themeStyle.border,
+                background: `color-mix(in srgb, ${themeStyle.text} 4%, ${themeStyle.bg})`,
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={false}
+                onClick={() => admin.setMode('read')}
+                className="inline-flex h-full items-center gap-1 rounded-md px-2 text-xs font-semibold opacity-75 transition-opacity hover:opacity-100"
+                style={{ color: themeStyle.text }}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span className="hidden xs:inline sm:inline">مطالعه</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={true}
+                onClick={() => admin.setMode('edit')}
+                className="inline-flex h-full items-center gap-1 rounded-md px-2 text-xs font-semibold shadow-xs"
+                style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
+              >
+                <PencilLine className="h-3.5 w-3.5" />
+                <span className="hidden xs:inline sm:inline">ویرایش</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Center: Formatting + Highlight colors + Undo/Redo (desktop) */}
+          <div
+            role="toolbar"
+            aria-label="ابزارهای قالب‌بندی متن"
+            className="hidden shrink-0 items-center gap-0.5 rounded-lg border px-1.5 py-0.5 md:flex"
+            style={{
+              borderColor: `color-mix(in srgb, ${themeStyle.border} 80%, transparent)`,
+              background: `color-mix(in srgb, ${themeStyle.text} 3%, ${themeStyle.bg})`,
+            }}
+          >
+            {formatBtns.map((btn) => {
+              const Icon = btn.icon;
+              return (
+                <button
+                  key={btn.kind}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => admin.applyFormat(btn.kind)}
+                  title={btn.label}
+                  aria-label={btn.label}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-black/8 dark:hover:bg-white/10"
+                  style={{ color: themeStyle.text }}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              );
+            })}
+            <span
+              aria-hidden="true"
+              className="mx-1 h-4 w-px opacity-20"
+              style={{ background: themeStyle.text }}
+            />
+            <div
+              role="group"
+              aria-label="رنگ هایلایت"
+              className="inline-flex items-center gap-1 px-0.5"
+            >
+              {HIGHLIGHT_SWATCHES.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => admin.applyFormat('highlight', swatch.id)}
+                  title={`هایلایت ${swatch.label}`}
+                  aria-label={`هایلایت ${swatch.label}`}
+                  className="h-3.5 w-3.5 rounded-full border border-black/20 transition-transform hover:scale-125 dark:border-white/30"
+                  style={{ backgroundColor: swatch.dot }}
+                />
+              ))}
+            </div>
+            <span
+              aria-hidden="true"
+              className="mx-1 h-4 w-px opacity-20"
+              style={{ background: themeStyle.text }}
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={admin.undo}
+              disabled={!admin.canUndo}
+              title="واگرد (Ctrl+Z)"
+              aria-label="واگرد"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
+              style={{ color: themeStyle.text }}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={admin.redo}
+              disabled={!admin.canRedo}
+              title="بازگردانی (Ctrl+Y)"
+              aria-label="بازگردانی"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
+              style={{ color: themeStyle.text }}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* End: Language + Subtitle toggle + Save + Fullscreen */}
+          <div className="flex shrink-0 items-center gap-1">
+            <ReaderIconButton
+              onClick={() =>
+                update('language', currentLanguage === 'english' ? 'farsi' : 'english')
+              }
+              label={`تغییر زبان اصلی متن (فعلی: ${currentLanguage === 'english' ? 'انگلیسی' : 'فارسی'})`}
+              className="h-8 px-2"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              <span className="text-[11px] font-bold">
+                {currentLanguage === 'english' ? 'EN' : 'FA'}
+              </span>
+            </ReaderIconButton>
+
+            <ReaderIconButton
+              onClick={() => update('showSubtitles', !prefs.showSubtitles)}
+              label="نمایش/مخفی کردن ترجمه"
+              active={prefs.showSubtitles}
+              accent={themeStyle.accent}
+              className="h-8 px-2"
+            >
+              <Type className="h-3.5 w-3.5" />
+              <span className="hidden text-xs font-medium lg:inline">ترجمه</span>
+            </ReaderIconButton>
+
+            <button
+              type="button"
+              onClick={() => void admin.saveNow()}
+              disabled={admin.isSaving || !admin.isDirty}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-opacity disabled:opacity-45"
+              style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {admin.isSaving ? 'در حال ذخیره...' : admin.isDirty ? 'ذخیره' : 'ذخیره شده'}
+              </span>
+            </button>
+
+            {admin.embedded && (
+              <button
+                type="button"
+                onClick={admin.toggleFullscreen}
+                title={admin.isFullscreen ? 'خروج از تمام‌صفحه (Esc)' : 'تمام‌صفحه'}
+                aria-label={admin.isFullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+                style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+              >
+                {admin.isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
   return (
     <>
       <header
         className={cn(
           admin?.embedded ? 'sticky inset-x-0 top-0 z-30' : 'fixed inset-x-0 top-0 z-40',
           'flex h-16 shrink-0 items-center border-b backdrop-blur-md shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
-          chromeVisible || admin?.mode === 'edit'
+          chromeVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none',
         )}
@@ -231,7 +459,7 @@ export function ReaderToolbar() {
 
           {/* ---- Admin Read/Edit Switcher (only shown to authenticated admins) ---- */}
           {admin && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <div
                 role="tablist"
                 aria-label="تغییر حالت کتاب‌خوان"
@@ -244,17 +472,10 @@ export function ReaderToolbar() {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={admin.mode === 'read'}
+                  aria-selected={true}
                   onClick={() => admin.setMode('read')}
-                  className={cn(
-                    'inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors',
-                    admin.mode === 'read' ? 'shadow-xs' : 'opacity-70 hover:opacity-100',
-                  )}
-                  style={
-                    admin.mode === 'read'
-                      ? { background: themeStyle.accent, color: themeStyle.accentFg }
-                      : { color: themeStyle.text }
-                  }
+                  className="inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold shadow-xs transition-colors"
+                  style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>مطالعه</span>
@@ -262,116 +483,26 @@ export function ReaderToolbar() {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={admin.mode === 'edit'}
+                  aria-selected={false}
                   onClick={() => admin.setMode('edit')}
-                  className={cn(
-                    'inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors',
-                    admin.mode === 'edit' ? 'shadow-xs' : 'opacity-70 hover:opacity-100',
-                  )}
-                  style={
-                    admin.mode === 'edit'
-                      ? { background: themeStyle.accent, color: themeStyle.accentFg }
-                      : { color: themeStyle.text }
-                  }
+                  className="inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold opacity-70 transition-colors hover:opacity-100"
+                  style={{ color: themeStyle.text }}
                 >
                   <PencilLine className="h-3.5 w-3.5" />
                   <span>ویرایش</span>
                 </button>
               </div>
 
-              {admin.mode === 'edit' && (
-                <>
-                  <div
-                    className="hidden h-5 w-px opacity-20 md:block"
-                    style={{ background: themeStyle.text }}
-                    aria-hidden="true"
-                  />
-                  <div
-                    role="toolbar"
-                    aria-label="ابزارهای قالب‌بندی متن"
-                    className="hidden items-center gap-0.5 md:flex"
-                  >
-                    {(
-                      [
-                        { kind: 'bold', label: 'ضخیم (Ctrl+B)', icon: Bold },
-                        { kind: 'italic', label: 'مورب (Ctrl+I)', icon: Italic },
-                        { kind: 'heading', label: 'تیتر', icon: Heading2 },
-                        { kind: 'quote', label: 'نقل‌قول', icon: Quote },
-                        { kind: 'highlight', label: 'برجسته', icon: Highlighter },
-                        { kind: 'vocab', label: 'واژه کلیدی', icon: BookMarked },
-                      ] as const
-                    ).map((btn) => {
-                      const Icon = btn.icon;
-                      return (
-                        <button
-                          key={btn.kind}
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => admin.applyFormat(btn.kind)}
-                          title={btn.label}
-                          aria-label={btn.label}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 dark:hover:bg-white/10"
-                          style={{ color: themeStyle.text }}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                        </button>
-                      );
-                    })}
-                    <span
-                      aria-hidden="true"
-                      className="mx-0.5 h-4 w-px opacity-20"
-                      style={{ background: themeStyle.text }}
-                    />
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={admin.undo}
-                      disabled={!admin.canUndo}
-                      title="واگرد"
-                      aria-label="واگرد"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
-                      style={{ color: themeStyle.text }}
-                    >
-                      <Undo2 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={admin.redo}
-                      disabled={!admin.canRedo}
-                      title="بازگردانی"
-                      aria-label="بازگردانی"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-black/8 disabled:opacity-35 dark:hover:bg-white/10"
-                      style={{ color: themeStyle.text }}
-                    >
-                      <Redo2 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => admin.addPageAfter(admin.pages.length - 1)}
-                      title="افزودن صفحه جدید"
-                      aria-label="افزودن صفحه جدید"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                      style={{ borderColor: themeStyle.border, color: themeStyle.text }}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {(admin.isDirty || admin.mode === 'edit') && (
+              {admin.isDirty && (
                 <button
                   type="button"
                   onClick={() => void admin.saveNow()}
-                  disabled={admin.isSaving || !admin.isDirty}
+                  disabled={admin.isSaving}
                   className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-opacity disabled:opacity-45 sm:inline-flex"
                   style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>
-                    {admin.isSaving ? 'در حال ذخیره...' : admin.isDirty ? 'ذخیره' : 'ذخیره شده'}
-                  </span>
+                  <span>{admin.isSaving ? 'در حال ذخیره...' : 'ذخیره'}</span>
                 </button>
               )}
 

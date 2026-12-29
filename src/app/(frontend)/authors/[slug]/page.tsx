@@ -9,6 +9,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { BookCard } from '@/components/books/book-card'
+import { BilingualTextToggle } from '@/components/shared/bilingual-text-toggle'
 import { getAuthors, type AuthorSummary } from '@/lib/data'
 import { buildAuthorBio } from '@/lib/cms'
 import type { AuthorBio } from '@/lib/authors'
@@ -366,37 +367,30 @@ export default async function AuthorDetailPage({ params }: PageProps) {
 
         {/* Short Bio */}
         {(bio?.bioFa || bio?.bio) && (
-          <div className="relative mt-6 max-w-3xl space-y-2">
-            {bio.bioFa && (
-              <p className="text-base leading-relaxed text-foreground/90">
-                {bio.bioFa}
-              </p>
-            )}
-            {bio.bio && (!bio.bioFa || bio.bio !== bio.bioFa) && (
-              <p className="text-sm leading-relaxed text-muted-foreground font-serif italic" dir="ltr">
-                {bio.bio}
-              </p>
-            )}
+          <div className="relative mt-6 max-w-3xl">
+            <BilingualTextToggle
+              faText={bio.bioFa}
+              enText={bio.bio !== bio.bioFa ? bio.bio : undefined}
+              bodyClassName="text-base leading-relaxed text-foreground/90"
+            />
           </div>
         )}
 
         {/* Long-form Biography if present */}
         {(bio?.biographyFa || bio?.biography) && (
-          <div className="relative mt-6 rounded-2xl border border-border/50 bg-background/50 p-5 sm:p-6 space-y-3">
-            <h3 className="flex items-center gap-2 text-base font-bold text-gold-600 dark:text-gold-400">
-              <Sparkles className="h-4 w-4" />
-              زندگی‌نامه و بیوگرافی تفصیلی
-            </h3>
-            {bio.biographyFa && (
-              <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground/90">
-                {bio.biographyFa}
-              </p>
-            )}
-            {bio.biography && (!bio.biographyFa || bio.biography !== bio.biographyFa) && (
-              <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground pt-2 border-t border-border/30" dir="ltr">
-                {bio.biography}
-              </p>
-            )}
+          <div className="relative mt-6 rounded-2xl border border-border/50 bg-background/50 p-5 sm:p-6">
+            <BilingualTextToggle
+              heading={
+                <h3 className="flex items-center gap-2 text-base font-bold text-gold-600 dark:text-gold-400">
+                  <Sparkles className="h-4 w-4" />
+                  زندگی‌نامه و بیوگرافی تفصیلی
+                </h3>
+              }
+              faText={bio.biographyFa}
+              enText={bio.biography !== bio.biographyFa ? bio.biography : undefined}
+              multiline
+              bodyClassName="text-sm sm:text-base leading-relaxed text-foreground/90"
+            />
           </div>
         )}
 

@@ -11,7 +11,8 @@ import {
   Moon,
   PenTool,
   Quote,
-  RefreshCw,
+  Search,
+  Settings2,
   Sun,
   Users,
   X,
@@ -37,8 +38,8 @@ const NAV_TABS: Array<{
 export interface AdminAppShellProps {
   activeTab: AdminShellTab
   onTabChange: (tab: AdminShellTab) => void
-  onRefresh: () => void
-  refreshing?: boolean
+  onOpenCommandPalette?: () => void
+  onOpenMaintenance?: () => void
   fullWidthContent?: boolean
   children: React.ReactNode
 }
@@ -46,8 +47,8 @@ export interface AdminAppShellProps {
 export const AdminAppShell: React.FC<AdminAppShellProps> = ({
   activeTab,
   onTabChange,
-  onRefresh,
-  refreshing = false,
+  onOpenCommandPalette,
+  onOpenMaintenance,
   fullWidthContent = false,
   children,
 }) => {
@@ -105,33 +106,29 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
       data-bz-admin-shell="true"
       className="min-h-screen w-full bg-background font-sans text-foreground"
     >
-      <header className="sticky top-0 z-40 border-b border-border/80 bg-card/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8">
-          {/* Zone 1: Brand mark (single-line wordmark) */}
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-card/92 backdrop-blur-md">
+        <div className="mx-auto flex h-15 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8">
+          {/* Zone 1: Single-line Brand mark */}
           <button
             type="button"
             onClick={() => handleSelectTab('stats')}
-            className="flex shrink-0 items-center gap-2.5 rounded-lg py-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="flex shrink-0 items-center gap-2 rounded-lg py-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <span
               aria-hidden="true"
-              className="relative flex h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-border"
+              className="relative flex h-7 w-7 shrink-0 overflow-hidden rounded-full ring-1 ring-border/80"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- circular brand icon */}
               <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
             </span>
-            <span className="text-lg font-extrabold tracking-tight text-foreground">بوکزی</span>
-            <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
-            <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
-              مدیریت
-            </span>
+            <span className="text-base font-extrabold tracking-tight text-foreground">بوکزی</span>
           </button>
 
-          {/* Zone 2: Clean single-line native section tabs flush with header border */}
+          {/* Zone 2: Clean single-line native section tabs */}
           <nav
             role="tablist"
             aria-label="بخش‌های مدیریت بوکزی"
-            className="hidden h-full min-w-0 items-center gap-1 lg:flex"
+            className="hidden h-full min-w-0 items-center gap-0.5 lg:flex"
           >
             {NAV_TABS.map((tab) => {
               const Icon = tab.icon
@@ -144,7 +141,7 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
                   aria-selected={active}
                   onClick={() => handleSelectTab(tab.id)}
                   className={cn(
-                    'relative flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40',
+                    'relative flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40',
                     active
                       ? 'font-semibold text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
@@ -155,9 +152,9 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
                   {active && (
                     <motion.span
                       layoutId={reduceMotion ? undefined : 'bz-admin-tab-underline'}
-                      transition={{ type: 'spring', stiffness: 450, damping: 36 }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 38 }}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-primary"
+                      className="pointer-events-none absolute inset-x-2.5 bottom-0 h-[2px] rounded-t-full bg-primary"
                     />
                   )}
                 </button>
@@ -165,8 +162,24 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: Minimal native utility actions (no exposed CMS links) */}
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Zone 3: Calm compact utility actions */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenCommandPalette && (
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                aria-label="جستجو و دستور سریع"
+                title="جستجو و دستور سریع (Ctrl+K)"
+                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border/70 bg-background px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">جستجو</span>
+                <kbd className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-block">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => toggleTheme()}
@@ -179,23 +192,26 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
               <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-transform duration-150 dark:rotate-0 dark:scale-100" />
             </button>
 
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              aria-label="تازه‌سازی اطلاعات"
-              title="تازه‌سازی اطلاعات"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
-            </button>
+            {onOpenMaintenance && (
+              <button
+                type="button"
+                onClick={onOpenMaintenance}
+                aria-label="ابزارهای سیستم و خروجی CSV"
+                title="ابزارهای سیستم و خروجی CSV"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                <Settings2 className="h-4 w-4" />
+              </button>
+            )}
 
             <a
               href="/"
-              className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:inline-flex"
+              title="مشاهده سایت بوکزی"
+              aria-label="مشاهده سایت بوکزی"
+              className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:inline-flex"
             >
               <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span>مشاهده سایت</span>
+              <span>سایت</span>
             </a>
 
             <button
@@ -243,13 +259,28 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
                     )
                   })}
                 </div>
-                <a
-                  href="/"
-                  className="flex h-10 items-center justify-center gap-2 rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>مشاهده سایت بوکزی</span>
-                </a>
+                <div className="grid grid-cols-2 gap-2">
+                  {onOpenMaintenance && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false)
+                        onOpenMaintenance()
+                      }}
+                      className="flex h-10 items-center justify-center gap-2 rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground"
+                    >
+                      <Settings2 className="h-3.5 w-3.5" />
+                      <span>ابزارهای سیستم</span>
+                    </button>
+                  )}
+                  <a
+                    href="/"
+                    className="flex h-10 items-center justify-center gap-2 rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>مشاهده سایت</span>
+                  </a>
+                </div>
               </div>
             </motion.div>
           )}

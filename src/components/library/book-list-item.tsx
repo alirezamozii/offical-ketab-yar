@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { BookOpen, Calendar, Star } from 'lucide-react';
 import Link from 'next/link';
 import type { BookListItem } from '@/lib/data';
+import { getPreferredBilingualText } from '@/lib/bilingual-text';
 import { getGenreLabelFa } from '@/lib/genres';
 import { toPersianDigits } from '@/lib/typography';
 
@@ -79,7 +80,7 @@ export function BookListItemRow({
           </div>
 
           <p className="hidden line-clamp-2 text-xs text-muted-foreground sm:block">
-            {book.description}
+            {getPreferredBilingualText(book.description, 'fa')}
           </p>
 
           <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">

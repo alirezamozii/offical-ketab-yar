@@ -10,7 +10,8 @@ import {
   BookMarked,
   BookPlus,
   Check,
-  Columns2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Heading2,
   Highlighter,
@@ -19,6 +20,7 @@ import {
   Plus,
   Quote,
   Redo2,
+  Rows3,
   Save,
   Scissors,
   Trash2,
@@ -35,6 +37,7 @@ import {
   getCefrLabelFa,
   type InlineFormatKind,
 } from '@/lib/admin-helpers'
+import { HIGHLIGHT_SWATCHES } from '@/lib/reader/rich-inline-format'
 
 const PAGE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'text', label: 'متن' },
@@ -47,7 +50,7 @@ const PAGE_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'divider', label: 'جداکننده' },
 ]
 
-type EditorLayoutMode = 'paired' | 'full'
+type EditorLayoutMode = 'stacked' | 'full'
 
 function splitParagraphs(text: string | null | undefined): string[] {
   if (!text || !text.trim()) return []
@@ -78,16 +81,18 @@ function getCaretCharOffset(container: HTMLElement): number {
 }
 
 /**
- * True WYSIWYG inline Reader editor.
- * - Default mode is paired paragraph-by-paragraph (EN <-> FA aligned row by row)
- *   so editors immediately see which Persian paragraph matches each English paragraph.
- * - Editors can toggle to full-page mode whenever they want to paste or reformat a whole page.
- * - Every edit flows through the unified Undo/Redo snapshot history (pages, chapters, title, level).
+ * True in-place WYSIWYG Reader Editor.
+ * Default layout matches the real Bookzi site Reader 1:1 — vertically stacked
+ * paragraphs with the exact same typography, column width, margins, and subtle
+ * left accent bar for the translation (no boxed cards, no side-by-side grid!).
+ * Hover or focus a paragraph to reveal quiet reorder / merge / insert / delete controls.
  */
 export function ReaderAdminEditor() {
   const { prefs, themeStyle, columnMaxWidth, marginStyle, fontFamilyCss } = useReader()
   const admin = useReaderAdmin()
-  const [layoutMode, setLayoutMode] = useState<EditorLayoutMode>('paired')
+  const [layoutMode, setLayoutMode] = useState<EditorLayoutMode>('stacked')
+  const [activePageIndex, setActivePageIndex] = useState(0)
+  const [jumpInput, setJumpInput] = useState('1')
   const activeFieldRef = useRef<{
     pageIndex: number
     lang: 'english' | 'farsi'
@@ -128,13 +133,20 @@ export function ReaderAdminEditor() {
 
   const showBoth = prefs.showSubtitles
   const englishFirst = prefs.language !== 'farsi'
-
-  const matchedCount = pages.filter(
-    (p) => checkParagraphParity(p.english, p.farsi).isMatched,
-  ).length
-  const translatedCount = pages.filter((p) => (p.farsi || '').trim().length > 0).length
+  const primaryLang: 'english' | 'farsi' = englishFirst ? 'english' : 'farsi'
+  const secondaryLang: 'english' | 'farsi' = englishFirst ? 'farsi' : 'english'
 
   const hoverBtnClass = 'hover:bg-black/8 dark:hover:bg-white/10'
+
+  const totalPages = pages.length
+  const safePageIndex = totalPages > 0 ? Math.min(Math.max(activePageIndex, 0), totalPages - 1) : 0
+
+  const goToPageIndex = (nextIdx: number) => {
+    if (totalPages === 0) return
+    const clamped = Math.min(Math.max(nextIdx, 0), totalPages - 1)
+    setActivePageIndex(clamped)
+    setJumpInput(String(clamped + 1))
+  }
 
   const handleSplitClick = (index: number) => {
     const active = activeFieldRef.current
@@ -262,14 +274,11 @@ export function ReaderAdminEditor() {
     { kind: 'vocab', label: 'واژه کلیدی', icon: BookMarked },
   ]
 
-  const effectiveMaxWidth =
-    layoutMode === 'paired' && showBoth ? '64rem' : columnMaxWidth || '48rem'
-
   return (
     <div
       className="mx-auto w-full pb-28 transition-[max-width,padding] duration-200"
       style={{
-        maxWidth: effectiveMaxWidth,
+        maxWidth: columnMaxWidth || '46rem',
         paddingLeft: marginStyle?.paddingX || '1.25rem',
         paddingRight: marginStyle?.paddingX || '1.25rem',
         fontFamily: fontFamilyCss,
@@ -277,16 +286,16 @@ export function ReaderAdminEditor() {
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {/* Mobile-only compact formatting bar (desktop lives in top ReaderToolbar) */}
+      {/* Mobile-only compact formatting + highlight swatch bar */}
       <div
-        className="mb-4 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 md:hidden"
+        className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 md:hidden"
         style={{
-          background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.bg} 95%, transparent)`,
           borderColor: themeStyle.border,
           color: themeStyle.text,
         }}
       >
-        <div className="flex items-center gap-0.5">
+        <div className="flex flex-wrap items-center gap-0.5">
           {mobileFormatButtons.map((btn) => {
             const Icon = btn.icon
             return (
@@ -302,21 +311,37 @@ export function ReaderAdminEditor() {
               </button>
             )
           })}
+          <div className="mx-1 flex items-center gap-1">
+            {HIGHLIGHT_SWATCHES.map((swatch) => (
+              <button
+                key={swatch.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyFormat('highlight', swatch.id)}
+                title={`هایلایت ${swatch.label}`}
+                aria-label={`هایلایت ${swatch.label}`}
+                className="h-4 w-4 rounded-full border border-black/15 dark:border-white/25"
+                style={{ backgroundColor: swatch.dot }}
+              />
+            ))}
+          </div>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={undo}
             disabled={!canUndo}
             aria-label="واگرد"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 ${hoverBtnClass}`}
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={redo}
             disabled={!canRedo}
             aria-label="بازگردانی"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 ${hoverBtnClass}`}
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
@@ -330,7 +355,7 @@ export function ReaderAdminEditor() {
           style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
         >
           <Save className="h-3.5 w-3.5" />
-          <span>{isSaving ? '...' : isDirty ? 'ذخیره' : 'ذخیره شده'}</span>
+          <span>{isSaving ? '...' : isDirty ? 'ذخیره' : 'ذخیره'}</span>
         </button>
       </div>
 
@@ -366,82 +391,170 @@ export function ReaderAdminEditor() {
         </div>
       )}
 
-      {/* Editor Controls Bar: Metadata summary + Layout Mode Toggle */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: themeStyle.muted }}>
-          <span className="font-bold" style={{ color: themeStyle.text }}>
-            {formatFaNumber(pages.length)} صفحه
-          </span>
-          <span>·</span>
-          <span>{formatFaNumber(translatedCount)} ترجمه‌شده</span>
-          <span>·</span>
-          <span>{formatFaNumber(matchedCount)} هم‌تراز</span>
-          {!showBoth && (
-            <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-              ترجمه در نوار بالا خاموش است
+      {/* Compact pagination + layout switcher bar — only 1 page mounts for zero lag */}
+      <div
+        className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+        style={{
+          borderColor: `color-mix(in srgb, ${themeStyle.border} 85%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.text} 2.5%, ${themeStyle.bg})`,
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <button
+            type="button"
+            disabled={totalPages === 0 || safePageIndex <= 0}
+            onClick={() => goToPageIndex(safePageIndex - 1)}
+            aria-label="صفحه قبلی"
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+            style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const parsed = parseInt(jumpInput, 10)
+              if (Number.isFinite(parsed) && parsed >= 1) {
+                goToPageIndex(parsed - 1)
+              } else {
+                setJumpInput(String(safePageIndex + 1))
+              }
+            }}
+            className="inline-flex items-center gap-1.5"
+          >
+            <span style={{ color: themeStyle.muted }}>صفحه</span>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, totalPages)}
+              value={totalPages > 0 ? jumpInput : '0'}
+              onChange={(e) => setJumpInput(e.target.value)}
+              onBlur={() => {
+                const parsed = parseInt(jumpInput, 10)
+                if (Number.isFinite(parsed) && parsed >= 1) {
+                  goToPageIndex(parsed - 1)
+                } else {
+                  setJumpInput(String(safePageIndex + 1))
+                }
+              }}
+              aria-label="پرش به شماره صفحه"
+              className="h-7 w-14 rounded-lg border bg-transparent px-1.5 text-center text-xs font-bold bz-tabular outline-none"
+              style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+            />
+            <span className="bz-tabular" style={{ color: themeStyle.muted }}>
+              از {formatFaNumber(totalPages)}
             </span>
+          </form>
+
+          <button
+            type="button"
+            disabled={totalPages === 0 || safePageIndex >= totalPages - 1}
+            onClick={() => goToPageIndex(safePageIndex + 1)}
+            aria-label="صفحه بعدی"
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+            style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+
+          {chapters.length > 0 && (
+            <select
+              value=""
+              onChange={(e) => {
+                const targetPageNum = Number(e.target.value)
+                if (!targetPageNum) return
+                const idx = pages.findIndex((p) => p.pageNumber >= targetPageNum)
+                if (idx >= 0) goToPageIndex(idx)
+              }}
+              aria-label="پرش به فصل"
+              className="ms-1 h-7 max-w-[160px] rounded-lg border px-2 text-[11px] outline-none"
+              style={{
+                borderColor: themeStyle.border,
+                background: themeStyle.bg,
+                color: themeStyle.text,
+              }}
+            >
+              <option value="">پرش به فصل...</option>
+              {chapters.map((ch, cIdx) => (
+                <option key={`jump-ch-${cIdx}`} value={ch.startPage}>
+                  {ch.titleFa || ch.title} (ص {formatFaNumber(ch.startPage)})
+                </option>
+              ))}
+            </select>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = totalPages > 0 ? safePageIndex : -1
+              addPageAfter(target)
+              goToPageIndex(target + 1)
+            }}
+            title="افزودن صفحه جدید بعد از این صفحه"
+            aria-label="افزودن صفحه جدید"
+            className={`ms-1 inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${hoverBtnClass}`}
+            style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+          >
+            <Plus className="h-3 w-3" />
+            <span>صفحه جدید</span>
+          </button>
         </div>
 
-        {/* Paired paragraph vs full-page mode switch */}
         <div
           role="group"
           aria-label="نحوه نمایش ویرایشگر"
-          className="inline-flex items-center rounded-xl border p-0.5"
+          className="inline-flex items-center rounded-lg border p-0.5"
           style={{
             borderColor: themeStyle.border,
-            background: `color-mix(in srgb, ${themeStyle.text} 4%, ${themeStyle.bg})`,
+            background: `color-mix(in srgb, ${themeStyle.text} 3%, ${themeStyle.bg})`,
           }}
         >
           <button
             type="button"
-            onClick={() => setLayoutMode('paired')}
-            aria-pressed={layoutMode === 'paired'}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
+            onClick={() => setLayoutMode('stacked')}
+            aria-pressed={layoutMode === 'stacked'}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors"
             style={
-              layoutMode === 'paired'
+              layoutMode === 'stacked'
                 ? { background: themeStyle.accent, color: themeStyle.accentFg }
                 : { color: themeStyle.text }
             }
           >
-            <Columns2 className="h-3.5 w-3.5" />
-            <span>پاراگراف‌به‌پاراگراف</span>
+            <Rows3 className="h-3 w-3" />
+            <span>مثل سایت</span>
           </button>
           <button
             type="button"
             onClick={() => setLayoutMode('full')}
             aria-pressed={layoutMode === 'full'}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors"
             style={
               layoutMode === 'full'
                 ? { background: themeStyle.accent, color: themeStyle.accentFg }
                 : { color: themeStyle.text }
             }
           >
-            <AlignJustify className="h-3.5 w-3.5" />
-            <span>متن کامل صفحه</span>
+            <AlignJustify className="h-3 w-3" />
+            <span>متن کامل</span>
           </button>
         </div>
       </div>
 
       {/* Collapsible metadata & chapters bar */}
       <details
-        className="mb-6 rounded-xl border"
+        className="mb-8 rounded-xl border"
         style={{
-          borderColor: themeStyle.border,
-          background: `color-mix(in srgb, ${themeStyle.text} 2.2%, ${themeStyle.bg})`,
+          borderColor: `color-mix(in srgb, ${themeStyle.border} 75%, transparent)`,
+          background: `color-mix(in srgb, ${themeStyle.text} 2%, ${themeStyle.bg})`,
         }}
       >
         <summary
-          className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+          className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-xs font-medium"
           style={{ color: themeStyle.text }}
         >
-          <span className="font-semibold">
-            مشخصات کتاب و فصل‌ها ({formatFaNumber(chapters.length)})
-          </span>
-          <span className="bz-tabular text-[11px]" style={{ color: themeStyle.muted }}>
-            عنوان، سطح و فهرست فصل‌ها (پشتیبانی کامل از Ctrl+Z)
-          </span>
+          <span>مشخصات و فصل‌ها ({formatFaNumber(chapters.length)})</span>
+          <span className="text-[11px] opacity-60">عنوان، سطح و فهرست فصل‌ها</span>
         </summary>
 
         <div className="space-y-4 border-t p-4" style={{ borderColor: themeStyle.border }}>
@@ -449,7 +562,7 @@ export function ReaderAdminEditor() {
             <div className="min-w-[200px] flex-1">
               <label
                 htmlFor="reader-admin-book-title"
-                className="mb-1 block text-[11px] font-semibold"
+                className="mb-1 block text-[11px] font-medium"
                 style={{ color: themeStyle.muted }}
               >
                 عنوان کتاب
@@ -460,14 +573,14 @@ export function ReaderAdminEditor() {
                 dir="ltr"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2"
+                className="w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm font-semibold focus:outline-none"
                 style={{ borderColor: themeStyle.border, color: themeStyle.text }}
               />
             </div>
             <div className="w-36">
               <label
                 htmlFor="reader-admin-book-level"
-                className="mb-1 block text-[11px] font-semibold"
+                className="mb-1 block text-[11px] font-medium"
                 style={{ color: themeStyle.muted }}
               >
                 سطح زبان
@@ -476,7 +589,7 @@ export function ReaderAdminEditor() {
                 id="reader-admin-book-level"
                 value={level}
                 onChange={(e) => setLevel(e.target.value)}
-                className="w-full rounded-lg border px-2.5 py-2 text-sm font-medium focus:outline-none"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs font-medium focus:outline-none"
                 style={{
                   borderColor: themeStyle.border,
                   background: themeStyle.bg,
@@ -503,7 +616,7 @@ export function ReaderAdminEditor() {
                     updateChapter(cIdx, { startPage: Math.max(1, Number(e.target.value) || 1) })
                   }
                   aria-label={`شماره صفحه شروع فصل ${cIdx + 1}`}
-                  className="w-16 rounded-lg border bg-transparent px-2 py-1.5 text-xs bz-tabular"
+                  className="w-16 rounded-lg border bg-transparent px-2 py-1 text-xs bz-tabular"
                   style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                   title="صفحه شروع"
                 />
@@ -514,7 +627,7 @@ export function ReaderAdminEditor() {
                   onChange={(e) => updateChapter(cIdx, { title: e.target.value })}
                   placeholder="عنوان انگلیسی فصل"
                   aria-label={`عنوان انگلیسی فصل ${cIdx + 1}`}
-                  className="min-w-[160px] flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
+                  className="min-w-[150px] flex-1 rounded-lg border bg-transparent px-2.5 py-1 text-xs"
                   style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                 />
                 <input
@@ -524,7 +637,7 @@ export function ReaderAdminEditor() {
                   onChange={(e) => updateChapter(cIdx, { titleFa: e.target.value })}
                   placeholder="عنوان فارسی فصل"
                   aria-label={`عنوان فارسی فصل ${cIdx + 1}`}
-                  className="min-w-[160px] flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
+                  className="min-w-[150px] flex-1 rounded-lg border bg-transparent px-2.5 py-1 text-xs"
                   style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                 />
                 <button
@@ -532,7 +645,7 @@ export function ReaderAdminEditor() {
                   onClick={() => deleteChapter(cIdx)}
                   title="حذف فصل"
                   aria-label={`حذف فصل ${cIdx + 1}`}
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg opacity-65 transition hover:opacity-100 ${hoverBtnClass}`}
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg opacity-60 transition hover:opacity-100 ${hoverBtnClass}`}
                   style={{ color: themeStyle.text }}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -542,7 +655,7 @@ export function ReaderAdminEditor() {
             <button
               type="button"
               onClick={() => addChapter(pages.length ? Math.max(1, pages[0].pageNumber) : 1)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${hoverBtnClass}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${hoverBtnClass}`}
               style={{ borderColor: themeStyle.border, color: themeStyle.text }}
             >
               <BookPlus className="h-3.5 w-3.5" />
@@ -552,9 +665,10 @@ export function ReaderAdminEditor() {
         </div>
       </details>
 
-      {/* Pages */}
+      {/* Active Page ONLY — keeps DOM tiny for zero-lag editing even on 400-page books */}
       <div className="space-y-8">
-        {pages.map((page, index) => {
+        {pages.slice(safePageIndex, safePageIndex + 1).map((page) => {
+          const index = safePageIndex
           const parity = checkParagraphParity(page.english, page.farsi)
           const startingChapter = chapters.find((ch) => ch.startPage === page.pageNumber)
           const enParas = splitParagraphs(page.english)
@@ -563,7 +677,7 @@ export function ReaderAdminEditor() {
 
           const renderFullBlock = (lang: 'english' | 'farsi', isSecondary: boolean) => (
             <div
-              className={isSecondary ? 'mt-3 transition-colors' : ''}
+              className={isSecondary ? 'mt-2.5' : ''}
               style={
                 isSecondary
                   ? {
@@ -589,16 +703,16 @@ export function ReaderAdminEditor() {
                 accent={themeStyle.accent}
                 placeholder={
                   lang === 'english'
-                    ? 'متن انگلیسی صفحه را اینجا بنویسید...'
-                    : 'ترجمه روان و دقیق فارسی را اینجا بنویسید...'
+                    ? 'متن انگلیسی...'
+                    : 'ترجمه فارسی...'
                 }
                 ariaLabel={`${lang === 'english' ? 'متن انگلیسی' : 'ترجمه فارسی'} صفحه ${page.pageNumber}`}
-                className="w-full rounded-lg border border-transparent px-2.5 py-2 outline-none transition-colors hover:border-current/15 focus:border-current/25"
+                className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-0.5 outline-none transition-colors hover:bg-black/[0.02] focus:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:focus:bg-white/[0.04]"
                 style={{
                   color: themeStyle.text,
-                  opacity: isSecondary ? 0.88 : 1,
+                  opacity: isSecondary ? 0.8 : 1,
                   fontSize: isSecondary
-                    ? `${Math.round(prefs.fontSize * 0.9)}px`
+                    ? `${Math.round(prefs.fontSize * 0.88)}px`
                     : `${prefs.fontSize}px`,
                   lineHeight: prefs.lineHeight,
                   letterSpacing: `${prefs.letterSpacing}em`,
@@ -611,299 +725,272 @@ export function ReaderAdminEditor() {
             <section
               key={`edit-page-${index}`}
               data-edit-page-index={index}
-              className="group/page border-b pb-7 transition-colors"
-              style={{ borderColor: `color-mix(in srgb, ${themeStyle.border} 80%, transparent)` }}
+              dir={primaryLang === 'farsi' ? 'rtl' : 'ltr'}
+              className="group/page border-b pb-9"
+              style={{ borderColor: `color-mix(in srgb, ${themeStyle.border} 55%, transparent)` }}
             >
               {startingChapter && (
-                <div className="mb-3 text-sm font-bold" style={{ color: themeStyle.accent }}>
+                <div
+                  className="mb-4 font-bold tracking-tight"
+                  style={{
+                    color: themeStyle.accent,
+                    fontSize: `${prefs.fontSize + 4}px`,
+                    lineHeight: 1.35,
+                  }}
+                >
                   {startingChapter.titleFa || startingChapter.title}
                 </div>
               )}
 
-              {/* Page Meta & Actions Header */}
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: themeStyle.muted }}>
-                  <span className="font-bold bz-tabular" style={{ color: themeStyle.text }}>
+              {/* Subtle page divider metadata & controls */}
+              <div
+                dir="rtl"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                style={{ color: themeStyle.muted }}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold bz-tabular" style={{ color: themeStyle.text }}>
                     صفحه {formatFaNumber(page.pageNumber)}
                   </span>
-                  <span>·</span>
+                  <span className="opacity-40">·</span>
                   <select
                     value={page.type || 'text'}
                     onChange={(e) => updatePage(index, { type: e.target.value })}
                     aria-label={`نوع صفحه ${page.pageNumber}`}
-                    className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium"
-                    style={{
-                      borderColor: themeStyle.border,
-                      background: themeStyle.bg,
-                      color: themeStyle.text,
-                    }}
+                    className="rounded bg-transparent py-0.5 text-[11px] outline-none hover:underline"
+                    style={{ color: themeStyle.muted }}
                   >
                     {PAGE_TYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
+                      <option key={opt.value} value={opt.value} style={{ color: '#111', background: '#fff' }}>
                         {opt.label}
                       </option>
                     ))}
                   </select>
-                  <span
-                    className={`bz-tabular rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      parity.isMissingTranslation
-                        ? 'bg-black/5 dark:bg-white/10'
-                        : parity.isMatched
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {parity.isMissingTranslation
-                      ? 'بدون ترجمه'
-                      : parity.isMatched
-                        ? `${formatFaNumber(parity.englishCount)} پاراگراف هم‌تراز`
-                        : `${formatFaNumber(parity.englishCount)} EN / ${formatFaNumber(parity.farsiCount)} FA — ناهم‌تراز`}
-                  </span>
+                  {!parity.isMissingTranslation && !parity.isMatched && (
+                    <span className="bz-tabular text-amber-700 dark:text-amber-400">
+                      · {formatFaNumber(parity.englishCount)}/{formatFaNumber(parity.farsiCount)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-0.5 opacity-80 transition-opacity group-hover/page:opacity-100">
                   <button
                     type="button"
                     disabled={index === 0}
-                    onClick={() => movePage(index, index - 1)}
-                    title="انتقال به بالا"
-                    aria-label={`انتقال صفحه ${page.pageNumber} به بالا`}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md opacity-75 transition hover:opacity-100 disabled:opacity-25 ${hoverBtnClass}`}
+                    onClick={() => {
+                      movePage(index, index - 1)
+                      goToPageIndex(index - 1)
+                    }}
+                    title="انتقال صفحه به قبل"
+                    aria-label={`انتقال صفحه ${page.pageNumber} به قبل`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded disabled:opacity-25 ${hoverBtnClass}`}
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     disabled={index === pages.length - 1}
-                    onClick={() => movePage(index, index + 1)}
-                    title="انتقال به پایین"
-                    aria-label={`انتقال صفحه ${page.pageNumber} به پایین`}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md opacity-75 transition hover:opacity-100 disabled:opacity-25 ${hoverBtnClass}`}
+                    onClick={() => {
+                      movePage(index, index + 1)
+                      goToPageIndex(index + 1)
+                    }}
+                    title="انتقال صفحه به بعد"
+                    aria-label={`انتقال صفحه ${page.pageNumber} به بعد`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded disabled:opacity-25 ${hoverBtnClass}`}
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSplitClick(index)}
-                    title="تقسیم صفحه در محل مکان‌نما"
+                    title="تقسیم صفحه در مکان‌نما"
                     aria-label={`تقسیم صفحه ${page.pageNumber}`}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md opacity-75 transition hover:opacity-100 ${hoverBtnClass}`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded ${hoverBtnClass}`}
                   >
                     <Scissors className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => duplicatePage(index)}
+                    onClick={() => {
+                      duplicatePage(index)
+                      goToPageIndex(index + 1)
+                    }}
                     title="تکثیر صفحه"
                     aria-label={`تکثیر صفحه ${page.pageNumber}`}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md opacity-75 transition hover:opacity-100 ${hoverBtnClass}`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded ${hoverBtnClass}`}
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => addPageAfter(index)}
+                    onClick={() => {
+                      addPageAfter(index)
+                      goToPageIndex(index + 1)
+                    }}
                     title="افزودن صفحه بعدی"
-                    aria-label={`افزودن صفحه پس از صفحه ${page.pageNumber}`}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md opacity-75 transition hover:opacity-100 ${hoverBtnClass}`}
+                    aria-label={`افزودن صفحه پس از ${page.pageNumber}`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded ${hoverBtnClass}`}
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     disabled={pages.length <= 1}
-                    onClick={() => deletePage(index)}
+                    onClick={() => {
+                      deletePage(index)
+                      goToPageIndex(Math.max(0, Math.min(index, pages.length - 2)))
+                    }}
                     title="حذف صفحه"
                     aria-label={`حذف صفحه ${page.pageNumber}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-red-600 opacity-80 transition hover:bg-red-500/15 hover:opacity-100 disabled:opacity-25 dark:text-red-400"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-red-600 hover:bg-red-500/15 disabled:opacity-25 dark:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {layoutMode === 'paired' ? (
-                /* ─── Paired Paragraph-by-Paragraph Editing ─── */
-                <div className="space-y-3">
+              {layoutMode === 'stacked' ? (
+                /* ─── True Read-Mode Vertical Stacked Editing (exact site layout!) ─── */
+                <div className="space-y-6">
                   {Array.from({ length: pairCount }, (_, pIdx) => {
                     const enText = enParas[pIdx] ?? ''
                     const faText = faParas[pIdx] ?? ''
-                    const enMissing = !enText.trim() && faText.trim().length > 0
-                    const faMissing = enText.trim().length > 0 && !faText.trim()
-
-                    const pairCardBorder =
-                      enMissing || faMissing
-                        ? 'hsl(32 80% 50% / 0.5)'
-                        : `color-mix(in srgb, ${themeStyle.border} 90%, transparent)`
-
-                    const enEditor = (
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                          <span style={{ color: themeStyle.muted }}>EN</span>
-                          {enMissing && (
-                            <span className="text-amber-700 dark:text-amber-400">
-                              متن انگلیسی خالی
-                            </span>
-                          )}
-                        </div>
-                        <WysiwygEditableBlock
-                          value={enText}
-                          syncVersion={syncVersion}
-                          onChange={(val) => updateParagraphPair(index, pIdx, 'english', val)}
-                          onFocusElement={(el) => {
-                            activeFieldRef.current = { pageIndex: index, lang: 'english', el }
-                            registerActiveField(index, 'english', el)
-                          }}
-                          onShortcutFormat={(kind) => applyFormat(kind)}
-                          onShortcutSave={() => void saveNow()}
-                          onShortcutUndo={undo}
-                          onShortcutRedo={redo}
-                          dir="ltr"
-                          accent={themeStyle.accent}
-                          placeholder={`پاراگراف ${formatFaNumber(pIdx + 1)} انگلیسی...`}
-                          ariaLabel={`صفحه ${page.pageNumber} پاراگراف ${pIdx + 1} انگلیسی`}
-                          className="w-full rounded-lg border border-transparent px-2.5 py-2 outline-none transition-colors hover:border-current/15 focus:border-current/30"
-                          style={{
-                            color: themeStyle.text,
-                            background: `color-mix(in srgb, ${themeStyle.text} 2.5%, transparent)`,
-                            fontSize: `${Math.max(13, prefs.fontSize - 1)}px`,
-                            lineHeight: prefs.lineHeight,
-                            letterSpacing: `${prefs.letterSpacing}em`,
-                          }}
-                        />
-                      </div>
-                    )
-
-                    const faEditor = (
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-bold">
-                          <span style={{ color: themeStyle.muted }}>FA</span>
-                          {faMissing && (
-                            <span className="text-amber-700 dark:text-amber-400">
-                              ترجمه خالی
-                            </span>
-                          )}
-                        </div>
-                        <WysiwygEditableBlock
-                          value={faText}
-                          syncVersion={syncVersion}
-                          onChange={(val) => updateParagraphPair(index, pIdx, 'farsi', val)}
-                          onFocusElement={(el) => {
-                            activeFieldRef.current = { pageIndex: index, lang: 'farsi', el }
-                            registerActiveField(index, 'farsi', el)
-                          }}
-                          onShortcutFormat={(kind) => applyFormat(kind)}
-                          onShortcutSave={() => void saveNow()}
-                          onShortcutUndo={undo}
-                          onShortcutRedo={redo}
-                          dir="rtl"
-                          accent={themeStyle.accent}
-                          placeholder={`ترجمه پاراگراف ${formatFaNumber(pIdx + 1)} فارسی...`}
-                          ariaLabel={`صفحه ${page.pageNumber} پاراگراف ${pIdx + 1} فارسی`}
-                          className="w-full rounded-lg border border-transparent px-2.5 py-2 outline-none transition-colors hover:border-current/15 focus:border-current/30"
-                          style={{
-                            color: themeStyle.text,
-                            background: `color-mix(in srgb, ${themeStyle.accent} 6%, transparent)`,
-                            fontSize: `${Math.max(13, prefs.fontSize - 1)}px`,
-                            lineHeight: prefs.lineHeight,
-                            letterSpacing: `${prefs.letterSpacing}em`,
-                          }}
-                        />
-                      </div>
-                    )
+                    const primaryText = primaryLang === 'english' ? enText : faText
+                    const secondaryText = secondaryLang === 'english' ? enText : faText
+                    const primaryDir: 'ltr' | 'rtl' = primaryLang === 'farsi' ? 'rtl' : 'ltr'
+                    const secondaryDir: 'ltr' | 'rtl' = secondaryLang === 'farsi' ? 'rtl' : 'ltr'
 
                     return (
                       <div
                         key={`p-${index}-${pIdx}`}
-                        className="group/pair rounded-xl border p-3 transition-colors"
-                        style={{
-                          borderColor: pairCardBorder,
-                          background: `color-mix(in srgb, ${themeStyle.text} 2%, ${themeStyle.bg})`,
-                        }}
+                        className="group/pair relative"
                       >
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          <span
-                            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold bz-tabular"
-                            style={{
-                              background: `color-mix(in srgb, ${themeStyle.accent} 16%, transparent)`,
-                              color: themeStyle.accent,
-                            }}
+                        {/* Whisper-quiet hover/focus paragraph controls */}
+                        <div
+                          dir="rtl"
+                          className="pointer-events-none absolute -top-5 end-0 z-10 flex items-center gap-0.5 rounded-md border px-1 py-0.5 opacity-0 shadow-xs transition-opacity group-hover/pair:pointer-events-auto group-hover/pair:opacity-100 group-focus-within/pair:pointer-events-auto group-focus-within/pair:opacity-100"
+                          style={{
+                            background: themeStyle.bg,
+                            borderColor: themeStyle.border,
+                            color: themeStyle.muted,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            disabled={pIdx === 0}
+                            onClick={() => movePair(index, pIdx, pIdx - 1)}
+                            title="بالا"
+                            aria-label={`انتقال پاراگراف ${pIdx + 1} به بالا`}
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded disabled:opacity-25 ${hoverBtnClass}`}
                           >
-                            پاراگراف {formatFaNumber(pIdx + 1)}
-                          </span>
-
-                          <div className="flex items-center gap-0.5 opacity-75 transition-opacity group-hover/pair:opacity-100">
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pIdx === pairCount - 1}
+                            onClick={() => movePair(index, pIdx, pIdx + 1)}
+                            title="پایین"
+                            aria-label={`انتقال پاراگراف ${pIdx + 1} به پایین`}
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded disabled:opacity-25 ${hoverBtnClass}`}
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                          {pIdx < pairCount - 1 && (
                             <button
                               type="button"
-                              disabled={pIdx === 0}
-                              onClick={() => movePair(index, pIdx, pIdx - 1)}
-                              title="انتقال پاراگراف به بالا"
-                              aria-label={`انتقال پاراگراف ${pIdx + 1} به بالا`}
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-25 ${hoverBtnClass}`}
+                              onClick={() => mergePairWithNext(index, pIdx)}
+                              title="ادغام با بعدی"
+                              aria-label={`ادغام پاراگراف ${pIdx + 1} با بعدی`}
+                              className={`inline-flex h-5 w-5 items-center justify-center rounded ${hoverBtnClass}`}
                             >
-                              <ArrowUp className="h-3 w-3" />
+                              <Merge className="h-3 w-3" />
                             </button>
-                            <button
-                              type="button"
-                              disabled={pIdx === pairCount - 1}
-                              onClick={() => movePair(index, pIdx, pIdx + 1)}
-                              title="انتقال پاراگراف به پایین"
-                              aria-label={`انتقال پاراگراف ${pIdx + 1} به پایین`}
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-25 ${hoverBtnClass}`}
-                            >
-                              <ArrowDown className="h-3 w-3" />
-                            </button>
-                            {pIdx < pairCount - 1 && (
-                              <button
-                                type="button"
-                                onClick={() => mergePairWithNext(index, pIdx)}
-                                title="ادغام با پاراگراف بعدی"
-                                aria-label={`ادغام پاراگراف ${pIdx + 1} با بعدی`}
-                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${hoverBtnClass}`}
-                              >
-                                <Merge className="h-3 w-3" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => insertPairAfter(index, pIdx)}
-                              title="افزودن جفت پاراگراف جدید در زیر"
-                              aria-label={`افزودن پاراگراف پس از ${pIdx + 1}`}
-                              className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${hoverBtnClass}`}
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={pairCount <= 1}
-                              onClick={() => deletePair(index, pIdx)}
-                              title="حذف این پاراگراف"
-                              aria-label={`حذف پاراگراف ${pIdx + 1}`}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-red-600 hover:bg-red-500/15 disabled:opacity-25 dark:text-red-400"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => insertPairAfter(index, pIdx)}
+                            title="پاراگراف جدید"
+                            aria-label={`افزودن پاراگراف پس از ${pIdx + 1}`}
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded ${hoverBtnClass}`}
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pairCount <= 1}
+                            onClick={() => deletePair(index, pIdx)}
+                            title="حذف پاراگراف"
+                            aria-label={`حذف پاراگراف ${pIdx + 1}`}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-red-600 hover:bg-red-500/15 disabled:opacity-25 dark:text-red-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
                         </div>
 
-                        {showBoth ? (
-                          <div className="grid gap-3 md:grid-cols-2">
-                            {englishFirst ? (
-                              <>
-                                {enEditor}
-                                {faEditor}
-                              </>
-                            ) : (
-                              <>
-                                {faEditor}
-                                {enEditor}
-                              </>
-                            )}
+                        {/* Primary Paragraph — exact Reader typography */}
+                        <WysiwygEditableBlock
+                          value={primaryText}
+                          syncVersion={syncVersion}
+                          onChange={(val) => updateParagraphPair(index, pIdx, primaryLang, val)}
+                          onFocusElement={(el) => {
+                            activeFieldRef.current = { pageIndex: index, lang: primaryLang, el }
+                            registerActiveField(index, primaryLang, el)
+                          }}
+                          onShortcutFormat={(kind) => applyFormat(kind)}
+                          onShortcutSave={() => void saveNow()}
+                          onShortcutUndo={undo}
+                          onShortcutRedo={redo}
+                          dir={primaryDir}
+                          accent={themeStyle.accent}
+                          placeholder={primaryLang === 'english' ? 'متن انگلیسی...' : 'متن فارسی...'}
+                          ariaLabel={`صفحه ${page.pageNumber} پاراگراف ${pIdx + 1} اصلی`}
+                          className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-0.5 outline-none transition-colors hover:bg-black/[0.02] focus:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:focus:bg-white/[0.04]"
+                          style={{
+                            color: themeStyle.text,
+                            fontSize: `${prefs.fontSize}px`,
+                            lineHeight: prefs.lineHeight,
+                            letterSpacing: `${prefs.letterSpacing}em`,
+                          }}
+                        />
+
+                        {/* Secondary Translation — stacked directly beneath, exact accent left bar */}
+                        {showBoth && (
+                          <div
+                            className="mt-2.5"
+                            dir={secondaryDir}
+                            style={{
+                              borderInlineStart: `3px solid ${themeStyle.accent}`,
+                              paddingInlineStart: '0.85rem',
+                            }}
+                          >
+                            <WysiwygEditableBlock
+                              value={secondaryText}
+                              syncVersion={syncVersion}
+                              onChange={(val) => updateParagraphPair(index, pIdx, secondaryLang, val)}
+                              onFocusElement={(el) => {
+                                activeFieldRef.current = { pageIndex: index, lang: secondaryLang, el }
+                                registerActiveField(index, secondaryLang, el)
+                              }}
+                              onShortcutFormat={(kind) => applyFormat(kind)}
+                              onShortcutSave={() => void saveNow()}
+                              onShortcutUndo={undo}
+                              onShortcutRedo={redo}
+                              dir={secondaryDir}
+                              accent={themeStyle.accent}
+                              placeholder={
+                                secondaryLang === 'farsi' ? 'ترجمه فارسی...' : 'English text...'
+                              }
+                              ariaLabel={`صفحه ${page.pageNumber} پاراگراف ${pIdx + 1} ترجمه`}
+                              className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-md px-1.5 py-0.5 outline-none transition-colors hover:bg-black/[0.02] focus:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:focus:bg-white/[0.04]"
+                              style={{
+                                color: themeStyle.text,
+                                opacity: 0.8,
+                                fontSize: `${Math.round(prefs.fontSize * 0.88)}px`,
+                                lineHeight: prefs.lineHeight,
+                                letterSpacing: `${prefs.letterSpacing}em`,
+                              }}
+                            />
                           </div>
-                        ) : englishFirst ? (
-                          enEditor
-                        ) : (
-                          faEditor
                         )}
                       </div>
                     )
@@ -912,11 +999,11 @@ export function ReaderAdminEditor() {
                   <button
                     type="button"
                     onClick={() => insertPairAfter(index, pairCount - 1)}
-                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed py-2 text-xs font-semibold transition-colors ${hoverBtnClass}`}
-                    style={{ borderColor: themeStyle.border, color: themeStyle.muted }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/page:opacity-65 ${hoverBtnClass}`}
+                    style={{ color: themeStyle.muted }}
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>افزودن پاراگراف جدید به صفحه {formatFaNumber(page.pageNumber)}</span>
+                    <Plus className="h-3 w-3" />
+                    <span>افزودن پاراگراف</span>
                   </button>
                 </div>
               ) : (
@@ -949,6 +1036,40 @@ export function ReaderAdminEditor() {
           )
         })}
 
+        {pages.length > 1 && (
+          <div className="flex items-center justify-between pt-2 text-xs">
+            <button
+              type="button"
+              disabled={safePageIndex <= 0}
+              onClick={() => {
+                goToPageIndex(safePageIndex - 1)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-medium transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+              style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+            >
+              <ChevronRight className="h-4 w-4" />
+              <span>صفحه قبلی</span>
+            </button>
+            <span className="bz-tabular" style={{ color: themeStyle.muted }}>
+              {formatFaNumber(safePageIndex + 1)} / {formatFaNumber(totalPages)}
+            </span>
+            <button
+              type="button"
+              disabled={safePageIndex >= totalPages - 1}
+              onClick={() => {
+                goToPageIndex(safePageIndex + 1)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-medium transition-colors disabled:opacity-35 ${hoverBtnClass}`}
+              style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+            >
+              <span>صفحه بعدی</span>
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {pages.length === 0 && (
           <div
             className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed py-12 text-center"
@@ -957,7 +1078,10 @@ export function ReaderAdminEditor() {
             <p className="text-sm font-semibold">هنوز صفحه‌ای در این کتاب وجود ندارد.</p>
             <button
               type="button"
-              onClick={() => addPageAfter(-1)}
+              onClick={() => {
+                addPageAfter(-1)
+                goToPageIndex(0)
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold"
               style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
             >

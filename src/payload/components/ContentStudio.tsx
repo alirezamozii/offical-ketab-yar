@@ -37,19 +37,12 @@ import {
 import { EpubBatchStudio } from './EpubBatchStudio'
 import { WordBookEditor } from './WordBookEditor'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { formatFaNumber, validateImportedJson } from '@/lib/admin-helpers'
 import { cn } from '@/lib/utils'
+import { SearchableSelect } from './SearchableSelect'
 
 type StudioSection = 'prompts' | 'epub' | 'reader'
 
@@ -66,7 +59,10 @@ const PROMPT_ICONS: Record<string, React.ComponentType<{ className?: string }>> 
 export interface ContentStudioProps {
   initialSection?: StudioSection
   initialBookSlug?: string
+  initialParsedEpub?: any | null
+  onParsedEpubChange?: (book: any | null) => void
   onSectionChange?: (section: StudioSection) => void
+  onBookSelect?: (slug: string) => void
   /** Hide redundant internal section tabs when rendered inside AdminAppShell. */
   hideSectionTabs?: boolean
 }
@@ -74,7 +70,10 @@ export interface ContentStudioProps {
 export const ContentStudio: React.FC<ContentStudioProps> = ({
   initialSection = 'prompts',
   initialBookSlug = '',
+  initialParsedEpub = null,
+  onParsedEpubChange,
   onSectionChange,
+  onBookSelect,
   hideSectionTabs = false,
 }) => {
   const [section, setSection] = useState<StudioSection>(initialSection)
@@ -141,18 +140,25 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
     [activePrompt.id, jsonInput],
   )
 
+  const selectedBookSlugRef = useRef<string>(selectedBookSlug)
+  useEffect(() => {
+    selectedBookSlugRef.current = selectedBookSlug
+  }, [selectedBookSlug])
+
   const loadBooks = useCallback(async () => {
     setLoadingBooks(true)
     try {
       const list = await getBookListForEditingAction()
       setBooksList(list)
-      if (!selectedBookSlug && list.length > 0) {
-        setSelectedBookSlug(list[0].slug)
+      if (!selectedBookSlugRef.current && list.length > 0) {
+        const firstSlug = list[0].slug
+        setSelectedBookSlug(firstSlug)
+        onBookSelect?.(firstSlug)
       }
     } finally {
       setLoadingBooks(false)
     }
-  }, [selectedBookSlug])
+  }, [onBookSelect])
 
   const loadBookContent = useCallback(async (slug: string) => {
     if (!slug) return
@@ -363,7 +369,7 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
           <div />
         )}
 
-        {section !== 'reader' && (
+        {!hideSectionTabs && section !== 'reader' && (
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -722,8 +728,11 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
       {/* SECTION 2: EPUB Studio */}
       {section === 'epub' && (
         <EpubBatchStudio
+          initialParsedBook={initialParsedEpub}
+          onParsedBookChange={onParsedEpubChange}
           onBookCreated={(slug) => {
             setSelectedBookSlug(slug)
+            onBookSelect?.(slug)
             switchSection('reader')
           }}
         />
@@ -736,35 +745,24 @@ export const ContentStudio: React.FC<ContentStudioProps> = ({
             <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
               <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2.5">
                 <span className="text-xs font-semibold text-muted-foreground">کتاب فعال:</span>
-                <Select
+                <SearchableSelect
                   value={selectedBookSlug}
-                  onValueChange={setSelectedBookSlug}
+                  onValueChange={(slug) => {
+                    setSelectedBookSlug(slug)
+                    onBookSelect?.(slug)
+                  }}
                   disabled={loadingBooks || booksList.length === 0}
-                >
-                  <SelectTrigger
-                    aria-label="انتخاب کتاب برای مطالعه و ویرایش"
-                    className="h-9 min-w-[220px] max-w-md rounded-xl text-xs"
-                  >
-                    <SelectValue placeholder="یک کتاب انتخاب کنید..." />
-                  </SelectTrigger>
-                  <SelectContent className="z-[100040] rounded-xl">
-                    {booksList.map((b) => (
-                      <SelectItem key={b.slug} value={b.slug} className="text-xs">
-                        <span className="inline-flex items-center gap-2">
-                          <span dir="ltr" className="font-medium">
-                            {b.title}
-                          </span>
-                          <Badge variant="outline" className="rounded px-1.5 py-0 text-[10px]">
-                            {b.level}
-                          </Badge>
-                          <span className="text-muted-foreground bz-tabular">
-                            ({formatFaNumber(b.pagesLength)} ص)
-                          </span>
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  placeholder="یک کتاب انتخاب کنید..."
+                  searchPlaceholder="جستجوی عنوان یا نویسنده..."
+                  ariaLabel="انتخاب کتاب برای مطالعه و ویرایش"
+                  className="h-9 min-w-[220px] max-w-md rounded-xl text-xs"
+                  options={booksList.map((b) => ({
+                    value: b.slug,
+                    label: b.title,
+                    subtitle: `${b.authorName || ''} · ${b.level} · ${formatFaNumber(b.pagesLength)} ص`,
+                    keywords: `${b.title} ${b.slug} ${b.authorName} ${b.level}`,
+                  }))}
+                />
               </div>
 
               {selectedBookSlug && (

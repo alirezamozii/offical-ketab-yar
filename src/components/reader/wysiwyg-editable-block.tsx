@@ -1,7 +1,11 @@
 'use client'
 
 import React, { useEffect, useRef } from 'react'
-import { htmlNodeToMarkup, inlineMarkupToHtml } from '@/lib/reader/rich-inline-format'
+import {
+  getHighlightBg,
+  htmlNodeToMarkup,
+  inlineMarkupToHtml,
+} from '@/lib/reader/rich-inline-format'
 import type { InlineFormatKind } from '@/lib/admin-helpers'
 
 export interface WysiwygEditableBlockProps {
@@ -23,8 +27,11 @@ export interface WysiwygEditableBlockProps {
 }
 
 function applyAccentToEditableDom(el: HTMLElement, accent: string) {
-  el.querySelectorAll<HTMLElement>('mark[data-bz-fmt="highlight"]').forEach((node) => {
-    node.style.background = `color-mix(in srgb, ${accent} 24%, transparent)`
+  el.querySelectorAll<HTMLElement>('mark[data-bz-fmt="highlight"], mark').forEach((node) => {
+    const color = node.getAttribute('data-bz-hl-color') || 'gold'
+    node.setAttribute('data-bz-fmt', 'highlight')
+    node.setAttribute('data-bz-hl-color', color)
+    node.style.background = getHighlightBg(color)
     node.style.color = 'inherit'
     node.style.borderRadius = '4px'
     node.style.padding = '0 3px'
@@ -51,7 +58,7 @@ function applyAccentToEditableDom(el: HTMLElement, accent: string) {
  * live without exposing raw markdown delimiters while editing, and cleanly
  * serializes back to the existing Bookzi string format on every change.
  */
-export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
+export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = React.memo(({
   value,
   onChange,
   onFocusElement,
@@ -150,11 +157,11 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
       {isEmpty && (
         <span
           aria-hidden="true"
-          className="pointer-events-none select-none opacity-45"
+          className="pointer-events-none select-none opacity-40"
           style={{
             position: 'absolute',
-            insetInlineStart: '0.65rem',
-            top: '0.5rem',
+            insetInlineStart: '0.25rem',
+            top: '0.15rem',
             fontSize: style?.fontSize,
             lineHeight: style?.lineHeight,
           }}
@@ -183,15 +190,16 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
         onPaste={handlePaste}
         onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className={className}
+        className={`bz-wysiwyg-editor ${className || ''}`}
         style={{
           ...style,
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word',
-          minHeight: '3.2rem',
+          minHeight: '1.6em',
           textAlign: dir === 'rtl' ? 'right' : 'justify',
         }}
       />
     </div>
   )
-}
+})
+WysiwygEditableBlock.displayName = 'WysiwygEditableBlock'

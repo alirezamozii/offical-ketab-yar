@@ -1,22 +1,20 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertCircle,
-  Ban,
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
-  Clock,
   Download,
   FileText,
-  MessageSquare,
   PenTool,
   Plus,
   Quote,
+  RefreshCw,
   Search,
-  Shield,
   Trash2,
   Users,
   X,
@@ -56,9 +54,11 @@ import { AdminAppShell, type AdminShellTab } from './AdminAppShell'
 import { AdminAuthorsManager } from './AdminAuthorsManager'
 import { AdminBlogManager } from './AdminBlogManager'
 import { AdminBooksManager, type BooksManagerView } from './AdminBooksManager'
+import { AdminCommandPalette } from './AdminCommandPalette'
+import { AdminMaintenanceDialog } from './AdminMaintenanceDialog'
 import { AdminQuotesManager } from './AdminQuotesManager'
+import { useThemeToggle } from '@/hooks/use-theme-toggle'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -70,15 +70,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { SearchableSelect } from './SearchableSelect'
+import { buildAdminTriageQueue, downloadCsvFile, type TriageItem } from '@/lib/admin-automation'
 import {
   filterManagedUsers,
   formatFaNumber,
@@ -98,19 +93,41 @@ interface DashboardClientProps {
 }
 
 type DashboardTab = AdminShellTab
+type UserSortKey = 'newest' | 'xp' | 'minutes' | 'level'
 
-function normalizeRouteState(raw: string | null): {
+function normalizeRouteState(
+  rawTab: string | null,
+  rawView: string | null,
+  rawBook: string | null,
+): {
   tab: DashboardTab
   booksView: BooksManagerView
+  bookSlug: string
 } {
-  if (raw === 'authors' || raw === 'quotes' || raw === 'blog' || raw === 'users' || raw === 'books') {
-    return { tab: raw, booksView: 'list' }
+  const validBooksView: BooksManagerView =
+    rawView === 'wizard' || rawView === 'epub' || rawView === 'reader' || rawView === 'list'
+      ? rawView
+      : 'list'
+  const bookSlug = rawBook?.trim() || ''
+
+  if (
+    rawTab === 'authors' ||
+    rawTab === 'quotes' ||
+    rawTab === 'blog' ||
+    rawTab === 'users' ||
+    rawTab === 'books'
+  ) {
+    return {
+      tab: rawTab,
+      booksView: rawTab === 'books' ? validBooksView : 'list',
+      bookSlug: rawTab === 'books' ? bookSlug : '',
+    }
   }
-  if (raw === 'epub') return { tab: 'books', booksView: 'epub' }
-  if (raw === 'library' || raw === 'prompts' || raw === 'import' || raw === 'studio') {
-    return { tab: 'books', booksView: 'list' }
+  if (rawTab === 'epub') return { tab: 'books', booksView: 'epub', bookSlug }
+  if (rawTab === 'library' || rawTab === 'prompts' || rawTab === 'import' || rawTab === 'studio') {
+    return { tab: 'books', booksView: 'list', bookSlug }
   }
-  return { tab: 'stats', booksView: 'list' }
+  return { tab: 'stats', booksView: 'list', bookSlug: '' }
 }
 
 function getInitials(name: string | null, email: string | null): string {
@@ -126,55 +143,43 @@ const ROLE_LABELS: Record<string, string> = {
   USER: 'کاربر',
 }
 
-function AdminKpiCard({
-  icon: Icon,
+function MetricTile({
   label,
   value,
   sub,
-  gradient,
-  delay,
+  onClick,
 }: {
-  icon: React.ComponentType<{ className?: string }>
   label: string
   value: string
   sub?: string
-  gradient: string
-  delay: number
+  onClick?: () => void
 }) {
-  const reduceMotion = useReducedMotion()
-  return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.35, ease: 'easeOut' }}
-      whileHover={reduceMotion ? undefined : { y: -3 }}
-      className="group relative overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
-    >
-      <span
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-l from-transparent via-gold-500/60 to-transparent"
-        aria-hidden="true"
-      />
-      <div className="flex items-center justify-between gap-2">
-        <div
-          className={cn(
-            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-gold-50 shadow-md',
-            gradient,
-          )}
-          aria-hidden="true"
-        >
-          <Icon className="h-4 w-4" />
-        </div>
-        {sub && (
-          <span className="truncate text-[11px] font-medium text-muted-foreground bz-tabular">
-            {sub}
-          </span>
-        )}
-      </div>
-      <div className="mt-4 text-2xl font-extrabold leading-none text-foreground bz-tabular">
+  const content = (
+    <>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="mt-2.5 text-2xl font-extrabold leading-none tracking-tight text-foreground bz-tabular">
         {value}
       </div>
-      <div className="mt-1.5 text-xs font-medium text-muted-foreground">{label}</div>
-    </motion.div>
+      {sub && (
+        <div className="mt-2 text-[11px] text-muted-foreground bz-tabular">{sub}</div>
+      )}
+    </>
+  )
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="rounded-xl border border-border/70 bg-card p-5 text-start transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        {content}
+      </button>
+    )
+  }
+  return (
+    <div className="rounded-xl border border-border/70 bg-card p-5 text-start">
+      {content}
+    </div>
   )
 }
 
@@ -190,11 +195,21 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   const router = useRouter()
   const searchParams = useSearchParams()
   const reduceMotion = useReducedMotion()
+  const { resolvedTheme, toggleTheme } = useThemeToggle()
 
-  const initialRoute = normalizeRouteState(searchParams?.get('tab') || null)
+  const initialRoute = normalizeRouteState(
+    searchParams?.get('tab') || null,
+    searchParams?.get('view') || null,
+    searchParams?.get('book') || null,
+  )
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialRoute.tab)
   const [booksView, setBooksView] = useState<BooksManagerView>(initialRoute.booksView)
+  const [activeBookSlug, setActiveBookSlug] = useState<string>(initialRoute.bookSlug)
+  const [focusRecordId, setFocusRecordId] = useState<string | null>(null)
   const [fullWidthReader, setFullWidthReader] = useState(false)
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false)
+  const [triageFilter, setTriageFilter] = useState<'all' | 'high' | 'content'>('all')
 
   const [stats, setStats] = useState<DashboardStats>(initialStats)
   const [users, setUsers] = useState<ManagedUser[]>(initialUsers)
@@ -207,39 +222,103 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
   // Users filters & modals
   const [userSegment, setUserSegment] = useState<UserSegmentFilter>('all')
   const [userQuery, setUserQuery] = useState('')
+  const [userSort, setUserSort] = useState<UserSortKey>('newest')
   const [selectedUser, setSelectedUser] = useState<ManagedUser | null>(null)
   const [banTarget, setBanTarget] = useState<ManagedUser | null>(null)
   const [banReason, setBanReason] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null)
   const [actionBusyId, setActionBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const notify = useCallback((type: 'success' | 'error', text: string) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    setNotice({ type, text })
+    if (type === 'success') {
+      noticeTimerRef.current = setTimeout(() => {
+        setNotice((curr) => (curr?.type === 'success' && curr.text === text ? null : curr))
+      }, 4500)
+    }
+  }, [])
 
   useEffect(() => {
-    const next = normalizeRouteState(searchParams?.get('tab') || null)
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    }
+  }, [])
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // Sync URL query params into local view state when browser history changes
+  useEffect(() => {
+    const next = normalizeRouteState(
+      searchParams?.get('tab') || null,
+      searchParams?.get('view') || null,
+      searchParams?.get('book') || null,
+    )
     setActiveTab(next.tab)
-    if (next.tab === 'books' && next.booksView !== 'list') {
+    if (next.tab === 'books') {
       setBooksView(next.booksView)
+      if (next.bookSlug) setActiveBookSlug(next.bookSlug)
     }
   }, [searchParams])
 
-  const notify = useCallback((type: 'success' | 'error', text: string) => {
-    setNotice({ type, text })
-  }, [])
+  const pushRouteUrl = useCallback(
+    (tab: DashboardTab, view?: BooksManagerView, bookSlug?: string) => {
+      const params = new URLSearchParams()
+      params.set('tab', tab)
+      if (tab === 'books') {
+        if (view && view !== 'list') params.set('view', view)
+        if (bookSlug && (view === 'epub' || view === 'reader' || view === 'wizard')) {
+          params.set('book', bookSlug)
+        }
+      }
+      router.replace(`/admin?${params.toString()}`, { scroll: false })
+    },
+    [router],
+  )
 
-  const changeTab = (next: DashboardTab, nextBooksView?: BooksManagerView) => {
-    setActiveTab(next)
-    if (next !== 'books') {
-      setFullWidthReader(false)
-    }
-    if (nextBooksView) {
-      setBooksView(nextBooksView)
-    } else if (next === 'books') {
-      setBooksView('list')
-    }
-    router.replace(`/admin?tab=${next}`, { scroll: false })
-  }
+  const navigate = useCallback(
+    (
+      next: DashboardTab,
+      options?: { booksView?: BooksManagerView; bookSlug?: string; recordId?: string },
+    ) => {
+      setActiveTab(next)
+      if (next !== 'books') {
+        setFullWidthReader(false)
+      }
+      const nextBooksView = next === 'books' ? options?.booksView || 'list' : 'list'
+      const nextBookSlug = options?.bookSlug ?? (next === 'books' ? activeBookSlug : '')
+      if (next === 'books') {
+        setBooksView(nextBooksView)
+        if (options?.bookSlug !== undefined) setActiveBookSlug(options.bookSlug)
+      }
+      setFocusRecordId(options?.recordId || null)
+      pushRouteUrl(next, nextBooksView, nextBookSlug)
+    },
+    [activeBookSlug, pushRouteUrl],
+  )
 
-  const handleRefreshAll = async () => {
+  const handleBooksRouteChange = useCallback(
+    (view: BooksManagerView, bookSlug?: string) => {
+      setBooksView(view)
+      if (bookSlug !== undefined) setActiveBookSlug(bookSlug)
+      pushRouteUrl('books', view, bookSlug ?? activeBookSlug)
+    },
+    [activeBookSlug, pushRouteUrl],
+  )
+
+  const handleRefreshAll = useCallback(async () => {
     setRefreshing(true)
     try {
       const [nextStats, nextUsers, nextBooks, nextAuthors, nextQuotes, nextPosts] =
@@ -257,18 +336,44 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       setAuthors(nextAuthors)
       setQuotes(nextQuotes)
       setBlogPosts(nextPosts)
-      setNotice({ type: 'success', text: 'اطلاعات پیشخوان به‌روزرسانی شد.' })
+      notify('success', 'اطلاعات پیشخوان به‌روزرسانی شد.')
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'خطا در به‌روزرسانی اطلاعات.' })
+      notify('error', err?.message || 'خطا در به‌روزرسانی اطلاعات.')
     } finally {
       setRefreshing(false)
     }
-  }
+  }, [notify])
 
-  const filteredUsers = useMemo(
-    () => filterManagedUsers(users, userSegment, userQuery),
-    [users, userSegment, userQuery],
+  const filteredUsers = useMemo(() => {
+    const base = filterManagedUsers(users, userSegment, userQuery)
+    const copy = [...base]
+    if (userSort === 'xp') copy.sort((a, b) => b.stats.xp - a.stats.xp)
+    else if (userSort === 'minutes')
+      copy.sort((a, b) => b.stats.totalMinutesRead - a.stats.totalMinutesRead)
+    else if (userSort === 'level') copy.sort((a, b) => b.stats.level - a.stats.level)
+    else copy.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    return copy
+  }, [users, userSegment, userQuery, userSort])
+
+  const triageQueue = useMemo(
+    () => buildAdminTriageQueue({ books, authors, quotes, posts: blogPosts }),
+    [authors, blogPosts, books, quotes],
   )
+
+  const visibleTriage = useMemo(() => {
+    const filtered =
+      triageFilter === 'high'
+        ? triageQueue.filter((item) => item.priority === 'high')
+        : triageFilter === 'content'
+          ? triageQueue.filter(
+              (item) =>
+                item.category === 'author-bio' ||
+                item.category === 'blog-draft' ||
+                item.category === 'quote-inactive',
+            )
+          : triageQueue
+    return filtered.slice(0, 8)
+  }, [triageFilter, triageQueue])
 
   const levelDistribution = useMemo(() => {
     const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
@@ -288,15 +393,23 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     [stats],
   )
 
+  const handleOpenTriageItem = (item: TriageItem) => {
+    navigate(item.targetTab, {
+      booksView: item.booksView,
+      bookSlug: item.bookSlug,
+      recordId: item.recordId,
+    })
+  }
+
   const handleRoleChange = async (userId: string, role: string) => {
     setActionBusyId(userId)
     setNotice(null)
     try {
       await updateUserRole(userId, role)
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)))
-      setNotice({ type: 'success', text: 'نقش کاربر با موفقیت تغییر کرد.' })
+      notify('success', 'نقش کاربر با موفقیت تغییر کرد.')
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'تغییر نقش کاربر ناموفق بود.' })
+      notify('error', err?.message || 'تغییر نقش کاربر ناموفق بود.')
     } finally {
       setActionBusyId(null)
     }
@@ -312,11 +425,11 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       setUsers((prev) =>
         prev.map((u) => (u.id === banTarget.id ? { ...u, banned: true, banReason: reasonText } : u)),
       )
-      setNotice({ type: 'success', text: 'حساب کاربر مسدود شد.' })
+      notify('success', 'حساب کاربر مسدود شد.')
       setBanTarget(null)
       setBanReason('')
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'خطا در مسدودسازی کاربر.' })
+      notify('error', err?.message || 'خطا در مسدودسازی کاربر.')
     } finally {
       setActionBusyId(null)
     }
@@ -330,9 +443,9 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
       setUsers((prev) =>
         prev.map((u) => (u.id === user.id ? { ...u, banned: false, banReason: null } : u)),
       )
-      setNotice({ type: 'success', text: 'مسدودیت کاربر برداشته شد.' })
+      notify('success', 'مسدودیت کاربر برداشته شد.')
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'خطا در رفع مسدودیت کاربر.' })
+      notify('error', err?.message || 'خطا در رفع مسدودیت کاربر.')
     } finally {
       setActionBusyId(null)
     }
@@ -345,13 +458,31 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     try {
       await deleteUser(deleteTarget.id)
       setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id))
-      setNotice({ type: 'success', text: 'حساب کاربر حذف شد.' })
+      notify('success', 'حساب کاربر حذف شد.')
       setDeleteTarget(null)
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'خطا در حذف کاربر.' })
+      notify('error', err?.message || 'خطا در حذف کاربر.')
     } finally {
       setActionBusyId(null)
     }
+  }
+
+  const handleExportUsersCsv = () => {
+    downloadCsvFile(
+      'bookzi-users.csv',
+      ['name', 'username', 'email', 'role', 'status', 'level', 'xp', 'minutesRead'],
+      filteredUsers.map((u) => [
+        u.name || '',
+        u.username || '',
+        u.email || '',
+        u.role,
+        u.banned ? 'banned' : 'active',
+        u.stats.level,
+        u.stats.xp,
+        u.stats.totalMinutesRead,
+      ]),
+    )
+    notify('success', 'فایل CSV کاربران دانلود شد.')
   }
 
   const isOwner = currentAdminRole === 'owner'
@@ -359,27 +490,45 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
     () => books.filter((b) => b.isPublished).length,
     [books],
   )
+  const draftBooksCount = books.length - publishedBooksCount
   const bannedUsersCount = useMemo(
     () => users.filter((u) => u.banned).length,
     [users],
+  )
+  const highPriorityCount = useMemo(
+    () => triageQueue.filter((item) => item.priority === 'high').length,
+    [triageQueue],
   )
 
   const tooltipStyle: React.CSSProperties = {
     backgroundColor: 'hsl(var(--popover))',
     border: '1px solid hsl(var(--border))',
-    borderRadius: '12px',
+    borderRadius: '10px',
     color: 'hsl(var(--popover-foreground))',
     fontSize: '12px',
-    boxShadow: 'var(--bz-shadow-md)',
     direction: 'rtl',
+  }
+
+  const roleLabelFa =
+    currentAdminRole === 'owner'
+      ? 'مالک اصلی'
+      : currentAdminRole === 'admin'
+        ? 'مدیر ارشد'
+        : 'ویرایشگر'
+
+  const triageCategoryIcon = (cat: TriageItem['category']) => {
+    if (cat === 'author-bio') return PenTool
+    if (cat === 'blog-draft') return FileText
+    if (cat === 'quote-inactive') return Quote
+    return BookOpen
   }
 
   return (
     <AdminAppShell
       activeTab={activeTab}
-      onTabChange={(tab) => changeTab(tab)}
-      onRefresh={() => void handleRefreshAll()}
-      refreshing={refreshing}
+      onTabChange={(tab) => navigate(tab)}
+      onOpenCommandPalette={() => setCommandOpen(true)}
+      onOpenMaintenance={() => setMaintenanceOpen(true)}
       fullWidthContent={activeTab === 'books' && fullWidthReader}
     >
       <div className="space-y-6 pb-10">
@@ -387,21 +536,21 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
         <AnimatePresence initial={false}>
           {notice && (
             <motion.div
-              initial={reduceMotion ? false : { opacity: 0, y: -8 }}
+              initial={reduceMotion ? false : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-              transition={{ duration: 0.18 }}
+              exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
             >
               <Alert
                 variant={notice.type === 'error' ? 'destructive' : 'default'}
                 className={cn(
-                  'flex items-center justify-between gap-3 rounded-2xl border px-4 py-3',
+                  'flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5',
                   notice.type === 'success'
                     ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
                     : 'border-destructive/40 bg-destructive/10 text-foreground',
                 )}
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   {notice.type === 'success' ? (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   ) : (
@@ -426,9 +575,10 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           )}
         </AnimatePresence>
 
-        {/* TAB 1: STATS & OVERVIEW */}
+        {/* TAB 1: STATS & SMART OVERVIEW */}
         {activeTab === 'stats' && (
           <div className="space-y-6">
+            {/* Clean Editorial Header */}
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
@@ -437,96 +587,156 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 <p className="mt-1 text-xs text-muted-foreground bz-tabular">
                   {formatFaNumber(books.length)} کتاب · {formatFaNumber(authors.length)} نویسنده ·{' '}
                   {formatFaNumber(quotes.length)} نقل‌قول · {formatFaNumber(blogPosts.length)}{' '}
-                  مقاله · {formatFaNumber(stats.totalUsers)} کاربر
+                  مقاله · {roleLabelFa}
                 </p>
               </div>
-              <Button
-                type="button"
-                onClick={() => changeTab('books', 'wizard')}
-                className="gap-1.5 rounded-xl bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
-              >
-                <Plus className="h-4 w-4" />
-                <span>ورود کتاب جدید</span>
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleRefreshAll()}
+                  disabled={refreshing}
+                  className="h-9 gap-1.5 rounded-lg text-xs"
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+                  <span>تازه‌سازی</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate('books', { booksView: 'wizard' })}
+                  className="h-9 gap-1.5 rounded-lg px-4 text-xs font-semibold"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>ورود کتاب جدید</span>
+                </Button>
+              </div>
             </div>
 
-            {/* Primary KPI Row */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <AdminKpiCard
-                icon={Users}
+            {/* Calm Flat KPI Row (single elevation, tabular numerals) */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <MetricTile
                 label="کاربران کل"
                 value={formatFaNumber(stats.totalUsers)}
-                sub={`${formatFaNumber(stats.activeUsers)} فعال`}
-                gradient="from-gold-700 to-gold-900"
-                delay={0}
+                sub={`${formatFaNumber(stats.activeUsers)} فعال · ${formatFaNumber(bannedUsersCount)} مسدود`}
+                onClick={() => navigate('users')}
               />
-              <AdminKpiCard
-                icon={BookOpen}
+              <MetricTile
                 label="صفحات خوانده‌شده"
                 value={formatFaNumber(stats.totalPagesRead)}
-                sub={`میانگین ${formatFaNumber(stats.averagePagesPerUser)}`}
-                gradient="from-amber-700 to-orange-800"
-                delay={0.05}
+                sub={`میانگین ${formatFaNumber(stats.averagePagesPerUser)} به ازای هر کاربر`}
               />
-              <AdminKpiCard
-                icon={Clock}
-                label="زمان مطالعه"
+              <MetricTile
+                label="زمان کل مطالعه"
                 value={formatReadingDurationFa(stats.totalMinutesRead)}
-                sub={`${formatFaNumber(stats.totalReadingSessions)} جلسه`}
-                gradient="from-teal-700 to-emerald-800"
-                delay={0.1}
+                sub={`${formatFaNumber(stats.totalReadingSessions)} جلسه · ${formatFaNumber(stats.totalDownloads)} دانلود`}
               />
-              <AdminKpiCard
-                icon={BookOpen}
+              <MetricTile
                 label="کتاب‌های کتابخانه"
                 value={formatFaNumber(books.length)}
-                sub={`${formatFaNumber(publishedBooksCount)} منتشر شده`}
-                gradient="from-gold-800 to-amber-900"
-                delay={0.15}
+                sub={`${formatFaNumber(publishedBooksCount)} منتشر شده · ${formatFaNumber(draftBooksCount)} پیش‌نویس`}
+                onClick={() => navigate('books')}
               />
             </div>
 
-            {/* Secondary Metrics Strip */}
-            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-              <CardContent className="grid grid-cols-2 gap-4 px-5 py-4 text-xs sm:grid-cols-4 sm:divide-x sm:divide-x-reverse sm:divide-border/60">
-                <div className="flex items-center gap-2.5 sm:ps-4">
-                  <Download className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="text-muted-foreground">دانلودها</span>
-                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
-                    {formatFaNumber(stats.totalDownloads)}
+            {/* Smart Action Queue — Zero fake metrics, 100% live records needing attention */}
+            <section className="overflow-hidden rounded-xl border border-border/70 bg-card">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-3.5">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">
+                    اقدام‌های پیشنهادی
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground bz-tabular">
+                    {triageQueue.length === 0
+                      ? 'همه کتاب‌ها، نویسندگان و مقالات کامل و مرتب هستند.'
+                      : `${formatFaNumber(triageQueue.length)} مورد نیازمند بررسی${highPriorityCount > 0 ? ` · ${formatFaNumber(highPriorityCount)} اولویت بالا` : ''}${stats.openTickets > 0 ? ` · ${formatFaNumber(stats.openTickets)} تیکت باز` : ''}`}
+                  </p>
+                </div>
+
+                {triageQueue.length > 0 && (
+                  <div className="inline-flex rounded-lg border border-border/60 bg-muted/40 p-0.5 text-[11px]">
+                    {(
+                      [
+                        { id: 'all', label: 'همه' },
+                        { id: 'high', label: 'اولویت بالا' },
+                        { id: 'content', label: 'نویسنده و محتوا' },
+                      ] as const
+                    ).map((seg) => (
+                      <button
+                        key={seg.id}
+                        type="button"
+                        onClick={() => setTriageFilter(seg.id)}
+                        className={cn(
+                          'rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors',
+                          triageFilter === seg.id
+                            ? 'bg-card font-semibold text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {seg.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {visibleTriage.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 px-5 py-8 text-xs text-muted-foreground">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {triageQueue.length === 0
+                      ? 'صف بررسی خالی است — می‌توانید کتاب یا مقاله جدید اضافه کنید.'
+                      : 'موردی در این فیلتر وجود ندارد.'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2.5 sm:px-4">
-                  <MessageSquare className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="text-muted-foreground">تیکت‌های باز</span>
-                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
-                    {formatFaNumber(stats.openTickets)}
-                  </span>
+              ) : (
+                <div className="divide-y divide-border/50">
+                  {visibleTriage.map((item) => {
+                    const Icon = triageCategoryIcon(item.category)
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/25"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-foreground">
+                              {item.title}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                              {item.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          {item.priority === 'high' && (
+                            <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              مهم
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleOpenTriageItem(item)}
+                            className="h-8 gap-1 rounded-lg px-3 text-[11px] font-medium"
+                          >
+                            <span>{item.actionLabel}</span>
+                            <ArrowLeft className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
-                <div className="flex items-center gap-2.5 sm:px-4">
-                  <Ban className="h-4 w-4 shrink-0 text-destructive" />
-                  <span className="text-muted-foreground">کاربران مسدود</span>
-                  <span className="ms-auto text-sm font-bold text-foreground bz-tabular">
-                    {formatFaNumber(bannedUsersCount)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 sm:pe-4">
-                  <Shield className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="text-muted-foreground">نقش شما</span>
-                  <span className="ms-auto text-xs font-semibold text-foreground">
-                    {currentAdminRole === 'owner'
-                      ? 'مالک اصلی'
-                      : currentAdminRole === 'admin'
-                        ? 'مدیر ارشد'
-                        : 'ویرایشگر'}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
+              )}
+            </section>
 
             {/* Charts Row */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <Card className="rounded-2xl border-border/60 bg-card shadow-sm">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card className="rounded-xl border-border/70 bg-card shadow-none">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-bold text-foreground">
                     خلاصه تعامل کاربران
@@ -536,7 +746,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="h-64 w-full" dir="ltr">
+                  <div className="h-60 w-full" dir="ltr">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={engagementChart}
@@ -567,8 +777,8 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           dataKey="value"
                           name="تعداد"
                           fill="hsl(var(--primary))"
-                          radius={[8, 8, 0, 0]}
-                          maxBarSize={52}
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={48}
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -576,7 +786,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 </CardContent>
               </Card>
 
-              <Card className="rounded-2xl border-border/60 bg-card shadow-sm">
+              <Card className="rounded-xl border-border/70 bg-card shadow-none">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-bold text-foreground">
                     توزیع سطح کتاب‌ها (CEFR)
@@ -586,7 +796,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="h-64 w-full" dir="ltr">
+                  <div className="h-60 w-full" dir="ltr">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={levelDistribution}
@@ -617,7 +827,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                           dataKey="books"
                           name="کتاب‌ها"
                           fill="hsl(var(--chart-2, 35 65% 48%))"
-                          radius={[8, 8, 0, 0]}
+                          radius={[6, 6, 0, 0]}
                           maxBarSize={44}
                         />
                       </BarChart>
@@ -626,76 +836,17 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 </CardContent>
               </Card>
             </div>
-
-            {/* Direct Section Quick Actions (each section houses its own prompt & JSON import) */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  key: 'books-wizard',
-                  onClick: () => changeTab('books', 'wizard'),
-                  title: 'ورود کتاب جدید',
-                  desc: 'ثبت کتاب با نویسنده موجود یا جدید، پرامپت اطلاعات کتاب و پکیج کامل.',
-                  icon: BookOpen,
-                  gradient: 'from-gold-700 to-gold-900',
-                },
-                {
-                  key: 'authors',
-                  onClick: () => changeTab('authors'),
-                  title: 'مدیریت نویسندگان',
-                  desc: `${formatFaNumber(authors.length)} نویسنده با پرامپت و تکمیل خودکار بیوگرافی.`,
-                  icon: PenTool,
-                  gradient: 'from-amber-700 to-orange-800',
-                },
-                {
-                  key: 'quotes',
-                  onClick: () => changeTab('quotes'),
-                  title: 'مدیریت نقل‌قول‌ها',
-                  desc: `${formatFaNumber(quotes.length)} نقل‌قول با پرامپت استخراج و ورود دسته‌ای.`,
-                  icon: Quote,
-                  gradient: 'from-teal-700 to-emerald-800',
-                },
-                {
-                  key: 'blog',
-                  onClick: () => changeTab('blog'),
-                  title: 'مقالات وبلاگ',
-                  desc: `${formatFaNumber(blogPosts.length)} مقاله با پرامپت نگارش و انتشار مستقیم.`,
-                  icon: FileText,
-                  gradient: 'from-gold-800 to-amber-900',
-                },
-              ].map((action) => {
-                const Icon = action.icon
-                return (
-                  <button
-                    key={action.key}
-                    type="button"
-                    onClick={action.onClick}
-                    className="card-hover-lift flex flex-col items-start gap-2.5 rounded-2xl border border-border/60 bg-card p-5 text-start shadow-sm transition-colors hover:border-gold-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                  >
-                    <span
-                      className={cn(
-                        'flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-gold-50 shadow-sm',
-                        action.gradient,
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="text-sm font-bold text-foreground">{action.title}</span>
-                    <span className="text-xs leading-relaxed text-muted-foreground">
-                      {action.desc}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
           </div>
         )}
 
-        {/* TAB 2: BOOKS (LIST + WIZARD + CONTENT/TRANSLATION + READER) */}
+        {/* TAB 2: BOOKS */}
         {activeTab === 'books' && (
           <AdminBooksManager
             books={books}
             authors={authors}
             initialView={booksView}
+            initialBookSlug={activeBookSlug}
+            onRouteChange={handleBooksRouteChange}
             onBooksChange={setBooks}
             onAuthorsChange={setAuthors}
             onNotify={notify}
@@ -707,6 +858,9 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
         {activeTab === 'authors' && (
           <AdminAuthorsManager
             authors={authors}
+            books={books}
+            initialEditId={focusRecordId}
+            onClearFocusId={() => setFocusRecordId(null)}
             onAuthorsChange={setAuthors}
             onNotify={notify}
           />
@@ -717,6 +871,8 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           <AdminQuotesManager
             quotes={quotes}
             books={books}
+            initialEditId={focusRecordId}
+            onClearFocusId={() => setFocusRecordId(null)}
             onQuotesChange={setQuotes}
             onNotify={notify}
           />
@@ -727,6 +883,8 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           <AdminBlogManager
             posts={blogPosts}
             books={books}
+            initialEditId={focusRecordId}
+            onClearFocusId={() => setFocusRecordId(null)}
             onPostsChange={setBlogPosts}
             onNotify={notify}
           />
@@ -741,59 +899,82 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   کاربران
                 </h1>
                 <p className="mt-1 text-xs text-muted-foreground bz-tabular">
-                  {formatFaNumber(filteredUsers.length)} کاربر از {formatFaNumber(users.length)}{' '}
-                  حساب کاربری
+                  {formatFaNumber(filteredUsers.length)} از {formatFaNumber(users.length)} حساب
+                  کاربری · {formatFaNumber(bannedUsersCount)} مسدود
                 </p>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportUsersCsv}
+                className="h-9 gap-1.5 rounded-lg text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>خروجی CSV</span>
+              </Button>
             </div>
 
-            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <Tabs
-                  value={userSegment}
-                  onValueChange={(v) => setUserSegment(v as UserSegmentFilter)}
-                  className="w-auto"
-                >
-                  <TabsList className="h-9 rounded-xl bg-muted/60 p-1">
-                    <TabsTrigger value="all" className="rounded-lg px-3 text-xs font-semibold">
-                      همه
-                    </TabsTrigger>
-                    <TabsTrigger value="active" className="rounded-lg px-3 text-xs font-semibold">
-                      فعال
-                    </TabsTrigger>
-                    <TabsTrigger value="banned" className="rounded-lg px-3 text-xs font-semibold">
-                      مسدود
-                    </TabsTrigger>
-                    <TabsTrigger value="staff" className="rounded-lg px-3 text-xs font-semibold">
-                      مدیران
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  placeholder="جستجوی نام، ایمیل یا نام کاربری..."
+                  aria-label="جستجوی کاربران"
+                  className="h-10 rounded-lg ps-9 text-xs"
+                />
+              </div>
 
-                <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    type="search"
-                    value={userQuery}
-                    onChange={(e) => setUserQuery(e.target.value)}
-                    placeholder="جستجوی نام، ایمیل یا نام کاربری..."
-                    aria-label="جستجوی کاربران"
-                    className="h-9 rounded-xl ps-9 text-xs"
-                  />
-                </div>
-              </CardContent>
-            </Card>
+              <Tabs
+                value={userSegment}
+                onValueChange={(v) => setUserSegment(v as UserSegmentFilter)}
+                className="w-auto"
+              >
+                <TabsList className="h-10 rounded-lg border border-border/70 bg-muted/40 p-1">
+                  <TabsTrigger value="all" className="rounded-md px-3 text-xs font-medium">
+                    همه
+                  </TabsTrigger>
+                  <TabsTrigger value="active" className="rounded-md px-3 text-xs font-medium">
+                    فعال
+                  </TabsTrigger>
+                  <TabsTrigger value="banned" className="rounded-md px-3 text-xs font-medium">
+                    مسدود
+                  </TabsTrigger>
+                  <TabsTrigger value="staff" className="rounded-md px-3 text-xs font-medium">
+                    مدیران
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
 
-            <Card className="overflow-hidden rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <SearchableSelect
+                value={userSort}
+                onValueChange={(v) => setUserSort(v as UserSortKey)}
+                options={[
+                  { value: 'newest', label: 'جدیدترین', keywords: 'newest جدید' },
+                  { value: 'xp', label: 'بیشترین XP', keywords: 'xp امتیاز' },
+                  { value: 'minutes', label: 'بیشترین مطالعه', keywords: 'minutes زمان مطالعه' },
+                  { value: 'level', label: 'بالاترین سطح', keywords: 'level سطح' },
+                ]}
+                placeholder="مرتب‌سازی..."
+                searchPlaceholder="جستجو..."
+                ariaLabel="مرتب‌سازی کاربران"
+                className="h-10 w-[160px] text-xs"
+              />
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[780px] border-collapse text-start text-xs">
                   <thead>
-                    <tr className="border-b border-border/60 bg-muted/50 text-muted-foreground">
-                      <th className="px-5 py-3.5 text-start font-semibold">کاربر</th>
-                      <th className="px-4 py-3.5 text-start font-semibold">نقش</th>
-                      <th className="px-4 py-3.5 text-start font-semibold">پیشرفت مطالعه</th>
-                      <th className="px-4 py-3.5 text-start font-semibold">وضعیت</th>
-                      <th className="px-5 py-3.5 text-start font-semibold">عملیات</th>
+                    <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground">
+                      <th className="px-5 py-3 text-start font-semibold">کاربر</th>
+                      <th className="px-4 py-3 text-start font-semibold">نقش</th>
+                      <th className="px-4 py-3 text-start font-semibold">پیشرفت مطالعه</th>
+                      <th className="px-4 py-3 text-start font-semibold">وضعیت</th>
+                      <th className="px-5 py-3 text-end font-semibold">عملیات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
@@ -801,7 +982,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                       <tr>
                         <td
                           colSpan={5}
-                          className="px-4 py-14 text-center text-sm text-muted-foreground"
+                          className="px-4 py-14 text-center text-xs text-muted-foreground"
                         >
                           کاربری با این فیلتر یافت نشد.
                         </td>
@@ -810,11 +991,11 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                       filteredUsers.map((user) => (
                         <tr
                           key={user.id}
-                          className="transition-colors hover:bg-muted/35"
+                          className="transition-colors hover:bg-muted/25"
                         >
-                          <td className="px-5 py-3.5">
+                          <td className="px-5 py-3">
                             <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-700 to-gold-900 text-xs font-bold text-gold-50 shadow-sm">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-700 to-gold-900 text-[11px] font-bold text-gold-50">
                                 {getInitials(user.name, user.email)}
                               </span>
                               <div className="min-w-0">
@@ -831,59 +1012,55 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                             </div>
                           </td>
 
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3">
                             {isOwner ? (
-                              <Select
+                              <SearchableSelect
                                 value={user.role}
                                 disabled={actionBusyId === user.id}
                                 onValueChange={(role) => void handleRoleChange(user.id, role)}
-                              >
-                                <SelectTrigger
-                                  aria-label={`نقش کاربر ${user.name || user.email || ''}`}
-                                  className="h-8 w-[108px] rounded-lg text-[11px] font-medium"
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent className="z-[100040] rounded-xl">
-                                  <SelectItem value="USER">کاربر</SelectItem>
-                                  <SelectItem value="ADMIN">مدیر</SelectItem>
-                                  <SelectItem value="OWNER">مالک</SelectItem>
-                                </SelectContent>
-                              </Select>
+                                options={[
+                                  { value: 'USER', label: 'کاربر', keywords: 'user کاربر' },
+                                  { value: 'ADMIN', label: 'مدیر', keywords: 'admin مدیر' },
+                                  { value: 'OWNER', label: 'مالک', keywords: 'owner مالک' },
+                                ]}
+                                searchPlaceholder="جستجوی نقش..."
+                                ariaLabel={`نقش کاربر ${user.name || user.email || ''}`}
+                                className="h-8 w-[112px] text-[11px] font-medium"
+                              />
                             ) : (
-                              <Badge variant="outline" className="rounded-lg text-[11px]">
+                              <span className="font-medium text-muted-foreground">
                                 {ROLE_LABELS[user.role] || 'کاربر'}
-                              </Badge>
+                              </span>
                             )}
                           </td>
 
-                          <td className="px-4 py-3.5 text-muted-foreground bz-tabular">
+                          <td className="px-4 py-3 text-muted-foreground bz-tabular">
                             سطح {formatFaNumber(user.stats.level)} ·{' '}
                             {formatFaNumber(user.stats.xp)} XP ·{' '}
                             {formatReadingDurationFa(user.stats.totalMinutesRead)}
                           </td>
 
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3">
                             <span
                               className={cn(
                                 'font-medium',
                                 user.banned
                                   ? 'text-destructive'
-                                  : 'text-emerald-600 dark:text-emerald-400',
+                                  : 'text-emerald-700 dark:text-emerald-400',
                               )}
                             >
                               {user.banned ? 'مسدود' : 'فعال'}
                             </span>
                           </td>
 
-                          <td className="px-5 py-3.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          <td className="px-5 py-3">
+                            <div className="flex items-center justify-end gap-1">
                               <Button
                                 type="button"
-                                variant="outline"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => setSelectedUser(user)}
-                                className="h-8 rounded-lg text-[11px]"
+                                className="h-8 rounded-lg px-2.5 text-[11px]"
                               >
                                 جزئیات
                               </Button>
@@ -891,11 +1068,11 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                               {user.banned ? (
                                 <Button
                                   type="button"
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
                                   disabled={actionBusyId === user.id}
                                   onClick={() => void handleUnban(user)}
-                                  className="h-8 rounded-lg border-emerald-500/40 text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                                  className="h-8 rounded-lg px-2.5 text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
                                 >
                                   رفع مسدودیت
                                 </Button>
@@ -909,7 +1086,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                                     setBanTarget(user)
                                     setBanReason('')
                                   }}
-                                  className="h-8 rounded-lg text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  className="h-8 rounded-lg px-2.5 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
                                 >
                                   مسدودسازی
                                 </Button>
@@ -937,10 +1114,38 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </div>
           </div>
         )}
       </div>
+
+      {/* Global Ctrl+K Command Palette */}
+      <AdminCommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        books={books}
+        authors={authors}
+        quotes={quotes}
+        posts={blogPosts}
+        users={users}
+        isDark={resolvedTheme === 'dark'}
+        onToggleTheme={() => toggleTheme()}
+        onRefreshAll={() => void handleRefreshAll()}
+        onOpenMaintenance={() => setMaintenanceOpen(true)}
+        onNavigate={navigate}
+      />
+
+      {/* System Maintenance & CSV Export Dialog */}
+      <AdminMaintenanceDialog
+        open={maintenanceOpen}
+        onOpenChange={setMaintenanceOpen}
+        books={books}
+        authors={authors}
+        quotes={quotes}
+        posts={blogPosts}
+        users={users}
+        onDataChanged={handleRefreshAll}
+      />
 
       {/* USER DETAILS DIALOG */}
       <Dialog
@@ -992,7 +1197,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 ].map((row) => (
                   <div
                     key={row.label}
-                    className="rounded-xl border border-border/60 bg-muted/40 p-3"
+                    className="rounded-xl border border-border/60 bg-muted/35 p-3"
                   >
                     <span className="block text-[11px] text-muted-foreground">{row.label}</span>
                     <span className="mt-1 block text-sm font-bold text-foreground bz-tabular">
@@ -1017,7 +1222,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               type="button"
               variant="outline"
               onClick={() => setSelectedUser(null)}
-              className="rounded-xl"
+              className="rounded-lg"
             >
               بستن
             </Button>
@@ -1055,7 +1260,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               value={banReason}
               onChange={(e) => setBanReason(e.target.value)}
               placeholder="مثال: نقض قوانین استفاده از پلتفرم"
-              className="rounded-xl text-xs"
+              className="rounded-lg text-xs"
             />
           </div>
 
@@ -1064,7 +1269,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               type="button"
               variant="outline"
               onClick={() => setBanTarget(null)}
-              className="rounded-xl"
+              className="rounded-lg"
             >
               انصراف
             </Button>
@@ -1073,7 +1278,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               variant="destructive"
               disabled={!banTarget || actionBusyId === banTarget.id}
               onClick={() => void handleConfirmBan()}
-              className="rounded-xl"
+              className="rounded-lg"
             >
               تأیید مسدودسازی
             </Button>
@@ -1105,7 +1310,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               type="button"
               variant="outline"
               onClick={() => setDeleteTarget(null)}
-              className="rounded-xl"
+              className="rounded-lg"
             >
               انصراف
             </Button>
@@ -1114,7 +1319,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
               variant="destructive"
               disabled={!deleteTarget || actionBusyId === deleteTarget.id}
               onClick={() => void handleConfirmDelete()}
-              className="rounded-xl"
+              className="rounded-lg"
             >
               حذف دائمی
             </Button>

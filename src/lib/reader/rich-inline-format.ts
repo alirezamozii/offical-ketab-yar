@@ -1,14 +1,50 @@
+export type HighlightColor = 'gold' | 'green' | 'blue' | 'pink' | 'orange'
+
 export type InlineNode =
   | { type: 'text'; value: string }
   | { type: 'bold'; value: string }
   | { type: 'italic'; value: string }
-  | { type: 'highlight'; value: string }
+  | { type: 'highlight'; value: string; color: HighlightColor }
   | { type: 'vocab'; value: string }
 
 export type FormattedBlock =
   | { type: 'heading'; text: string; level: 1 | 2 | 3 }
   | { type: 'quote'; text: string }
   | { type: 'paragraph'; text: string }
+
+export interface HighlightSwatch {
+  id: HighlightColor
+  label: string
+  bg: string
+  dot: string
+}
+
+export const HIGHLIGHT_SWATCHES: HighlightSwatch[] = [
+  { id: 'gold', label: 'طلایی', bg: 'rgba(234, 179, 8, 0.28)', dot: '#eab308' },
+  { id: 'green', label: 'سبز', bg: 'rgba(34, 197, 94, 0.24)', dot: '#22c55e' },
+  { id: 'blue', label: 'آبی', bg: 'rgba(59, 130, 246, 0.22)', dot: '#3b82f6' },
+  { id: 'pink', label: 'صورتی', bg: 'rgba(236, 72, 153, 0.24)', dot: '#ec4899' },
+  { id: 'orange', label: 'نارنجی', bg: 'rgba(249, 115, 22, 0.25)', dot: '#f97316' },
+]
+
+const HIGHLIGHT_COLOR_SET = new Set<string>(HIGHLIGHT_SWATCHES.map((s) => s.id))
+
+export function isHighlightColor(val: string | null | undefined): val is HighlightColor {
+  return Boolean(val && HIGHLIGHT_COLOR_SET.has(val))
+}
+
+export function getHighlightBg(color?: HighlightColor | string | null): string {
+  const swatch = HIGHLIGHT_SWATCHES.find((s) => s.id === color)
+  return swatch ? swatch.bg : HIGHLIGHT_SWATCHES[0].bg
+}
+
+function parseHighlightInner(raw: string): { color: HighlightColor; value: string } {
+  const match = raw.match(/^(gold|green|blue|pink|orange):([\s\S]+)$/)
+  if (match && isHighlightColor(match[1])) {
+    return { color: match[1], value: match[2] }
+  }
+  return { color: 'gold', value: raw }
+}
 
 /**
  * Escapes HTML special characters so markup converted for contentEditable
@@ -28,7 +64,7 @@ function sanitizeCssAccent(accent: string): string {
 }
 
 /**
- * Parses Bookzi inline markup (`**bold**`, `*italic*`, `==highlight==`, `[[vocab]]`)
+ * Parses Bookzi inline markup (`**bold**`, `*italic*`, `==highlight==`, `==green:highlight==`, `[[vocab]]`)
  * into safe typed nodes without regex backtracking pitfalls.
  */
 export function parseInlineTokens(input: string): InlineNode[] {
@@ -45,7 +81,8 @@ export function parseInlineTokens(input: string): InlineNode[] {
     if (match[2] !== undefined) {
       nodes.push({ type: 'bold', value: match[2] })
     } else if (match[3] !== undefined) {
-      nodes.push({ type: 'highlight', value: match[3] })
+      const parsed = parseHighlightInner(match[3])
+      nodes.push({ type: 'highlight', value: parsed.value, color: parsed.color })
     } else if (match[4] !== undefined) {
       nodes.push({ type: 'vocab', value: match[4] })
     } else if (match[5] !== undefined) {
@@ -132,7 +169,7 @@ export function stripInlineMarkup(input: string): string {
   return input
     .replace(/^(#{1,3}|>)\s+/gm, '')
     .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
-    .replace(/==([^=\n]+?)==/g, '$1')
+    .replace(/==(?:(?:gold|green|blue|pink|orange):)?([^=\n]+?)==/g, '$1')
     .replace(/\[\[([^\]\n]+?)\]\]/g, '$1')
     .replace(/\*([^*\n]+?)\*/g, '$1')
 }
@@ -147,8 +184,10 @@ function inlineTokensToHtml(line: string, accent: string): string {
           return `<strong>${safe}</strong>`
         case 'italic':
           return `<em>${safe}</em>`
-        case 'highlight':
-          return `<mark data-bz-fmt="highlight" style="background: color-mix(in srgb, ${accent} 24%, transparent); color: inherit; border-radius: 4px; padding: 0 3px;">${safe}</mark>`
+        case 'highlight': {
+          const bg = getHighlightBg(node.color)
+          return `<mark data-bz-fmt="highlight" data-bz-hl-color="${node.color}" style="background: ${bg}; color: inherit; border-radius: 4px; padding: 0 3px;">${safe}</mark>`
+        }
         case 'vocab':
           return `<span data-bz-fmt="vocab" style="border-bottom: 2px dotted ${accent}; color: ${accent}; font-weight: 600; padding: 0 2px;">${safe}</span>`
         default:
@@ -165,7 +204,7 @@ function inlineTokensToHtml(line: string, accent: string): string {
 export function inlineMarkupToHtml(source: string, accent: string = '#b8860b'): string {
   const blocks = parseFormattedBlocks(source)
   if (blocks.length === 0) {
-    return '<p><br></p>'
+    return '<p style="margin: 0;"><br></p>'
   }
 
   const safeAccent = sanitizeCssAccent(accent)
@@ -174,14 +213,14 @@ export function inlineMarkupToHtml(source: string, accent: string = '#b8860b'): 
     .map((block) => {
       if (block.type === 'heading') {
         const size = block.level === 1 ? '1.35em' : block.level === 3 ? '1.12em' : '1.25em'
-        return `<h2 data-bz-block="heading" style="color: ${safeAccent}; font-weight: 700; font-size: ${size}; line-height: 1.35; margin: 0.35em 0;">${inlineTokensToHtml(block.text, safeAccent)}</h2>`
+        return `<h2 data-bz-block="heading" style="color: ${safeAccent}; font-weight: 700; font-size: ${size}; line-height: 1.35; margin: 0;">${inlineTokensToHtml(block.text, safeAccent)}</h2>`
       }
       if (block.type === 'quote') {
         const inner = block.text
           .split('\n')
           .map((l) => inlineTokensToHtml(l, safeAccent))
           .join('<br>')
-        return `<blockquote data-bz-block="quote" style="border-inline-start: 3px solid ${safeAccent}; padding-inline-start: 0.85rem; margin: 0.4em 0; opacity: 0.9; font-style: italic;">${inner}</blockquote>`
+        return `<blockquote data-bz-block="quote" style="border-inline-start: 3px solid ${safeAccent}; padding-inline-start: 0.85rem; margin: 0; opacity: 0.9; font-style: italic;">${inner}</blockquote>`
       }
       const inner = block.text
         .split('\n')
@@ -224,8 +263,12 @@ function serializeInlineChildren(
     .join('')
   if (!inner) return ''
 
-  // Avoid double-wrapping identical nested markers (e.g. ====text==== or [[[[text]]]])
+  // Avoid double-wrapping identical nested markers while preserving highlight color!
   if (isHighlight && !activeMarks.highlight) {
+    const rawColor = el.getAttribute('data-bz-hl-color')
+    if (isHighlightColor(rawColor) && rawColor !== 'gold') {
+      return `==${rawColor}:${inner}==`
+    }
     return `==${inner}==`
   }
   if (isVocab && !activeMarks.vocab) {

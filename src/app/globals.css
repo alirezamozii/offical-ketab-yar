@@ -342,7 +342,13 @@
       radial-gradient(circle at 85% 15%, hsl(var(--primary) / 0.04), transparent 45%);
   }
   ::selection {
-    background: hsl(var(--primary) / 0.25);
+    background: hsl(var(--primary) / 0.22);
+    color: inherit;
+  }
+  .bz-wysiwyg-editor::selection,
+  .bz-wysiwyg-editor *::selection {
+    background: rgba(160, 140, 110, 0.24);
+    color: inherit;
   }
   /* Hide the browser-native clear (×) button on search inputs — every search
      field in the app renders its own styled clear button instead. */

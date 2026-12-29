@@ -77,6 +77,7 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
   const [showPromptText, setShowPromptText] = useState(false)
   const [jsonInput, setJsonInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [draggingJson, setDraggingJson] = useState(false)
   const [result, setResult] = useState<DirectImportResult | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -120,9 +121,7 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
     URL.revokeObjectURL(url)
   }
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const readJsonFile = (file: File) => {
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -132,6 +131,12 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
       }
     }
     reader.readAsText(file, 'utf-8')
+  }
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    readJsonFile(file)
     e.target.value = ''
   }
 
@@ -174,28 +179,39 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
 
   return (
     <div
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          setDraggingJson(true)
+        }
+      }}
+      onDragLeave={() => setDraggingJson(false)}
+      onDrop={(e) => {
+        const file = e.dataTransfer.files?.[0]
+        if (file) {
+          e.preventDefault()
+          setDraggingJson(false)
+          readJsonFile(file)
+        }
+      }}
       className={cn(
-        'rounded-xl border border-border/70 bg-muted/20',
-        compact ? 'p-3' : 'p-4',
+        'rounded-xl border transition-colors',
+        draggingJson
+          ? 'border-primary bg-primary/8'
+          : 'border-border/60 bg-muted/25',
+        compact ? 'px-3 py-2' : 'px-4 py-2.5',
       )}
     >
       {/* Top bar — 1-click Copy Prompt works even when collapsed */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-2 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-lg"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
-          <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-          <span className="min-w-0">
-            <span className="block truncate text-xs font-bold text-foreground">{title}</span>
-            {description && !compact && (
-              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                {description}
-              </span>
-            )}
-          </span>
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="truncate text-xs font-semibold text-foreground">{title}</span>
         </button>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -204,12 +220,12 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
             variant="outline"
             size="sm"
             onClick={() => void copyText(finalPromptText, 'prompt')}
-            className="h-8 gap-1.5 rounded-lg bg-card px-2.5 text-[11px] font-semibold"
+            className="h-7 gap-1.5 rounded-lg bg-card px-2.5 text-[11px] font-medium"
           >
             {copiedKey === 'prompt' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3 w-3" />
             )}
             <span>{copiedKey === 'prompt' ? 'کپی شد' : 'کپی پرامپت'}</span>
           </Button>
@@ -218,9 +234,9 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
             variant={open ? 'secondary' : 'ghost'}
             size="sm"
             onClick={() => setOpen((prev) => !prev)}
-            className="h-8 gap-1 rounded-lg px-2.5 text-[11px] font-medium"
+            className="h-7 gap-1 rounded-lg px-2 text-[11px] font-medium"
           >
-            <span>{open ? 'بستن' : 'ورود JSON'}</span>
+            <span>{open ? 'بستن' : 'JSON'}</span>
             {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </Button>
         </div>

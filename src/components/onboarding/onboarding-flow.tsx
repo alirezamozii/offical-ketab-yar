@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BookCover } from '@/components/books/book-cover';
+import { getPreferredBilingualText } from '@/lib/bilingual-text';
 import { motion, AnimatePresence, useReducedMotion, type Variants } from 'framer-motion';
 import {
   ArrowLeft,
@@ -735,7 +736,7 @@ function FirstBookStep({
                     {b.author}
                   </p>
                   <p className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-                    {b.description}
+                    {getPreferredBilingualText(b.description, 'fa')}
                   </p>
                   <div className="mt-auto flex items-center justify-between pt-1">
                     <span className="flex items-center gap-1 text-[11px] text-muted-foreground">

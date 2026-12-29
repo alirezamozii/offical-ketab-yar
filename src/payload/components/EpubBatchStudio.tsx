@@ -39,14 +39,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { findNextUntranslatedRange } from '@/lib/admin-automation'
 import {
   computeRichTranslationProgress,
   formatFaNumber,
@@ -55,8 +49,11 @@ import {
   type EditablePage,
 } from '@/lib/admin-helpers'
 import { cn } from '@/lib/utils'
+import { SearchableSelect } from './SearchableSelect'
 
 export interface EpubBatchStudioProps {
+  initialParsedBook?: any | null
+  onParsedBookChange?: (book: any | null) => void
   onBookCreated?: (slug: string) => void
 }
 
@@ -67,17 +64,25 @@ interface PageConflict {
   action: 'pending' | 'overwrite' | 'keep'
 }
 
-export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated }) => {
+export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
+  initialParsedBook = null,
+  onParsedBookChange,
+  onBookCreated,
+}) => {
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
   const [parsing, setParsing] = useState(false)
-  const [parsedBook, setParsedBook] = useState<any | null>(null)
+  const [parsedBook, setParsedBook] = useState<any | null>(initialParsedBook)
   const [actualPageCountInput, setActualPageCountInput] = useState('')
 
   // Step 2: selection & prompt
-  const [selectedChapterOrder, setSelectedChapterOrder] = useState<number | 'custom'>('custom')
+  const [selectedChapterOrder, setSelectedChapterOrder] = useState<number | 'custom'>(
+    initialParsedBook?.chapters?.[0]?.order || 'custom',
+  )
   const [startPage, setStartPage] = useState(1)
-  const [endPage, setEndPage] = useState(20)
+  const [endPage, setEndPage] = useState(
+    initialParsedBook?.totalPages ? Math.min(25, initialParsedBook.totalPages) : 20,
+  )
   const [includeRules, setIncludeRules] = useState(true)
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [showPromptModal, setShowPromptModal] = useState(false)
@@ -90,12 +95,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   const [showConflictModal, setShowConflictModal] = useState(false)
 
   // Step 4: metadata & real Reader modal
-  const [bookGenres, setBookGenres] = useState<string[]>(['Non-Fiction'])
+  const [bookGenres, setBookGenres] = useState<string[]>(
+    Array.isArray(initialParsedBook?.genres) && initialParsedBook.genres.length > 0
+      ? initialParsedBook.genres
+      : ['Non-Fiction'],
+  )
   const [genreInputText, setGenreInputText] = useState('')
-  const [bookLevel, setBookLevel] = useState('B2')
-  const [coverFrom, setCoverFrom] = useState('#3b2d1f')
-  const [coverTo, setCoverTo] = useState('#1a140e')
-  const [coverAccent, setCoverAccent] = useState('#b8956a')
+  const [bookLevel, setBookLevel] = useState(
+    typeof initialParsedBook?.level === 'string' &&
+      ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(initialParsedBook.level)
+      ? initialParsedBook.level
+      : 'B2',
+  )
+  const [coverFrom, setCoverFrom] = useState(initialParsedBook?.cover?.colors?.from || '#3b2d1f')
+  const [coverTo, setCoverTo] = useState(initialParsedBook?.cover?.colors?.to || '#1a140e')
+  const [coverAccent, setCoverAccent] = useState(initialParsedBook?.cover?.colors?.accent || '#b8956a')
   const [showReaderModal, setShowReaderModal] = useState(false)
   const [readerInitialMode, setReaderInitialMode] = useState<'read' | 'edit'>('read')
   const [committing, setCommitting] = useState(false)
@@ -109,6 +123,11 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   const jsonBatchFilesRef = useRef<HTMLInputElement | null>(null)
   const restoreDraftRef = useRef<HTMLInputElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const nextUntranslatedRange = useMemo(
+    () => findNextUntranslatedRange(parsedBook?.pages || [], 20),
+    [parsedBook?.pages],
+  )
 
   useEffect(() => {
     return () => {
@@ -141,6 +160,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       if (result.success && result.data) {
         const d = result.data
         setParsedBook(d)
+        onParsedBookChange?.(d)
         setStartPage(1)
         setEndPage(Math.min(25, d.totalPages || 1))
         setSelectedChapterOrder(d.chapters?.[0]?.order || 1)
@@ -954,21 +974,18 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                 <span className="block text-[11px] font-medium text-muted-foreground">
                   سطح دشواری زبان (CEFR)
                 </span>
-                <Select value={bookLevel} onValueChange={setBookLevel}>
-                  <SelectTrigger
-                    aria-label="سطح دشواری زبان کتاب"
-                    className="h-9 w-full rounded-xl text-xs"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="z-[100040] rounded-xl">
-                    {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                      <SelectItem key={lvl} value={lvl} className="text-xs">
-                        {getCefrLabelFa(lvl)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={bookLevel}
+                  onValueChange={setBookLevel}
+                  searchPlaceholder="جستجوی سطح..."
+                  ariaLabel="سطح دشواری زبان کتاب"
+                  className="h-9 w-full rounded-xl text-xs"
+                  options={['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => ({
+                    value: lvl,
+                    label: getCefrLabelFa(lvl),
+                    keywords: lvl,
+                  }))}
+                />
               </div>
 
               {/* Genres */}
@@ -1099,9 +1116,27 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     فصل یا بازه صفحات را انتخاب کنید تا پرامپت استاندارد با تناظر یک‌به‌یک آماده شود.
                   </CardDescription>
                 </div>
-                <Badge variant="secondary" className="rounded-lg text-[11px] font-semibold text-primary bz-tabular">
-                  {formatFaNumber(selectedPages.length)} صفحه انتخاب‌شده
-                </Badge>
+                <div className="flex flex-wrap items-center gap-3">
+                  {nextUntranslatedRange && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedChapterOrder('custom')
+                        setStartPage(nextUntranslatedRange.start)
+                        setEndPage(nextUntranslatedRange.end)
+                      }}
+                      className="h-8 rounded-lg text-[11px] font-medium"
+                    >
+                      بازه ترجمه‌نشده بعدی ({formatFaNumber(nextUntranslatedRange.start)}–
+                      {formatFaNumber(nextUntranslatedRange.end)})
+                    </Button>
+                  )}
+                  <span className="text-[11px] font-semibold text-primary tabular-nums">
+                    {formatFaNumber(selectedPages.length)} صفحه انتخاب‌شده
+                  </span>
+                </div>
               </CardHeader>
 
               <CardContent className="space-y-4 p-5">
@@ -1110,33 +1145,24 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                     <span className="block text-[11px] font-medium text-muted-foreground">
                       فصل کتاب
                     </span>
-                    <Select
+                    <SearchableSelect
                       value={String(selectedChapterOrder)}
                       onValueChange={(val) =>
                         handleSelectChapter(val === 'custom' ? 'custom' : Number(val))
                       }
-                    >
-                      <SelectTrigger
-                        aria-label="انتخاب فصل کتاب"
-                        className="h-9 w-full rounded-xl text-xs"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="z-[100040] rounded-xl">
-                        <SelectItem value="custom" className="text-xs">
-                          بازه سفارشی
-                        </SelectItem>
-                        {(parsedBook.chapters || []).map((ch: any) => (
-                          <SelectItem
-                            key={ch.order}
-                            value={String(ch.order)}
-                            className="text-xs"
-                          >
-                            {ch.order}. {ch.titleFa || ch.title} (از ص {ch.startPage})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      searchPlaceholder="جستجوی فصل..."
+                      ariaLabel="انتخاب فصل کتاب"
+                      className="h-9 w-full rounded-xl text-xs"
+                      options={[
+                        { value: 'custom', label: 'بازه سفارشی' },
+                        ...(parsedBook.chapters || []).map((ch: any) => ({
+                          value: String(ch.order),
+                          label: `${ch.order}. ${ch.titleFa || ch.title}`,
+                          subtitle: `از ص ${formatFaNumber(ch.startPage || 1)}`,
+                          keywords: `${ch.order} ${ch.title || ''} ${ch.titleFa || ''}`,
+                        })),
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-1">

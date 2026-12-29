@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,22 +8,47 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   ExternalLink,
   FileUp,
   Languages,
   Loader2,
+  RotateCcw,
+  Sparkles,
+  UploadCloud,
   UserPlus,
+  Wand2,
+  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  BOOK_COVER_PRESETS,
+  COMMON_GENRE_SUGGESTIONS,
+  buildSmartSlug,
+  findDuplicateAuthor,
+  findDuplicateBook,
+} from '@/lib/admin-automation'
+import { formatFaNumber, stripJsonFences } from '@/lib/admin-helpers'
+import { parseBilingualText, serializeBilingualText } from '@/lib/bilingual-text'
+import {
+  STANDARD_ERA_OPTIONS,
+  buildUnifiedEraOptions,
+  buildUnifiedNationalityOptions,
+  matchStandardEra,
+  resolveEraSelection,
+} from '@/lib/literary-eras'
+import {
+  buildSmartFieldPrompt,
+  clearOverridesForKeys,
+  isFieldChecked,
+  isFieldFilled,
+  type FieldCheckOverrides,
+  type SmartPromptFieldDef,
+} from '@/lib/smart-field-prompt'
 import { cn } from '@/lib/utils'
 import {
   AUTHOR_ERAS,
@@ -33,13 +58,27 @@ import {
   type AdminAuthorRecord,
   type AdminBookRecord,
 } from './admin-types'
-import { saveBookWithAuthorAdminAction, toggleBookPublishAdminAction } from './cms-crud-actions'
-import { importBookContentAction, importFullBookBundleAction } from './content-actions'
+import {
+  listAuthorsAdminAction,
+  listBooksAdminAction,
+  saveBookWithAuthorAdminAction,
+  toggleBookPublishAdminAction,
+} from './cms-crud-actions'
+import {
+  importBookContentAction,
+  importFullBookBundleAction,
+  parseEpubFileAction,
+} from './content-actions'
+import { FieldPromptCheck } from './FieldPromptCheck'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
+import { SearchableSelect, type SearchableOption } from './SearchableSelect'
 
 export interface AdminBookWizardProps {
   authors: AdminAuthorRecord[]
+  allBooks?: AdminBookRecord[]
   editingBook?: AdminBookRecord | null
+  initialEpubData?: any | null
+  onEpubParsed?: (epubData: any | null) => void
   onCancel: () => void
   onSaved: (result: { book: AdminBookRecord; author?: AdminAuthorRecord }) => void
   onRefreshAfterImport?: (bookSlug?: string) => Promise<void> | void
@@ -47,18 +86,21 @@ export interface AdminBookWizardProps {
   onOpenReaderEditor: (bookSlug: string) => void
 }
 
-type WizardStep = 1 | 2 | 3 | 4
+type WizardStep = 1 | 2 | 3
+type AuthorTab = 'fa' | 'en'
 
-const STEPS: Array<{ id: WizardStep; title: string; subtitle: string }> = [
-  { id: 1, title: 'اطلاعات کتاب و نویسنده', subtitle: 'فیلدهای اصلی و بیوگرافی' },
-  { id: 2, title: 'بازبینی', subtitle: 'بررسی قبل از ثبت' },
-  { id: 3, title: 'ثبت و ترجمه', subtitle: 'ذخیره و ورود محتوا' },
-  { id: 4, title: 'انتشار', subtitle: 'نمایش در کتابخانه' },
+const STEPS: Array<{ id: WizardStep; title: string }> = [
+  { id: 1, title: 'مشخصات' },
+  { id: 2, title: 'محتوا و ترجمه' },
+  { id: 3, title: 'انتشار' },
 ]
 
 export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   authors,
+  allBooks = [],
   editingBook,
+  initialEpubData = null,
+  onEpubParsed,
   onCancel,
   onSaved,
   onRefreshAfterImport,
@@ -67,16 +109,37 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 }) => {
   const [step, setStep] = useState<WizardStep>(1)
   const [saving, setSaving] = useState(false)
+  const [parsingEpub, setParsingEpub] = useState(false)
+  const [draggingEpub, setDraggingEpub] = useState(false)
+  const [epubData, setEpubData] = useState<any | null>(editingBook ? null : initialEpubData)
+  const [epubCommitted, setEpubCommitted] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
   const [savedBook, setSavedBook] = useState<AdminBookRecord | null>(editingBook ?? null)
+
+  // Smart prompt controls
+  const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
+  const [promptPasteOpen, setPromptPasteOpen] = useState(false)
+  const [promptJsonInput, setPromptJsonInput] = useState('')
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
+  const [showPromptPreview, setShowPromptPreview] = useState(false)
 
   // Book fields
   const [title, setTitle] = useState(editingBook?.title || '')
   const [slug, setSlug] = useState(editingBook?.slug || '')
   const [level, setLevel] = useState<AdminBookRecord['level']>(editingBook?.level || 'B1')
-  const [publishedYear, setPublishedYear] = useState(String(editingBook?.publishedYear || 1900))
+  const [publishedYear, setPublishedYear] = useState(
+    editingBook?.publishedYear ? String(editingBook.publishedYear) : '',
+  )
+  const initialDesc = useMemo(
+    () => parseBilingualText(editingBook?.description),
+    [editingBook?.description],
+  )
   const [genresText, setGenresText] = useState(joinCsvList(editingBook?.genres))
-  const [description, setDescription] = useState(editingBook?.description || '')
+  const [descriptionFa, setDescriptionFa] = useState(initialDesc.fa)
+  const [descriptionEn, setDescriptionEn] = useState(initialDesc.en)
+  const [descLangTab, setDescLangTab] = useState<'fa' | 'en'>(
+    initialDesc.fa || !initialDesc.en ? 'fa' : 'en',
+  )
   const [coverFrom, setCoverFrom] = useState(editingBook?.coverFrom || '#3b2d1f')
   const [coverTo, setCoverTo] = useState(editingBook?.coverTo || '#1a140e')
   const [coverAccent, setCoverAccent] = useState(editingBook?.coverAccent || '#d4a843')
@@ -91,8 +154,9 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     editingBook?.authorId || authors.length > 0 ? 'existing' : 'new',
   )
   const [authorId, setAuthorId] = useState(editingBook?.authorId || authors[0]?.id || '')
+  const [authorTab, setAuthorTab] = useState<AuthorTab>('fa')
 
-  // Full new author fields (matches src/collections/Authors.ts)
+  // Full new author fields
   const [authorName, setAuthorName] = useState('')
   const [authorNameFa, setAuthorNameFa] = useState('')
   const [authorSlug, setAuthorSlug] = useState('')
@@ -112,107 +176,789 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [authorWikipedia, setAuthorWikipedia] = useState('')
   const [authorFeatured, setAuthorFeatured] = useState(false)
 
+  const epubInputRef = useRef<HTMLInputElement | null>(null)
+
   const selectedAuthor = useMemo(
     () => authors.find((a) => a.id === authorId) || null,
     [authors, authorId],
   )
 
-  const reviewChecks = useMemo(() => {
-    const items: Array<{ label: string; ok: boolean; note: string }> = [
+  const duplicateBook = useMemo(
+    () =>
+      findDuplicateBook(
+        allBooks,
+        title,
+        slug || buildSmartSlug(title),
+        savedBook?.id || editingBook?.id,
+      ),
+    [allBooks, editingBook?.id, savedBook?.id, slug, title],
+  )
+
+  const duplicateAuthor = useMemo(
+    () =>
+      authorMode === 'new'
+        ? findDuplicateAuthor(authors, authorName, authorSlug || buildSmartSlug(authorName))
+        : null,
+    [authorMode, authorName, authorSlug, authors],
+  )
+
+  const parsedGenres = useMemo(() => splitCsvList(genresText), [genresText])
+
+  const levelOptions = useMemo<SearchableOption[]>(
+    () =>
+      CEFR_LEVELS.map((l) => ({
+        value: l.value,
+        label: l.label,
+        keywords: `${l.value} ${l.label}`,
+      })),
+    [],
+  )
+
+  const authorOptions = useMemo<SearchableOption[]>(
+    () =>
+      authors.map((a) => ({
+        value: a.id,
+        label: a.nameFa || a.name,
+        subtitle: a.nameFa ? a.name : undefined,
+        badge: a.eraFa || undefined,
+        keywords: `${a.name} ${a.nameFa || ''} ${a.slug} ${a.nationalityFa || ''} ${a.nationality || ''} ${a.eraFa || ''} ${a.era || ''}`,
+      })),
+    [authors],
+  )
+
+  const unifiedEraOptions = useMemo(() => buildUnifiedEraOptions(authors), [authors])
+  const eraCategoryOptions = useMemo<SearchableOption[]>(
+    () =>
+      STANDARD_ERA_OPTIONS.map((e) => ({
+        value: e.value,
+        label: e.labelFa,
+        subtitle: e.labelEn,
+        keywords: e.keywords,
+      })),
+    [],
+  )
+  const nationalityFaOptions = useMemo(
+    () => buildUnifiedNationalityOptions(authors, 'fa'),
+    [authors],
+  )
+  const nationalityEnOptions = useMemo(
+    () => buildUnifiedNationalityOptions(authors, 'en'),
+    [authors],
+  )
+
+  const isCustomEra = Boolean(authorEraFa.trim() && !matchStandardEra(authorEraFa))
+
+  const setOverride = (key: string, checked: boolean) => {
+    setFieldOverrides((prev) => ({ ...prev, [key]: checked }))
+  }
+
+  // Smart prompt field registry (automatically tracks filled vs empty)
+  const promptFields = useMemo<SmartPromptFieldDef[]>(() => {
+    const list: SmartPromptFieldDef[] = [
       {
-        label: 'عنوان انگلیسی کتاب',
-        ok: title.trim().length > 0,
-        note: title.trim() || 'وارد نشده است',
+        key: 'title',
+        label: 'عنوان انگلیسی',
+        value: title,
+        hint: 'عنوان رسمی انگلیسی کتاب',
+        example: 'Pride and Prejudice',
+        group: 'book',
       },
       {
-        label: 'نویسنده کتاب',
-        ok:
-          authorMode === 'existing'
-            ? Boolean(selectedAuthor)
-            : authorName.trim().length > 0,
-        note:
-          authorMode === 'existing'
-            ? selectedAuthor
-              ? `${selectedAuthor.nameFa || selectedAuthor.name}`
-              : 'انتخاب نشده'
-            : authorName.trim()
-              ? `${authorNameFa.trim() || authorName.trim()} (نویسنده جدید)`
-              : 'نام نویسنده وارد نشده',
+        key: 'slug',
+        label: 'اسلاگ',
+        value: slug,
+        hint: 'شناسه انگلیسی با خط تیره (kebab-case)',
+        example: 'pride-and-prejudice',
+        group: 'book',
       },
       {
-        label: 'خلاصه و معرفی کتاب',
-        ok: description.trim().length >= 20,
-        note: description.trim()
-          ? `${description.trim().length} کاراکتر`
-          : 'توصیه می‌شود خلاصه کتاب اضافه شود',
+        key: 'level',
+        label: 'سطح CEFR',
+        value: editingBook ? level : epubData?.level ? level : '',
+        hint: 'یکی از A1, A2, B1, B2, C1, C2 متناسب با دشواری متن',
+        example: 'B2',
+        group: 'book',
       },
       {
-        label: 'ژانر و دسته‌بندی',
-        ok: splitCsvList(genresText).length > 0,
-        note: splitCsvList(genresText).join(' · ') || 'هنوز ژانری وارد نشده',
+        key: 'publishedYear',
+        label: 'سال انتشار',
+        value: publishedYear,
+        hint: 'سال انتشار میلادی (عدد صحیح)',
+        example: 1813,
+        group: 'book',
+      },
+      {
+        key: 'genres',
+        label: 'ژانرها',
+        value: genresText,
+        hint: 'آرایه‌ای از ژانرهای انگلیسی (۲ تا ۴ مورد)',
+        example: ['Classic', 'Drama'],
+        group: 'book',
+      },
+      {
+        key: 'descriptionFa',
+        label: 'خلاصه فارسی',
+        value: descriptionFa,
+        hint: 'معرفی کوتاه، جذاب و دقیق فارسی کتاب در ۲ تا ۴ جمله',
+        example: 'معرفی فارسی کتاب...',
+        group: 'book',
+      },
+      {
+        key: 'descriptionEn',
+        label: 'خلاصه انگلیسی',
+        value: descriptionEn,
+        hint: 'Concise 2-4 sentence English book summary',
+        example: 'A classic novel about...',
+        group: 'book',
       },
     ]
 
     if (authorMode === 'new') {
-      items.push(
+      list.push(
         {
-          label: 'نام فارسی نویسنده جدید',
-          ok: authorNameFa.trim().length > 0,
-          note: authorNameFa.trim() || 'توصیه می‌شود تکمیل شود',
+          key: 'name',
+          label: 'نام انگلیسی نویسنده',
+          value: authorName,
+          hint: 'نام کامل نویسنده به انگلیسی',
+          example: 'Jane Austen',
+          group: 'author',
         },
         {
-          label: 'بیوگرافی فارسی نویسنده جدید',
-          ok: authorBioFa.trim().length > 0 || authorBiographyFa.trim().length > 0,
-          note:
-            authorBioFa.trim() || authorBiographyFa.trim()
-              ? 'تکمیل شده'
-              : 'برای صفحه نویسنده توصیه می‌شود',
+          key: 'nameFa',
+          label: 'نام فارسی نویسنده',
+          value: authorNameFa,
+          hint: 'نام رایج فارسی نویسنده',
+          example: 'جین آستین',
+          group: 'author',
+        },
+        {
+          key: 'slug',
+          label: 'اسلاگ نویسنده',
+          value: authorSlug,
+          hint: 'شناسه انگلیسی نویسنده (kebab-case)',
+          example: 'jane-austen',
+          group: 'author',
+        },
+        {
+          key: 'nationalityFa',
+          label: 'ملیت فارسی',
+          value: authorNationalityFa,
+          hint: 'ملیت نویسنده به فارسی',
+          example: 'بریتانیایی',
+          group: 'author',
+        },
+        {
+          key: 'nationality',
+          label: 'ملیت انگلیسی',
+          value: authorNationality,
+          hint: 'ملیت نویسنده به انگلیسی',
+          example: 'British',
+          group: 'author',
+        },
+        {
+          key: 'birthYear',
+          label: 'سال تولد',
+          value: authorBirthYear,
+          hint: 'سال تولد میلادی (عدد)',
+          example: 1775,
+          group: 'author',
+        },
+        {
+          key: 'deathYear',
+          label: 'سال وفات',
+          value: authorDeathYear,
+          hint: 'سال وفات میلادی (عدد یا null اگر در قید حیات است)',
+          example: 1817,
+          group: 'author',
+        },
+        {
+          key: 'era',
+          label: 'دوره ادبی',
+          value: authorEraFa ? authorEra : '',
+          hint: 'یکی از Augustan, Romantic, Victorian, Edwardian, Modern, Postmodern',
+          example: 'Romantic',
+          group: 'author',
+        },
+        {
+          key: 'eraFa',
+          label: 'نام فارسی دوره',
+          value: authorEraFa,
+          hint: 'معادل فارسی دوره ادبی',
+          example: 'دوران رمانتیک',
+          group: 'author',
+        },
+        {
+          key: 'bioFa',
+          label: 'بیوگرافی کوتاه فارسی',
+          value: authorBioFa,
+          hint: 'معرفی ۱ تا ۲ جمله‌ای فارسی',
+          example: 'رمان‌نویس برجسته انگلیسی...',
+          group: 'author',
+        },
+        {
+          key: 'biographyFa',
+          label: 'زندگی‌نامه کامل فارسی',
+          value: authorBiographyFa,
+          hint: 'متن کامل زندگی‌نامه فارسی (Markdown مجاز است)',
+          example: 'متن زندگی‌نامه...',
+          group: 'author',
+        },
+        {
+          key: 'bio',
+          label: 'بیوگرافی کوتاه انگلیسی',
+          value: authorBio,
+          hint: '1-2 sentence English bio',
+          example: 'English novelist known for...',
+          group: 'author',
+        },
+        {
+          key: 'biography',
+          label: 'زندگی‌نامه کامل انگلیسی',
+          value: authorBiography,
+          hint: 'Full English biography',
+          example: 'Detailed biography...',
+          group: 'author',
+        },
+        {
+          key: 'notableWorks',
+          label: 'آثار برجسته',
+          value: authorNotableWorks,
+          hint: 'آرایه ۳ تا ۵ اثر مهم انگلیسی',
+          example: ['Pride and Prejudice', 'Emma'],
+          group: 'author',
+        },
+        {
+          key: 'tags',
+          label: 'برچسب‌های نویسنده',
+          value: authorTags,
+          hint: 'آرایه کوتاه برچسب‌های فارسی سبک/موضوع',
+          example: ['رمان کلاسیک', 'ادبیات انگلیسی'],
+          group: 'author',
+        },
+        {
+          key: 'website',
+          label: 'وب‌سایت',
+          value: authorWebsite,
+          hint: 'URL رسمی یا رشته خالی',
+          example: '',
+          group: 'author',
+        },
+        {
+          key: 'wikipedia',
+          label: 'ویکی‌پدیا',
+          value: authorWikipedia,
+          hint: 'لینک صفحه ویکی‌پدیا انگلیسی',
+          example: 'https://en.wikipedia.org/wiki/...',
+          group: 'author',
         },
       )
     }
 
-    return items
+    return list
   }, [
+    authorBio,
     authorBioFa,
+    authorBiography,
     authorBiographyFa,
+    authorBirthYear,
+    authorDeathYear,
+    authorEra,
+    authorEraFa,
     authorMode,
     authorName,
     authorNameFa,
-    description,
+    authorNationality,
+    authorNationalityFa,
+    authorNotableWorks,
+    authorSlug,
+    authorTags,
+    authorWebsite,
+    authorWikipedia,
+    descriptionEn,
+    descriptionFa,
+    editingBook,
+    epubData?.level,
     genresText,
-    selectedAuthor,
+    level,
+    publishedYear,
+    slug,
     title,
   ])
 
-  const canProceedToReview =
-    title.trim().length > 0 &&
-    (authorMode === 'existing' ? Boolean(authorId) : authorName.trim().length > 0)
+  const authorKey = (k: string) => (k === 'slug' ? 'authorSlug' : k)
 
-  const handleGoReview = () => {
-    if (!canProceedToReview) {
-      setFeedback({
-        type: 'error',
-        text: 'عنوان کتاب و انتخاب نویسنده (یا وارد کردن نام نویسنده جدید) الزامی است.',
-      })
-      return
-    }
-    setFeedback(null)
-    setStep(2)
+  // Handle unique override keys for overlapping `slug` between book and author
+  const fieldOverrideFor = (group: 'book' | 'author', key: string, currentValue: string) => {
+    const id = group === 'author' && key === 'slug' ? 'authorSlug' : key
+    return isFieldChecked(id, currentValue, fieldOverrides)
   }
 
-  const handleSaveBook = async () => {
+  const effectiveSmartFields = useMemo(
+    () =>
+      promptFields.map((f) => ({
+        ...f,
+        _overrideId: f.group === 'author' && f.key === 'slug' ? 'authorSlug' : f.key,
+      })),
+    [promptFields],
+  )
+
+  const builtPrompt = useMemo(() => {
+    const remappedOverrides: FieldCheckOverrides = {}
+    for (const f of effectiveSmartFields) {
+      if (Object.prototype.hasOwnProperty.call(fieldOverrides, f._overrideId)) {
+        remappedOverrides[f.key === 'slug' && f.group === 'author' ? 'author.__slug__' : f.key] =
+          fieldOverrides[f._overrideId]
+      }
+    }
+    const normalizedFields = effectiveSmartFields.map((f) => ({
+      ...f,
+      key: f.key === 'slug' && f.group === 'author' ? 'author.__slug__' : f.key,
+    }))
+    const res = buildSmartFieldPrompt({
+      entityLabel: authorMode === 'new' ? 'این کتاب و نویسنده جدید' : 'این کتاب',
+      fields: normalizedFields,
+      overrides: remappedOverrides,
+      nestedBookAuthor: authorMode === 'new',
+      extraContext: epubData
+        ? `کتاب استخراج‌شده از EPUB: «${epubData.title || title}» (${epubData.chapters?.length || 0} فصل، ${epubData.totalPages || epubData.pages?.length || 0} صفحه).`
+        : authorMode === 'existing' && selectedAuthor
+          ? `نویسنده انتخاب‌شده: ${selectedAuthor.nameFa || selectedAuthor.name} (${selectedAuthor.name})`
+          : undefined,
+    })
+    return {
+      ...res,
+      prompt: res.prompt.replaceAll('author.__slug__', 'slug').replaceAll('author.author.slug', 'author.slug'),
+    }
+  }, [authorMode, effectiveSmartFields, epubData, fieldOverrides, selectedAuthor, title])
+
+  const activeFieldCount = builtPrompt.activeCount
+
+  // Parse EPUB first and auto-fill everything it contains
+  const handleEpubUpload = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.epub')) {
+      setFeedback({ type: 'error', text: 'فقط فایل با فرمت .epub مجاز است.' })
+      return
+    }
+    setParsingEpub(true)
+    setFeedback(null)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await parseEpubFileAction(formData)
+      if (!res.success || !res.data) {
+        setFeedback({ type: 'error', text: res.message || 'خواندن فایل EPUB ناموفق بود.' })
+        return
+      }
+      const d = res.data
+      setEpubData(d)
+      setEpubCommitted(false)
+      onEpubParsed?.(d)
+
+      const cleared: string[] = []
+      if (typeof d.title === 'string' && d.title.trim()) {
+        setTitle(d.title.trim())
+        cleared.push('title')
+      }
+      if (typeof d.slug === 'string' && d.slug.trim()) {
+        setSlug(d.slug.trim())
+        cleared.push('slug')
+      } else if (typeof d.title === 'string' && d.title.trim()) {
+        setSlug(buildSmartSlug(d.title))
+        cleared.push('slug')
+      }
+      if (typeof d.description === 'string' && d.description.trim()) {
+        const parsedDesc = parseBilingualText(d.description)
+        if (parsedDesc.fa) {
+          setDescriptionFa(parsedDesc.fa)
+          cleared.push('descriptionFa')
+        }
+        if (parsedDesc.en) {
+          setDescriptionEn(parsedDesc.en)
+          cleared.push('descriptionEn')
+        }
+      }
+      if (typeof d.level === 'string' && CEFR_LEVELS.some((l) => l.value === d.level)) {
+        setLevel(d.level as AdminBookRecord['level'])
+        cleared.push('level')
+      }
+      if (Array.isArray(d.genres) && d.genres.length > 0) {
+        setGenresText(d.genres.join(', '))
+        cleared.push('genres')
+      }
+      if (d.publishedYear) {
+        setPublishedYear(String(d.publishedYear))
+        cleared.push('publishedYear')
+      }
+      if (d.cover?.colors) {
+        if (d.cover.colors.from) setCoverFrom(d.cover.colors.from)
+        if (d.cover.colors.to) setCoverTo(d.cover.colors.to)
+        if (d.cover.colors.accent) setCoverAccent(d.cover.colors.accent)
+      }
+
+      const rawAuthorName =
+        typeof d.author === 'string'
+          ? d.author.trim()
+          : typeof d.author?.name === 'string'
+            ? d.author.name.trim()
+            : ''
+      if (rawAuthorName) {
+        const match = authors.find(
+          (a) =>
+            a.name.toLowerCase() === rawAuthorName.toLowerCase() ||
+            a.slug.toLowerCase() === buildSmartSlug(rawAuthorName).toLowerCase(),
+        )
+        if (match) {
+          setAuthorMode('existing')
+          setAuthorId(match.id)
+        } else {
+          setAuthorMode('new')
+          setAuthorName(rawAuthorName)
+          setAuthorSlug(buildSmartSlug(rawAuthorName))
+          cleared.push('name', 'authorSlug')
+        }
+      }
+
+      setFieldOverrides((prev) => clearOverridesForKeys(prev, cleared))
+      setFeedback({
+        type: 'success',
+        text: `EPUB خوانده شد (${formatFaNumber(d.chapters?.length || 0)} فصل، ${formatFaNumber(d.totalPages || d.pages?.length || 0)} صفحه). فیلدهای پرشده به‌صورت خودکار از پرامپت خارج شدند.`,
+      })
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err?.message || 'خطا در تحلیل فایل EPUB.' })
+    } finally {
+      setParsingEpub(false)
+    }
+  }
+
+  const handleClearEpub = () => {
+    setEpubData(null)
+    setEpubCommitted(false)
+    onEpubParsed?.(null)
+  }
+
+  const handleCopySmartPrompt = async () => {
+    if (!builtPrompt.prompt) {
+      setFeedback({ type: 'error', text: 'هیچ فیلدی برای ساخت پرامپت تیک نخورده است.' })
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(builtPrompt.prompt)
+      setCopiedPrompt(true)
+      setTimeout(() => setCopiedPrompt(false), 1800)
+    } catch {
+      setFeedback({ type: 'error', text: 'دسترسی به کلیپ‌بورد مسدود است؛ از «مشاهده متن» کپی کنید.' })
+      setShowPromptPreview(true)
+    }
+  }
+
+  // Merge ONLY returned JSON keys into form without touching unchecked fields
+  const applySmartJson = (rawText: string) => {
+    let raw: any
+    try {
+      raw = JSON.parse(stripJsonFences(rawText))
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: `JSON نامعتبر است: ${err?.message || 'خطای نحو'}` })
+      return
+    }
+
+    const book = raw?.book && typeof raw.book === 'object' ? raw.book : raw
+    const listToCsv = (val: unknown) =>
+      Array.isArray(val)
+        ? val.map((v) => String(v).trim()).filter(Boolean).join(', ')
+        : typeof val === 'string'
+          ? val
+          : ''
+
+    const updatedKeys: string[] = []
+    if (typeof book?.title === 'string' && book.title.trim()) {
+      setTitle(book.title.trim())
+      updatedKeys.push('title')
+    }
+    if (typeof book?.slug === 'string' && book.slug.trim()) {
+      setSlug(book.slug.trim())
+      updatedKeys.push('slug')
+    }
+    if (CEFR_LEVELS.some((l) => l.value === book?.level)) {
+      setLevel(book.level as AdminBookRecord['level'])
+      updatedKeys.push('level')
+    }
+    if (book?.publishedYear !== undefined && book?.publishedYear !== null && String(book.publishedYear).trim()) {
+      setPublishedYear(String(book.publishedYear))
+      updatedKeys.push('publishedYear')
+    }
+    if (book?.genres !== undefined) {
+      const genresCsv = listToCsv(book.genres)
+      if (genresCsv) {
+        setGenresText(genresCsv)
+        updatedKeys.push('genres')
+      }
+    }
+    if (typeof book?.descriptionFa === 'string' && book.descriptionFa.trim()) {
+      setDescriptionFa(book.descriptionFa.trim())
+      updatedKeys.push('descriptionFa')
+    }
+    if (typeof book?.descriptionEn === 'string' && book.descriptionEn.trim()) {
+      setDescriptionEn(book.descriptionEn.trim())
+      updatedKeys.push('descriptionEn')
+    }
+    if (typeof book?.description === 'string' && book.description.trim()) {
+      const parsedDesc = parseBilingualText(book.description)
+      if (parsedDesc.fa && !book.descriptionFa) {
+        setDescriptionFa(parsedDesc.fa)
+        updatedKeys.push('descriptionFa')
+      }
+      if (parsedDesc.en && !book.descriptionEn) {
+        setDescriptionEn(parsedDesc.en)
+        updatedKeys.push('descriptionEn')
+      }
+    }
+    if (typeof book?.coverFrom === 'string') setCoverFrom(book.coverFrom)
+    if (typeof book?.coverTo === 'string') setCoverTo(book.coverTo)
+    if (typeof book?.coverAccent === 'string') setCoverAccent(book.coverAccent)
+
+    const authorObj =
+      raw?.author && typeof raw.author === 'object'
+        ? raw.author
+        : book?.author && typeof book.author === 'object'
+          ? book.author
+          : null
+
+    if (authorObj) {
+      const aName = typeof authorObj.name === 'string' ? authorObj.name.trim() : ''
+      const aSlug = typeof authorObj.slug === 'string' ? authorObj.slug.trim() : ''
+      const matched =
+        authorMode === 'existing'
+          ? authors.find(
+              (a) =>
+                (aSlug && a.slug.toLowerCase() === aSlug.toLowerCase()) ||
+                (aName && a.name.toLowerCase() === aName.toLowerCase()),
+            )
+          : null
+
+      if (matched) {
+        setAuthorId(matched.id)
+      } else {
+        setAuthorMode('new')
+        if (aName) {
+          setAuthorName(aName)
+          updatedKeys.push('name')
+        }
+        if (typeof authorObj.nameFa === 'string' && authorObj.nameFa.trim()) {
+          setAuthorNameFa(authorObj.nameFa.trim())
+          updatedKeys.push('nameFa')
+        }
+        if (aSlug) {
+          setAuthorSlug(aSlug)
+          updatedKeys.push('authorSlug')
+        }
+        if (typeof authorObj.nationality === 'string' && authorObj.nationality.trim()) {
+          setAuthorNationality(authorObj.nationality.trim())
+          updatedKeys.push('nationality')
+        }
+        if (typeof authorObj.nationalityFa === 'string' && authorObj.nationalityFa.trim()) {
+          setAuthorNationalityFa(authorObj.nationalityFa.trim())
+          updatedKeys.push('nationalityFa')
+        }
+        if (AUTHOR_ERAS.some((e) => e.value === authorObj.era)) {
+          setAuthorEra(authorObj.era as AdminAuthorRecord['era'])
+          updatedKeys.push('era')
+        }
+        if (typeof authorObj.eraFa === 'string' && authorObj.eraFa.trim()) {
+          setAuthorEraFa(authorObj.eraFa.trim())
+          updatedKeys.push('eraFa')
+        }
+        if (authorObj.birthYear !== undefined && authorObj.birthYear !== null) {
+          setAuthorBirthYear(String(authorObj.birthYear))
+          updatedKeys.push('birthYear')
+        }
+        if (authorObj.deathYear === null) {
+          setAuthorDeathYear('')
+          updatedKeys.push('deathYear')
+        } else if (authorObj.deathYear !== undefined) {
+          setAuthorDeathYear(String(authorObj.deathYear))
+          updatedKeys.push('deathYear')
+        }
+        if (typeof authorObj.bio === 'string' && authorObj.bio.trim()) {
+          setAuthorBio(authorObj.bio.trim())
+          updatedKeys.push('bio')
+        }
+        if (typeof authorObj.bioFa === 'string' && authorObj.bioFa.trim()) {
+          setAuthorBioFa(authorObj.bioFa.trim())
+          updatedKeys.push('bioFa')
+        }
+        if (typeof authorObj.biography === 'string' && authorObj.biography.trim()) {
+          setAuthorBiography(authorObj.biography.trim())
+          updatedKeys.push('biography')
+        }
+        if (typeof authorObj.biographyFa === 'string' && authorObj.biographyFa.trim()) {
+          setAuthorBiographyFa(authorObj.biographyFa.trim())
+          updatedKeys.push('biographyFa')
+        }
+        const worksCsv = listToCsv(authorObj.notableWorks)
+        if (worksCsv) {
+          setAuthorNotableWorks(worksCsv)
+          updatedKeys.push('notableWorks')
+        }
+        const tagsCsv = listToCsv(authorObj.tags)
+        if (tagsCsv) {
+          setAuthorTags(tagsCsv)
+          updatedKeys.push('tags')
+        }
+        if (typeof authorObj.website === 'string' && authorObj.website.trim()) {
+          setAuthorWebsite(authorObj.website.trim())
+          updatedKeys.push('website')
+        }
+        if (typeof authorObj.wikipedia === 'string' && authorObj.wikipedia.trim()) {
+          setAuthorWikipedia(authorObj.wikipedia.trim())
+          updatedKeys.push('wikipedia')
+        }
+        if (typeof authorObj.featured === 'boolean') setAuthorFeatured(authorObj.featured)
+      }
+    }
+
+    setFieldOverrides((prev) => clearOverridesForKeys(prev, updatedKeys))
+    setPromptJsonInput('')
+    setPromptPasteOpen(false)
+    setFeedback({
+      type: 'success',
+      text:
+        updatedKeys.length > 0
+          ? `${formatFaNumber(updatedKeys.length)} فیلد به‌روزرسانی شد و تیک آن‌ها به‌طور خودکار خاموش گردید.`
+          : 'فیلد جدیدی در JSON یافت نشد.',
+    })
+  }
+
+  const handleAddGenreSuggestion = (genre: string) => {
+    const lower = genre.toLowerCase()
+    if (parsedGenres.some((g) => g.toLowerCase() === lower)) {
+      setGenresText(parsedGenres.filter((g) => g.toLowerCase() !== lower).join(', '))
+      return
+    }
+    setGenresText([...parsedGenres, genre].join(', '))
+  }
+
+  const handleSaveAndContinue = async () => {
+    if (!title.trim()) {
+      setFeedback({ type: 'error', text: 'عنوان انگلیسی کتاب الزامی است.' })
+      return
+    }
+    if (authorMode === 'existing' && !authorId) {
+      setFeedback({ type: 'error', text: 'یک نویسنده انتخاب کنید یا گزینه نویسنده جدید را بزنید.' })
+      return
+    }
+    if (authorMode === 'new' && !authorName.trim()) {
+      setFeedback({ type: 'error', text: 'نام انگلیسی نویسنده جدید الزامی است.' })
+      return
+    }
+
     setSaving(true)
     setFeedback(null)
     try {
       const parsedYear = Number.parseInt(publishedYear, 10)
       const birth = authorBirthYear.trim() ? Number.parseInt(authorBirthYear, 10) : null
       const death = authorDeathYear.trim() ? Number.parseInt(authorDeathYear, 10) : null
+      const effectiveSlug = slug.trim() || buildSmartSlug(title)
+
+      // If an EPUB was uploaded first and not yet committed, persist book + author + chapters + pages in one step!
+      if (epubData && !epubCommitted && !savedBook?.id) {
+        const authorPayload =
+          authorMode === 'existing' && selectedAuthor
+            ? {
+                name: selectedAuthor.name,
+                nameFa: selectedAuthor.nameFa || selectedAuthor.name,
+                slug: selectedAuthor.slug,
+              }
+            : {
+                name: authorName.trim(),
+                nameFa: authorNameFa.trim(),
+                slug: authorSlug.trim() || buildSmartSlug(authorName),
+                nationality: authorNationality.trim(),
+                nationalityFa: authorNationalityFa.trim(),
+                era: authorEra,
+                eraFa: authorEraFa.trim(),
+                birthYear: birth !== null && Number.isFinite(birth) ? birth : undefined,
+                deathYear: death !== null && Number.isFinite(death) ? death : undefined,
+                bio: authorBio.trim(),
+                bioFa: authorBioFa.trim(),
+                biography: authorBiography.trim(),
+                biographyFa: authorBiographyFa.trim(),
+                notableWorks: splitCsvList(authorNotableWorks),
+                tags: splitCsvList(authorTags),
+                website: authorWebsite.trim(),
+                wikipedia: authorWikipedia.trim(),
+                featured: authorFeatured,
+              }
+
+        const serializedDescription = serializeBilingualText({
+          fa: descriptionFa,
+          en: descriptionEn,
+        })
+
+        const bundle = {
+          book: {
+            title: title.trim(),
+            slug: effectiveSlug,
+            description: serializedDescription,
+            level,
+            genres: splitCsvList(genresText),
+            publishedYear: Number.isFinite(parsedYear) ? parsedYear : 1900,
+            coverFrom,
+            coverTo,
+            coverAccent,
+            coverImageUrl: epubData.cover?.url || undefined,
+            coverBlurhash: epubData.cover?.blurhash || undefined,
+          },
+          author: authorPayload,
+          chapters: epubData.chapters || [],
+          pages: epubData.pages || [],
+        }
+
+        const res = await importFullBookBundleAction(JSON.stringify(bundle))
+        if (!res.success) {
+          setFeedback({ type: 'error', text: res.log || 'ثبت کتاب همراه با EPUB ناموفق بود.' })
+          return
+        }
+
+        const [nextBooks, nextAuthors] = await Promise.all([
+          listBooksAdminAction().catch(() => []),
+          listAuthorsAdminAction().catch(() => []),
+        ])
+        const createdBook = nextBooks.find(
+          (b) => b.slug === (res.bookSlug || effectiveSlug),
+        )
+        const createdAuthor =
+          authorMode === 'new'
+            ? nextAuthors.find(
+                (a) => a.name.toLowerCase() === authorName.trim().toLowerCase(),
+              )
+            : undefined
+
+        if (createdBook) {
+          // importFullBookBundleAction defaults isPublished=true; honor user's choice accurately.
+          let finalBook = createdBook
+          if (!isPublished && createdBook.isPublished) {
+            const toggleRes = await toggleBookPublishAdminAction(createdBook.id, false)
+            if (toggleRes.success && toggleRes.data) finalBook = toggleRes.data
+          }
+          setSavedBook(finalBook)
+          setSlug(finalBook.slug)
+          setEpubCommitted(true)
+          onSaved({ book: finalBook, author: createdAuthor })
+        }
+        await onRefreshAfterImport?.(res.bookSlug || effectiveSlug)
+        setFeedback({
+          type: 'success',
+          text: 'کتاب و تمام فصل‌ها و صفحات EPUB با موفقیت ذخیره شدند.',
+        })
+        setStep(2)
+        return
+      }
 
       const result = await saveBookWithAuthorAdminAction({
         id: savedBook?.id || editingBook?.id,
         title: title.trim(),
-        slug: slug.trim() || undefined,
-        description: description.trim(),
+        slug: effectiveSlug || undefined,
+        description: serializeBilingualText({ fa: descriptionFa, en: descriptionEn }),
         level,
         genres: splitCsvList(genresText),
         publishedYear: Number.isFinite(parsedYear) ? parsedYear : 1900,
@@ -258,7 +1004,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       setSlug(result.data.book.slug)
       onSaved(result.data)
       setFeedback({ type: 'success', text: result.message })
-      setStep(3)
+      setStep(2)
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'خطا در ثبت کتاب.' })
     } finally {
@@ -266,122 +1012,15 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     }
   }
 
-  const applyBookJson = (raw: any): string => {
-    const book = raw?.book && typeof raw.book === 'object' ? raw.book : raw
-    const listToCsv = (val: unknown) =>
-      Array.isArray(val) ? val.map((v) => String(v).trim()).filter(Boolean).join(', ') : typeof val === 'string' ? val : ''
-
-    if (typeof book?.title === 'string') setTitle(book.title)
-    if (typeof book?.slug === 'string') setSlug(book.slug)
-    if (CEFR_LEVELS.some((l) => l.value === book?.level)) {
-      setLevel(book.level as AdminBookRecord['level'])
-    }
-    if (book?.publishedYear !== undefined && book?.publishedYear !== null) {
-      setPublishedYear(String(book.publishedYear))
-    }
-    const genresCsv = listToCsv(book?.genres)
-    if (genresCsv) setGenresText(genresCsv)
-    if (typeof book?.description === 'string') setDescription(book.description)
-    if (typeof book?.coverFrom === 'string') setCoverFrom(book.coverFrom)
-    if (typeof book?.coverTo === 'string') setCoverTo(book.coverTo)
-    if (typeof book?.coverAccent === 'string') setCoverAccent(book.coverAccent)
-    if (typeof book?.isPublished === 'boolean') setIsPublished(book.isPublished)
-    if (typeof book?.isPremium === 'boolean') setIsPremium(book.isPremium)
-    if (typeof book?.allowDownload === 'boolean') setAllowDownload(book.allowDownload)
-
-    const authorObj =
-      raw?.author && typeof raw.author === 'object'
-        ? raw.author
-        : book?.author && typeof book.author === 'object'
-          ? book.author
-          : null
-    const authorNameHint =
-      typeof raw?.author === 'string'
-        ? raw.author
-        : typeof book?.author === 'string'
-          ? book.author
-          : typeof authorObj?.name === 'string'
-            ? authorObj.name
-            : ''
-    const authorSlugHint = typeof authorObj?.slug === 'string' ? authorObj.slug : ''
-
-    const matchedExisting = authors.find(
-      (a) =>
-        (authorSlugHint && a.slug.toLowerCase() === authorSlugHint.toLowerCase()) ||
-        (authorNameHint && a.name.toLowerCase() === authorNameHint.toLowerCase()),
-    )
-
-    if (matchedExisting) {
-      setAuthorMode('existing')
-      setAuthorId(matchedExisting.id)
-      return `اطلاعات کتاب در فرم قرار گرفت و نویسنده موجود «${matchedExisting.nameFa || matchedExisting.name}» انتخاب شد.`
-    }
-
-    if (authorObj || authorNameHint) {
-      setAuthorMode('new')
-      setAuthorName(authorNameHint)
-      if (typeof authorObj?.nameFa === 'string') setAuthorNameFa(authorObj.nameFa)
-      if (typeof authorObj?.slug === 'string') setAuthorSlug(authorObj.slug)
-      if (typeof authorObj?.nationality === 'string') setAuthorNationality(authorObj.nationality)
-      if (typeof authorObj?.nationalityFa === 'string') setAuthorNationalityFa(authorObj.nationalityFa)
-      if (AUTHOR_ERAS.some((e) => e.value === authorObj?.era)) {
-        setAuthorEra(authorObj.era as AdminAuthorRecord['era'])
-      }
-      if (typeof authorObj?.eraFa === 'string') setAuthorEraFa(authorObj.eraFa)
-      if (authorObj?.birthYear !== undefined && authorObj?.birthYear !== null) {
-        setAuthorBirthYear(String(authorObj.birthYear))
-      }
-      if (authorObj?.deathYear === null) setAuthorDeathYear('')
-      else if (authorObj?.deathYear !== undefined) setAuthorDeathYear(String(authorObj.deathYear))
-      if (typeof authorObj?.bio === 'string') setAuthorBio(authorObj.bio)
-      if (typeof authorObj?.bioFa === 'string') setAuthorBioFa(authorObj.bioFa)
-      if (typeof authorObj?.biography === 'string') setAuthorBiography(authorObj.biography)
-      if (typeof authorObj?.biographyFa === 'string') setAuthorBiographyFa(authorObj.biographyFa)
-      const worksCsv = listToCsv(authorObj?.notableWorks)
-      if (worksCsv) setAuthorNotableWorks(worksCsv)
-      const tagsCsv = listToCsv(authorObj?.tags)
-      if (tagsCsv) setAuthorTags(tagsCsv)
-      if (typeof authorObj?.website === 'string') setAuthorWebsite(authorObj.website)
-      if (typeof authorObj?.wikipedia === 'string') setAuthorWikipedia(authorObj.wikipedia)
-      if (typeof authorObj?.featured === 'boolean') setAuthorFeatured(authorObj.featured)
-      return 'اطلاعات کتاب و نویسنده جدید با تمام فیلدهای بیوگرافی در فرم قرار گرفت.'
-    }
-
-    return 'اطلاعات کتاب در فرم قرار گرفت.'
-  }
-
-  const handleDirectImportStep1 = async (rawJson: string, promptId: string) => {
-    if (promptId === 'book-info') {
-      const parsed = JSON.parse(rawJson.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''))
-      const msg = applyBookJson(parsed)
-      return { success: true, message: msg }
-    }
-    const res = await importFullBookBundleAction(rawJson)
-    if (res.success) {
-      await onRefreshAfterImport?.(res.bookSlug)
-      setFeedback({ type: 'success', text: 'پکیج کامل کتاب (نویسنده، اطلاعات و صفحات) با موفقیت ثبت شد.' })
-    }
-    return {
-      success: res.success,
-      message: res.success
-        ? 'پکیج کامل کتاب با موفقیت ثبت شد و در کتابخانه در دسترس است.'
-        : 'ثبت پکیج کامل کتاب ناموفق بود.',
-      details: res.log,
-      bookSlug: res.bookSlug,
-    }
-  }
-
-  const handleDirectImportStep3 = async (rawJson: string) => {
+  const handleDirectImportStep2 = async (rawJson: string) => {
     const res = await importBookContentAction(rawJson)
     if (res.success) {
       await onRefreshAfterImport?.(res.bookSlug || savedBook?.slug)
-      setFeedback({ type: 'success', text: 'محتوا و صفحات دوزبانه کتاب با موفقیت ثبت شد.' })
+      setFeedback({ type: 'success', text: 'صفحات و ترجمه‌ها ذخیره شدند.' })
     }
     return {
       success: res.success,
-      message: res.success
-        ? 'فصل‌ها و صفحات دوزبانه با موفقیت در این کتاب ذخیره شدند.'
-        : 'ثبت محتوای کتاب ناموفق بود.',
+      message: res.success ? 'صفحات ثبت شدند.' : 'ثبت صفحات ناموفق بود.',
       details: res.log,
       bookSlug: res.bookSlug || savedBook?.slug,
     }
@@ -406,115 +1045,318 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     }
   }
 
+  const totalKnownPages = Math.max(
+    savedBook?.pagesLength || 0,
+    savedBook?.pageCount || 0,
+    epubData?.totalPages || epubData?.pages?.length || 0,
+  )
+
   return (
     <div className="space-y-6">
-      {/* Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-foreground">
-            {editingBook ? `ویرایش کتاب: ${editingBook.title}` : 'ورود کتاب جدید'}
+      {/* Header + Minimal Hairline Stepper (zero redundant subtitles) */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <div className="flex flex-wrap items-center gap-6">
+          <h2 className="text-lg font-bold tracking-tight text-foreground">
+            {editingBook ? editingBook.title : 'کتاب جدید'}
           </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            اطلاعات کتاب و نویسنده را تکمیل کنید، بازبینی نمایید و سپس برای ترجمه و انتشار ادامه دهید.
-          </p>
+
+          <ol className="flex items-center gap-2 text-xs">
+            {STEPS.map((s, idx) => {
+              const active = step === s.id
+              const done = step > s.id
+              const canClick = s.id === 1 || Boolean(savedBook)
+              return (
+                <li key={s.id} className="flex items-center gap-2">
+                  {idx > 0 && <span aria-hidden="true" className="h-px w-5 bg-border" />}
+                  <button
+                    type="button"
+                    disabled={!canClick}
+                    onClick={() => canClick && setStep(s.id)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 transition-colors disabled:opacity-45',
+                      active
+                        ? 'font-bold text-primary'
+                        : done
+                          ? 'font-medium text-foreground hover:text-primary'
+                          : 'text-muted-foreground',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold tabular-nums',
+                        active
+                          ? 'bg-primary text-primary-foreground'
+                          : done
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-muted text-muted-foreground',
+                      )}
+                    >
+                      {done ? <Check className="h-3 w-3" /> : formatFaNumber(s.id)}
+                    </span>
+                    <span>{s.title}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onCancel} className="rounded-lg">
-          <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-          بازگشت به فهرست
+
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel} className="h-8 rounded-lg text-xs">
+          <ArrowRight className="ml-1 h-3.5 w-3.5" />
+          بازگشت
         </Button>
       </div>
-
-      {/* Stepper */}
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {STEPS.map((s) => {
-          const active = step === s.id
-          const done = step > s.id
-          return (
-            <li key={s.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (s.id === 1 || (s.id === 2 && canProceedToReview) || savedBook) {
-                    setStep(s.id)
-                  }
-                }}
-                className={cn(
-                  'flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-right transition-colors',
-                  active
-                    ? 'border-primary/50 bg-primary/8 text-foreground'
-                    : done
-                      ? 'border-border/80 bg-card text-foreground'
-                      : 'border-border/50 bg-muted/30 text-muted-foreground',
-                )}
-              >
-                <span
-                  className={cn(
-                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums',
-                    active
-                      ? 'bg-primary text-primary-foreground'
-                      : done
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-muted text-muted-foreground',
-                  )}
-                >
-                  {done ? <Check className="h-3.5 w-3.5" /> : s.id}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs font-semibold">{s.title}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">
-                    {s.subtitle}
-                  </span>
-                </span>
-              </button>
-            </li>
-          )
-        })}
-      </ol>
 
       {/* Feedback Banner */}
       {feedback && (
         <div
           role="alert"
           className={cn(
-            'flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium',
+            'flex items-center justify-between gap-2.5 rounded-xl border px-4 py-2.5 text-xs font-medium',
             feedback.type === 'success'
               ? 'border-emerald-500/35 bg-emerald-500/10 text-foreground'
               : 'border-destructive/40 bg-destructive/10 text-foreground',
           )}
         >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
-          )}
-          <span>{feedback.text}</span>
+          <span className="flex items-center gap-2">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
+            )}
+            {feedback.text}
+          </span>
+          <button
+            type="button"
+            aria-label="بستن پیام"
+            onClick={() => setFeedback(null)}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      {/* STEP 1: Book Info + Smart Author Form */}
+      {/* STEP 1: EPUB-first + Smart Field Checkboxes + Form */}
       {step === 1 && (
-        <div className="space-y-6">
-          <InlinePromptAssistant
-            promptIds={['book-info', 'full-bundle']}
-            title="پرامپت و ورود سریع اطلاعات کتاب یا پکیج کامل"
-            description="پرامپت «اطلاعات کتاب» برای پر کردن فرم این مرحله (همراه با نویسنده جدید یا موجود) یا «پکیج کامل» برای ثبت یکجای نویسنده، کتاب و همه صفحات."
-            onApplyToForm={(parsed) => applyBookJson(parsed)}
-            applyLabel="پر کردن فرم کتاب و نویسنده"
-            onDirectImport={handleDirectImportStep1}
-            importLabel="ثبت مستقیم پکیج کامل"
-            onOpenImportedBook={(bookSlug) => onOpenReaderEditor(bookSlug)}
-          />
+        <div className="space-y-5">
+          {/* EPUB First Dropzone (Optional) */}
+          {!editingBook && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDraggingEpub(true)
+              }}
+              onDragLeave={() => setDraggingEpub(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDraggingEpub(false)
+                const f = e.dataTransfer.files?.[0]
+                if (f) void handleEpubUpload(f)
+              }}
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 transition-colors',
+                draggingEpub
+                  ? 'border-primary bg-primary/8'
+                  : epubData
+                    ? 'border-emerald-500/45 bg-emerald-500/5'
+                    : 'border-border/80 bg-card/60',
+              )}
+            >
+              <input
+                ref={epubInputRef}
+                type="file"
+                accept=".epub"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f) void handleEpubUpload(f)
+                  e.target.value = ''
+                }}
+              />
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            {/* Main book fields */}
-            <div className="space-y-5 rounded-xl border border-border/70 bg-card p-5 lg:col-span-2">
-              <h3 className="text-sm font-bold text-foreground">مشخصات کتاب</h3>
+              <div className="flex min-w-0 items-center gap-3">
+                {parsingEpub ? (
+                  <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" />
+                ) : epubData ? (
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <UploadCloud className="h-5 w-5 shrink-0 text-primary" />
+                )}
+                <div className="min-w-0 text-xs">
+                  {parsingEpub ? (
+                    <span className="font-semibold text-foreground">در حال خواندن EPUB...</span>
+                  ) : epubData ? (
+                    <span className="font-semibold text-foreground">
+                      <span dir="ltr">{epubData.title}</span>
+                      <span className="mr-2 font-normal text-muted-foreground tabular-nums">
+                        {formatFaNumber(epubData.chapters?.length || 0)} فصل ·{' '}
+                        {formatFaNumber(epubData.totalPages || epubData.pages?.length || 0)} صفحه
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="font-medium text-foreground">
+                      آپلود فایل EPUB{' '}
+                      <span className="font-normal text-muted-foreground">(اختیاری)</span>
+                    </span>
+                  )}
+                </div>
+              </div>
 
+              <div className="flex items-center gap-2">
+                {epubData && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleClearEpub}
+                    className="h-8 rounded-lg px-2.5 text-xs text-muted-foreground"
+                  >
+                    حذف
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant={epubData ? 'outline' : 'secondary'}
+                  size="sm"
+                  disabled={parsingEpub}
+                  onClick={() => epubInputRef.current?.click()}
+                  className="h-8 rounded-lg px-3 text-xs font-medium"
+                >
+                  <FileUp className="ml-1.5 h-3.5 w-3.5" />
+                  {epubData ? 'تغییر فایل' : 'انتخاب EPUB'}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Smart Field-Aware Prompt Bar */}
+          <div className="rounded-xl border border-border/70 bg-card px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs">
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <span className="font-semibold text-foreground">پرامپت هوشمند</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {activeFieldCount > 0
+                    ? `${formatFaNumber(activeFieldCount)} فیلد انتخاب شده${builtPrompt.replaceCount > 0 ? ` (${formatFaNumber(builtPrompt.replaceCount)} بازنویسی)` : ''}`
+                    : 'همه فیلدها پر و خاموش هستند'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Object.keys(fieldOverrides).length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setFieldOverrides({})}
+                    className="h-8 gap-1 rounded-lg px-2 text-[11px] text-muted-foreground"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    تنظیم خودکار تیک‌ها
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={activeFieldCount === 0}
+                  onClick={() => setShowPromptPreview((prev) => !prev)}
+                  className="h-8 rounded-lg px-2 text-[11px]"
+                >
+                  {showPromptPreview ? 'مخفی کردن' : 'مشاهده'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={activeFieldCount === 0}
+                  onClick={() => void handleCopySmartPrompt()}
+                  className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                >
+                  {copiedPrompt ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}
+                </Button>
+                <Button
+                  type="button"
+                  variant={promptPasteOpen ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setPromptPasteOpen((prev) => !prev)}
+                  className="h-8 gap-1 rounded-lg px-2.5 text-xs"
+                >
+                  اعمال JSON
+                  {promptPasteOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {showPromptPreview && builtPrompt.prompt && (
+              <pre className="mt-3 max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-[11px] leading-6 text-foreground">
+                {builtPrompt.prompt}
+              </pre>
+            )}
+
+            {promptPasteOpen && (
+              <div className="mt-3 space-y-2.5 border-t border-border/60 pt-3">
+                <Textarea
+                  dir="ltr"
+                  rows={5}
+                  value={promptJsonInput}
+                  onChange={(e) => setPromptJsonInput(e.target.value)}
+                  placeholder='{ "description": "...", "genres": ["Classic"] }'
+                  className="rounded-lg bg-background font-mono text-xs"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setPromptJsonInput('')}
+                    className="h-8 rounded-lg text-xs"
+                  >
+                    پاک کردن
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!promptJsonInput.trim()}
+                    onClick={() => applySmartJson(promptJsonInput)}
+                    className="h-8 rounded-lg px-4 text-xs font-semibold"
+                  >
+                    اعمال روی فرم
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Main Book Fields + Cover */}
+          <div className="grid gap-5 lg:grid-cols-3">
+            <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 lg:col-span-2">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label htmlFor="bz-book-title" className="text-xs font-medium text-foreground">
-                    عنوان انگلیسی کتاب *
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="bz-book-title"
+                      className="inline-flex items-center gap-2 text-xs font-medium text-foreground"
+                    >
+                      <FieldPromptCheck
+                        label="عنوان کتاب"
+                        filled={isFieldFilled(title)}
+                        checked={fieldOverrideFor('book', 'title', title)}
+                        onChange={(c) => setOverride('title', c)}
+                      />
+                      عنوان انگلیسی *
+                    </label>
+                  </div>
                   <Input
                     id="bz-book-title"
                     dir="ltr"
@@ -524,43 +1366,87 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     className="rounded-lg text-left"
                   />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label htmlFor="bz-book-slug" className="text-xs font-medium text-foreground">
-                    شناسه یکتا (Slug)
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="bz-book-slug"
+                      className="inline-flex items-center gap-2 text-xs font-medium text-foreground"
+                    >
+                      <FieldPromptCheck
+                        label="اسلاگ"
+                        filled={isFieldFilled(slug)}
+                        checked={fieldOverrideFor('book', 'slug', slug)}
+                        onChange={(c) => setOverride('slug', c)}
+                      />
+                      اسلاگ
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setSlug(buildSmartSlug(title))}
+                      disabled={!title.trim()}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-40"
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      خودکار
+                    </button>
+                  </div>
                   <Input
                     id="bz-book-slug"
                     dir="ltr"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
-                    placeholder="خودکار از عنوان ساخته می‌شود"
+                    placeholder="pride-and-prejudice"
                     className="rounded-lg text-left"
                   />
                 </div>
               </div>
 
+              {duplicateBook && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+                >
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    کتاب مشابهی وجود دارد: <strong dir="ltr">{duplicateBook.title}</strong>
+                  </span>
+                </div>
+              )}
+
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">سطح زبان (CEFR)</label>
-                  <Select
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+                    <FieldPromptCheck
+                      label="سطح زبان"
+                      filled={Boolean(editingBook || epubData?.level)}
+                      checked={fieldOverrideFor('book', 'level', editingBook || epubData?.level ? level : '')}
+                      onChange={(c) => setOverride('level', c)}
+                    />
+                    سطح (CEFR)
+                  </label>
+                  <SearchableSelect
                     value={level}
                     onValueChange={(v) => setLevel(v as AdminBookRecord['level'])}
-                  >
-                    <SelectTrigger className="rounded-lg">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CEFR_LEVELS.map((l) => (
-                        <SelectItem key={l.value} value={l.value}>
-                          {l.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={levelOptions}
+                    placeholder="انتخاب سطح..."
+                    searchPlaceholder="جستجوی سطح (A1–C2)..."
+                    ariaLabel="سطح زبان کتاب"
+                  />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label htmlFor="bz-book-year" className="text-xs font-medium text-foreground">
-                    سال انتشار (میلادی)
+                  <label
+                    htmlFor="bz-book-year"
+                    className="inline-flex items-center gap-2 text-xs font-medium text-foreground"
+                  >
+                    <FieldPromptCheck
+                      label="سال انتشار"
+                      filled={isFieldFilled(publishedYear)}
+                      checked={fieldOverrideFor('book', 'publishedYear', publishedYear)}
+                      onChange={(c) => setOverride('publishedYear', c)}
+                    />
+                    سال انتشار
                   </label>
                   <Input
                     id="bz-book-year"
@@ -568,98 +1454,204 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     dir="ltr"
                     value={publishedYear}
                     onChange={(e) => setPublishedYear(e.target.value)}
+                    placeholder="1900"
                     className="rounded-lg text-left tabular-nums"
                   />
                 </div>
+
                 <div className="space-y-1.5">
-                  <label htmlFor="bz-book-genres" className="text-xs font-medium text-foreground">
-                    ژانرها (با ویرگول جدا کنید)
+                  <label
+                    htmlFor="bz-book-genres"
+                    className="inline-flex items-center gap-2 text-xs font-medium text-foreground"
+                  >
+                    <FieldPromptCheck
+                      label="ژانرها"
+                      filled={isFieldFilled(genresText)}
+                      checked={fieldOverrideFor('book', 'genres', genresText)}
+                      onChange={(c) => setOverride('genres', c)}
+                    />
+                    ژانرها
                   </label>
                   <Input
                     id="bz-book-genres"
                     value={genresText}
                     onChange={(e) => setGenresText(e.target.value)}
-                    placeholder="Classic، Drama، Romance"
+                    placeholder="Classic, Drama"
                     className="rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="bz-book-desc" className="text-xs font-medium text-foreground">
-                  خلاصه و معرفی کتاب
-                </label>
-                <Textarea
-                  id="bz-book-desc"
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="معرفی کوتاه و جذاب داستان برای نمایش در صفحه کتاب..."
-                  className="rounded-lg"
-                />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {COMMON_GENRE_SUGGESTIONS.map((genre) => {
+                  const active = parsedGenres.some((g) => g.toLowerCase() === genre.toLowerCase())
+                  return (
+                    <button
+                      key={genre}
+                      type="button"
+                      onClick={() => handleAddGenreSuggestion(genre)}
+                      className={cn(
+                        'rounded-md border px-2 py-0.5 text-[11px] transition-colors',
+                        active
+                          ? 'border-primary/50 bg-primary/10 font-semibold text-primary'
+                          : 'border-border/60 text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {genre}
+                    </button>
+                  )
+                })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-6 pt-1 text-xs">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+                    <FieldPromptCheck
+                      label={descLangTab === 'fa' ? 'خلاصه فارسی' : 'خلاصه انگلیسی'}
+                      filled={isFieldFilled(descLangTab === 'fa' ? descriptionFa : descriptionEn)}
+                      checked={fieldOverrideFor(
+                        'book',
+                        descLangTab === 'fa' ? 'descriptionFa' : 'descriptionEn',
+                        descLangTab === 'fa' ? descriptionFa : descriptionEn,
+                      )}
+                      onChange={(c) =>
+                        setOverride(descLangTab === 'fa' ? 'descriptionFa' : 'descriptionEn', c)
+                      }
+                    />
+                    <span>خلاصه کتاب</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setDescLangTab('fa')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 font-medium transition-colors',
+                          descLangTab === 'fa'
+                            ? 'bg-card font-semibold text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        فارسی
+                        {descriptionFa.trim() && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDescLangTab('en')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 font-medium transition-colors',
+                          descLangTab === 'en'
+                            ? 'bg-card font-semibold text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        English
+                        {descriptionEn.trim() && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </button>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {formatFaNumber(
+                        (descLangTab === 'fa' ? descriptionFa : descriptionEn).trim().length,
+                      )}{' '}
+                      کاراکتر
+                    </span>
+                  </div>
+                </div>
+                {descLangTab === 'fa' ? (
+                  <Textarea
+                    id="bz-book-desc"
+                    rows={4}
+                    value={descriptionFa}
+                    onChange={(e) => setDescriptionFa(e.target.value)}
+                    placeholder="معرفی کوتاه کتاب به فارسی..."
+                    className="rounded-lg"
+                  />
+                ) : (
+                  <Textarea
+                    id="bz-book-desc-en"
+                    dir="ltr"
+                    rows={4}
+                    value={descriptionEn}
+                    onChange={(e) => setDescriptionEn(e.target.value)}
+                    placeholder="Short book summary in English..."
+                    className="rounded-lg text-left"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-6 border-t border-border/50 pt-3 text-xs">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={isPublished}
                     onChange={(e) => setIsPublished(e.target.checked)}
-                    className="h-4 w-4 rounded border-border accent-primary"
+                    className="h-4 w-4 rounded accent-primary"
                   />
-                  <span>انتشار فوری در کتابخانه</span>
+                  <span>انتشار فوری</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={isPremium}
                     onChange={(e) => setIsPremium(e.target.checked)}
-                    className="h-4 w-4 rounded border-border accent-primary"
+                    className="h-4 w-4 rounded accent-primary"
                   />
-                  <span>مخصوص اعضای ویژه</span>
+                  <span>ویژه اعضا</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={allowDownload}
                     onChange={(e) => setAllowDownload(e.target.checked)}
-                    className="h-4 w-4 rounded border-border accent-primary"
+                    className="h-4 w-4 rounded accent-primary"
                   />
-                  <span>اجازه دانلود</span>
+                  <span>دانلود مجاز</span>
                 </label>
               </div>
             </div>
 
-            {/* Cover palette preview */}
-            <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5">
-              <h3 className="text-sm font-bold text-foreground">پیش‌نمایش جلد و رنگ‌ها</h3>
+            {/* Cover preview */}
+            <div className="space-y-3 rounded-xl border border-border/70 bg-card p-5">
               <div
-                className="relative flex aspect-[2/3] max-h-60 w-full flex-col justify-between overflow-hidden rounded-xl p-4 text-white shadow-sm"
+                className="relative flex aspect-[2/3] max-h-56 w-full flex-col justify-between overflow-hidden rounded-xl p-4 text-white"
                 style={{
                   background: `linear-gradient(150deg, ${coverFrom} 0%, ${coverTo} 100%)`,
                 }}
               >
+                {epubData?.cover?.url && (
+                  <img
+                    src={epubData.cover.url}
+                    alt={title || 'جلد'}
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/25"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-black/25"
                 />
                 <span
-                  className="relative z-10 text-[11px] font-semibold tracking-wide drop-shadow-sm"
+                  className="relative z-10 text-[11px] font-semibold"
                   style={{ color: coverAccent }}
                 >
                   {level}
                 </span>
                 <div className="relative z-10">
-                  <p className="text-base font-extrabold leading-snug line-clamp-2 drop-shadow-sm">
+                  <p className="line-clamp-2 text-base font-extrabold leading-snug">
                     {title.trim() || 'Book Title'}
                   </p>
-                  <p className="mt-1 text-xs opacity-90 drop-shadow-sm">
+                  <p className="mt-1 text-xs opacity-90">
                     {authorMode === 'existing'
-                      ? selectedAuthor?.name || 'Author Name'
-                      : authorName.trim() || 'New Author'}
+                      ? selectedAuthor?.name || 'Author'
+                      : authorName.trim() || 'Author'}
                   </p>
                 </div>
               </div>
+
               <div className="grid grid-cols-3 gap-2">
                 <label className="space-y-1 text-[11px] text-muted-foreground">
                   <span>شروع</span>
@@ -667,7 +1659,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     type="color"
                     value={coverFrom}
                     onChange={(e) => setCoverFrom(e.target.value)}
-                    className="h-9 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
+                    className="h-8 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
                   />
                 </label>
                 <label className="space-y-1 text-[11px] text-muted-foreground">
@@ -676,7 +1668,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     type="color"
                     value={coverTo}
                     onChange={(e) => setCoverTo(e.target.value)}
-                    className="h-9 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
+                    className="h-8 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
                   />
                 </label>
                 <label className="space-y-1 text-[11px] text-muted-foreground">
@@ -685,42 +1677,56 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     type="color"
                     value={coverAccent}
                     onChange={(e) => setCoverAccent(e.target.value)}
-                    className="h-9 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
+                    className="h-8 w-full cursor-pointer rounded-md border border-border bg-background p-0.5"
                   />
                 </label>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                {BOOK_COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => {
+                      setCoverFrom(preset.from)
+                      setCoverTo(preset.to)
+                      setCoverAccent(preset.accent)
+                    }}
+                    className="h-7 rounded-md border border-border/60 transition-transform hover:scale-[1.03]"
+                    style={{
+                      background: `linear-gradient(135deg, ${preset.from}, ${preset.to})`,
+                    }}
+                  />
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Smart Author Section */}
-          <div className="space-y-5 rounded-xl border border-border/70 bg-card p-5">
+          {/* Author Section */}
+          <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-foreground">نویسنده کتاب</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  اگر نویسنده قبلاً ثبت شده انتخاب کنید؛ در غیر این صورت «نویسنده جدید» را بزنید تا تمام مشخصات و بیوگرافی او همین‌جا ثبت شود.
-                </p>
-              </div>
-              <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-1">
+              <h3 className="text-sm font-bold text-foreground">نویسنده</h3>
+              <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5">
                 <button
                   type="button"
                   onClick={() => setAuthorMode('existing')}
                   className={cn(
-                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                    'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                     authorMode === 'existing'
-                      ? 'bg-card font-semibold text-foreground shadow-sm'
+                      ? 'bg-card font-semibold text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  نویسنده موجود
+                  موجود
                 </button>
                 <button
                   type="button"
                   onClick={() => setAuthorMode('new')}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                    'inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors',
                     authorMode === 'new'
-                      ? 'bg-card font-semibold text-foreground shadow-sm'
+                      ? 'bg-card font-semibold text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -732,434 +1738,392 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
             {authorMode === 'existing' ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">انتخاب از فهرست نویسندگان</label>
-                  <Select value={authorId} onValueChange={setAuthorId}>
-                    <SelectTrigger className="rounded-lg">
-                      <SelectValue placeholder="انتخاب نویسنده..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {authors.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.nameFa ? `${a.nameFa} — ${a.name}` : a.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <SearchableSelect
+                  value={authorId}
+                  onValueChange={(nextId) => setAuthorId(nextId)}
+                  options={authorOptions}
+                  placeholder="انتخاب یا جستجوی نویسنده..."
+                  searchPlaceholder="نام فارسی، انگلیسی یا دوره ادبی..."
+                  emptyText="نویسنده‌ای با این عبارت پیدا نشد."
+                  ariaLabel="انتخاب نویسنده"
+                />
                 {selectedAuthor && (
-                  <div className="flex flex-col justify-center rounded-lg bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-                    <span className="font-semibold text-foreground">
-                      {selectedAuthor.nameFa || selectedAuthor.name}
-                    </span>
-                    <span className="mt-1">
-                      {[selectedAuthor.nationalityFa || selectedAuthor.nationality, selectedAuthor.eraFa || selectedAuthor.era]
-                        .filter(Boolean)
-                        .join(' · ') || 'مشخصات تکمیلی در بخش نویسندگان قابل ویرایش است.'}
-                    </span>
+                  <div className="flex items-center text-xs text-muted-foreground">
+                    {[selectedAuthor.nationalityFa || selectedAuthor.nationality, selectedAuthor.eraFa || selectedAuthor.era]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
                   </div>
                 )}
               </div>
             ) : (
-              <div className="space-y-4 border-t border-border/60 pt-4">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-name" className="text-xs font-medium">
-                      نام انگلیسی *
-                    </label>
-                    <Input
-                      id="bz-na-name"
-                      dir="ltr"
-                      value={authorName}
-                      onChange={(e) => setAuthorName(e.target.value)}
-                      placeholder="Jane Austen"
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-namefa" className="text-xs font-medium">
-                      نام فارسی
-                    </label>
-                    <Input
-                      id="bz-na-namefa"
-                      value={authorNameFa}
-                      onChange={(e) => setAuthorNameFa(e.target.value)}
-                      placeholder="جین آستین"
-                      className="rounded-lg"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-slug" className="text-xs font-medium">
-                      شناسه یکتا (Slug)
-                    </label>
-                    <Input
-                      id="bz-na-slug"
-                      dir="ltr"
-                      value={authorSlug}
-                      onChange={(e) => setAuthorSlug(e.target.value)}
-                      placeholder="خودکار از نام"
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-nat" className="text-xs font-medium">
-                      ملیت (انگلیسی)
-                    </label>
-                    <Input
-                      id="bz-na-nat"
-                      dir="ltr"
-                      value={authorNationality}
-                      onChange={(e) => setAuthorNationality(e.target.value)}
-                      placeholder="British"
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-natfa" className="text-xs font-medium">
-                      ملیت (فارسی)
-                    </label>
-                    <Input
-                      id="bz-na-natfa"
-                      value={authorNationalityFa}
-                      onChange={(e) => setAuthorNationalityFa(e.target.value)}
-                      placeholder="بریتانیایی"
-                      className="rounded-lg"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-birth" className="text-xs font-medium">
-                      سال تولد
-                    </label>
-                    <Input
-                      id="bz-na-birth"
-                      type="number"
-                      dir="ltr"
-                      value={authorBirthYear}
-                      onChange={(e) => setAuthorBirthYear(e.target.value)}
-                      placeholder="1775"
-                      className="rounded-lg text-left tabular-nums"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-death" className="text-xs font-medium">
-                      سال وفات
-                    </label>
-                    <Input
-                      id="bz-na-death"
-                      type="number"
-                      dir="ltr"
-                      value={authorDeathYear}
-                      onChange={(e) => setAuthorDeathYear(e.target.value)}
-                      placeholder="1817"
-                      className="rounded-lg text-left tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium">دوره ادبی (Era)</label>
-                    <Select
-                      value={authorEra}
-                      onValueChange={(v) => setAuthorEra(v as AdminAuthorRecord['era'])}
+              <div className="space-y-4 border-t border-border/50 pt-4">
+                {duplicateAuthor && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+                  >
+                    <span className="flex items-center gap-2">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                      نویسنده مشابه ثبت شده است: {duplicateAuthor.nameFa || duplicateAuthor.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthorMode('existing')
+                        setAuthorId(duplicateAuthor.id)
+                      }}
+                      className="font-semibold text-primary hover:underline"
                     >
-                      <SelectTrigger className="rounded-lg">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {AUTHOR_ERAS.map((era) => (
-                          <SelectItem key={era.value} value={era.value}>
-                            {era.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      انتخاب
+                    </button>
                   </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-erafa" className="text-xs font-medium">
-                      نام فارسی دوره ادبی
-                    </label>
-                    <Input
-                      id="bz-na-erafa"
-                      value={authorEraFa}
-                      onChange={(e) => setAuthorEraFa(e.target.value)}
-                      placeholder="دوران رمانتیک"
-                      className="rounded-lg"
-                    />
-                  </div>
+                )}
+
+                <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setAuthorTab('fa')}
+                    className={cn(
+                      'rounded-md px-3 py-1 font-medium transition-colors',
+                      authorTab === 'fa' ? 'bg-card font-semibold text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    اطلاعات فارسی و اصلی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthorTab('en')}
+                    className={cn(
+                      'rounded-md px-3 py-1 font-medium transition-colors',
+                      authorTab === 'en' ? 'bg-card font-semibold text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    انگلیسی و لینک‌ها
+                  </button>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-biofa" className="text-xs font-medium">
-                      بیوگرافی کوتاه فارسی
-                    </label>
-                    <Textarea
-                      id="bz-na-biofa"
-                      rows={3}
-                      value={authorBioFa}
-                      onChange={(e) => setAuthorBioFa(e.target.value)}
-                      placeholder="خلاصه کوتاه برای کارت نویسنده..."
-                      className="rounded-lg"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-bio" className="text-xs font-medium">
-                      بیوگرافی کوتاه انگلیسی
-                    </label>
-                    <Textarea
-                      id="bz-na-bio"
-                      dir="ltr"
-                      rows={3}
-                      value={authorBio}
-                      onChange={(e) => setAuthorBio(e.target.value)}
-                      placeholder="Short biography in English..."
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                </div>
+                {authorTab === 'fa' ? (
+                  <div className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-name" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck
+                            label="نام انگلیسی نویسنده"
+                            filled={isFieldFilled(authorName)}
+                            checked={fieldOverrideFor('author', 'name', authorName)}
+                            onChange={(c) => setOverride('name', c)}
+                          />
+                          نام انگلیسی *
+                        </label>
+                        <Input id="bz-na-name" dir="ltr" value={authorName} onChange={(e) => setAuthorName(e.target.value)} className="rounded-lg text-left" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-namefa" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck
+                            label="نام فارسی نویسنده"
+                            filled={isFieldFilled(authorNameFa)}
+                            checked={fieldOverrideFor('author', 'nameFa', authorNameFa)}
+                            onChange={(c) => setOverride('nameFa', c)}
+                          />
+                          نام فارسی
+                        </label>
+                        <Input id="bz-na-namefa" value={authorNameFa} onChange={(e) => setAuthorNameFa(e.target.value)} className="rounded-lg" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="bz-na-slug" className="inline-flex items-center gap-2 text-xs font-medium">
+                            <FieldPromptCheck
+                              label="اسلاگ نویسنده"
+                              filled={isFieldFilled(authorSlug)}
+                              checked={fieldOverrideFor('author', 'slug', authorSlug)}
+                              onChange={(c) => setOverride(authorKey('slug'), c)}
+                            />
+                            اسلاگ
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setAuthorSlug(buildSmartSlug(authorName))}
+                            disabled={!authorName.trim()}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-40"
+                          >
+                            <Wand2 className="h-3 w-3" />
+                            خودکار
+                          </button>
+                        </div>
+                        <Input id="bz-na-slug" dir="ltr" value={authorSlug} onChange={(e) => setAuthorSlug(e.target.value)} className="rounded-lg text-left" />
+                      </div>
+                    </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-fullfa" className="text-xs font-medium">
-                      زندگی‌نامه کامل فارسی
-                    </label>
-                    <Textarea
-                      id="bz-na-fullfa"
-                      rows={4}
-                      value={authorBiographyFa}
-                      onChange={(e) => setAuthorBiographyFa(e.target.value)}
-                      placeholder="متن کامل زندگی‌نامه فارسی (پشتیبانی از Markdown)..."
-                      className="rounded-lg"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-full" className="text-xs font-medium">
-                      زندگی‌نامه کامل انگلیسی
-                    </label>
-                    <Textarea
-                      id="bz-na-full"
-                      dir="ltr"
-                      rows={4}
-                      value={authorBiography}
-                      onChange={(e) => setAuthorBiography(e.target.value)}
-                      placeholder="Full English biography..."
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                </div>
+                    <div className="grid gap-4 sm:grid-cols-4">
+                      <div className="space-y-1.5">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="ملیت فارسی" filled={isFieldFilled(authorNationalityFa)} checked={fieldOverrideFor('author', 'nationalityFa', authorNationalityFa)} onChange={(c) => setOverride('nationalityFa', c)} />
+                          ملیت فارسی
+                        </label>
+                        <SearchableSelect
+                          value={authorNationalityFa}
+                          onValueChange={(val) => setAuthorNationalityFa(val)}
+                          onSelectOption={(opt) => {
+                            if (opt?.meta && !authorNationality.trim()) {
+                              setAuthorNationality(opt.meta)
+                            }
+                          }}
+                          options={nationalityFaOptions}
+                          allowCustom
+                          placeholder="انتخاب یا نوشتن..."
+                          searchPlaceholder="جستجو یا ملیت دلخواه..."
+                          ariaLabel="ملیت فارسی نویسنده"
+                        />
+                      </div>
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="دوره ادبی" filled={isFieldFilled(authorEraFa)} checked={fieldOverrideFor('author', 'eraFa', authorEraFa)} onChange={(c) => { setOverride('eraFa', c); setOverride('era', c) }} />
+                          دوره ادبی
+                        </label>
+                        <SearchableSelect
+                          value={authorEraFa}
+                          onValueChange={(val) => {
+                            const resolved = resolveEraSelection(val, authorEra, authors)
+                            setAuthorEraFa(resolved.eraFa)
+                            setAuthorEra(resolved.era)
+                          }}
+                          options={unifiedEraOptions}
+                          allowCustom
+                          clearable
+                          placeholder="انتخاب یا نوشتن دوره ادبی..."
+                          searchPlaceholder="جستجو یا نام دوره جدید..."
+                          ariaLabel="دوره ادبی نویسنده"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-birth" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="سال تولد" filled={isFieldFilled(authorBirthYear)} checked={fieldOverrideFor('author', 'birthYear', authorBirthYear)} onChange={(c) => setOverride('birthYear', c)} />
+                          تولد
+                        </label>
+                        <Input id="bz-na-birth" type="number" dir="ltr" value={authorBirthYear} onChange={(e) => setAuthorBirthYear(e.target.value)} className="rounded-lg text-left tabular-nums" />
+                      </div>
+                    </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-works" className="text-xs font-medium">
-                      آثار برجسته (با ویرگول جدا کنید)
-                    </label>
-                    <Input
-                      id="bz-na-works"
-                      dir="ltr"
-                      value={authorNotableWorks}
-                      onChange={(e) => setAuthorNotableWorks(e.target.value)}
-                      placeholder="Pride and Prejudice, Emma"
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-tags" className="text-xs font-medium">
-                      برچسب‌های سبک و موضوع
-                    </label>
-                    <Input
-                      id="bz-na-tags"
-                      value={authorTags}
-                      onChange={(e) => setAuthorTags(e.target.value)}
-                      placeholder="رمان کلاسیک، ادبیات انگلیسی"
-                      className="rounded-lg"
-                    />
-                  </div>
-                </div>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-death" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="سال وفات" filled={isFieldFilled(authorDeathYear)} checked={fieldOverrideFor('author', 'deathYear', authorDeathYear)} onChange={(c) => setOverride('deathYear', c)} />
+                          وفات
+                        </label>
+                        <Input id="bz-na-death" type="number" dir="ltr" value={authorDeathYear} onChange={(e) => setAuthorDeathYear(e.target.value)} className="rounded-lg text-left tabular-nums" />
+                      </div>
+                      {isCustomEra && (
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium">
+                            دسته اصلی دوره (برای فیلتر سایت)
+                          </label>
+                          <SearchableSelect
+                            value={authorEra}
+                            onValueChange={(v) => setAuthorEra(v as AdminAuthorRecord['era'])}
+                            options={eraCategoryOptions}
+                            placeholder="انتخاب دسته..."
+                            searchPlaceholder="جستجو..."
+                            ariaLabel="دسته اصلی دوره ادبی"
+                          />
+                        </div>
+                      )}
+                      <div className="flex items-end pb-2">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
+                          <input type="checkbox" checked={authorFeatured} onChange={(e) => setAuthorFeatured(e.target.checked)} className="h-4 w-4 rounded accent-primary" />
+                          <span>نویسنده برگزیده</span>
+                        </label>
+                      </div>
+                    </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-web" className="text-xs font-medium">
-                      وب‌سایت رسمی (اختیاری)
-                    </label>
-                    <Input
-                      id="bz-na-web"
-                      dir="ltr"
-                      value={authorWebsite}
-                      onChange={(e) => setAuthorWebsite(e.target.value)}
-                      placeholder="https://..."
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="bz-na-wiki" className="text-xs font-medium">
-                      لینک ویکی‌پدیا (اختیاری)
-                    </label>
-                    <Input
-                      id="bz-na-wiki"
-                      dir="ltr"
-                      value={authorWikipedia}
-                      onChange={(e) => setAuthorWikipedia(e.target.value)}
-                      placeholder="https://en.wikipedia.org/wiki/..."
-                      className="rounded-lg text-left"
-                    />
-                  </div>
-                </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="bz-na-biofa" className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck label="بیوگرافی کوتاه فارسی" filled={isFieldFilled(authorBioFa)} checked={fieldOverrideFor('author', 'bioFa', authorBioFa)} onChange={(c) => setOverride('bioFa', c)} />
+                        بیوگرافی کوتاه فارسی
+                      </label>
+                      <Textarea id="bz-na-biofa" rows={2} value={authorBioFa} onChange={(e) => setAuthorBioFa(e.target.value)} className="rounded-lg" />
+                    </div>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={authorFeatured}
-                    onChange={(e) => setAuthorFeatured(e.target.checked)}
-                    className="h-4 w-4 rounded border-border accent-primary"
-                  />
-                  <span>نمایش به عنوان نویسنده برگزیده در ویترین</span>
-                </label>
+                    <div className="space-y-1.5">
+                      <label htmlFor="bz-na-fullfa" className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck label="زندگی‌نامه کامل فارسی" filled={isFieldFilled(authorBiographyFa)} checked={fieldOverrideFor('author', 'biographyFa', authorBiographyFa)} onChange={(c) => setOverride('biographyFa', c)} />
+                        زندگی‌نامه کامل فارسی
+                      </label>
+                      <Textarea id="bz-na-fullfa" rows={4} value={authorBiographyFa} onChange={(e) => setAuthorBiographyFa(e.target.value)} className="rounded-lg" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="ملیت انگلیسی" filled={isFieldFilled(authorNationality)} checked={fieldOverrideFor('author', 'nationality', authorNationality)} onChange={(c) => setOverride('nationality', c)} />
+                          ملیت انگلیسی
+                        </label>
+                        <SearchableSelect
+                          value={authorNationality}
+                          onValueChange={(val) => setAuthorNationality(val)}
+                          onSelectOption={(opt) => {
+                            if (opt?.meta && !authorNationalityFa.trim()) {
+                              setAuthorNationalityFa(opt.meta)
+                            }
+                          }}
+                          options={nationalityEnOptions}
+                          allowCustom
+                          dir="ltr"
+                          placeholder="Select or type..."
+                          searchPlaceholder="Search nationality..."
+                          ariaLabel="ملیت انگلیسی نویسنده"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-works" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="آثار برجسته" filled={isFieldFilled(authorNotableWorks)} checked={fieldOverrideFor('author', 'notableWorks', authorNotableWorks)} onChange={(c) => setOverride('notableWorks', c)} />
+                          آثار برجسته
+                        </label>
+                        <Input id="bz-na-works" dir="ltr" value={authorNotableWorks} onChange={(e) => setAuthorNotableWorks(e.target.value)} className="rounded-lg text-left" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="bz-na-bio" className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck label="بیوگرافی کوتاه انگلیسی" filled={isFieldFilled(authorBio)} checked={fieldOverrideFor('author', 'bio', authorBio)} onChange={(c) => setOverride('bio', c)} />
+                        Short Bio (EN)
+                      </label>
+                      <Textarea id="bz-na-bio" dir="ltr" rows={2} value={authorBio} onChange={(e) => setAuthorBio(e.target.value)} className="rounded-lg text-left" />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="bz-na-full" className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck label="زندگی‌نامه کامل انگلیسی" filled={isFieldFilled(authorBiography)} checked={fieldOverrideFor('author', 'biography', authorBiography)} onChange={(c) => setOverride('biography', c)} />
+                        Full Biography (EN)
+                      </label>
+                      <Textarea id="bz-na-full" dir="ltr" rows={4} value={authorBiography} onChange={(e) => setAuthorBiography(e.target.value)} className="rounded-lg text-left" />
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-tags" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="برچسب‌ها" filled={isFieldFilled(authorTags)} checked={fieldOverrideFor('author', 'tags', authorTags)} onChange={(c) => setOverride('tags', c)} />
+                          برچسب‌ها
+                        </label>
+                        <Input id="bz-na-tags" value={authorTags} onChange={(e) => setAuthorTags(e.target.value)} className="rounded-lg" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-web" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="وب‌سایت" filled={isFieldFilled(authorWebsite)} checked={fieldOverrideFor('author', 'website', authorWebsite)} onChange={(c) => setOverride('website', c)} />
+                          وب‌سایت
+                        </label>
+                        <Input id="bz-na-web" dir="ltr" value={authorWebsite} onChange={(e) => setAuthorWebsite(e.target.value)} className="rounded-lg text-left" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="bz-na-wiki" className="inline-flex items-center gap-2 text-xs font-medium">
+                          <FieldPromptCheck label="ویکی‌پدیا" filled={isFieldFilled(authorWikipedia)} checked={fieldOverrideFor('author', 'wikipedia', authorWikipedia)} onChange={(c) => setOverride('wikipedia', c)} />
+                          ویکی‌پدیا
+                        </label>
+                        <Input id="bz-na-wiki" dir="ltr" value={authorWikipedia} onChange={(e) => setAuthorWikipedia(e.target.value)} className="rounded-lg text-left" />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button type="button" onClick={handleGoReview} className="rounded-lg px-5">
-              مرحله بعد: بازبینی
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveAndContinue()}
+              className="rounded-lg px-5"
+            >
+              {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
+              {epubData && !epubCommitted && !savedBook?.id
+                ? 'ثبت کتاب و محتوای EPUB'
+                : 'ذخیره و ادامه'}
               <ArrowLeft className="mr-1.5 h-4 w-4" />
             </Button>
           </div>
         </div>
       )}
 
-      {/* STEP 2: Review before saving */}
-      {step === 2 && (
-        <div className="space-y-6 rounded-xl border border-border/70 bg-card p-6">
-          <div>
-            <h3 className="text-base font-bold text-foreground">بازبینی اطلاعات قبل از ثبت</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              اطلاعات واردشده را بررسی کنید. پس از تأیید، کتاب (و در صورت جدید بودن، نویسنده) در سیستم ذخیره می‌شوند.
-            </p>
-          </div>
-
-          <div className="divide-y divide-border/60 border-y border-border/60">
-            {reviewChecks.map((check) => (
-              <div
-                key={check.label}
-                className="flex items-center justify-between gap-4 py-3 text-xs"
-              >
-                <span className="flex items-center gap-2 font-medium text-foreground">
-                  {check.ok ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                  )}
-                  {check.label}
-                </span>
-                <span className="truncate text-muted-foreground">{check.note}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStep(1)}
-              className="rounded-lg"
-            >
-              <ArrowRight className="ml-1.5 h-4 w-4" />
-              بازگشت و ویرایش
-            </Button>
-            <Button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSaveBook()}
-              className="rounded-lg px-5"
-            >
-              {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
-              تأیید و ثبت کتاب {authorMode === 'new' ? 'و نویسنده جدید' : ''}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3: Content & Translation Handoff */}
-      {step === 3 && savedBook && (
-        <div className="space-y-6 rounded-xl border border-border/70 bg-card p-6">
-          <div>
-            <h3 className="text-base font-bold text-foreground">
-              کتاب «{savedBook.title}» ثبت شد — مرحله ترجمه و ورود متن
-            </h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              یکی از ابزارهای زیر را انتخاب کنید تا متن انگلیسی، فصل‌بندی و ترجمه فارسی کتاب را اضافه یا ویرایش کنید.
-            </p>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
+      {/* STEP 2: Content & Translation */}
+      {step === 2 && savedBook && (
+        <div className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
               onClick={() => onOpenTranslateStudio(savedBook.slug)}
-              className="flex flex-col items-start rounded-xl border border-border/70 bg-background p-5 text-right transition-colors hover:border-primary/50"
+              className="flex items-center justify-between rounded-xl border border-border/70 bg-card p-5 text-right transition-colors hover:border-primary/50"
             >
-              <FileUp className="h-5 w-5 text-primary" />
-              <span className="mt-3 text-sm font-bold text-foreground">ورود EPUB و ترجمه دسته‌ای</span>
-              <span className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                فایل کتاب را بارگذاری کنید، ساختار را بررسی کرده و ترجمه‌های JSON را دسته‌ای اضافه کنید.
-              </span>
+              <div className="space-y-1">
+                <span className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <FileUp className="h-4 w-4 text-primary" />
+                  {epubData ? 'ترجمه دسته‌ای همین EPUB' : 'آپلود EPUB و ترجمه دسته‌ای'}
+                </span>
+                {epubData && (
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {formatFaNumber(epubData.chapters?.length || 0)} فصل ·{' '}
+                    {formatFaNumber(epubData.totalPages || epubData.pages?.length || 0)} صفحه آماده است
+                  </span>
+                )}
+              </div>
+              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
 
             <button
               type="button"
               onClick={() => onOpenReaderEditor(savedBook.slug)}
-              className="flex flex-col items-start rounded-xl border border-border/70 bg-background p-5 text-right transition-colors hover:border-primary/50"
+              className="flex items-center justify-between rounded-xl border border-border/70 bg-card p-5 text-right transition-colors hover:border-primary/50"
             >
-              <Languages className="h-5 w-5 text-primary" />
-              <span className="mt-3 text-sm font-bold text-foreground">ویرایشگر دوزبانه کتاب‌خوان</span>
-              <span className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                صفحات انگلیسی و ترجمه فارسی را کنار هم ببینید و مستقیماً ویرایش کنید.
+              <span className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <Languages className="h-4 w-4 text-primary" />
+                ویرایشگر کتاب‌خوان
               </span>
+              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
           </div>
 
           <InlinePromptAssistant
             promptIds={['book-content', 'epub-batch']}
-            title="پرامپت و درون‌ریزی مستقیم صفحات و ترجمه همین کتاب"
-            description="پرامپت تقطیع فصل‌ها یا ترجمه مستقیم دسته‌ای را همین‌جا کپی کنید و خروجی JSON را مستقیماً در این کتاب ثبت نمایید."
-            contextSuffix={`اطلاعات کتاب فعال:\nbookTitle: ${savedBook.title}\nbookSlug: ${savedBook.slug}\nlevel: ${savedBook.level}`}
-            defaultOpen
-            onDirectImport={handleDirectImportStep3}
-            importLabel="ثبت فصل‌ها و صفحات در این کتاب"
+            title="ورود مستقیم JSON فصل‌ها و ترجمه"
+            contextSuffix={`bookTitle: ${savedBook.title}\nbookSlug: ${savedBook.slug}\nlevel: ${savedBook.level}`}
+            onDirectImport={handleDirectImportStep2}
+            importLabel="ثبت صفحات"
             onOpenImportedBook={(bookSlug) => onOpenReaderEditor(bookSlug)}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStep(1)}
-              className="rounded-lg"
-            >
-              ویرایش مشخصات کتاب
+          <div className="flex items-center justify-between border-t border-border/60 pt-4">
+            <Button type="button" variant="outline" onClick={() => setStep(1)} className="rounded-lg">
+              <ArrowRight className="ml-1.5 h-4 w-4" />
+              مشخصات
             </Button>
-            <Button type="button" onClick={() => setStep(4)} className="rounded-lg px-5">
-              مرحله بعد: انتشار
+            <Button type="button" onClick={() => setStep(3)} className="rounded-lg px-5">
+              انتشار
               <ArrowLeft className="mr-1.5 h-4 w-4" />
             </Button>
           </div>
         </div>
       )}
 
-      {/* STEP 4: Publish */}
-      {step === 4 && savedBook && (
-        <div className="space-y-6 rounded-xl border border-border/70 bg-card p-6">
+      {/* STEP 3: Publish */}
+      {step === 3 && savedBook && (
+        <div className="space-y-5 rounded-xl border border-border/70 bg-card p-6">
+          {totalKnownPages === 0 && (
+            <div
+              role="alert"
+              className="flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-foreground"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>این کتاب هنوز صفحه‌ای ندارد.</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-bold text-foreground">انتشار کتاب «{savedBook.title}»</h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                وضعیت فعلی:{' '}
-                <strong className="text-foreground">
-                  {savedBook.isPublished ? 'منتشر شده در کتابخانه عمومی' : 'پیش‌نویس (مخفی از کاربران)'}
-                </strong>
+              <h3 className="text-base font-bold text-foreground">{savedBook.title}</h3>
+              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                {savedBook.isPublished ? 'منتشر شده' : 'پیش‌نویس'}
+                {totalKnownPages > 0 ? ` · ${formatFaNumber(totalKnownPages)} صفحه` : ''}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1171,7 +2135,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 className="rounded-lg"
               >
                 {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
-                {savedBook.isPublished ? 'انتقال به پیش‌نویس' : 'انتشار در کتابخانه'}
+                {savedBook.isPublished ? 'انتقال به پیش‌نویس' : 'انتشار'}
               </Button>
               <a
                 href={`/books/${encodeURIComponent(savedBook.slug)}`}
@@ -1189,15 +2153,19 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 rel="noreferrer"
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/70 bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
               >
-                پیش‌نمایش در کتاب‌خوان
+                کتاب‌خوان
                 <ExternalLink className="h-3 w-3 opacity-60" />
               </a>
             </div>
           </div>
 
-          <div className="flex justify-end border-t border-border/60 pt-4">
+          <div className="flex items-center justify-between border-t border-border/60 pt-4">
+            <Button type="button" variant="outline" onClick={() => setStep(2)} className="rounded-lg">
+              <ArrowRight className="ml-1.5 h-4 w-4" />
+              محتوا و ترجمه
+            </Button>
             <Button type="button" variant="outline" onClick={onCancel} className="rounded-lg">
-              پایان و بازگشت به فهرست کتاب‌ها
+              بازگشت به فهرست
             </Button>
           </div>
         </div>

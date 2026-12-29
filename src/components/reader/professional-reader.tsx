@@ -28,6 +28,7 @@ import {
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
 import { saveOfflineBookPages } from '@/lib/offline-cache';
 import { parsePageMeta } from '@/lib/reader/page-meta';
+import { getHighlightBg, type HighlightColor } from '@/lib/reader/rich-inline-format';
 import {
   EMPTY_READER_COPY,
   toPersianDigits,
@@ -454,7 +455,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   );
 
   const applyFormat = useCallback(
-    (kind: InlineFormatKind) => {
+    (kind: InlineFormatKind, highlightColor: HighlightColor = 'gold') => {
       const target = activeFieldRef.current;
       if (!target || !target.el) return;
       const { pageIndex, lang, el } = target;
@@ -510,12 +511,33 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         } else if (kind === 'italic') {
           document.execCommand('italic', false);
         } else if (kind === 'highlight') {
-          if (!unwrapClosest('mark[data-bz-fmt="highlight"], mark')) {
+          const anchor =
+            range.commonAncestorContainer.nodeType === 1
+              ? (range.commonAncestorContainer as HTMLElement)
+              : range.commonAncestorContainer.parentElement;
+          const existingMark = anchor?.closest('mark[data-bz-fmt="highlight"], mark') as HTMLElement | null;
+
+          if (existingMark && el.contains(existingMark)) {
+            const existingColor = existingMark.getAttribute('data-bz-hl-color') || 'gold';
+            if (existingColor === highlightColor) {
+              // Same color clicked again -> remove highlight cleanly
+              unwrapClosest('mark[data-bz-fmt="highlight"], mark');
+            } else {
+              // Different color clicked -> recolor in place so highlight stays!
+              existingMark.setAttribute('data-bz-fmt', 'highlight');
+              existingMark.setAttribute('data-bz-hl-color', highlightColor);
+              existingMark.style.background = getHighlightBg(highlightColor);
+              existingMark.style.color = 'inherit';
+              existingMark.style.borderRadius = '4px';
+              existingMark.style.padding = '0 3px';
+            }
+          } else {
             const text = range.toString();
             if (text) {
               const mark = document.createElement('mark');
               mark.setAttribute('data-bz-fmt', 'highlight');
-              mark.style.background = `color-mix(in srgb, ${accentColor} 24%, transparent)`;
+              mark.setAttribute('data-bz-hl-color', highlightColor);
+              mark.style.background = getHighlightBg(highlightColor);
               mark.style.color = 'inherit';
               mark.style.borderRadius = '4px';
               mark.style.padding = '0 3px';

@@ -1,6 +1,7 @@
 import { BookCover } from '@/components/books/book-cover'
 import { Button } from '@/components/ui/button'
 import { getBookOfTheDay } from '@/lib/data'
+import { getPreferredBilingualText } from '@/lib/bilingual-text'
 import { toPersianDigits } from '@/lib/typography'
 import { BookOpen, CalendarDays, Clock, Sparkles, Star } from 'lucide-react'
 import Link from 'next/link'
@@ -124,7 +125,7 @@ export async function BookOfTheDay() {
 
               {/* Description */}
               <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-                {book.description}
+                {getPreferredBilingualText(book.description, 'fa')}
               </p>
             </div>
 

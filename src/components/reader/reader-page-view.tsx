@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
-import { detectBlockPrefix, parseInlineTokens } from '@/lib/reader/rich-inline-format';
+import { detectBlockPrefix, getHighlightBg, parseInlineTokens } from '@/lib/reader/rich-inline-format';
 import { Fragment, memo, useMemo } from 'react';
 
 interface ParagraphBlockProps {
@@ -310,8 +310,10 @@ export const ParagraphBlock = memo(function ParagraphBlock({
           return (
             <mark
               key={idx}
+              data-bz-fmt="highlight"
+              data-bz-hl-color={node.color}
               className="rounded px-1 py-0.5 text-inherit"
-              style={{ background: `color-mix(in srgb, ${accent} 24%, transparent)` }}
+              style={{ background: getHighlightBg(node.color) }}
             >
               {node.value}
             </mark>
