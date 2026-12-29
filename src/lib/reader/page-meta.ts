@@ -76,6 +76,7 @@ export function serializePageMeta(raw: unknown): string {
 export interface BlockTranslationPatch {
   fa?: string;
   farsi?: string;
+  altFa?: string;
   titleFa?: string;
   figureLabelFa?: string;
   tableLabelFa?: string;
@@ -88,19 +89,45 @@ export interface BlockTranslationPatch {
   itemsFa?: string[];
   sectionsFa?: Array<{ headingFa?: string; itemsFa?: string[] }>;
   labels?: DiagramLabelPair[];
+  /** Line-by-line Persian translations matching `block.ocrLines` order and count */
+  ocrLinesFa?: string[];
+}
+
+export interface ApplyBlockPatchesResult {
+  blocks: ReaderBlock[];
+  warnings: string[];
+  appliedCount: number;
 }
 
 /**
- * Merge AI-returned per-block Persian translations back into a page's `blocks`
- * without ever touching image URLs, dimensions, presentation hints, or table structure.
+ * Merge AI-returned or manually edited per-block Persian translations back into
+ * a page's `blocks` without touching image URLs, coordinates, dimensions, or
+ * structure. Collects actionable warnings for unknown block IDs and array
+ * length mismatches so Studio/API callers can surface them instead of dropping
+ * errors silently.
  */
-export function mergeBlockTranslations(
+export function applyBlockPatches(
   blocks: ReaderBlock[],
   patches: Record<string, BlockTranslationPatch>,
-): ReaderBlock[] {
-  return blocks.map((block) => {
+): ApplyBlockPatchesResult {
+  const warnings: string[] = [];
+  let appliedCount = 0;
+
+  if (!patches || typeof patches !== 'object') {
+    return { blocks, warnings, appliedCount };
+  }
+
+  const knownIds = new Set(blocks.map((b) => b.id));
+  for (const patchId of Object.keys(patches)) {
+    if (!knownIds.has(patchId)) {
+      warnings.push(`شناسه بلوک «${patchId}» در این صفحه وجود ندارد و نادیده گرفته شد.`);
+    }
+  }
+
+  const nextBlocks = blocks.map((block) => {
     const patch = patches[block.id];
-    if (!patch) return block;
+    if (!patch || typeof patch !== 'object') return block;
+    appliedCount++;
 
     switch (block.type) {
       case 'heading':
@@ -118,8 +145,62 @@ export function mergeBlockTranslations(
         };
       }
       case 'image': {
+        let nextOcrLines = block.ocrLines;
+        const ocrFaLookup = new Map<string, string>();
+
+        if (Array.isArray(patch.ocrLinesFa) && patch.ocrLinesFa.length > 0) {
+          if (block.ocrLines && block.ocrLines.length > 0) {
+            if (patch.ocrLinesFa.length !== block.ocrLines.length) {
+              warnings.push(
+                `بلوک تصویر «${block.id}»: تعداد خطوط ocrLinesFa (${patch.ocrLinesFa.length}) با تعداد خطوط OCR اصلی (${block.ocrLines.length}) برابر نیست.`,
+              );
+            }
+            nextOcrLines = block.ocrLines.map((line, idx) => {
+              const rawFa = patch.ocrLinesFa?.[idx];
+              const trimmedFa = typeof rawFa === 'string' ? rawFa.trim() : '';
+              if (trimmedFa) {
+                ocrFaLookup.set(line.text.trim().toLowerCase(), trimmedFa);
+                return { ...line, fa: trimmedFa };
+              }
+              return line;
+            });
+          } else {
+            warnings.push(
+              `بلوک تصویر «${block.id}»: فیلد ocrLinesFa دریافت شد ولی این تصویر خط OCR ندارد.`,
+            );
+          }
+        }
+
+        if (Array.isArray(patch.sideLabelsFa) && patch.sideLabelsFa.length > 0) {
+          if (block.sideLabelsEn?.length && patch.sideLabelsFa.length !== block.sideLabelsEn.length) {
+            warnings.push(
+              `بلوک تصویر «${block.id}»: تعداد sideLabelsFa (${patch.sideLabelsFa.length}) با sideLabelsEn (${block.sideLabelsEn.length}) برابر نیست.`,
+            );
+          }
+        }
+
+        let nextLabels = block.labels;
+        if (Array.isArray(patch.labels) && patch.labels.length > 0) {
+          nextLabels = patch.labels
+            .filter((l) => l && typeof l.en === 'string')
+            .map((l) => {
+              const en = l.en.trim();
+              const explicitFa = l.fa?.trim();
+              const backfillFa = ocrFaLookup.get(en.toLowerCase());
+              return { en, fa: explicitFa || backfillFa || undefined };
+            });
+        } else if (nextLabels && nextLabels.length > 0 && ocrFaLookup.size > 0) {
+          // Automatically backfill glossary labels from translated OCR lines
+          nextLabels = nextLabels.map((l) => {
+            if (l.fa?.trim()) return l;
+            const match = ocrFaLookup.get(l.en.trim().toLowerCase());
+            return match ? { ...l, fa: match } : l;
+          });
+        }
+
         return {
           ...block,
+          ...(patch.altFa?.trim() ? { altFa: patch.altFa.trim() } : {}),
           ...(patch.figureLabelFa?.trim() ? { figureLabelFa: patch.figureLabelFa.trim() } : {}),
           ...(patch.titleFa?.trim() ? { titleFa: patch.titleFa.trim() } : {}),
           ...(Array.isArray(patch.sideLabelsFa) && patch.sideLabelsFa.length > 0
@@ -127,16 +208,53 @@ export function mergeBlockTranslations(
             : {}),
           ...(patch.captionFa?.trim() ? { captionFa: patch.captionFa.trim() } : {}),
           ...(patch.creditFa?.trim() ? { creditFa: patch.creditFa.trim() } : {}),
-          ...(Array.isArray(patch.labels) && patch.labels.length > 0
-            ? {
-                labels: patch.labels
-                  .filter((l) => l && typeof l.en === 'string')
-                  .map((l) => ({ en: l.en.trim(), fa: l.fa?.trim() || undefined })),
-              }
-            : {}),
+          ...(nextLabels ? { labels: nextLabels } : {}),
+          ...(nextOcrLines ? { ocrLines: nextOcrLines } : {}),
         };
       }
       case 'table': {
+        if (Array.isArray(patch.headersFa) && patch.headersFa.length > 0) {
+          if (block.headersEn?.length && patch.headersFa.length !== block.headersEn.length) {
+            warnings.push(
+              `بلوک جدول «${block.id}»: تعداد ستون‌های headersFa (${patch.headersFa.length}) با headersEn (${block.headersEn.length}) برابر نیست.`,
+            );
+          }
+        }
+
+        if (Array.isArray(patch.rowsFa) && patch.rowsFa.length > 0) {
+          if (patch.rowsFa.length !== block.rowsEn.length) {
+            warnings.push(
+              `بلوک جدول «${block.id}»: تعداد ردیف‌های rowsFa (${patch.rowsFa.length}) با rowsEn (${block.rowsEn.length}) برابر نیست.`,
+            );
+          } else {
+            block.rowsEn.forEach((row, rIdx) => {
+              const faRow = patch.rowsFa?.[rIdx];
+              if (Array.isArray(faRow) && faRow.length !== row.length) {
+                warnings.push(
+                  `بلوک جدول «${block.id}» ردیف ${rIdx + 1}: تعداد سلول‌های فارسی (${faRow.length}) با اصلی (${row.length}) برابر نیست.`,
+                );
+              }
+            });
+          }
+        }
+
+        if (block.sections && Array.isArray(patch.sectionsFa) && patch.sectionsFa.length > 0) {
+          if (patch.sectionsFa.length !== block.sections.length) {
+            warnings.push(
+              `بلوک جدول «${block.id}»: تعداد بخش‌های sectionsFa (${patch.sectionsFa.length}) با sections (${block.sections.length}) برابر نیست.`,
+            );
+          } else {
+            block.sections.forEach((sec, idx) => {
+              const sp = patch.sectionsFa?.[idx];
+              if (sp?.itemsFa && sp.itemsFa.length > 0 && sp.itemsFa.length !== sec.itemsEn.length) {
+                warnings.push(
+                  `بلوک جدول «${block.id}» بخش ${idx + 1}: تعداد موارد فارسی (${sp.itemsFa.length}) با اصلی (${sec.itemsEn.length}) برابر نیست.`,
+                );
+              }
+            });
+          }
+        }
+
         return {
           ...block,
           ...(patch.tableLabelFa?.trim() ? { tableLabelFa: patch.tableLabelFa.trim() } : {}),
@@ -172,6 +290,11 @@ export function mergeBlockTranslations(
       }
       case 'list':
       case 'callout': {
+        if (Array.isArray(patch.itemsFa) && patch.itemsFa.length > 0 && patch.itemsFa.length !== block.itemsEn.length) {
+          warnings.push(
+            `بلوک «${block.id}» (${block.type}): تعداد موارد itemsFa (${patch.itemsFa.length}) با itemsEn (${block.itemsEn.length}) برابر نیست.`,
+          );
+        }
         return {
           ...block,
           ...(patch.titleFa?.trim() ? { titleFa: patch.titleFa.trim() } : {}),
@@ -188,11 +311,25 @@ export function mergeBlockTranslations(
         return block;
     }
   });
+
+  return { blocks: nextBlocks, warnings, appliedCount };
+}
+
+/**
+ * Backward-compatible wrapper around `applyBlockPatches` returning only the
+ * merged blocks array.
+ */
+export function mergeBlockTranslations(
+  blocks: ReaderBlock[],
+  patches: Record<string, BlockTranslationPatch>,
+): ReaderBlock[] {
+  return applyBlockPatches(blocks, patches).blocks;
 }
 
 /**
  * Extract only the translatable text payload from a page's blocks so AI prompts
  * stay compact and NEVER expose image URLs, blurhashes, or binary metadata.
+ * Includes OCR-only images so baked-in English diagram labels get translated.
  */
 export function extractTranslatableBlocks(blocks: ReaderBlock[]): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
@@ -201,22 +338,26 @@ export function extractTranslatableBlocks(blocks: ReaderBlock[]): Array<Record<s
     if (b.type === 'image') {
       if (b.presentation === 'logo' || b.presentation === 'divider') continue;
       if (
+        b.alt?.trim() ||
         b.figureLabel ||
         b.titleEn ||
         b.sideLabelsEn?.length ||
         b.captionEn ||
         b.creditEn ||
-        b.labels?.length
+        b.labels?.length ||
+        b.ocrLines?.length
       ) {
         out.push({
           id: b.id,
           type: 'image',
+          ...(b.alt?.trim() ? { alt: b.alt.trim() } : {}),
           ...(b.figureLabel ? { figureLabel: b.figureLabel } : {}),
           ...(b.titleEn ? { titleEn: b.titleEn } : {}),
           ...(b.sideLabelsEn?.length ? { sideLabelsEn: b.sideLabelsEn } : {}),
           ...(b.captionEn ? { captionEn: b.captionEn } : {}),
           ...(b.creditEn ? { creditEn: b.creditEn } : {}),
           ...(b.labels?.length ? { labels: b.labels.map((l) => l.en) } : {}),
+          ...(b.ocrLines?.length ? { ocrText: b.ocrLines.map((l) => l.text) } : {}),
         });
       }
       continue;
@@ -265,4 +406,58 @@ export function extractTranslatableBlocks(blocks: ReaderBlock[]): Array<Record<s
     }
   }
   return out;
+}
+
+/**
+ * Determine whether a single structured block still lacks Persian translation
+ * on its visible translatable fields.
+ */
+export function hasUntranslatedBlockContent(block: ReaderBlock): boolean {
+  switch (block.type) {
+    case 'heading':
+    case 'paragraph':
+    case 'footnote':
+      return Boolean(block.english.trim()) && !block.farsi?.trim();
+    case 'quote':
+      return (
+        (Boolean(block.english.trim()) && !block.farsi?.trim()) ||
+        (Boolean(block.attributionEn?.trim()) && !block.attributionFa?.trim())
+      );
+    case 'image': {
+      if (block.presentation === 'logo' || block.presentation === 'divider') return false;
+      const missingMeta =
+        (Boolean(block.captionEn?.trim()) && !block.captionFa?.trim()) ||
+        (Boolean(block.titleEn?.trim()) && !block.titleFa?.trim()) ||
+        (Boolean(block.figureLabel?.trim()) && !block.figureLabelFa?.trim()) ||
+        (Boolean(block.creditEn?.trim()) && !block.creditFa?.trim()) ||
+        (Boolean(block.sideLabelsEn?.length) &&
+          (!block.sideLabelsFa ||
+            block.sideLabelsFa.filter((s) => s?.trim()).length < (block.sideLabelsEn?.length ?? 0)));
+      const missingOcr = Boolean(block.ocrLines?.some((l) => l.text.trim() && !l.fa?.trim()));
+      const missingLabels = Boolean(block.labels?.some((l) => l.en.trim() && !l.fa?.trim()));
+      return missingMeta || missingOcr || missingLabels;
+    }
+    case 'table': {
+      if (block.titleEn?.trim() && !block.titleFa?.trim()) return true;
+      if (block.captionEn?.trim() && !block.captionFa?.trim()) return true;
+      if (block.creditEn?.trim() && !block.creditFa?.trim()) return true;
+      if (block.headersEn?.length && !block.headersFa?.some((h) => h?.trim())) return true;
+      if (block.sections?.length) {
+        return block.sections.some(
+          (s) =>
+            (s.headingEn?.trim() && !s.headingFa?.trim()) ||
+            (s.itemsEn.length > 0 && (!s.itemsFa || s.itemsFa.length < s.itemsEn.length)),
+        );
+      }
+      return block.rowsEn.length > 0 && (!block.rowsFa || block.rowsFa.length < block.rowsEn.length);
+    }
+    case 'list':
+    case 'callout':
+      return (
+        (Boolean(block.titleEn?.trim()) && !block.titleFa?.trim()) ||
+        (block.itemsEn.length > 0 && (!block.itemsFa || block.itemsFa.filter((i) => i?.trim()).length < block.itemsEn.length))
+      );
+    default:
+      return false;
+  }
 }

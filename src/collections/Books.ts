@@ -14,13 +14,13 @@ export const booksCollection: CollectionConfig = {
   slug: 'books',
   labels: {
     singular: 'کتاب',
-    plural: '۲. کتاب‌ها (Books)',
+    plural: 'کتاب‌ها',
   },
   admin: {
     useAsTitle: 'title',
     defaultColumns: ['title', 'author', 'level', 'pageCount', 'isPublished'],
-    group: 'محتوای آموزشی و کتاب‌ها',
-    description: 'مدیریت کتاب‌های دوزبانه، فصول و صفحات متن انگلیسی و فارسی',
+    group: 'محتوای کتابخانه',
+    description: 'مدیریت کتاب‌های دوزبانه، فصل‌ها و صفحات متن انگلیسی و فارسی',
   },
   access: {
     read: ({ req: { user } }) => (user ? true : { isPublished: { equals: true } }),

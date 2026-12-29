@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
+  Languages,
+  Loader2,
   Maximize2,
   Quote as QuoteIcon,
   Sparkles,
@@ -20,6 +22,7 @@ import type {
   ReadingPreferences,
 } from '@/lib/reader/types';
 import { THEME_STYLES } from '@/lib/reader/types';
+import { hasUntranslatedBlockContent } from '@/lib/reader/page-meta';
 import {
   countSpokenWords,
   getActiveWordInParagraph,
@@ -34,6 +37,8 @@ interface ReaderBlocksProps {
   accent: string;
   chapterTitle?: string;
   pageIndex?: number;
+  bookSlug?: string;
+  pageNumber?: number;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }
@@ -448,11 +453,265 @@ function OcrTextLayer({ lines, accent }: { lines: OcrLineBox[]; accent: string }
   );
 }
 
+export interface OverlayColors {
+  background: string;
+  color: string;
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+/**
+ * Pure helper computing crisp, theme-harmonized background and ink colors for
+ * an in-place Persian OCR label box.
+ * - Transparent diagrams always use the active reader paper background/text so
+ *   labels blend invisibly with zero double-inversion artifacts.
+ * - Opaque images use the perimeter-sampled RGB color (falling back to theme
+ *   paper) and pick dark or light Persian ink based on WCAG relative luminance.
+ */
+export function computeOverlayColors(
+  sampledRgb: [number, number, number] | null,
+  theme: ReaderTheme,
+  isTransparent?: boolean,
+  isLightBgMat?: boolean,
+): OverlayColors {
+  const s = THEME_STYLES[theme];
+  if (isTransparent || !sampledRgb) {
+    if (!isTransparent && isLightBgMat && (theme === 'dark' || theme === 'high-contrast')) {
+      const matBg = theme === 'high-contrast' ? '#ece8df' : '#dfd8ca';
+      return { background: matBg, color: '#241d15' };
+    }
+    return { background: s.bg, color: s.text };
+  }
+
+  let [r, g, b] = sampledRgb;
+  // Blend with the dark-mode parchment mat color when diagrams sit inside a muted mat
+  if (isLightBgMat && (theme === 'dark' || theme === 'high-contrast')) {
+    const mat = theme === 'high-contrast' ? [236, 232, 223] : [223, 216, 202];
+    r = Math.round((r * mat[0]) / 255);
+    g = Math.round((g * mat[1]) / 255);
+    b = Math.round((b * mat[2]) / 255);
+  }
+
+  const lum = relativeLuminance(r, g, b);
+  return {
+    background: `rgb(${r}, ${g}, ${b})`,
+    color: lum > 0.42 ? '#1f1912' : '#f6f3ec',
+  };
+}
+
+/**
+ * Pure heuristic sizing Persian OCR text cleanly inside its bounding box
+ * (allowing up to 2 wrapped lines so longer Persian translations stay readable).
+ */
+export function computeFittedOcrFontSize(
+  text: string,
+  boxWidthPx: number,
+  boxHeightPx: number,
+): number {
+  const len = Math.max(1, text.trim().length);
+  if (boxWidthPx <= 0 || boxHeightPx <= 0) return 11;
+  // Single-line fit estimate (Persian glyph avg width ~0.52em)
+  const oneLineSize = boxWidthPx / (len * 0.56);
+  const maxOneLine = boxHeightPx * 0.76;
+  const candidateOneLine = Math.min(oneLineSize, maxOneLine);
+  if (candidateOneLine >= 10) {
+    return Math.round(Math.min(22, candidateOneLine) * 10) / 10;
+  }
+  // Two-line wrap fallback
+  const twoLineSize = Math.min((boxWidthPx * 1.9) / (len * 0.58), (boxHeightPx * 0.92) / 1.95);
+  return Math.round(Math.max(8, Math.min(18, twoLineSize)) * 10) / 10;
+}
+
+/**
+ * Sample perimeter pixels of each OCR bounding box from a loaded HTMLImageElement
+ * so opaque chart/photo replacement boxes blend seamlessly with their local
+ * background without capturing dark text glyphs inside the box center.
+ */
+function sampleOcrRegionBackgrounds(
+  imgEl: HTMLImageElement,
+  lines: OcrLineBox[],
+): Array<[number, number, number] | null> {
+  if (!imgEl.complete || !imgEl.naturalWidth || !imgEl.naturalHeight) {
+    return lines.map(() => null);
+  }
+  try {
+    const scale = Math.min(1, 640 / imgEl.naturalWidth);
+    const cw = Math.max(1, Math.round(imgEl.naturalWidth * scale));
+    const ch = Math.max(1, Math.round(imgEl.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return lines.map(() => null);
+    ctx.drawImage(imgEl, 0, 0, cw, ch);
+    const imgData = ctx.getImageData(0, 0, cw, ch).data;
+
+    return lines.map((line) => {
+      if (!line.fa?.trim()) return null;
+      const x0 = Math.max(0, Math.floor((line.x / 100) * cw) - 2);
+      const y0 = Math.max(0, Math.floor((line.y / 100) * ch) - 2);
+      const x1 = Math.min(cw - 1, Math.ceil(((line.x + line.w) / 100) * cw) + 2);
+      const y1 = Math.min(ch - 1, Math.ceil(((line.y + line.h) / 100) * ch) + 2);
+
+      const rs: number[] = [];
+      const gs: number[] = [];
+      const bs: number[] = [];
+
+      const pushPixel = (px: number, py: number) => {
+        const idx = (py * cw + px) * 4;
+        if (imgData[idx + 3] < 40) return;
+        rs.push(imgData[idx]);
+        gs.push(imgData[idx + 1]);
+        bs.push(imgData[idx + 2]);
+      };
+
+      const stepX = Math.max(1, Math.floor((x1 - x0) / 12));
+      for (let x = x0; x <= x1; x += stepX) {
+        pushPixel(x, y0);
+        pushPixel(x, y1);
+      }
+      const stepY = Math.max(1, Math.floor((y1 - y0) / 6));
+      for (let y = y0; y <= y1; y += stepY) {
+        pushPixel(x0, y);
+        pushPixel(x1, y);
+      }
+      if (rs.length === 0) return null;
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const mid = Math.floor(rs.length / 2);
+      return [rs[mid], gs[mid], bs[mid]];
+    });
+  } catch {
+    return lines.map(() => null);
+  }
+}
+
+/**
+ * In-place Google-Lens-style Persian OCR overlay drawn directly over the exact
+ * bounding boxes of translated diagram lines. Hovering reveals the original
+ * English line, and text remains selectable/copyable without opening the lightbox.
+ */
+function OcrPersianOverlay({
+  lines,
+  theme,
+  isTransparent,
+  isLightBgMat,
+  sampledColors,
+}: {
+  lines: OcrLineBox[];
+  theme: ReaderTheme;
+  isTransparent?: boolean;
+  isLightBgMat?: boolean;
+  sampledColors: Array<[number, number, number] | null>;
+}) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    const update = () => setSize({ w: el.clientWidth || 0, h: el.clientHeight || 0 });
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const hasAnyFa = lines.some((l) => l.fa?.trim());
+  if (!hasAnyFa) return null;
+
+  return (
+    <div
+      ref={layerRef}
+      data-ocr-fa-layer="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+    >
+      {lines.map((line, idx) => {
+        const fa = line.fa?.trim();
+        if (!fa) return null;
+
+        const padX = 0.35;
+        const padY = 0.35;
+        const left = Math.max(0, line.x - padX);
+        const top = Math.max(0, line.y - padY);
+        const width = Math.min(100 - left, line.w + padX * 2);
+        const height = Math.min(100 - top, line.h + padY * 2);
+
+        const boxPxW = size.w > 0 ? (width / 100) * size.w : 0;
+        const boxPxH = size.h > 0 ? (height / 100) * size.h : 0;
+        const fontSize = computeFittedOcrFontSize(fa, boxPxW, boxPxH);
+        const colors = computeOverlayColors(
+          sampledColors[idx] ?? null,
+          theme,
+          isTransparent,
+          isLightBgMat,
+        );
+
+        return (
+          <div
+            key={idx}
+            dir="rtl"
+            lang="fa"
+            data-ocr-fa="true"
+            title={line.text}
+            className="pointer-events-auto absolute flex cursor-text select-text items-center justify-center overflow-hidden rounded-[2px] px-[2px] text-center font-medium leading-[1.15]"
+            style={{
+              left: `${left}%`,
+              top: `${top}%`,
+              width: `${width}%`,
+              height: `${height}%`,
+              background: colors.background,
+              color: colors.color,
+              fontSize: `${fontSize}px`,
+              fontFamily: "'Vazirmatn', 'IRANSansX', system-ui, sans-serif",
+            }}
+          >
+            <span className="line-clamp-2 break-words">{fa}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function getCachedBlockPatch(bookSlug: string, pageNumber: number, blockId: string): ReaderBlock | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(`bz-ai-blk:${bookSlug}:${pageNumber}:${blockId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as ReaderBlock;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedBlockPatch(bookSlug: string, pageNumber: number, block: ReaderBlock): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      `bz-ai-blk:${bookSlug}:${pageNumber}:${block.id}`,
+      JSON.stringify(block),
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
 function FigureBlock({
-  block,
+  block: propBlock,
   prefs,
   accent,
   pageIndex,
+  bookSlug,
+  pageNumber,
   onMouseUp,
   onTouchEnd,
 }: {
@@ -460,15 +719,35 @@ function FigureBlock({
   prefs: ReadingPreferences;
   accent: string;
   pageIndex?: number;
+  bookSlug?: string;
+  pageNumber?: number;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
 }) {
   const [zoomed, setZoomed] = useState(false);
   const [showGlossary, setShowGlossary] = useState(false);
+  const [aiBlock, setAiBlock] = useState<Extract<ReaderBlock, { type: 'image' }> | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [sampledColors, setSampledColors] = useState<Array<[number, number, number] | null>>([]);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  const block = aiBlock || propBlock;
+
+  useEffect(() => {
+    setAiBlock(null);
+    setAiError(null);
+    if (bookSlug && pageNumber && hasUntranslatedBlockContent(propBlock)) {
+      const hit = getCachedBlockPatch(bookSlug, pageNumber, propBlock.id);
+      if (hit && hit.type === 'image') setAiBlock(hit);
+    }
+  }, [bookSlug, pageNumber, propBlock]);
+
   const s = THEME_STYLES[prefs.theme];
   const isFaPrimary = prefs.language === 'farsi';
   const primaryDir = isFaPrimary ? 'rtl' : 'ltr';
   const secondaryDir = isFaPrimary ? 'ltr' : 'rtl';
+  const showPersianOverlay = prefs.showSubtitles || isFaPrimary;
 
   // Close zoom lightbox immediately on Escape (capture phase beats focus mode)
   useEffect(() => {
@@ -530,6 +809,66 @@ function FigureBlock({
   const hasSideLabels = Boolean(block.sideLabelsEn && block.sideLabelsEn.length >= 2);
   const hasOcr = Boolean(block.ocrLines && block.ocrLines.length > 0);
   const isSmallLogo = block.presentation === 'logo';
+  const isLightBgMat = block.presentation === 'diagram' && block.hasLightBg && !block.isTransparent;
+
+  const untranslatedOcrLines = useMemo(() => {
+    if (!block.ocrLines) return [];
+    if (!showPersianOverlay) return block.ocrLines;
+    return block.ocrLines.filter((l) => !l.fa?.trim());
+  }, [block.ocrLines, showPersianOverlay]);
+
+  const resolvedAlt = isFaPrimary
+    ? block.altFa || block.alt || capPrimary || labelPrimary || ''
+    : block.alt || capPrimary || labelPrimary || '';
+
+  const needsAiTranslate = Boolean(
+    bookSlug &&
+      pageNumber &&
+      showPersianOverlay &&
+      !isSmallLogo &&
+      hasUntranslatedBlockContent(block),
+  );
+
+  useEffect(() => {
+    if (
+      !showPersianOverlay ||
+      !hasOcr ||
+      block.isTransparent ||
+      !block.ocrLines?.some((l) => l.fa?.trim())
+    ) {
+      return;
+    }
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setSampledColors(sampleOcrRegionBackgrounds(imgEl, block.ocrLines));
+    }
+  }, [showPersianOverlay, hasOcr, block.isTransparent, block.ocrLines, block.url]);
+
+  const handleOnDemandTranslate = async () => {
+    if (!bookSlug || !pageNumber || aiBusy) return;
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/ai/translate-block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookSlug, pageNumber, blockId: block.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.block) {
+        throw new Error(data?.error || 'ترجمه هوشمند در دسترس نیست.');
+      }
+      if (data.block.type === 'image') {
+        setAiBlock(data.block);
+        setCachedBlockPatch(bookSlug, pageNumber, data.block);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'خطا در ترجمه هوشمند.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   // On phones, diagrams always use full width so labels stay readable;
   // on desktop (sm+), respect the book's intended centered width.
   const desktopMaxWidth = isSmallLogo
@@ -643,7 +982,7 @@ function FigureBlock({
             const sel = window.getSelection()?.toString().trim();
             if (sel) return;
             const target = e.target as HTMLElement;
-            if (target.closest('[data-ocr-word="true"]')) return;
+            if (target.closest('[data-ocr-word="true"], [data-ocr-fa="true"]')) return;
             setZoomed(true);
           }}
           onMouseUp={hasOcr ? onMouseUp : undefined}
@@ -659,13 +998,19 @@ function FigureBlock({
           <div className="relative w-full">
             {/* eslint-disable-next-line @next/next/no-img-element -- Book assets may carry dynamic alpha filters & blend modes inside reader themes */}
             <img
+              ref={imgRef}
               src={block.url}
-              alt={block.alt || capPrimary || labelPrimary || ''}
+              alt={resolvedAlt}
               width={block.width}
               height={block.height}
               loading="lazy"
               decoding="async"
               draggable={false}
+              onLoad={(e) => {
+                if (!block.isTransparent && block.ocrLines?.length) {
+                  setSampledColors(sampleOcrRegionBackgrounds(e.currentTarget, block.ocrLines));
+                }
+              }}
               className={cn(
                 'pointer-events-none mx-auto block h-auto max-w-full select-none',
                 isSmallLogo ? 'max-h-14 w-auto object-contain' : 'w-full object-contain',
@@ -675,32 +1020,72 @@ function FigureBlock({
                 WebkitTouchCallout: 'none',
               }}
             />
-            {hasOcr && block.ocrLines && <OcrTextLayer lines={block.ocrLines} accent={accent} />}
+            {hasOcr && untranslatedOcrLines.length > 0 && (
+              <OcrTextLayer lines={untranslatedOcrLines} accent={accent} />
+            )}
+            {showPersianOverlay && hasOcr && block.ocrLines && (
+              <OcrPersianOverlay
+                lines={block.ocrLines}
+                theme={prefs.theme}
+                isTransparent={block.isTransparent}
+                isLightBgMat={isLightBgMat}
+                sampledColors={sampledColors}
+              />
+            )}
           </div>
         </div>
 
-        {/* Zoom trigger placed cleanly BELOW the bottom corner — NEVER overlaps chart pixels on desktop or phone! */}
+        {/* Action strip cleanly BELOW the image — NEVER overlaps chart pixels */}
         {!isSmallLogo && (
-          <div className="mt-2.5 flex w-full justify-end px-0.5" dir="rtl">
+          <div className="mt-2.5 flex w-full flex-wrap items-center justify-end gap-2 px-0.5" dir="rtl">
+            {needsAiTranslate && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleOnDemandTranslate();
+                }}
+                title="ترجمه هوشمند متن و برچسب‌های این نمودار"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-100 disabled:opacity-55"
+                style={{
+                  borderColor: accent + '45',
+                  background: accent + '10',
+                  color: accent,
+                }}
+              >
+                {aiBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Languages className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{aiBusy ? 'در حال ترجمه...' : 'ترجمه هوشمند'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setZoomed(true);
               }}
-              aria-label={`بزرگ‌نمایی ${labelPrimary || block.alt || 'تصویر'}`}
+              aria-label={`بزرگ‌نمایی ${labelPrimary || resolvedAlt || 'تصویر'}`}
               title="بزرگ‌نمایی نمودار"
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
               style={{
                 borderColor: s.border,
-                background: accent + '0d',
-                color: accent,
+                background: 'transparent',
+                color: s.muted,
               }}
             >
               <Maximize2 className="h-3.5 w-3.5 shrink-0" />
               <span>بزرگ‌نمایی</span>
             </button>
           </div>
+        )}
+        {aiError && (
+          <p className="mt-1.5 w-full text-right text-[11px]" dir="rtl" style={{ color: '#b4432a' }}>
+            {aiError}
+          </p>
         )}
 
         {/* ---- Text BELOW the image (bilingual caption + optional credit + legend) ---- */}
@@ -852,13 +1237,22 @@ function FigureBlock({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={block.url}
-                    alt={block.alt || ''}
+                    alt={resolvedAlt}
                     draggable={false}
                     className="pointer-events-none block max-h-[70vh] w-auto max-w-full select-none object-contain"
                     style={{ ...imgStyle, WebkitTouchCallout: 'none' }}
                   />
-                  {hasOcr && block.ocrLines && (
-                    <OcrTextLayer lines={block.ocrLines} accent={accent} />
+                  {hasOcr && untranslatedOcrLines.length > 0 && (
+                    <OcrTextLayer lines={untranslatedOcrLines} accent={accent} />
+                  )}
+                  {showPersianOverlay && hasOcr && block.ocrLines && (
+                    <OcrPersianOverlay
+                      lines={block.ocrLines}
+                      theme={prefs.theme}
+                      isTransparent={block.isTransparent}
+                      isLightBgMat={isLightBgMat}
+                      sampledColors={sampledColors}
+                    />
                   )}
                 </div>
               </div>
@@ -869,6 +1263,19 @@ function FigureBlock({
                   style={{ color: s.muted }}
                 >
                   {capPrimary}
+                </p>
+              )}
+              {capSecondary && (
+                <p
+                  className="max-w-2xl rounded-lg px-3 py-1.5 text-center text-xs leading-relaxed"
+                  dir={secondaryDir}
+                  style={{
+                    background: accent + '12',
+                    color: s.text,
+                    opacity: 0.9,
+                  }}
+                >
+                  {capSecondary}
                 </p>
               )}
               <p className="text-[11px] opacity-55" style={{ color: s.muted }}>
@@ -883,18 +1290,67 @@ function FigureBlock({
 }
 
 function TableBlockView({
-  block,
+  block: propBlock,
   prefs,
   accent,
+  bookSlug,
+  pageNumber,
 }: {
   block: Extract<ReaderBlock, { type: 'table' }>;
   prefs: ReadingPreferences;
   accent: string;
+  bookSlug?: string;
+  pageNumber?: number;
 }) {
+  const [aiBlock, setAiBlock] = useState<Extract<ReaderBlock, { type: 'table' }> | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const block = aiBlock || propBlock;
+
+  useEffect(() => {
+    setAiBlock(null);
+    setAiError(null);
+    if (bookSlug && pageNumber && hasUntranslatedBlockContent(propBlock)) {
+      const hit = getCachedBlockPatch(bookSlug, pageNumber, propBlock.id);
+      if (hit && hit.type === 'table') setAiBlock(hit);
+    }
+  }, [bookSlug, pageNumber, propBlock]);
+
   const s = THEME_STYLES[prefs.theme];
   const isFaPrimary = prefs.language === 'farsi';
   const primaryDir = isFaPrimary ? 'rtl' : 'ltr';
   const secondaryDir = isFaPrimary ? 'ltr' : 'rtl';
+  const needsAiTranslate = Boolean(
+    bookSlug &&
+      pageNumber &&
+      (prefs.showSubtitles || isFaPrimary) &&
+      hasUntranslatedBlockContent(block),
+  );
+
+  const handleOnDemandTranslate = async () => {
+    if (!bookSlug || !pageNumber || aiBusy) return;
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/ai/translate-block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookSlug, pageNumber, blockId: block.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.block) {
+        throw new Error(data?.error || 'ترجمه هوشمند جدول در دسترس نیست.');
+      }
+      if (data.block.type === 'table') {
+        setAiBlock(data.block);
+        setCachedBlockPatch(bookSlug, pageNumber, data.block);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'خطا در ترجمه هوشمند جدول.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const labelPrimary = isFaPrimary
     ? block.tableLabelFa || block.tableLabel
@@ -917,6 +1373,16 @@ function TableBlockView({
       ? isFaPrimary
         ? block.captionEn
         : block.captionFa
+      : undefined;
+
+  const creditPrimary = isFaPrimary
+    ? block.creditFa || block.creditEn
+    : block.creditEn || block.creditFa;
+  const creditSecondary =
+    prefs.showSubtitles && block.creditEn && block.creditFa
+      ? isFaPrimary
+        ? block.creditEn
+        : block.creditFa
       : undefined;
 
   return (
@@ -1094,10 +1560,10 @@ function TableBlockView({
         </div>
       )}
 
-      {/* Table Footer Caption */}
-      {(capPrimary || block.creditEn) && (
+      {/* Table Footer Caption & Credit + optional on-demand translate */}
+      {(capPrimary || creditPrimary || needsAiTranslate || aiError) && (
         <div
-          className="space-y-1 border-t px-4 py-2.5 text-[0.8em]"
+          className="space-y-1.5 border-t px-4 py-2.5 text-[0.8em]"
           style={{ borderColor: s.border, color: s.muted }}
           dir={primaryDir}
         >
@@ -1107,7 +1573,39 @@ function TableBlockView({
               {capSecondary}
             </p>
           )}
-          {block.creditEn && <p className="text-[0.86em] opacity-60">{block.creditEn}</p>}
+          {creditPrimary && <p className="text-[0.86em] opacity-65">{creditPrimary}</p>}
+          {creditSecondary && (
+            <p className="text-[0.82em] opacity-55" dir={secondaryDir}>
+              {creditSecondary}
+            </p>
+          )}
+          {needsAiTranslate && (
+            <div className="flex justify-end pt-1" dir="rtl">
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => void handleOnDemandTranslate()}
+                className="inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-medium disabled:opacity-55"
+                style={{
+                  borderColor: accent + '45',
+                  background: accent + '10',
+                  color: accent,
+                }}
+              >
+                {aiBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Languages className="h-3 w-3" />
+                )}
+                <span>{aiBusy ? 'در حال ترجمه...' : 'ترجمه هوشمند جدول'}</span>
+              </button>
+            </div>
+          )}
+          {aiError && (
+            <p className="text-right text-[11px]" dir="rtl" style={{ color: '#b4432a' }}>
+              {aiError}
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -1120,6 +1618,8 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
   accent,
   chapterTitle,
   pageIndex,
+  bookSlug,
+  pageNumber,
   onMouseUp,
   onTouchEnd,
 }: ReaderBlocksProps) {
@@ -1344,13 +1844,24 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 prefs={prefs}
                 accent={accent}
                 pageIndex={pageIndex}
+                bookSlug={bookSlug}
+                pageNumber={pageNumber}
                 onMouseUp={onMouseUp}
                 onTouchEnd={onTouchEnd}
               />
             );
 
           case 'table':
-            return <TableBlockView key={block.id} block={block} prefs={prefs} accent={accent} />;
+            return (
+              <TableBlockView
+                key={block.id}
+                block={block}
+                prefs={prefs}
+                accent={accent}
+                bookSlug={bookSlug}
+                pageNumber={pageNumber}
+              />
+            );
 
           case 'quote': {
             const mainText = isFaPrimary ? block.farsi || block.english : block.english;

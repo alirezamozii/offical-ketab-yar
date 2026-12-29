@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useReader } from '@/components/reader/reader-context';
+import { useReaderAdmin } from '@/components/reader/reader-admin-context';
 import { formatSessionTime } from '@/hooks/reader/use-reading-session-timer';
 import { toPersianDigits, type ReaderTheme } from '@/lib/reader/types';
 import {
@@ -12,10 +13,15 @@ import {
   Clock,
   Coffee,
   Contrast,
+  Eye,
   Focus,
   Highlighter,
   Languages,
+  LayoutDashboard,
   List as ListIcon,
+  Maximize2,
+  PencilLine,
+  Save,
   Search,
   MessageSquare,
   Minus,
@@ -67,6 +73,7 @@ export function ReaderToolbar() {
     handleShare,
   } = useReader();
 
+  const admin = useReaderAdmin();
   const [moreOpen, setMoreOpen] = useState(false);
   const deferredActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -102,8 +109,9 @@ export function ReaderToolbar() {
     <>
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-40 flex h-16 items-center border-b backdrop-blur-md shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
-          chromeVisible
+          admin?.embedded ? 'sticky inset-x-0 top-0 z-30' : 'fixed inset-x-0 top-0 z-40',
+          'flex h-16 shrink-0 items-center border-b backdrop-blur-md shadow-sm pt-safe transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          chromeVisible || admin?.mode === 'edit'
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none',
         )}
@@ -114,24 +122,47 @@ export function ReaderToolbar() {
       >
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
-            <a
-              href={`/books/${book.slug}`}
-              className="flex min-w-0 items-center gap-1.5 transition-opacity hover:opacity-70"
-            >
-              <ChevronRight className="h-5 w-5 shrink-0" />
-              <span className="flex min-w-0 flex-col">
-                <span className="ms-1 max-w-[120px] truncate text-sm font-bold sm:max-w-xs">
-                  {book.title}
-                </span>
-                {book.author && (
-                  <span
-                    className="ms-1 max-w-[120px] truncate text-[10px] opacity-90 font-medium sm:max-w-xs"
-                    dir="auto"
-                  >
-                    {book.author}
+            {admin?.onClose ? (
+              <button
+                type="button"
+                onClick={admin.onClose}
+                className="flex min-w-0 items-center gap-1.5 transition-opacity hover:opacity-70"
+                aria-label="بستن کتاب‌خوان"
+              >
+                <X className="h-5 w-5 shrink-0" />
+                <span className="flex min-w-0 flex-col text-right">
+                  <span className="ms-1 max-w-[120px] truncate text-sm font-bold sm:max-w-xs">
+                    {admin.title || book.title}
                   </span>
-                )}
-              </span>
+                  {book.author && (
+                    <span
+                      className="ms-1 max-w-[120px] truncate text-[10px] opacity-90 font-medium sm:max-w-xs"
+                      dir="auto"
+                    >
+                      {book.author}
+                    </span>
+                  )}
+                </span>
+              </button>
+            ) : (
+              <a
+                href={admin?.backHref || `/books/${book.slug}`}
+                className="flex min-w-0 items-center gap-1.5 transition-opacity hover:opacity-70"
+              >
+                <ChevronRight className="h-5 w-5 shrink-0" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="ms-1 max-w-[120px] truncate text-sm font-bold sm:max-w-xs">
+                    {admin?.title || book.title}
+                  </span>
+                  {book.author && (
+                    <span
+                      className="ms-1 max-w-[120px] truncate text-[10px] opacity-90 font-medium sm:max-w-xs"
+                      dir="auto"
+                    >
+                      {book.author}
+                    </span>
+                  )}
+                </span>
               <span
                 suppressHydrationWarning
                 className="hidden rounded-full px-2 py-0.5 text-[11px] font-bold sm:inline-block"
@@ -154,6 +185,7 @@ export function ReaderToolbar() {
                 {formatSessionTime(sessionSeconds)}
               </span>
             </a>
+            )}
 
             {/* ---- TOC / Chapters: Direct book navigation next to title ---- */}
             <ReaderIconButton
@@ -188,6 +220,98 @@ export function ReaderToolbar() {
               <span className="hidden xl:inline text-xs font-medium">جستجو</span>
             </ReaderIconButton>
           </div>
+
+          {/* ---- Admin Read/Edit Switcher (only shown to authenticated admins) ---- */}
+          {admin && (
+            <div className="flex items-center gap-1.5">
+              <div
+                role="tablist"
+                aria-label="تغییر حالت کتاب‌خوان"
+                className="flex h-9 items-center rounded-lg border p-0.5"
+                style={{
+                  borderColor: themeStyle.border,
+                  background: `color-mix(in srgb, ${themeStyle.text} 4%, ${themeStyle.bg})`,
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={admin.mode === 'read'}
+                  onClick={() => admin.setMode('read')}
+                  className={cn(
+                    'inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors',
+                    admin.mode === 'read' ? 'shadow-xs' : 'opacity-70 hover:opacity-100',
+                  )}
+                  style={
+                    admin.mode === 'read'
+                      ? { background: themeStyle.accent, color: '#fdfaf3' }
+                      : { color: themeStyle.text }
+                  }
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>مطالعه</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={admin.mode === 'edit'}
+                  onClick={() => admin.setMode('edit')}
+                  className={cn(
+                    'inline-flex h-full items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors',
+                    admin.mode === 'edit' ? 'shadow-xs' : 'opacity-70 hover:opacity-100',
+                  )}
+                  style={
+                    admin.mode === 'edit'
+                      ? { background: themeStyle.accent, color: '#fdfaf3' }
+                      : { color: themeStyle.text }
+                  }
+                >
+                  <PencilLine className="h-3.5 w-3.5" />
+                  <span>ویرایش</span>
+                </button>
+              </div>
+
+              {admin.isDirty && (
+                <button
+                  type="button"
+                  onClick={() => void admin.saveNow()}
+                  disabled={admin.isSaving}
+                  className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold sm:inline-flex"
+                  style={{ background: themeStyle.accent, color: '#fdfaf3' }}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{admin.isSaving ? 'در حال ذخیره...' : 'ذخیره'}</span>
+                </button>
+              )}
+
+              {admin.openFullscreenHref && (
+                <a
+                  href={admin.openFullscreenHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="باز کردن تمام‌صفحه در کتاب‌خوان"
+                  aria-label="باز کردن تمام‌صفحه در کتاب‌خوان"
+                  className="hidden h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 sm:inline-flex"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </a>
+              )}
+
+              {!admin.embedded && admin.backHref && (
+                <a
+                  href={admin.backHref}
+                  title={admin.backLabel}
+                  aria-label={admin.backLabel}
+                  className="hidden h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 lg:inline-flex"
+                  style={{ borderColor: themeStyle.border, color: themeStyle.text }}
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" />
+                  <span>{admin.backLabel}</span>
+                </a>
+              )}
+            </div>
+          )}
 
           {/* ---- Actions & Tools Area (Categorized Clusters) ---- */}
           <div className="flex items-center gap-1 sm:gap-1.5">

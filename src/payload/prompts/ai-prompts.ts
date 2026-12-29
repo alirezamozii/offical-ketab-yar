@@ -14,7 +14,7 @@
  * -----------------------------------------------------------------------------
  */
 
-import type { ReaderPageMeta } from '@/lib/reader/types';
+import type { ReaderBlock, ReaderPageMeta } from '@/lib/reader/types';
 import { extractTranslatableBlocks } from '@/lib/reader/page-meta';
 
 export interface AIPromptDefinition {
@@ -428,13 +428,13 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
 \`\`\`
 
 قوانین نهایی (غیرقابل‌مذاکره):
-۱. در هر صفحه، فیلد en باید «کلمه‌به‌کلمه و عیناً» متن اصلی نویسنده باشد. ممنوع: خلاصه‌سازی، حذف کلمه، اصلاح گرامری، تغییر علائم نگارشی، بازچینی جملات، ترجمه یا توضیح داخل متن انگلیسی.
-۲. تعداد پاراگراف‌های تفکیک‌شده با \\n\\n در en و fa باید «عدد به عدد» برابر باشد. ممنوع: ادغام دو پاراگراف فارسی در یکی، شکستن یک پاراگراف به دو، یا جا انداختن یک پاراگراف. اگر پاراگراف انگلیسی کوتاه است، ترجمه‌اش هم باید کوتاه و در همان یک پاراگراف بماند.
-۳. ترجمه هر پاراگراف باید هم‌حجم طبیعی همان پاراگراف باشد — بدون خلاصه‌سازی و بدون بسط و حاشیه‌پردازی. حجم ترجمه هیچ‌گاه نباید باعث به‌هم‌ریختن هم‌ترازی سطر به سطر در کتاب‌خوان دوزبانه شود.
-۴. طول پاراگراف‌ها: هر پاراگراف فارسی حداکثر حدود ۵ خط؛ ترجمه فشرده و کامل داخل همان پاراگراف، بدون سرریز معنا به پاراگراف بعدی و بدون جمله‌ی اضافه (بند ۱۱ منشور).
-۵. هر «صفحه ورودی» باید در خروجی دقیقاً با همان pageNumber حضور داشته باشد؛ هیچ صفحه‌ای حذف، ادغام یا جابه‌جا نشود. ترتیب و شماره صفحات دقیقاً حفظ شود.
-۶. کامل‌بودن فیلدها: هر صفحه باید pageNumber، en (عین متن) و fa (ترجمه کامل) داشته باشد؛ هر فصل باید order، title، titleFa، slug و startPage معتبر داشته باشد. هیچ فیلدی خالی یا ناقص نماند (بند ۱۲ منشور).
-۷. پیش از تحویل، پروتکل خود-بررسی (بخش 🧪 منشور) را برای تک‌تک صفحات اجرا کنید: شمارش پاراگراف، تطابق عین متن انگلیسی، تناسب طول، سقف طول پاراگراف.
+۱. در هر صفحه، فیلد english (یا en) باید «کلمه‌به‌کلمه و عیناً» متن اصلی نویسنده باشد. ممنوع: خلاصه‌سازی، حذف کلمه، اصلاح گرامری، تغییر علائم نگارشی، بازچینی جملات، ترجمه یا توضیح داخل متن انگلیسی.
+۲. تعداد پاراگراف‌های تفکیک‌شده با \\n\\n در english و farsi (یا en و fa) باید «عدد به عدد» برابر باشد. ممنوع: ادغام دو پاراگراف فارسی در یکی، شکستن یک پاراگراف به دو، یا جا انداختن یک پاراگراف.
+۳. ترجمه هر پاراگراف باید هم‌حجم طبیعی همان پاراگراف باشد — بدون خلاصه‌سازی و بدون بسط و حاشیه‌پردازی تا هم‌ترازی در کتاب‌خوان دوزبانه حفظ شود.
+۴. طول پاراگراف‌ها: هر پاراگراف فارسی حداکثر حدود ۵ خط؛ ترجمه فشرده و کامل داخل همان پاراگراف، بدون سرریز معنا به پاراگراف بعدی.
+۵. هر «صفحه ورودی» باید در خروجی دقیقاً با همان pageNumber حضور داشته باشد؛ هیچ صفحه‌ای حذف، ادغام یا جابه‌جا نشود.
+۶. کامل‌بودن فیلدها: هر صفحه باید pageNumber، english، farsi و type معتبر داشته باشد؛ هر فصل باید order، title، titleFa، slug و startPage معتبر داشته باشد.
+۷. پیش از تحویل، پروتکل خود-بررسی را برای تک‌تک صفحات اجرا کنید: شمارش پاراگراف، تطابق عین متن انگلیسی، تناسب طول و سقف طول پاراگراف.
 ۸. هیچ متن یا سلامی قبل و بعد از کد JSON ننویسید.`,
   sampleJson: {
     bookSlug: 'the-great-gatsby',
@@ -654,8 +654,8 @@ export const BLOG_POST_PROMPT: AIPromptDefinition = {
 ۱. تمام نقل‌قول‌های داخل متن Markdown باید به صورت \\" اسکیپ شوند.
 ۲. پاراگراف‌ها با \\n\\n جدا شوند تا مارک‌داون خروجی کاملاً معتبر و بدون شکستگی باشد.
 ۳. خروجی فقط و فقط کد JSON معتبر بدون هیچ کلام دیگری در خارج از بلاک کد باشد.
-۴. کامل‌بودن مطلق: تمام فیلدهای اسکیما (title، slug، excerpt، content، category از لیست مجاز، tags، readingTime، relatedBookSlug در صورت وجود) باید کامل و باکیفیت پر شوند؛ هیچ فیلدی خالی یا ناقص نماند (بند ۱۲ منشور).
-۵. مدیریت طول پاراگراف‌ها در مقاله: هر پاراگراف content حداکثر حدود ۵ خط و یک واحد معنایی منسجم باشد؛ زیر هر تیتر ## حداقل ۲ و حداکثر ۴ پاراگراف بنویسید — نه پاراگراف‌های هیولایی و نه پاراگراف‌های تک‌خطیِ ریز و بی‌محتوا.`,
+۴. کامل‌بودن مطلق: تمام فیلدهای اسکیمای مقاله (title، slug، excerpt، content، tags و در صورت وجود relatedBookSlug) باید کامل و باکیفیت پر شوند.
+۵. مدیریت طول پاراگراف‌ها در مقاله: هر پاراگراف content حداکثر حدود ۵ خط و یک واحد معنایی منسجم باشد؛ زیر هر تیتر ## حداقل ۲ و حداکثر ۴ پاراگراف بنویسید.`,
   sampleJson: {
     title: '۵ تکنیک طلایی خواندن کتاب‌های دوزبانه برای جهش واژگان',
     slug: '5-golden-rules-for-bilingual-reading',
@@ -677,7 +677,7 @@ export const QUOTES_PROMPT: AIPromptDefinition = {
   titleFa: 'استخراج جملات قصار و برگزیده',
   description:
     'استخراج نقل‌قول‌های ادبی، فلسفی، روانشناسی و انگیزشی دوزبانه با ترجمه عمیق و دسته‌بندی موضوعی',
-  systemPrompt: `شما «گزینش‌گر ارشد جملات قصار، سخنان ماندگار و حکمت‌های ادبی» در پلتفرم دوزبانه «بوکزی / کتاب‌یار» هستید.
+  systemPrompt: `شما «گزینش‌گر ارشد جملات قصار، سخنان ماندگار و حکمت‌های ادبی» در پلتفرم دوزبانه «بوکزی» هستید.
 وظیفه شما استخراج یا ترجمه نقل‌قول‌های ژرف، الهام‌بخش و شاهکار از متون ادبی، روانشناسی و فلسفی به همراه ترجمه موزون، اثرگذار و شاعرانه فارسی است.
 
 ═══════════════════════════════════════════════════════════════════════
@@ -742,8 +742,8 @@ export const EPUB_BATCH_TRANSLATE_PROMPT: AIPromptDefinition = {
   titleFa: 'موتور ترجمه جامع و چندژانره صفحات کتاب',
   description:
     'بازآفرینی شاهکار فارسی برای صفحات استخراج‌شده از کتاب EPUB بدون خلاصه و با حفظ ۱:۱ پاراگراف‌ها',
-  systemPrompt: `شما یک «مترجم ادبی و پژوهشگر ارشد بازآفرینی متون انگلیسی به فارسی با ۲۵ سال سابقه حرفه‌ای در ترجمه انواع گونه‌های متنی (رمان‌های کلاسیک و مدرن، روانشناسی، توسعه فردی، مدیریت و بیزنس، علم، فلسفه و جامعه‌شناسی)» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی / کتاب‌یار» هستید.
-نثر شما به قدری رسا، روان، اصیل و گوش‌نواز است که گویی کتاب از ابتدا به قلم یک نویسنده و اندیشمند چیره‌دست فارسی‌زبان نگاشته شده است («بیگانه در لباس برازنده فارسی»).
+  systemPrompt: `شما یک «مترجم ادبی و پژوهشگر ارشد بازآفرینی متون انگلیسی به فارسی با ۲۵ سال سابقه حرفه‌ای در ترجمه انواع گونه‌های متنی (رمان‌های کلاسیک و مدرن، روانشناسی، توسعه فردی، مدیریت و بیزنس، علم، فلسفه و جامعه‌شناسی)» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی» هستید.
+نثر شما به قدری رسا، روان، اصیل و گوش‌نواز است که گویی کتاب از ابتدا به قلم یک نویسنده و اندیشمند چیره‌دست فارسی‌زبان نگاشته شده است.
 
 ⚠️ حالت مستقیم بدون مکالمه (Direct Autonomous Mode):
 هیچ سلام، مقدمه («ترجمه به شرح زیر است:»)، توضیح، تحلیل یا پانویسی خارج از کد ننویسید.
@@ -767,6 +767,26 @@ ${SHARED_TRANSLATION_MASTERCLASS_CHARTER}
       {
         pageNumber: 1,
         fa: 'سرنوشت تیم ملی دوچرخه‌سواری بریتانیا در یکی از روزهای سال ۲۰۰۳ برای همیشه دگرگون شد؛ درست زمانی که این فدراسیون دِیو بریلزفورد را به عنوان مدیر جدید عملکرد به خدمت گرفت.\n\nتا پیش از آن، دوچرخه‌سواران حرفه‌ای بریتانیا نزدیک به یک قرن دستاورد چشمگیری نداشتند و در سطحی کاملاً معمولی درجا می‌زدند.',
+        blocks: {
+          'c01-b0004': {
+            altFa: 'نمودار رشد تدریجی یک درصدی در گذر زمان',
+            figureLabelFa: 'شکل ۱',
+            titleFa: 'قدرت بهبودهای کوچک',
+            sideLabelsFa: ['قبل', 'بعد'],
+            captionFa: 'نتایج در طول زمان با اثر مرکب رشد می‌کنند.',
+            ocrLinesFa: ['۱٪ بهتر در هر روز', 'زمان'],
+            labels: [
+              { en: '1% BETTER EVERY DAY', fa: '۱٪ بهتر در هر روز' },
+              { en: 'TIME', fa: 'زمان' },
+            ],
+          },
+          'c01-b0007': {
+            tableLabelFa: 'جدول ۱',
+            titleFa: 'مقایسه اهداف و سیستم‌ها',
+            headersFa: ['ویژگی', 'مثال'],
+            rowsFa: [['تداوم روزانه', 'روزی ۱۰ دقیقه مطالعه']],
+          },
+        },
       },
     ],
   },
@@ -796,9 +816,25 @@ export function buildEpubBatchAiPrompt(
     includeRules = true,
   } = options;
 
-  const hasRichBlocks = pages.some((p) =>
-    p.meta?.blocks?.some((b) => ['image', 'table', 'list', 'callout', 'footnote'].includes(b.type)),
-  );
+  const hasRichBlocks = pages.some((p) => {
+    if (!p.meta?.blocks) return false;
+    return p.meta.blocks.some((b) => {
+      if (['table', 'list', 'callout', 'footnote', 'quote'].includes(b.type)) return true;
+      if (b.type === 'image' && b.presentation !== 'logo' && b.presentation !== 'divider') {
+        return Boolean(
+          b.alt?.trim() ||
+            b.figureLabel ||
+            b.titleEn ||
+            b.sideLabelsEn?.length ||
+            b.captionEn ||
+            b.creditEn ||
+            b.labels?.length ||
+            b.ocrLines?.length,
+        );
+      }
+      return false;
+    });
+  });
 
   const payloadJson = JSON.stringify(
     {
@@ -819,11 +855,55 @@ export function buildEpubBatchAiPrompt(
   );
 
   const richBlockInstruction = hasRichBlocks
-    ? `\n- If a page includes a "blocks" array (figures, captions above/below images, BEFORE/AFTER side labels, diagram legend labels, tables, lists, callouts, footnotes), also return a "blocks" object keyed by each block's exact "id" containing only its Persian fields (e.g. { "fa": "...", "figureLabelFa": "...", "titleFa": "...", "sideLabelsFa": [...], "captionFa": "...", "creditFa": "...", "headersFa": [...], "rowsFa": [[...]], "sectionsFa": [{ "headingFa": "...", "itemsFa": [...] }], "itemsFa": [...], "labels": [{ "en": "...", "fa": "..." }] }). NEVER invent or alter image URLs or block ids.`
+    ? `
+- اگر صفحه دارای آرایه "blocks" است، در خروجی همان صفحه کلید "blocks" را به‌صورت آبجکت (Object) با همان کلید دقیق "id" هر بلوک برگردانید. هرگز "id"، URL تصویر یا ساختار آرایه‌ها را تغییر ندهید:
+  * paragraph / heading / footnote: { "fa": "ترجمه کامل فارسی" }
+  * quote: { "fa": "ترجمه متن نقل‌قول", "attributionFa": "نام گوینده/منبع به فارسی (در صورت وجود)" }
+  * image (بسیار مهم برای جایگزینی درجا روی نمودار و تصویر):
+    - "altFa": ترجمه کوتاه متن جایگزین تصویر (در صورت وجود "alt")
+    - "figureLabelFa": برچسب بالای تصویر (مثلاً "شکل ۱")
+    - "titleFa": عنوان تصویر
+    - "sideLabelsFa": آرایه هم‌طول و هم‌ترتیب با "sideLabelsEn" (مثلاً ["قبل", "بعد"])
+    - "captionFa": ترجمه کامل کپشن زیر تصویر
+    - "creditFa": ترجمه منبع/اعتبار تصویر
+    - "ocrLinesFa": ⚠️ حیاتی! اگر بلوک دارای "ocrText" است، آرایه‌ای از ترجمه‌های فارسی دقیقاً با همان تعداد عنصر و همان ترتیب خطوط "ocrText" برگردانید. اعداد، واحدها، نمادهای ریاضی، معادلات و کدها را ترجمه نکنید (عیناً نگه دارید یا در صورت عدد تنها همان را برگردانید). ترجمه هر خط باید کوتاه، فشرده و مناسب برچسب روی نمودار باشد تا در کادر تصویر جا شود.
+    - "labels": در صورت وجود، آرایه هم‌طول با شکل [{ "en": "متن دقیق انگلیسی", "fa": "معادل کوتاه فارسی" }]
+  * table: { "tableLabelFa": "...", "titleFa": "...", "captionFa": "...", "creditFa": "...", "headersFa": [...], "rowsFa": [[...]], "sectionsFa": [{ "headingFa": "...", "itemsFa": [...] }] } — تعداد ستون‌های headersFa، تعداد ردیف‌ها و سلول‌های rowsFa، و تعداد بخش‌ها و موارد sectionsFa باید دقیقاً برابر ورودی باشد.
+  * list / callout: { "titleFa": "...", "itemsFa": [...] } — تعداد و ترتیب عناصر itemsFa دقیقاً برابر itemsEn باشد.
+- هرگز اعداد تنها، واحدهای اندازه‌گیری (kg, %, px)، نمادها، فرمول‌ها، URLها، شناسه‌های بلوک (id) یا بلوک‌های کد را ترجمه یا تغییر ندهید.
+
+نمونه دقیق خروجی صفحه دارای تصویر OCR و جدول:
+\`\`\`json
+{
+  "pages": [
+    {
+      "pageNumber": 12,
+      "fa": "متن فارسی پاراگراف‌ها...",
+      "blocks": {
+        "c01-b0004": {
+          "altFa": "نمودار فلات پتانسیل پنهان",
+          "figureLabelFa": "شکل ۲",
+          "captionFa": "تغییرات کوچک در ابتدا نامحسوس به نظر می‌رسند.",
+          "ocrLinesFa": ["نتایج", "انتظار شما", "آنچه واقعاً رخ می‌دهد", "زمان"],
+          "labels": [
+            { "en": "RESULTS", "fa": "نتایج" },
+            { "en": "TIME", "fa": "زمان" }
+          ]
+        },
+        "c01-b0008": {
+          "titleFa": "خلاصه قانون اول",
+          "headersFa": ["اصل", "اقدام"],
+          "rowsFa": [["آشکارش کن", "نشانه‌های خوب را در معرض دید بگذار"]]
+        }
+      }
+    }
+  ]
+}
+\`\`\``
     : '';
 
   if (!includeRules) {
-    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs; (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding.${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
+    return `Translate the following English pages into high literary/professional Persian prose (Level: ${level}, Genre: ${genres.join(', ') || 'General'}). Output ONLY valid JSON with structure { "pages": [{ "pageNumber": number, "fa": string${hasRichBlocks ? ', "blocks"?: Record<string, object>' : ''} }] }. STRICT RULES: (1) 1:1 paragraph parity — the fa text of every page must contain exactly the same number of \\n\\n-separated paragraphs as its English input, never merge or split paragraphs; (2) keep the English input verbatim — do not alter, summarize or omit any words; (3) the Persian translation of each paragraph must be complete and proportionate in length to its English paragraph — no summarizing, no padding; (4) for image blocks with "ocrText", return "ocrLinesFa" with the EXACT same length and order as "ocrText", concise enough to fit inside diagram label boxes, leaving lone numbers, units, symbols, equations, IDs, URLs, and code untouched; (5) for tables, lists, and callouts preserve exact array dimensions.${richBlockInstruction}\n\n\`\`\`json\n${payloadJson}\n\`\`\``;
   }
 
   // Genre detection heuristics for tailored hints
@@ -871,16 +951,15 @@ export function buildEpubBatchAiPrompt(
 - افعال گفتاری (مانند: barked ➔ تشر زد / توپید، snapped ➔ با تندی پرخاش کرد، hissed ➔ از لای دندان‌ها غرید، chuckled ➔ زیر لب خندید) با احساس و غنای ادبی ترجمه شوند و اسامی خاص به درستی آوانگاری شوند.`;
   }
 
-  return `شما یک «استاد ارشد بازآفرینی ادبی و مترجم طراز اول متون انگلیسی به فارسی با بیش از ۲۵ سال سابقه درخشان در ترجمه شاهکارهای داستانی، کتاب‌های روانشناسی، کسب‌وکار، علوم و فلسفه» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی / کتاب‌یار» هستید.
-وظیفه شما این است که متن انگلیسی صفحات زیر از اثر «${bookTitle}» ${authorName ? `اثر ${authorName}` : ''} ${chapterTitle ? `(فصل: ${chapterTitle})` : ''} (سطح زبان: ${level} ${genres.length > 0 ? `| ژانرها: ${genres.join('، ')}` : ''}) را با رعایت بالاترین استانداردهای ترجمه ادبی و حرفه‌ای فارسی به یک کد JSON معتبر تبدیل فرمایید.
-نثر شما باید به قدری روان، طبیعی و اصیل باشد که خواننده احساس کند اثر از ابتدا به زبان شیوای فارسی خلق شده است («بیگانه در لباس برازنده فارسی»).
+  return `شما یک «مترجم ادبی و تخصصی ارشد متون انگلیسی به فارسی» برای پلتفرم کتاب‌خوان دوزبانه «بوکزی» هستید.
+وظیفه شما ترجمه دقیق، روان و اصیل صفحات زیر از اثر «${bookTitle}» ${authorName ? `اثر ${authorName}` : ''} ${chapterTitle ? `(فصل: ${chapterTitle})` : ''} (سطح زبان: ${level} ${genres.length > 0 ? `| ژانرها: ${genres.join('، ')}` : ''}) به یک خروجی JSON معتبر است.
 ${specializedGenreGuideline}
 
 ═══════════════════════════════════════════════════════════════════════
-🎯 ۱. قالب الزامی خروجی (Strict JSON Schema):
+۱. قالب الزامی خروجی (Strict JSON Schema):
 ═══════════════════════════════════════════════════════════════════════
-خروجی شما باید منحصراً و فقط یک بلاک کد JSON معتبر با کلید «pages» باشد.
-هیچ‌گونه متن، مقدمه («ترجمه به شرح زیر است:»)، سلام، نتیجه‌گیری، تحلیل یا پانویسی خارج از بلاک کد JSON ننویسید:
+خروجی شما باید منحصراً یک بلاک کد JSON معتبر با کلید «pages» باشد.
+هیچ‌گونه متن، سلام، مقدمه یا پانویس خارج از بلاک کد JSON ننویسید:
 
 \`\`\`json
 {
@@ -894,37 +973,25 @@ ${specializedGenreGuideline}
 \`\`\`
 
 ═══════════════════════════════════════════════════════════════════════
-⚖️ ۲. قانون آهنین تناظر ۱ به ۱ پاراگراف‌ها (1:1 Strict Paragraph Parity):
+۲. قانون تناظر ۱ به ۱ پاراگراف‌ها (Strict Paragraph Parity):
 ═══════════════════════════════════════════════════════════════════════
-- هر صفحه ورودی شامل یک یا چند پاراگراف است که با علامت دو سرخط (\\n\\n) از هم تفکیک شده‌اند.
-- در خروجی فارسی هر صفحه (فیلد "fa")، باید **دقیقاً به همان تعداد پاراگراف متناظر فارسی با (\\n\\n)** وجود داشته باشد.
-- تحت هیچ شرایطی دو پاراگراف را با هم ادغام نکنید و یک پاراگراف را به چند پاراگراف نشکنید.
-- انطباق دقیق سطرها در کتاب‌خوان دوزبانه مستلزم برابری مطلق تعداد پاراگراف‌های en و fa است.
-- نمونه شمارش: اگر متن انگلیسی صفحه ۳ پاراگراف داشته باشد («A\\n\\nB\\n\\nC»)، ترجمه فارسی هم باید «الف\\n\\nب\\n\\nج» باشد — نه «الف\\n\\nب و ج» و نه «الف ب\\n\\nج».
+- هر صفحه ورودی شامل یک یا چند پاراگراف است که با دو سرخط (\\n\\n) از هم تفکیک شده‌اند.
+- در خروجی فارسی هر صفحه (فیلد "fa")، باید دقیقاً به همان تعداد پاراگراف متناظر فارسی با (\\n\\n) وجود داشته باشد.
+- هیچ دو پاراگرافی را ادغام نکنید و هیچ پاراگرافی را نشکنید؛ هم‌ترازی کتاب‌خوان دوزبانه به این برابری وابسته است.
 - پاراگراف انگلیسی تک‌جمله‌ای باید در فارسی نیز یک پاراگراف تک‌جمله‌ای بماند.
 
-⚖️ ۲-۱. قانون امانت مطلق متن انگلیسی (Verbatim English Rule):
-- فیلد "en" (یا متن ورودی) باید «کلمه‌به‌کلمه و نقطه‌به‌نقطه» عین متن اصلی بماند: بدون حذف، اضافه، اصلاح گرامری، تغییر علائم نگارشی، بزرگ/کوچک‌سازی دوباره، یا بازچینی جملات.
-- فیلد "en" را در خروجی بازنویسی نکنید؛ همان مقدار ورودی را بدون تغییر کپی کنید.
-- هیچ‌گاه بخشی از متن را برای کوتاه‌شدن خروجی حذف نکنید؛ متنِ ورودیِ همان بخش باید کامل در خروجی بیاید.
+۲-۱. امانت کامل معنا و پرهیز از خلاصه‌سازی:
+- ترجمه هر پاراگراف باید کامل، طبیعی و هم‌وزن با متن اصلی باشد؛ نه خلاصه‌سازی، نه حذف جمله و نه حاشیه‌پردازی اضافه.
+- متن انگلیسی در سمت ما عیناً نگهداری می‌شود، بنابراین در خروجی فقط "pageNumber" و "fa"${hasRichBlocks ? ' و در صورت نیاز "blocks"' : ''} را برگردانید.
 
-⚖️ ۲-۲. قانون تناسب طول ترجمه (Length Proportionality):
-- ترجمه فارسی هر پاراگراف باید هم‌حجمِ طبیعیِ همان پاراگراف انگلیسی باشد.
-- ❌ خطا ۱: خلاصه‌کردن (ترجمه‌ای کوتاه‌تر از حد که اطلاعات از دست برود).
-- ❌ خطا ۲: بسط و حاشیه‌پردازی (ترجمه‌ای طولانی‌تر از حد با توضیحات اضافه).
-- ✅ درست: بازآفرینی روان و کامل، هم‌وزن با متن اصلی — طوری که در نمای دوزبانه، سطرهای en و fa هم‌تراز بمانند.
+۲-۲. خود-بررسی پیش از تحویل:
+برای هر صفحه پیش از تولید خروجی این موارد را بررسی کنید:
+  ۱) تعداد پاراگراف‌های "fa" برابر تعداد پاراگراف‌های "en" ورودی باشد.
+  ۲) هیچ صفحه‌ای حذف یا جابه‌جا نشده باشد و شماره‌های pageNumber دقیقاً حفظ شوند.
+  ۳) نثر فارسی روان، بی‌غلط و بدون لحن ماشینی باشد.
 
-🧪 ۲-۳. پروتکل خود-بررسی اجباری پیش از تحویل:
-برای «هر صفحه» پیش از چاپ خروجی این چهار مورد را بشمارید و تایید کنید:
-  ۱) تعداد پاراگراف‌های fa == تعداد پاراگراف‌های en (شمارش با تفکیک \\n\\n).
-  ۲) فیلد en عیناً برابر متن ورودی همان صفحه است.
-  ۳) طول ترجمه هر پاراگراف متناسب با پاراگراف اصلی است.
-  ۴) هیچ پاراگراف فارسی از حدود ۵ خط بلندتر نشده و هیچ معنایی به پاراگراف بعدی سرریز نکرده است.
-اگر حتی یک صفحه در یکی از این موارد مردود بود، آن صفحه را اصلاح کنید و دوباره بشمارید.
-
-📦 ۲-۴. کامل‌بودن فیلدهای خروجی:
-- تک‌تک صفحات ورودی باید در خروجی با همان pageNumber، فیلد "fa" کامل و بدون خلاصه حضور داشته باشند؛ هیچ صفحه‌ای جا نیفتد.
-- ساختار JSON باید بدون هیچ فیلد خالی یا ناقص تحویل شود (بند ۱۲ منشور).${richBlockInstruction ? `\n\n🧩 ۲-۵. ترجمه بلوک‌های غنی (نمودار، کپشن بالا/پایین، برچسب، جدول، لیست، پانویس):${richBlockInstruction}` : ''}
+۲-۳. کامل‌بودن فیلدهای خروجی:
+- تک‌تک صفحات ورودی باید در خروجی با همان pageNumber و فیلد "fa" کامل حضور داشته باشند.${richBlockInstruction ? `\n\n۲-۴. ترجمه بلوک‌های غنی (نمودار، کپشن، برچسب، جدول، لیست، پانویس):${richBlockInstruction}` : ''}
 
 ═══════════════════════════════════════════════════════════════════════
 📜 ۳. منشور جامع ترجمه ادبی، تخصصی و طبیعی‌سازی روایی بوکزی:
@@ -956,6 +1023,48 @@ ${specializedGenreGuideline}
 \`\`\`json
 ${payloadJson}
 \`\`\``;
+}
+
+/**
+ * Build a compact, strictly typed JSON translation prompt for a single rich
+ * ReaderBlock (used by `/api/ai/translate-block` and the admin block editor).
+ */
+export function buildSingleBlockTranslatePrompt(
+  block: ReaderBlock,
+  context: { bookTitle?: string; level?: string } = {},
+): { system: string; user: string } {
+  const [payload] = extractTranslatableBlocks([block]);
+  const system = `You are a precise English-to-Persian book translator for the Bookzi bilingual reader.
+Return STRICT JSON ONLY (no markdown fences, no commentary) matching the patch object for the given block.
+Rules:
+- Preserve exact array lengths and order for ocrLinesFa (must match ocrText length), sideLabelsFa (sideLabelsEn), headersFa (headersEn), rowsFa (rowsEn rows & cells), sectionsFa (sections headings & items), itemsFa (itemsEn), and labels.
+- For image "ocrLinesFa": produce short, natural Persian label translations that fit inside diagram boxes. Do NOT translate lone numbers, units, symbols, equations, IDs, URLs, or code — keep them verbatim.
+- For paragraph/heading/quote/footnote: use key "fa" (plus "attributionFa" for quotes when attributionEn exists).
+- Avoid "می‌باشد" and robotic literal phrasing. Use proper Persian half-spaces (نیم‌فاصله).`;
+
+  const schemaHint =
+    block.type === 'image'
+      ? `{ "altFa"?: string, "figureLabelFa"?: string, "titleFa"?: string, "sideLabelsFa"?: string[], "captionFa"?: string, "creditFa"?: string, "ocrLinesFa"?: string[], "labels"?: [{ "en": string, "fa": string }] }`
+      : block.type === 'table'
+        ? `{ "tableLabelFa"?: string, "titleFa"?: string, "captionFa"?: string, "creditFa"?: string, "headersFa"?: string[], "rowsFa"?: string[][], "sectionsFa"?: [{ "headingFa"?: string, "itemsFa"?: string[] }] }`
+        : block.type === 'list' || block.type === 'callout'
+          ? `{ "titleFa"?: string, "itemsFa": string[] }`
+          : block.type === 'quote'
+            ? `{ "fa": string, "attributionFa"?: string }`
+            : `{ "fa": string }`;
+
+  const user = JSON.stringify(
+    {
+      bookTitle: context.bookTitle || undefined,
+      level: context.level || undefined,
+      expectedPatchSchema: schemaHint,
+      block: payload || { id: block.id, type: block.type },
+    },
+    null,
+    2,
+  );
+
+  return { system, user };
 }
 
 export const ALL_AI_PROMPTS: AIPromptDefinition[] = [

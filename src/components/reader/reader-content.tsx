@@ -1,6 +1,8 @@
 'use client';
 
 import { useReader } from '@/components/reader/reader-context';
+import { useReaderAdmin } from '@/components/reader/reader-admin-context';
+import { ReaderAdminEditor } from '@/components/reader/reader-admin-editor';
 import { ReaderBlocksView } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
 
@@ -46,6 +48,8 @@ export function ReaderContent() {
     columnMaxWidth,
     fontFamilyCss,
   } = useReader();
+  const admin = useReaderAdmin();
+  const isEditing = admin?.mode === 'edit';
 
   // ---- Reading-position anchor (layout-change preservation) ----
   // Toggling subtitles / language / font reflows the column: the same
@@ -149,6 +153,7 @@ export function ReaderContent() {
     <div
       className="relative h-full w-full overflow-hidden"
       onClick={(e) => {
+        if (isEditing) return;
         // In focus mode: any click on empty area exits focus mode.
         if (isFocusMode) {
           const sel = window.getSelection()?.toString();
@@ -167,17 +172,24 @@ export function ReaderContent() {
           e.stopPropagation();
         }
       }}
-      onKeyDown={onKeyDown}
+      onKeyDown={isEditing ? undefined : onKeyDown}
     >
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="h-full w-full overflow-y-auto scroll-brand px-3 pb-40 pt-20 sm:px-4"
+        className={
+          admin?.embedded
+            ? 'h-full w-full overflow-y-auto scroll-brand px-3 pb-24 pt-6 sm:px-4'
+            : 'h-full w-full overflow-y-auto scroll-brand px-3 pb-40 pt-20 sm:px-4'
+        }
         style={{
           WebkitOverflowScrolling: 'touch',
           fontFamily: fontFamilyCss,
         }}
       >
+        {isEditing ? (
+          <ReaderAdminEditor />
+        ) : (
         <div
           className="mx-auto transition-[max-width,padding] duration-200"
           role="article"
@@ -209,6 +221,8 @@ export function ReaderContent() {
                   accent={themeStyle.accent}
                   chapterTitle={page.meta.chapterTitle}
                   pageIndex={i}
+                  bookSlug={book.slug}
+                  pageNumber={page.pageNumber}
                   onMouseUp={(e) => {
                     e.stopPropagation();
                     setTimeout(handleTextSelection, 20);
@@ -227,6 +241,8 @@ export function ReaderContent() {
                         accent={themeStyle.accent}
                         chapterTitle={item.meta.chapterTitle}
                         pageIndex={i}
+                        bookSlug={book.slug}
+                        pageNumber={page.pageNumber}
                         onMouseUp={(e) => {
                           e.stopPropagation();
                           setTimeout(handleTextSelection, 20);
@@ -280,6 +296,7 @@ export function ReaderContent() {
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

@@ -1,1216 +1,839 @@
 'use client'
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Sparkles,
-  Copy,
-  Check,
-  UploadCloud,
-  FileCode2,
-  Zap,
+  AlertCircle,
   BookOpen,
-  Users,
-  MessageSquare,
-  FileText,
-  Eye,
-  ExternalLink,
-  Layers,
-  Trash2,
-  ChevronLeft,
-  RefreshCw,
-  AlertTriangle,
+  Check,
   CheckCircle2,
-  X,
-  Code,
-  Edit3,
-  Search,
-  Wand2,
-  Terminal,
-  FileJson,
-  RotateCcw,
+  Copy,
   Download,
+  FileCode2,
+  FileUp,
+  Layers,
+  Quote,
+  RefreshCw,
+  Sparkles,
+  UserPen,
+  FileText,
+  BookMarked,
+  Upload,
 } from 'lucide-react'
+import { ALL_AI_PROMPTS, type AIPromptDefinition } from '@/payload/prompts/ai-prompts'
 import {
-  FULL_BOOK_BUNDLE_PROMPT,
-  AUTHOR_PROMPT,
-  BOOK_INFO_PROMPT,
-  BOOK_CONTENT_PAGES_PROMPT,
-  BLOG_POST_PROMPT,
-  QUOTES_PROMPT,
-  AIPromptDefinition,
-} from '../prompts/ai-prompts'
-import { WordBookEditor } from './WordBookEditor'
-import { EpubBatchStudio } from './EpubBatchStudio'
-import {
-  importAuthorAction,
-  importBookInfoAction,
-  importBookContentAction,
-  importFullBookBundleAction,
-  importBlogPostAction,
-  importQuoteAction,
-  getBookListForEditingAction,
   getBookContentForEditingAction,
-  saveBookPagesAction,
-  getBlogPostsForEditingAction,
-  syncPrismaToPayloadAction,
+  getBookListForEditingAction,
   getMockupModeAction,
+  importAuthorAction,
+  importBlogPostAction,
+  importBookContentAction,
+  importBookInfoAction,
+  importFullBookBundleAction,
+  importQuoteAction,
+  syncPrismaToPayloadAction,
   toggleMockupModeAction,
-} from './content-actions'
+} from '@/payload/components/content-actions'
+import { EpubBatchStudio } from './EpubBatchStudio'
+import { WordBookEditor } from './WordBookEditor'
+import { formatFaNumber, validateImportedJson } from '@/lib/admin-helpers'
 
-type StudioStage = 'full-bundle' | 'author' | 'book-info' | 'book-content' | 'blog-post' | 'quotes'
-type StudioTab = 'importer' | 'epub-studio' | 'visual-editor'
+type StudioSection = 'prompts' | 'epub' | 'reader'
 
-interface StageItem {
-  id: StudioStage
-  title: string
-  titleFa: string
-  subtitle: string
-  badge?: string
-  icon: React.ComponentType<{ size?: number; className?: string }>
-  color: string
-  promptDef: AIPromptDefinition
-  actionLabel: string
+const PROMPT_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  'full-bundle': Layers,
+  'epub-batch': FileUp,
+  author: UserPen,
+  'book-info': BookOpen,
+  'book-content': BookMarked,
+  'blog-post': FileText,
+  quotes: Quote,
 }
 
-interface StageCategoryGroup {
-  id: string
-  categoryTitle: string
-  categoryDesc: string
-  items: StageItem[]
+export interface ContentStudioProps {
+  initialSection?: StudioSection
+  initialBookSlug?: string
+  onSectionChange?: (section: StudioSection) => void
 }
 
-export const ContentStudio: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<StudioTab>('importer')
-  const [activeStage, setActiveStage] = useState<StudioStage>('full-bundle')
+export const ContentStudio: React.FC<ContentStudioProps> = ({
+  initialSection = 'prompts',
+  initialBookSlug = '',
+  onSectionChange,
+}) => {
+  const [section, setSection] = useState<StudioSection>(initialSection)
+  const [selectedPromptId, setSelectedPromptId] = useState<string>(ALL_AI_PROMPTS[0].id)
+  const [copiedKey, setCopiedKey] = useState<'prompt' | 'sample' | null>(null)
+
+  const [jsonInput, setJsonInput] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [importResult, setImportResult] = useState<{
+    success: boolean
+    message: string
+    details?: string
+    bookSlug?: string
+  } | null>(null)
+
   const [syncingDb, setSyncingDb] = useState(false)
-  const [mockupMode, setMockupMode] = useState(false)
+  const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const [mockupEnabled, setMockupEnabled] = useState(false)
+  const [mockBooksCount, setMockBooksCount] = useState(0)
   const [togglingMockup, setTogglingMockup] = useState(false)
 
-  // JSON Importer states
-  const [jsonInput, setJsonInput] = useState('')
-  const [importLog, setImportLog] = useState('')
-  const [importing, setImporting] = useState(false)
-  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null)
-  const [lastCreatedSlug, setLastCreatedSlug] = useState<string | null>(null)
-  const [lastCreatedType, setLastCreatedType] = useState<'book' | 'blog' | null>(null)
-  const [showPromptDrawer, setShowPromptDrawer] = useState(false)
+  // Reader editor state
+  const [booksList, setBooksList] = useState<
+    Array<{
+      id: string
+      title: string
+      slug: string
+      level: string
+      pageCount: number
+      pagesLength: number
+      authorName: string
+      isPublished: boolean
+    }>
+  >([])
+  const [selectedBookSlug, setSelectedBookSlug] = useState<string>(initialBookSlug)
+  const [editingBook, setEditingBook] = useState<any | null>(null)
+  const [loadingBooks, setLoadingBooks] = useState(false)
+  const [loadingContent, setLoadingContent] = useState(false)
 
-  // Status banners
-  const [statusError, setStatusError] = useState<string | null>(null)
-  const [statusSuccess, setStatusSuccess] = useState<string | null>(null)
-
-  // Visual Editor states
-  const [booksList, setBooksList] = useState<any[]>([])
-  const [selectedBookSlug, setSelectedBookSlug] = useState<string>('')
-  const [editingBookData, setEditingBookData] = useState<any | null>(null)
-  const [loadingBookContent, setLoadingBookContent] = useState(false)
-  const [savingBookPages, setSavingBookPages] = useState(false)
-  const [bookSearchQuery, setBookSearchQuery] = useState('')
-  const [bookLevelFilter, setBookLevelFilter] = useState<string>('all')
-
-  // Blog Posts list
-  const [blogList, setBlogList] = useState<any[]>([])
-
-  const loadSeqRef = useRef(0)
-  const alertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const showTempSuccess = useCallback((message: string, duration = 3500) => {
-    setStatusSuccess(message)
-    if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
-    alertTimerRef.current = setTimeout(() => {
-      setStatusSuccess(null)
-      alertTimerRef.current = null
-    }, duration)
-  }, [])
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    return () => {
-      if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-    }
-  }, [])
-
-  // Organized Categories for Stages
-  const stageCategories: StageCategoryGroup[] = useMemo(() => [
-    {
-      id: 'core-books',
-      categoryTitle: 'هسته اصلی کتاب‌خانه و آموزش زبانی',
-      categoryDesc: 'فرآیند گام‌به‌گام یا جامع تولید کتاب‌های دوزبانه استاندارد',
-      items: [
-        {
-          id: 'full-bundle',
-          title: 'پکیج کامل کتاب',
-          titleFa: 'پکیج کامل (All-in-One)',
-          subtitle: 'نویسنده + مشخصات کتاب + تمام صفحات در ۱ فایل',
-          badge: 'پیشنهادی و سریع',
-          icon: Layers,
-          color: 'var(--ky-gold-strong)',
-          promptDef: FULL_BOOK_BUNDLE_PROMPT,
-          actionLabel: 'ثبت پکیج جامع کتاب در دیتابیس',
-        },
-        {
-          id: 'author',
-          title: 'نویسندگان و مشاهیر',
-          titleFa: 'پروفایل نویسنده (Author)',
-          subtitle: 'بیوگرافی دوزبانه، دوران ادبی و متادیتا',
-          icon: Users,
-          color: 'var(--ky-info)',
-          promptDef: AUTHOR_PROMPT,
-          actionLabel: 'ثبت پروفایل نویسنده در دیتابیس',
-        },
-        {
-          id: 'book-info',
-          title: 'مشخصات و کاور کتاب',
-          titleFa: 'مشخصات کتاب (Book Info)',
-          subtitle: 'عنوان، سطح CEFR، خلاصه داستان و رنگ‌بندی',
-          icon: BookOpen,
-          color: 'var(--ky-success-deep)',
-          promptDef: BOOK_INFO_PROMPT,
-          actionLabel: 'ثبت متادیتای کتاب در دیتابیس',
-        },
-        {
-          id: 'book-content',
-          title: 'صفحات دوزبانه کتاب',
-          titleFa: 'صفحات و فصول (Bilingual Pages)',
-          subtitle: 'تقطیع صفحات انگلیسی و فارسی با واژگان کلیدی',
-          icon: FileCode2,
-          color: 'var(--ky-purple)',
-          promptDef: BOOK_CONTENT_PAGES_PROMPT,
-          actionLabel: 'ثبت صفحات دوزبانه در دیتابیس',
-        },
-      ],
-    },
-    {
-      id: 'secondary-media',
-      categoryTitle: 'محتوای تکمیلی، مقالات و رسانه',
-      categoryDesc: 'تولید محتوای متنی جهت جذب ترافیک ارگانیک، سئو و یادگیری خرد',
-      items: [
-        {
-          id: 'blog-post',
-          title: 'مقاله و وبلاگ تخصصی',
-          titleFa: 'وبلاگ و مقاله (Blog Post)',
-          subtitle: 'مقالات کامل مارک‌داون، نکات گرامری و آموزش زبان',
-          icon: FileText,
-          color: 'var(--ky-gold)',
-          promptDef: BLOG_POST_PROMPT,
-          actionLabel: 'انتشار مقاله در وبلاگ بوکزی',
-        },
-        {
-          id: 'quotes',
-          title: 'نقل‌قول‌های برگزیده',
-          titleFa: 'نقل‌قول‌های ناب (Quotes)',
-          subtitle: 'جملات قصار ادبی متصل به کتاب و نویسنده',
-          icon: MessageSquare,
-          color: 'var(--ky-rose)',
-          promptDef: QUOTES_PROMPT,
-          actionLabel: 'ثبت نقل‌قول‌های برگزیده در دیتابیس',
-        },
-      ],
-    },
-  ], [])
-
-  // Find active stage object
-  const activeStageItem = useMemo(() => {
-    for (const cat of stageCategories) {
-      const found = cat.items.find((item) => item.id === activeStage)
-      if (found) return found
-    }
-    return stageCategories[0].items[0]
-  }, [stageCategories, activeStage])
-
-  const currentPromptDef = activeStageItem.promptDef
-
-  // Validate JSON live
-  const jsonValidation = useMemo(() => {
-    if (!jsonInput.trim()) {
-      return { status: 'empty', message: 'کد JSON را در کادر زیر جای‌گذاری کنید یا فایل را آپلود نمایید.' }
-    }
-    try {
-      const parsed = JSON.parse(jsonInput)
-      if (typeof parsed !== 'object' || parsed === null) {
-        return { status: 'invalid', message: 'محتوا باید یک شیء (Object) یا آرایه JSON باشد.' }
-      }
-      const keys = Array.isArray(parsed) ? `${parsed.length} آیتم آرایه` : `${Object.keys(parsed).length} فیلد اصلی`
-      return { status: 'valid', message: `ساختار JSON معتبر است (${keys})` }
-    } catch (e: any) {
-      return { status: 'invalid', message: `خطای نحوی در JSON: ${e.message}` }
-    }
-  }, [jsonInput])
-
-  // Load books & blogs on mount
-  const refreshLibraryData = useCallback(async () => {
-    try {
-      const [books, blogs, mockupStatus] = await Promise.all([
-        getBookListForEditingAction(),
-        getBlogPostsForEditingAction(),
-        getMockupModeAction(),
-      ])
-      setBooksList(books)
-      setBlogList(blogs)
-      setMockupMode(mockupStatus.enabled)
-      if (books.length > 0) {
-        setSelectedBookSlug((current) => current || books[0].slug)
-      }
-    } catch (err) {
-      console.error(err)
-    }
-  }, [])
+    setSection(initialSection)
+  }, [initialSection])
 
   useEffect(() => {
-    void refreshLibraryData()
-  }, [refreshLibraryData])
-
-  const handleToggleMockupMode = async () => {
-    setTogglingMockup(true)
-    setStatusError(null)
-    setStatusSuccess(null)
-    try {
-      const nextState = !mockupMode
-      const res = await toggleMockupModeAction(nextState)
-      if (res.success) {
-        setMockupMode(nextState)
-        setStatusSuccess(res.message)
-        await refreshLibraryData()
-      } else {
-        setStatusError(res.message)
-      }
-    } catch (err: any) {
-      setStatusError(err?.message || 'خطا در تغییر وضعیت موکاپ.')
-    } finally {
-      setTogglingMockup(false)
+    if (initialBookSlug) {
+      setSelectedBookSlug(initialBookSlug)
     }
+  }, [initialBookSlug])
+
+  const switchSection = (next: StudioSection) => {
+    setSection(next)
+    onSectionChange?.(next)
   }
 
-  // Load book details when selected for visual editing
-  const loadBookForEditing = useCallback(async (slug: string) => {
+  const activePrompt = useMemo<AIPromptDefinition>(
+    () => ALL_AI_PROMPTS.find((p) => p.id === selectedPromptId) || ALL_AI_PROMPTS[0],
+    [selectedPromptId],
+  )
+
+  const validation = useMemo(
+    () => (jsonInput.trim() ? validateImportedJson(activePrompt.id, jsonInput) : null),
+    [activePrompt.id, jsonInput],
+  )
+
+  const loadBooks = useCallback(async () => {
+    setLoadingBooks(true)
+    try {
+      const list = await getBookListForEditingAction()
+      setBooksList(list)
+      if (!selectedBookSlug && list.length > 0) {
+        setSelectedBookSlug(list[0].slug)
+      }
+    } finally {
+      setLoadingBooks(false)
+    }
+  }, [selectedBookSlug])
+
+  const loadBookContent = useCallback(async (slug: string) => {
     if (!slug) return
-    const seq = ++loadSeqRef.current
-    setLoadingBookContent(true)
-    setStatusError(null)
+    setLoadingContent(true)
     try {
       const data = await getBookContentForEditingAction(slug)
-      if (seq !== loadSeqRef.current) return
-      if (data) {
-        setEditingBookData(data)
-      } else {
-        setStatusError('اطلاعات کتاب یافت نشد.')
-      }
-    } catch (err: any) {
-      if (seq !== loadSeqRef.current) return
-      setStatusError(err?.message || 'خطا در بارگذاری محتوای کتاب.')
+      setEditingBook(data)
     } finally {
-      if (seq === loadSeqRef.current) {
-        setLoadingBookContent(false)
-      }
+      setLoadingContent(false)
     }
   }, [])
 
   useEffect(() => {
-    if (selectedBookSlug && activeTab === 'visual-editor') {
-      void loadBookForEditing(selectedBookSlug)
-    }
-  }, [selectedBookSlug, activeTab, loadBookForEditing])
+    void getMockupModeAction()
+      .then((res) => {
+        setMockupEnabled(res.enabled)
+        setMockBooksCount(res.mockBooksCount)
+      })
+      .catch(() => {})
+  }, [])
 
-  // Copy AI Prompt
-  const handleCopyPrompt = async (prompt: AIPromptDefinition) => {
+  useEffect(() => {
+    if (section === 'reader') {
+      void loadBooks()
+    }
+  }, [section, loadBooks])
+
+  useEffect(() => {
+    if (section === 'reader' && selectedBookSlug) {
+      void loadBookContent(selectedBookSlug)
+    }
+  }, [section, selectedBookSlug, loadBookContent])
+
+  const copyText = async (text: string, key: 'prompt' | 'sample') => {
     try {
-      await navigator.clipboard?.writeText(prompt.systemPrompt)
-      setCopiedPromptId(prompt.id)
-      showTempSuccess(
-        `دستورالعمل هوش مصنوعی برای «${prompt.title}» کپی شد! اکنون آن را در ChatGPT یا Claude جای‌گذاری کنید.`,
-        4000,
-      )
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = setTimeout(() => {
-        setCopiedPromptId(null)
-        copyTimerRef.current = null
-      }, 4000)
+      await navigator.clipboard.writeText(text)
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey(null), 1800)
     } catch {
-      setStatusError('دسترسی به کلیپ‌بورد مسدود است. لطفاً از دکمه دانلود فایل متنی استفاده کنید.')
+      // Clipboard unavailable
     }
   }
 
-  // Download AI Prompt as File
-  const handleDownloadPrompt = (prompt: AIPromptDefinition) => {
-    const blob = new Blob([prompt.systemPrompt], { type: 'text/plain;charset=utf-8' })
+  const downloadPromptFile = () => {
+    const content = `${activePrompt.systemPrompt}\n\n--- نمونه خروجی JSON ---\n${JSON.stringify(
+      activePrompt.sampleJson,
+      null,
+      2,
+    )}`
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `bookzy_ai_prompt_${prompt.id}.txt`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `bookzi-prompt-${activePrompt.id}.txt`
+    link.click()
     URL.revokeObjectURL(url)
-    showTempSuccess(`فایل متنی دستورالعمل «${prompt.title}» دانلود شد.`, 3500)
   }
 
-  // Load Sample JSON Template
-  const handleLoadSample = () => {
-    setJsonInput(JSON.stringify(currentPromptDef.sampleJson, null, 2))
-    showTempSuccess(`قالب نمونه استاندارد برای بخش «${activeStageItem.title}» در کادر درج شد.`, 3000)
-  }
-
-  // Prettify JSON
-  const handlePrettifyJson = () => {
-    if (!jsonInput.trim()) return
-    try {
-      const parsed = JSON.parse(jsonInput)
-      setJsonInput(JSON.stringify(parsed, null, 2))
-      showTempSuccess('کد JSON با موفقیت مرتب و فرمت‌بندی شد.', 2500)
-    } catch (err: any) {
-      setStatusError(`امکان مرتب‌سازی وجود ندارد؛ ساختار JSON نامعتبر است: ${err?.message}`)
-    }
-  }
-
-  // Handle File Upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target
-    const file = input.files?.[0]
-    input.value = ''
+  const handleJsonUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = (ev) => {
-      const text = typeof ev.target?.result === 'string' ? ev.target.result : ''
-      setJsonInput(text)
-      showTempSuccess(`فایل «${file.name}» با موفقیت بارگذاری شد.`, 3000)
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setJsonInput(reader.result)
+        setImportResult(null)
+      }
     }
-    reader.onerror = () => {
-      setStatusError(`خطا در خواندن فایل «${file.name}».`)
-    }
-    reader.readAsText(file)
+    reader.readAsText(file, 'utf-8')
+    e.target.value = ''
   }
 
-  // Execute JSON Import
-  const handleExecuteImport = async () => {
-    if (!jsonInput.trim()) return
+  const handleImportSubmit = async () => {
+    if (!jsonInput.trim() || importing) return
     setImporting(true)
-    setStatusError(null)
-    setStatusSuccess(null)
-    setLastCreatedSlug(null)
-    setLastCreatedType(null)
-    setImportLog(`[${new Date().toLocaleTimeString('fa-IR')}] در حال آغاز اعتبارسنجی و ثبت بخش «${activeStageItem.title}»...\n`)
-
+    setImportResult(null)
     try {
-      let res: { success: boolean; log: string; bookSlug?: string; slug?: string } = { success: false, log: '' }
-
-      switch (activeStage) {
+      let res: { success: boolean; log: string; bookSlug?: string }
+      switch (activePrompt.id) {
         case 'author':
           res = await importAuthorAction(jsonInput)
           break
         case 'book-info':
           res = await importBookInfoAction(jsonInput)
-          if (res.bookSlug) {
-            setLastCreatedSlug(res.bookSlug)
-            setLastCreatedType('book')
-          }
           break
         case 'book-content':
+        case 'epub-batch':
           res = await importBookContentAction(jsonInput)
-          if (res.bookSlug) {
-            setLastCreatedSlug(res.bookSlug)
-            setLastCreatedType('book')
-          }
           break
         case 'full-bundle':
           res = await importFullBookBundleAction(jsonInput)
-          if (res.bookSlug) {
-            setLastCreatedSlug(res.bookSlug)
-            setLastCreatedType('book')
-          }
           break
         case 'blog-post':
           res = await importBlogPostAction(jsonInput)
-          if (res.slug) {
-            setLastCreatedSlug(res.slug)
-            setLastCreatedType('blog')
-          }
           break
         case 'quotes':
           res = await importQuoteAction(jsonInput)
           break
+        default:
+          res = await importFullBookBundleAction(jsonInput)
       }
-
-      setImportLog((prev) => prev + res.log)
-
-      if (res.success) {
-        setStatusSuccess(`عملیات با موفقیت انجام شد و داده‌ها در پایگاه داده ثبت گردیدند!`)
-        await refreshLibraryData()
-      } else {
-        setStatusError('خطا در ثبت داده‌ها. جزئیات گزارش را در کنسول بررسی کنید.')
-      }
+      setImportResult({
+        success: res.success,
+        message: res.success ? 'اطلاعات با موفقیت ثبت و همگام‌سازی شد.' : 'ثبت اطلاعات با خطا مواجه شد.',
+        details: res.log,
+        bookSlug: res.bookSlug,
+      })
     } catch (err: any) {
-      const msg = err?.message || String(err)
-      setImportLog((prev) => prev + `\n[${new Date().toLocaleTimeString('fa-IR')}] خطای سیستمی: ${msg}`)
-      setStatusError(`خطای عملیات: ${msg}`)
+      setImportResult({
+        success: false,
+        message: err?.message || 'خطا در ارتباط با سرور هنگام درون‌ریزی.',
+      })
     } finally {
       setImporting(false)
     }
   }
 
-  // Visual Editor: Save
-  const handleSaveVisualPages = async () => {
-    if (!editingBookData || !selectedBookSlug) return
-    setSavingBookPages(true)
-    setStatusError(null)
-    setStatusSuccess(null)
-
-    try {
-      const pagesToSave = editingBookData.pages || []
-      const res = await saveBookPagesAction(
-        selectedBookSlug,
-        editingBookData.chapters || [],
-        pagesToSave,
-        {
-          title: editingBookData.title,
-          level: editingBookData.level,
-        },
-      )
-      if (res.success) {
-        setBooksList((prev) =>
-          prev.map((b) =>
-            b.slug === selectedBookSlug
-              ? {
-                  ...b,
-                  title: editingBookData.title || b.title,
-                  level: editingBookData.level || b.level,
-                  pagesLength: pagesToSave.length,
-                  pageCount: pagesToSave.length,
-                }
-              : b,
-          ),
-        )
-        showTempSuccess(res.message, 3000)
-      } else {
-        setStatusError(res.message)
-      }
-    } catch (err: any) {
-      setStatusError(err?.message || 'خطا در ذخیره‌سازی صفحات.')
-    } finally {
-      setSavingBookPages(false)
-    }
-  }
-
-  // Database Sync
   const handleSyncDb = async () => {
     setSyncingDb(true)
-    setStatusError(null)
-    setStatusSuccess(null)
+    setSyncNotice(null)
     try {
       const res = await syncPrismaToPayloadAction()
-      if (res.success) {
-        setStatusSuccess(res.message)
-        if (res.log) {
-          setImportLog((prev) => prev + '\n' + res.log)
-        }
-        await refreshLibraryData()
-      } else {
-        setStatusError(res.message)
-      }
+      setSyncNotice({ ok: res.success, text: res.message })
+      if (section === 'reader') void loadBooks()
     } catch (err: any) {
-      setStatusError(err?.message || 'خطا در همگام‌سازی دیتابیس.')
+      setSyncNotice({ ok: false, text: err?.message || 'خطا در همگام‌سازی پایگاه داده.' })
     } finally {
       setSyncingDb(false)
     }
   }
 
-  // Filtered books for visual editor
-  const filteredBooksList = useMemo(() => {
-    return booksList.filter((b) => {
-      const matchSearch =
-        !bookSearchQuery ||
-        b.title?.toLowerCase().includes(bookSearchQuery.toLowerCase()) ||
-        b.slug?.toLowerCase().includes(bookSearchQuery.toLowerCase()) ||
-        b.authorName?.toLowerCase().includes(bookSearchQuery.toLowerCase())
-      const matchLevel = bookLevelFilter === 'all' || b.level === bookLevelFilter
-      return matchSearch && matchLevel
-    })
-  }, [booksList, bookSearchQuery, bookLevelFilter])
+  const handleToggleMockup = async () => {
+    setTogglingMockup(true)
+    try {
+      const res = await toggleMockupModeAction(!mockupEnabled)
+      if (res.success) {
+        setMockupEnabled(!mockupEnabled)
+        setSyncNotice({ ok: true, text: res.message })
+        if (section === 'reader') void loadBooks()
+      } else {
+        setSyncNotice({ ok: false, text: res.message })
+      }
+    } finally {
+      setTogglingMockup(false)
+    }
+  }
 
   return (
-    <div className="content-studio-root" dir="rtl">
-      {/* ========================================================= */}
-      {/* 1. MASTER STUDIO HEADER & METRICS BAR */}
-      {/* ========================================================= */}
-      <header className="studio-unified-header">
-        <div className="studio-brand-group">
-          <div className="studio-brand-title-wrap">
-            <div className="studio-icon-badge">
-              <Sparkles size={22} className="text-amber-400" />
-            </div>
-            <div>
-              <div className="studio-pill-row">
-                <span className="studio-pill-tag">استودیو اختصاصی بوکزی</span>
-                <span className="studio-pill-role">مختص مدیران ارشد سیستم</span>
-              </div>
-              <h1 className="studio-main-heading">استودیو جامع تولید و ویرایش محتوا</h1>
-              <p className="studio-description-text">
-                خط هوشمند تولید و تقطیع کتاب با هوش مصنوعی، واردسازی ساختاریافته JSON و ویراستار دوزبانه کتاب‌خوان
-              </p>
-            </div>
-          </div>
+    <div dir="rtl" className="space-y-6">
+      {/* Studio Sub-navigation & Sync Utilities */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="بخش‌های استودیوی محتوا"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl border p-1"
+          style={{
+            borderColor: 'var(--bz-border)',
+            background: 'var(--bz-card)',
+          }}
+        >
+          {[
+            { id: 'prompts' as const, label: 'پرامپت‌ها و درون‌ریزی JSON', icon: Sparkles },
+            { id: 'epub' as const, label: 'استودیو EPUB', icon: FileUp },
+            { id: 'reader' as const, label: 'ویرایش در کتاب‌خوان', icon: BookOpen },
+          ].map((tab) => {
+            const Icon = tab.icon
+            const active = section === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => switchSection(tab.id)}
+                className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors"
+                style={
+                  active
+                    ? { background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }
+                    : { color: 'var(--bz-fg)' }
+                }
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            )
+          })}
+        </div>
 
-          {/* Quick Metrics & System Actions */}
-          <div className="studio-system-metrics-cluster">
-            <div className="studio-metrics-pill" title="تعداد کل کتاب‌های موجود در استودیو">
-              <BookOpen size={15} className="text-amber-400" />
-              <span>{booksList.length} کتاب فعال</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncDb}
+            disabled={syncingDb}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+            style={{
+              borderColor: 'var(--bz-border)',
+              background: 'var(--bz-card)',
+              color: 'var(--bz-fg)',
+            }}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingDb ? 'animate-spin' : ''}`} />
+            <span>همگام‌سازی دیتابیس</span>
+          </button>
 
-            <div className="studio-metrics-pill" title="تعداد مقالات منتشر شده">
-              <FileText size={15} className="text-sky-400" />
-              <span>{blogList.length} مقاله وبلاگ</span>
-            </div>
-
-            {/* Sync Database Button */}
+          {mockBooksCount > 0 && (
             <button
               type="button"
-              className="studio-sync-db-btn"
-              onClick={handleSyncDb}
-              disabled={syncingDb}
-              title="همگام‌سازی تمام کتاب‌ها، نویسندگان و مقالات از دیتابیس اصلی به پنل استودیو"
-            >
-              <RefreshCw size={14} className={syncingDb ? 'animate-spin' : ''} />
-              <span>{syncingDb ? 'در حال همگام‌سازی...' : 'همگام‌سازی دیتابیس'}</span>
-            </button>
-
-            {/* Mockup Mode Toggle */}
-            <button
-              type="button"
-              className={`studio-mockup-btn ${mockupMode ? 'is-active' : 'is-inactive'}`}
-              onClick={handleToggleMockupMode}
+              onClick={handleToggleMockup}
               disabled={togglingMockup}
-              title={mockupMode ? 'کلیک کنید تا کتاب‌های تستی موکاپ مخفی شوند' : 'کلیک کنید تا کتاب‌های تستی برای بررسی ظاهر شوند'}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+              style={{
+                borderColor: mockupEnabled ? 'var(--bz-primary)' : 'var(--bz-border)',
+                background: mockupEnabled ? 'var(--bz-primary-soft)' : 'var(--bz-card)',
+                color: mockupEnabled ? 'var(--bz-primary)' : 'var(--bz-fg)',
+              }}
             >
-              <Layers size={14} />
-              <span>حالت موکاپ: {mockupMode ? 'روشن' : 'خاموش'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Studio Primary Navigation Tabs */}
-        <nav className="studio-master-nav-tabs">
-          <button
-            type="button"
-            className={`master-tab-btn ${activeTab === 'importer' ? 'active' : ''}`}
-            onClick={() => setActiveTab('importer')}
-          >
-            <div className="tab-icon-wrap">
-              <Zap size={18} />
-            </div>
-            <div className="tab-text-wrap">
-              <span className="tab-title">تولید محتوا با AI و JSON</span>
-              <span className="tab-sub">درون‌ریزی مستقیم کتاب، نویسنده و مقاله</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`master-tab-btn ${activeTab === 'epub-studio' ? 'active' : ''}`}
-            onClick={() => setActiveTab('epub-studio')}
-          >
-            <div className="tab-icon-wrap">
-              <BookOpen size={18} />
-            </div>
-            <div className="tab-text-wrap">
-              <span className="tab-title">ترجمه و تقطیع هوشمند EPUB</span>
-              <span className="tab-sub">استخراج فصول و کالیبراسیون صفحات</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className={`master-tab-btn ${activeTab === 'visual-editor' ? 'active' : ''}`}
-            onClick={() => setActiveTab('visual-editor')}
-          >
-            <div className="tab-icon-wrap">
-              <Edit3 size={18} />
-            </div>
-            <div className="tab-text-wrap">
-              <span className="tab-title">ویرایشگر بصری کتاب‌خوان</span>
-              <span className="tab-sub">ویرایش دو زبانه و پیش‌نمایش نهایی</span>
-            </div>
-          </button>
-        </nav>
-      </header>
-
-      {/* Global Alerts */}
-      {statusError && (
-        <div className="studio-alert-card error-card">
-          <div className="alert-text-row">
-            <AlertTriangle size={18} className="alert-icon-error shrink-0" />
-            <span>{statusError}</span>
-          </div>
-          <button onClick={() => setStatusError(null)} className="alert-close-btn" title="بستن پیام">
-            <X size={16} />
-          </button>
-        </div>
-      )}
-      {statusSuccess && (
-        <div className="studio-alert-card success-card">
-          <div className="alert-text-row">
-            <CheckCircle2 size={18} className="alert-icon-success shrink-0" />
-            <span>{statusSuccess}</span>
-          </div>
-          <button onClick={() => setStatusSuccess(null)} className="alert-close-btn" title="بستن پیام">
-            <X size={16} />
-          </button>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* TAB 1: AI PROMPT ENGINE & JSON IMPORTER */}
-      {/* ========================================================= */}
-      {activeTab === 'importer' && (
-        <div className="studio-importer-wrapper fade-in">
-          {/* Section 1: Categorized Stage Selector */}
-          <div className="categorized-stages-container">
-            <div className="stage-section-intro">
-              <div className="flex items-center gap-2">
-                <Wand2 size={18} className="text-amber-400" />
-                <h2 className="text-sm font-bold text-zinc-100">انتخاب بخش و نوع محتوای مورد نظر برای تولید:</h2>
-              </div>
-              <span className="text-xs text-zinc-400">
-                نوع محتوا را انتخاب کنید تا پرامپت اختصاصی و قالب استاندارد JSON آن فعال شود.
+              <span>
+                {mockupEnabled ? 'حالت نمایشی فعال' : 'حالت نمایشی غیرفعال'} ·{' '}
+                {formatFaNumber(mockBooksCount)}
               </span>
-            </div>
+            </button>
+          )}
+        </div>
+      </div>
 
-            <div className="stage-category-groups-layout">
-              {stageCategories.map((group) => (
-                <div key={group.id} className="category-group-block">
-                  <div className="category-group-header">
-                    <span className="group-title-text">{group.categoryTitle}</span>
-                    <span className="group-desc-text">{group.categoryDesc}</span>
-                  </div>
+      {syncNotice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium"
+          style={{
+            borderColor: syncNotice.ok ? 'var(--bz-success)' : 'var(--bz-danger)',
+            background: syncNotice.ok ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
+            color: 'var(--bz-fg)',
+          }}
+        >
+          {syncNotice.ok ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-danger)' }} />
+          )}
+          <span>{syncNotice.text}</span>
+        </div>
+      )}
 
-                  <div className="category-items-grid">
-                    {group.items.map((item) => {
-                      const IconComp = item.icon
-                      const isSelected = activeStage === item.id
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={`stage-selection-card ${isSelected ? 'active' : ''}`}
-                          onClick={() => setActiveStage(item.id)}
-                          style={{
-                            borderColor: isSelected ? item.color : undefined,
-                            boxShadow: isSelected ? `0 6px 20px -4px color-mix(in srgb, ${item.color} 22%, transparent)` : undefined,
-                          }}
-                        >
-                          <div
-                            className="stage-card-icon-bubble"
-                            style={{
-                              backgroundColor: `color-mix(in srgb, ${item.color} 10%, transparent)`,
-                              borderColor: `color-mix(in srgb, ${item.color} 24%, transparent)`,
-                              color: item.color,
-                            }}
-                          >
-                            <IconComp size={20} />
-                          </div>
-
-                          <div className="stage-card-details">
-                            <div className="stage-card-title-row">
-                              <span className="stage-card-title">{item.title}</span>
-                              {item.badge && (
-                                <span className="stage-special-badge">{item.badge}</span>
-                              )}
-                            </div>
-                            <span className="stage-card-subtitle">{item.subtitle}</span>
-                          </div>
-
-                          {isSelected && (
-                            <div className="stage-active-indicator" style={{ backgroundColor: item.color }}>
-                              <Check size={12} className="text-black font-bold" />
-                            </div>
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Section 2: 3-Step Visual Workflow Helper */}
-          <div className="studio-workflow-stepper-card">
-            <div className="stepper-step-item">
-              <span className="step-num-badge">۱</span>
-              <div className="step-content">
-                <span className="step-title">دریافت پرامپت</span>
-                <span className="step-desc">پرامپت مهندسی‌شده زیر را کپی کنید</span>
-              </div>
-            </div>
-            <div className="stepper-arrow-divider">
-              <ChevronLeft size={16} />
-            </div>
-
-            <div className="stepper-step-item">
-              <span className="step-num-badge">۲</span>
-              <div className="step-content">
-                <span className="step-title">ارسال به هوش مصنوعی</span>
-                <span className="step-desc">در ChatGPT، Claude یا DeepSeek ارسال فرمایید</span>
-              </div>
-            </div>
-            <div className="stepper-arrow-divider">
-              <ChevronLeft size={16} />
-            </div>
-
-            <div className="stepper-step-item">
-              <span className="step-num-badge">۳</span>
-              <div className="step-content">
-                <span className="step-title">الصاق خروجی JSON</span>
-                <span className="step-desc">کد خروجی را الصاق کرده و با ۱ کلیک ثبت کنید</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: AI Prompt Showcase Card */}
-          <div className="ai-prompt-master-card">
-            <div className="ai-prompt-header-row">
-              <div className="ai-prompt-meta">
-                <div className="flex items-center gap-2">
-                  <div className="ai-sparkle-pill">
-                    <Sparkles size={14} />
-                    <span>پرامپت استاندارد</span>
-                  </div>
-                  <h3 className="ai-prompt-current-title">{currentPromptDef.titleFa}</h3>
-                </div>
-                <p className="ai-prompt-summary-text">
-                  این دستورالعمل تمام قوانین نگارشی، ساختار داده و فرمت خروجی را به مدل هوش مصنوعی دیکته می‌کند.
-                </p>
-              </div>
-
-              <div className="ai-prompt-toolbar-actions">
-                <button
-                  type="button"
-                  onClick={() => setShowPromptDrawer(!showPromptDrawer)}
-                  className="ai-prompt-drawer-btn"
-                  title="مشاهده یا پنهان کردن متن دستورالعمل"
-                >
-                  <Eye size={15} />
-                  <span>{showPromptDrawer ? 'مخفی کردن متن پرامپت' : 'مشاهده متن پرامپت'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDownloadPrompt(currentPromptDef)}
-                  className="ai-prompt-drawer-btn"
-                  title="دانلود متن کامل پرامپت به صورت فایل .txt"
-                >
-                  <Download size={15} />
-                  <span>دانلود .txt</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleCopyPrompt(currentPromptDef)}
-                  className="ai-prompt-copy-btn"
-                >
-                  {copiedPromptId === currentPromptDef.id ? (
-                    <>
-                      <Check size={16} className="text-black font-bold" />
-                      <span>پرامپت کپی شد!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={16} />
-                      <span>کپی پرامپت سیستم</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Expandable Prompt Drawer */}
-            {showPromptDrawer && (
-              <div className="ai-prompt-drawer-body">
-                <div className="prompt-drawer-header">
-                  <span className="text-xs text-zinc-400 font-mono">system-prompt.md</span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadPrompt(currentPromptDef)}
-                      className="drawer-copy-link"
-                      title="دانلود به عنوان فایل متنی"
-                    >
-                      <Download size={13} />
-                      <span>دانلود فایل .txt</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPrompt(currentPromptDef)}
-                      className="drawer-copy-link"
-                    >
-                      <Copy size={13} />
-                      <span>کپی تمام متن</span>
-                    </button>
-                  </div>
-                </div>
-                <pre className="prompt-drawer-text" dir="rtl">{currentPromptDef.systemPrompt}</pre>
-              </div>
-            )}
-          </div>
-
-          {/* Section 4: Dual Workspace (JSON Input & Live Terminal) */}
-          <div className="studio-dual-workspace-grid">
-            {/* Panel 1: JSON Input Editor */}
-            <div className="workspace-panel-card json-input-panel">
-              <div className="panel-header-toolbar">
-                <div className="panel-title-group">
-                  <FileJson size={17} className="text-amber-400" />
-                  <h3 className="panel-heading">ورودی کد JSON</h3>
-                  <span className={`validation-badge ${jsonValidation.status}`}>
-                    {jsonValidation.message}
-                  </span>
-                </div>
-
-                <div className="panel-quick-actions">
-                  <label className="action-tool-btn file-upload-label" title="انتخاب فایل .json از حافظه">
-                    <UploadCloud size={14} />
-                    <span>آپلود فایل</span>
-                    <input
-                      type="file"
-                      accept=".json"
-                      onChange={handleFileUpload}
-                      style={{ display: 'none' }}
+      {/* SECTION 1: Prompts & JSON Importer */}
+      {section === 'prompts' && (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {/* Prompt Picker Sidebar */}
+          <aside className="bz-admin-card p-3 xl:col-span-4">
+            <h2 className="mb-3 px-2 text-xs font-semibold" style={{ color: 'var(--bz-muted-fg)' }}>
+              انتخاب قالب پرامپت و درون‌ریزی
+            </h2>
+            <div className="space-y-1.5">
+              {ALL_AI_PROMPTS.map((prompt) => {
+                const Icon = PROMPT_ICONS[prompt.id] || FileCode2
+                const active = prompt.id === selectedPromptId
+                return (
+                  <button
+                    key={prompt.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPromptId(prompt.id)
+                      setImportResult(null)
+                    }}
+                    className="flex w-full items-start gap-3 rounded-xl border p-3 text-right transition-colors"
+                    style={{
+                      borderColor: active ? 'var(--bz-primary)' : 'transparent',
+                      background: active ? 'var(--bz-primary-soft)' : 'transparent',
+                      color: 'var(--bz-fg)',
+                    }}
+                  >
+                    <Icon
+                      className="mt-0.5 h-4 w-4 shrink-0"
                     />
-                  </label>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className="block text-sm font-semibold"
+                        style={{ color: active ? 'var(--bz-primary)' : 'var(--bz-fg)' }}
+                      >
+                        {prompt.title}
+                      </span>
+                      <span
+                        className="mt-0.5 block text-xs leading-relaxed"
+                        style={{ color: 'var(--bz-muted-fg)' }}
+                      >
+                        {prompt.titleFa}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
 
+          {/* Prompt Details + JSON Validator & Importer */}
+          <div className="space-y-5 xl:col-span-8">
+            {/* Active Prompt Card */}
+            <section className="bz-admin-card p-5">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+                    {activePrompt.title}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
+                    {activePrompt.description}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleLoadSample}
-                    className="action-tool-btn"
-                    title="درج قالب نمونه JSON استاندارد برای این بخش"
+                    onClick={downloadPromptFile}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
+                    style={{
+                      borderColor: 'var(--bz-border)',
+                      background: 'var(--bz-popover)',
+                      color: 'var(--bz-fg)',
+                    }}
                   >
-                    <Code size={14} />
-                    <span>نمونه تست</span>
+                    <Download className="h-3.5 w-3.5" />
+                    <span>دانلود فایل</span>
                   </button>
-
                   <button
                     type="button"
-                    onClick={handlePrettifyJson}
-                    disabled={!jsonInput.trim()}
-                    className="action-tool-btn"
-                    title="مرتب‌سازی و زیباسازی ساختار JSON"
+                    onClick={() => void copyText(activePrompt.systemPrompt, 'prompt')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-opacity hover:opacity-90"
+                    style={{
+                      background: 'var(--bz-primary)',
+                      color: 'var(--bz-primary-fg)',
+                    }}
                   >
-                    <Wand2 size={14} />
-                    <span>مرتب‌سازی</span>
+                    {copiedKey === 'prompt' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedKey === 'prompt' ? 'کپی شد' : 'کپی پرامپت'}</span>
                   </button>
-
-                  {jsonInput && (
-                    <button
-                      type="button"
-                      onClick={() => setJsonInput('')}
-                      className="action-tool-btn text-rose-400 hover:text-rose-300"
-                      title="پاک‌سازی کامل کادر ورودی"
-                    >
-                      <Trash2 size={14} />
-                      <span>پاک کردن</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
-              <div className="json-textarea-wrapper">
-                <textarea
-                  value={jsonInput}
-                  onChange={(e) => setJsonInput(e.target.value)}
-                  placeholder={`// خروجی JSON تولید شده توسط هوش مصنوعی برای بخش «${activeStageItem.title}» را اینجا الصاق نمایید...\n// یا روی دکمه «نمونه تست» در بالای کادر کلیک فرمایید.`}
-                  className="ide-json-editor-area"
-                  rows={18}
+              <div
+                className="max-h-72 overflow-y-auto rounded-xl border p-4 text-xs leading-7 whitespace-pre-wrap"
+                style={{
+                  borderColor: 'var(--bz-border)',
+                  background: 'var(--bz-surface-subtle)',
+                  color: 'var(--bz-fg)',
+                }}
+              >
+                {activePrompt.systemPrompt}
+              </div>
+
+              <details className="mt-4 rounded-xl border" style={{ borderColor: 'var(--bz-border)' }}>
+                <summary
+                  className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-semibold"
+                  style={{ color: 'var(--bz-fg)' }}
+                >
+                  <span>نمونه خروجی JSON معتبر</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      void copyText(JSON.stringify(activePrompt.sampleJson, null, 2), 'sample')
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium"
+                    style={{ color: 'var(--bz-primary)' }}
+                  >
+                    {copiedKey === 'sample' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedKey === 'sample' ? 'کپی شد' : 'کپی نمونه'}</span>
+                  </button>
+                </summary>
+                <pre
                   dir="ltr"
-                  spellCheck={false}
-                />
-              </div>
-
-              <div className="panel-footer-action-bar">
-                <div className="editor-character-count">
-                  <span>{jsonInput.length ? `${jsonInput.length.toLocaleString('fa-IR')} کاراکتر` : 'کادر خالی'}</span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleExecuteImport}
-                  disabled={importing || !jsonInput.trim() || jsonValidation.status === 'invalid'}
-                  className="execute-import-hero-action-btn"
+                  className="max-h-60 overflow-auto border-t p-3 text-left font-mono text-[11px] leading-relaxed"
                   style={{
-                    backgroundColor: activeStageItem.color,
+                    borderColor: 'var(--bz-border)',
+                    background: 'var(--bz-surface-subtle)',
+                    color: 'var(--bz-fg)',
                   }}
                 >
-                  <Zap size={18} className={importing ? 'animate-spin' : ''} />
-                  <span>
-                    {importing ? 'در حال پردازش و ثبت داده‌ها...' : activeStageItem.actionLabel}
-                  </span>
-                </button>
-              </div>
-            </div>
+                  {JSON.stringify(activePrompt.sampleJson, null, 2)}
+                </pre>
+              </details>
+            </section>
 
-            {/* Panel 2: Live Processing Terminal & Navigation */}
-            <div className="workspace-panel-card live-terminal-panel">
-              <div className="panel-header-toolbar terminal-header-bg">
-                <div className="terminal-dots-row">
-                  <span className="dot dot-red" />
-                  <span className="dot dot-yellow" />
-                  <span className="dot dot-green" />
-                  <div className="flex items-center gap-1.5 mr-2">
-                    <Terminal size={14} className="text-sky-400" />
-                    <span className="text-xs font-bold text-zinc-300">کنسول پردازش زنده (Live Execution Log)</span>
-                  </div>
+            {/* JSON Import Card */}
+            <section className="bz-admin-card p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+                    درون‌ریزی خروجی JSON
+                  </h3>
+                  <p className="mt-0.5 text-xs" style={{ color: 'var(--bz-muted-fg)' }}>
+                    متن تولیدشده توسط هوش مصنوعی را جای‌گذاری کنید یا فایل `.json` را بارگذاری نمایید.
+                  </p>
                 </div>
-
                 <div className="flex items-center gap-2">
-                  <div className={`terminal-status-indicator ${importing ? 'busy' : 'ready'}`}>
-                    <span className="status-ping" />
-                    <span>{importing ? 'در حال پردازش' : 'آماده به کار'}</span>
-                  </div>
-                  {importLog && (
-                    <button
-                      type="button"
-                      onClick={() => setImportLog('')}
-                      className="terminal-clear-link"
-                      title="پاک کردن لاگ ترمینال"
-                    >
-                      <RotateCcw size={13} />
-                      <span>پاک‌سازی</span>
-                    </button>
-                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,.txt"
+                    onChange={handleJsonUpload}
+                    className="hidden"
+                    aria-label="انتخاب فایل JSON"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
+                    style={{
+                      borderColor: 'var(--bz-border)',
+                      background: 'var(--bz-popover)',
+                      color: 'var(--bz-fg)',
+                    }}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>بارگذاری فایل</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setJsonInput(JSON.stringify(activePrompt.sampleJson, null, 2))
+                      setImportResult(null)
+                    }}
+                    className="inline-flex h-8 items-center rounded-lg border px-3 text-xs font-medium"
+                    style={{
+                      borderColor: 'var(--bz-border)',
+                      background: 'var(--bz-popover)',
+                      color: 'var(--bz-fg)',
+                    }}
+                  >
+                    درج نمونه
+                  </button>
                 </div>
               </div>
 
-              {/* Success Result Card with Direct Navigation */}
-              {lastCreatedSlug && (
-                <div className="terminal-success-action-card">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
-                    <div>
-                      <span className="text-xs font-bold text-emerald-300">محتوا با موفقیت ثبت گردید:</span>
-                      <span className="text-xs text-zinc-300 font-mono mr-1.5">{lastCreatedSlug}</span>
+              <label htmlFor="bz-json-importer-input" className="sr-only">
+                محتوای JSON برای درون‌ریزی
+              </label>
+              <textarea
+                id="bz-json-importer-input"
+                dir="ltr"
+                value={jsonInput}
+                onChange={(e) => {
+                  setJsonInput(e.target.value)
+                  setImportResult(null)
+                }}
+                placeholder='{ "title": "...", ... }'
+                rows={9}
+                className="w-full rounded-xl border p-3.5 font-mono text-xs leading-relaxed focus:outline-none"
+                style={{
+                  borderColor: 'var(--bz-border)',
+                  background: 'var(--bz-popover)',
+                  color: 'var(--bz-fg)',
+                }}
+              />
+
+              {/* Live Validation Summary */}
+              {validation && (
+                <div
+                  className="mt-3 rounded-xl border px-3.5 py-2.5 text-xs"
+                  style={{
+                    borderColor: validation.valid ? 'var(--bz-border)' : 'var(--bz-danger)',
+                    background: validation.valid ? 'var(--bz-surface-subtle)' : 'var(--bz-danger-soft)',
+                    color: 'var(--bz-fg)',
+                  }}
+                >
+                  {validation.valid ? (
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 font-semibold">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
+                        <span>ساختار معتبر</span>
+                        {validation.summary.map((item, idx) => (
+                          <span key={idx} style={{ color: 'var(--bz-muted-fg)' }}>
+                            · {item}
+                          </span>
+                        ))}
+                      </div>
+                      {validation.warnings.map((w, idx) => (
+                        <p key={idx} className="pr-6 text-[11px]" style={{ color: 'var(--bz-warning)' }}>
+                          توجه: {w}
+                        </p>
+                      ))}
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 mt-2">
-                    {lastCreatedType === 'book' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedBookSlug(lastCreatedSlug)
-                            setActiveTab('visual-editor')
-                          }}
-                          className="success-nav-pill-btn text-amber-400 bg-amber-400/10 border-amber-400/30"
-                        >
-                          <Edit3 size={13} />
-                          <span>باز کردن در ویرایشگر کتاب‌خوان</span>
-                        </button>
-
-                        <a
-                          href={`/books/${lastCreatedSlug}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="success-nav-pill-btn text-sky-400 bg-sky-400/10 border-sky-400/30"
-                        >
-                          <ExternalLink size={13} />
-                          <span>مشاهده صفحه کتاب در سایت</span>
-                        </a>
-                      </>
-                    )}
-
-                    {lastCreatedType === 'blog' && (
-                      <a
-                        href={`/blog/${lastCreatedSlug}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="success-nav-pill-btn text-orange-400 bg-orange-400/10 border-orange-400/30"
-                      >
-                        <ExternalLink size={13} />
-                        <span>مشاهده مقاله در وبلاگ</span>
-                      </a>
-                    )}
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-2 font-medium" style={{ color: 'var(--bz-danger)' }}>
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      <span>{validation.error}</span>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Terminal Screen Output */}
-              <div className="terminal-screen-wrapper">
-                <pre className="terminal-code-body">
-                  {importLog || (
-                    <span className="terminal-placeholder">
-                      {'>'} کنسول پردازش و بررسی ساختار داده‌ها آماده است.{'\n'}
-                      {'>'} با انتخاب دکمه ثبت، گزارش گام‌به‌گام عملیات دیتابیس در این بخش نمایش داده خواهد شد.
-                    </span>
-                  )}
-                </pre>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJsonInput('')
+                    setImportResult(null)
+                  }}
+                  className="text-xs font-medium transition-opacity hover:opacity-75"
+                  style={{ color: 'var(--bz-muted-fg)' }}
+                >
+                  پاک کردن متن
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleImportSubmit()}
+                  disabled={importing || !validation?.valid}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl px-5 text-xs font-semibold transition-opacity disabled:opacity-45"
+                  style={{
+                    background: 'var(--bz-primary)',
+                    color: 'var(--bz-primary-fg)',
+                  }}
+                >
+                  {importing && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{importing ? 'در حال ثبت در دیتابیس...' : 'ثبت و انتشار در بوکزی'}</span>
+                </button>
               </div>
-            </div>
+
+              {importResult && (
+                <div
+                  role="status"
+                  className="mt-4 rounded-xl border p-4 text-xs"
+                  style={{
+                    borderColor: importResult.success ? 'var(--bz-success)' : 'var(--bz-danger)',
+                    background: importResult.success ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
+                    color: 'var(--bz-fg)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                    <span className="flex items-center gap-2">
+                      {importResult.success ? (
+                        <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--bz-success)' }} />
+                      ) : (
+                        <AlertCircle className="h-4 w-4" style={{ color: 'var(--bz-danger)' }} />
+                      )}
+                      {importResult.message}
+                    </span>
+                    {importResult.success && importResult.bookSlug && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBookSlug(importResult.bookSlug!)
+                          switchSection('reader')
+                        }}
+                        className="rounded-lg border px-3 py-1 text-[11px] font-semibold"
+                        style={{
+                          borderColor: 'var(--bz-primary)',
+                          background: 'var(--bz-card)',
+                          color: 'var(--bz-primary)',
+                        }}
+                      >
+                        باز کردن در کتاب‌خوان
+                      </button>
+                    )}
+                  </div>
+                  {importResult.details && (
+                    <pre className="mt-2 whitespace-pre-wrap text-[11px] leading-relaxed opacity-85">
+                      {importResult.details}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* TAB 2: EPUB PIPELINE (SMART INGESTION & BATCH TRANSLATOR) */}
-      {/* ========================================================= */}
-      {activeTab === 'epub-studio' && (
-        <div className="studio-epub-wrapper fade-in">
-          <EpubBatchStudio
-            onBookCreated={(slug) => {
-              void refreshLibraryData()
-              setSelectedBookSlug(slug)
-              setActiveTab('visual-editor')
-            }}
-          />
-        </div>
+      {/* SECTION 2: EPUB Studio */}
+      {section === 'epub' && (
+        <EpubBatchStudio
+          onBookCreated={(slug) => {
+            setSelectedBookSlug(slug)
+            switchSection('reader')
+          }}
+        />
       )}
 
-      {/* ========================================================= */}
-      {/* TAB 3: VISUAL BILINGUAL PAGE EDITOR */}
-      {/* ========================================================= */}
-      {activeTab === 'visual-editor' && (
-        <div className="studio-visual-editor-wrapper fade-in">
-          {/* Top Selection & Navigation Bar */}
-          <div className="visual-editor-control-panel">
-            <div className="panel-selector-row">
-              <div className="flex items-center gap-2">
-                <Edit3 size={18} className="text-amber-400" />
-                <label className="text-xs font-bold text-zinc-200">انتخاب کتاب برای ویرایش و پیش‌نمایش:</label>
-              </div>
-
-              {/* Search & Filter */}
-              <div className="flex items-center gap-2.5 flex-wrap flex-grow justify-end">
-                <div className="book-search-input-wrap">
-                  <Search size={14} className="search-icon" />
-                  <input
-                    type="text"
-                    value={bookSearchQuery}
-                    onChange={(e) => setBookSearchQuery(e.target.value)}
-                    placeholder="جستجوی کتاب..."
-                    className="book-search-input"
-                  />
-                  {bookSearchQuery && (
-                    <button onClick={() => setBookSearchQuery('')} className="clear-search-btn">
-                      <X size={12} />
-                    </button>
-                  )}
-                </div>
-
-                <div className="level-filter-chips">
-                  {['all', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setBookLevelFilter(lvl)}
-                      className={`level-filter-chip ${bookLevelFilter === lvl ? 'active' : ''}`}
-                    >
-                      {lvl === 'all' ? 'همه سطوح' : lvl}
-                    </button>
-                  ))}
-                </div>
-
-                <select
-                  value={selectedBookSlug}
-                  onChange={(e) => setSelectedBookSlug(e.target.value)}
-                  className="modern-book-select"
-                >
-                  {filteredBooksList.map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.title} ({b.pagesLength || b.pageCount} صفحه - سطح {b.level})
-                    </option>
-                  ))}
-                </select>
-              </div>
+      {/* SECTION 3: Unified Real Bookzi Reader (Read / Edit Switch) */}
+      {section === 'reader' && (
+        <div className="space-y-4">
+          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex min-w-[240px] flex-1 flex-wrap items-center gap-3">
+              <label
+                htmlFor="bz-studio-book-picker"
+                className="text-xs font-semibold"
+                style={{ color: 'var(--bz-fg)' }}
+              >
+                انتخاب کتاب:
+              </label>
+              <select
+                id="bz-studio-book-picker"
+                value={selectedBookSlug}
+                onChange={(e) => setSelectedBookSlug(e.target.value)}
+                disabled={loadingBooks}
+                className="min-w-[220px] rounded-lg border px-3 py-2 text-xs font-medium"
+                style={{
+                  borderColor: 'var(--bz-border)',
+                  background: 'var(--bz-popover)',
+                  color: 'var(--bz-fg)',
+                }}
+              >
+                {booksList.length === 0 && <option value="">کتابی یافت نشد</option>}
+                {booksList.map((b) => (
+                  <option key={b.slug} value={b.slug}>
+                    {b.title} · {b.level} ({formatFaNumber(b.pagesLength)} صفحه)
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Book Meta Quick Strip */}
             {selectedBookSlug && (
-              <div className="selected-book-quick-strip">
-                <div className="flex items-center gap-3">
-                  <span className="font-bold text-zinc-100 text-sm">
-                    {editingBookData?.title || selectedBookSlug}
-                  </span>
-                  {editingBookData?.level && (
-                    <span className="book-level-tag">سطح {editingBookData.level}</span>
-                  )}
-                  <span className="text-xs text-zinc-400">
-                    {editingBookData?.pages?.length || 0} صفحه • {editingBookData?.chapters?.length || 0} فصل
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href={`/books/${selectedBookSlug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="quick-link-reader-btn"
-                    title="مشاهده ظاهر زنده کتاب در کتاب‌خوان بوکزی"
-                  >
-                    <Eye size={14} />
-                    <span>مشاهده در اپلیکیشن کاربر</span>
-                  </a>
-                </div>
+              <div className="flex items-center gap-2 text-xs">
+                <a
+                  href={`/books/read/${selectedBookSlug}?mode=read`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 font-medium"
+                  style={{
+                    borderColor: 'var(--bz-border)',
+                    background: 'var(--bz-popover)',
+                    color: 'var(--bz-fg)',
+                  }}
+                >
+                  <span>تمام‌صفحه (مطالعه)</span>
+                </a>
+                <a
+                  href={`/books/read/${selectedBookSlug}?mode=edit`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 font-semibold"
+                  style={{
+                    background: 'var(--bz-primary)',
+                    color: 'var(--bz-primary-fg)',
+                  }}
+                >
+                  <span>تمام‌صفحه (ویرایش)</span>
+                </a>
               </div>
             )}
           </div>
 
-          {/* Editor Workspace Content */}
-          {loadingBookContent ? (
-            <div className="visual-editor-empty-state">
-              <RefreshCw size={28} className="animate-spin text-amber-400 mb-2" />
-              <span className="text-sm font-semibold text-zinc-200">در حال بارگذاری محتوای صفحات کتاب...</span>
+          {loadingContent ? (
+            <div className="bz-admin-card flex flex-col items-center justify-center gap-3 py-16 text-xs">
+              <RefreshCw className="h-6 w-6 animate-spin" style={{ color: 'var(--bz-primary)' }} />
+              <span style={{ color: 'var(--bz-muted-fg)' }}>در حال بارگذاری کتاب در کتاب‌خوان...</span>
             </div>
-          ) : editingBookData ? (
+          ) : editingBook ? (
             <WordBookEditor
-              bookTitle={editingBookData.title}
+              bookTitle={editingBook.title}
               bookSlug={selectedBookSlug}
-              bookAuthor={editingBookData.author}
-              bookLevel={editingBookData.level}
-              pages={editingBookData.pages || []}
-              chapters={editingBookData.chapters || []}
-              onPagesChange={(newPages) =>
-                setEditingBookData((prev: any) => ({ ...prev, pages: newPages }))
+              bookAuthor={editingBook.author}
+              bookLevel={editingBook.level}
+              pages={editingBook.pages || []}
+              chapters={editingBook.chapters || []}
+              onPagesChange={(nextPages) =>
+                setEditingBook((prev: any) => (prev ? { ...prev, pages: nextPages } : prev))
               }
-              onChaptersChange={(newChapters) =>
-                setEditingBookData((prev: any) => ({ ...prev, chapters: newChapters }))
+              onChaptersChange={(nextChapters) =>
+                setEditingBook((prev: any) => (prev ? { ...prev, chapters: nextChapters } : prev))
               }
               onMetaChange={(meta) =>
-                setEditingBookData((prev: any) => ({ ...prev, ...meta }))
+                setEditingBook((prev: any) => (prev ? { ...prev, ...meta } : prev))
               }
-              onSave={handleSaveVisualPages}
-              isSaving={savingBookPages}
-              showReaderPreviewLink={Boolean(selectedBookSlug)}
+              initialMode="read"
+              embedded
             />
           ) : (
-            /* Empty state when books list is 0 or none selected */
-            <div className="visual-editor-empty-state">
-              <BookOpen size={48} className="text-amber-400/40 mb-3" />
-              <h3 className="text-base font-bold text-zinc-100">کتابی برای ویرایش انتخاب نشده است</h3>
-              <p className="text-xs text-zinc-400 max-w-md text-center mt-1 mb-4 leading-relaxed">
-                {booksList.length === 0
-                  ? 'هنوز کتابی در دیتابیس استودیو همگام‌سازی نشده است. با کلیک روی دکمه زیر، تمام کتاب‌های موجود در دیتابیس را به پنل منتقل فرمایید.'
-                  : 'لطفاً یکی از کتاب‌ها را از منوی بالا انتخاب کنید تا صفحات آن در ویرایشگر بارگذاری شود.'}
+            <div className="bz-admin-card flex flex-col items-center justify-center gap-3 py-16 text-center">
+              <BookOpen className="h-10 w-10" style={{ color: 'var(--bz-muted-fg)', opacity: 0.5 }} />
+              <h3 className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+                کتابی برای نمایش انتخاب نشده است
+              </h3>
+              <p className="max-w-md text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
+                یکی از کتاب‌های موجود را انتخاب کنید یا از طریق استودیو EPUB و درون‌ریزی JSON کتاب جدید اضافه نمایید.
               </p>
-
-              {booksList.length === 0 && (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleSyncDb}
-                    disabled={syncingDb}
-                    className="empty-state-sync-btn"
-                  >
-                    <RefreshCw size={15} className={syncingDb ? 'animate-spin' : ''} />
-                    <span>همگام‌سازی تمام کتاب‌ها از دیتابیس</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('importer')}
-                    className="empty-state-create-btn"
-                  >
-                    <Zap size={15} />
-                    <span>ساخت کتاب جدید با AI</span>
-                  </button>
-                </div>
-              )}
+              <div className="mt-1 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchSection('epub')}
+                  className="rounded-lg px-4 py-2 text-xs font-semibold"
+                  style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
+                >
+                  افزودن کتاب با EPUB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchSection('prompts')}
+                  className="rounded-lg border px-4 py-2 text-xs font-medium"
+                  style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
+                >
+                  درون‌ریزی JSON
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -257,6 +257,9 @@ export function SettingsPanel({ prefs, onChange, theme, open, onClose }: Setting
                   accent={s.accent}
                   border={s.border}
                 />
+                <p className="mt-1.5 text-[11px] leading-relaxed opacity-65">
+                  حالت خط‌به‌خط روی متن اصلی اعمال می‌شود؛ نمودارها و جدول‌ها به‌صورت ساختاریافته نمایش داده می‌شوند.
+                </p>
               </Group>
             )}
           </div>

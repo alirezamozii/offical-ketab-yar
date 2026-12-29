@@ -14,13 +14,13 @@ export const blogPostsCollection: CollectionConfig = {
   slug: 'blogPosts',
   labels: {
     singular: 'مقاله',
-    plural: '۳. وبلاگ و مقالات (Blog Posts)',
+    plural: 'مقالات وبلاگ',
   },
   admin: {
     useAsTitle: 'title',
     defaultColumns: ['title', 'author', 'publishedAt', '_status'],
-    group: 'محتوای آموزشی و کتاب‌ها',
-    description: 'مدیریت مقالات آموزشی، نقد کتاب و نکات یادگیری زبان',
+    group: 'محتوای کتابخانه',
+    description: 'مدیریت مقالات آموزشی، نقد کتاب و راهنمای یادگیری زبان',
     livePreview: {
       url: ({ data }) => `${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}/blog/${data?.slug || ''}`,
     },

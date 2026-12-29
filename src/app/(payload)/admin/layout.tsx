@@ -1,4 +1,5 @@
 import configPromise from '@/payload.config'
+import '@/app/globals.css'
 import '@payloadcms/next/css'
 import '@/payload/admin-design-system.css'
 import '@/payload/custom.css'
@@ -20,7 +21,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       config={configPromise}
       importMap={importMap}
       serverFunction={serverFunction}
-      htmlProps={{ suppressHydrationWarning: true }}
+      htmlProps={{ lang: 'fa', dir: 'rtl', suppressHydrationWarning: true }}
     >
       {children}
     </RootLayout>

@@ -7,11 +7,22 @@ import { expandSelfClosingNonVoidTags, parseEpubRichBuffer } from '@/lib/epub-pa
 import { analyzeEpubImage, processEpubImage } from '@/lib/epub-media';
 import { deriveDiagramLabels, normalizeOcrLines } from '@/lib/ocr-extract';
 import {
+  applyBlockPatches,
   extractTranslatableBlocks,
+  hasUntranslatedBlockContent,
   mergeBlockTranslations,
   parsePageMeta,
 } from '@/lib/reader/page-meta';
-import { getDiagramImageStyle } from '@/components/reader/reader-blocks';
+import {
+  computeFittedOcrFontSize,
+  computeOverlayColors,
+  getDiagramImageStyle,
+} from '@/components/reader/reader-blocks';
+import { computeRichTranslationProgress } from '@/lib/admin-helpers';
+import {
+  buildEpubBatchAiPrompt,
+  buildSingleBlockTranslatePrompt,
+} from '@/payload/prompts/ai-prompts';
 import type { ReaderBlock } from '@/lib/reader/types';
 
 async function makeWhiteBgChartBuffer(): Promise<Buffer> {
@@ -317,5 +328,225 @@ describe('Rich EPUB pipeline', () => {
     expect(parsed.stats.tables).toBeGreaterThanOrEqual(20);
     expect(parsed.stats.callouts).toBeGreaterThanOrEqual(18);
     expect(parsed.stats.footnotes).toBeGreaterThanOrEqual(30);
+  });
+
+  it('extracts OCR-only images, merges ocrLinesFa + altFa, and backfills glossary labels without touching coords', () => {
+    const blocks: ReaderBlock[] = [
+      {
+        id: 'img-ocr-only',
+        type: 'image',
+        url: '/uploads/books/demo/diagram.webp',
+        alt: 'Progress curve',
+        presentation: 'diagram',
+        hasLightBg: true,
+        isMonochrome: true,
+        isTransparent: true,
+        labels: [{ en: 'TIME' }, { en: 'RESULTS' }],
+        ocrLines: [
+          {
+            text: 'TIME',
+            x: 10,
+            y: 80,
+            w: 15,
+            h: 6,
+            words: [{ text: 'TIME', x: 10, y: 80, w: 15, h: 6 }],
+          },
+          {
+            text: 'RESULTS',
+            x: 5,
+            y: 20,
+            w: 22,
+            h: 6,
+            words: [{ text: 'RESULTS', x: 5, y: 20, w: 22, h: 6 }],
+          },
+        ],
+      },
+      {
+        id: 'logo-skip',
+        type: 'image',
+        url: '/uploads/books/demo/logo.webp',
+        alt: 'Publisher logo',
+        presentation: 'logo',
+        hasLightBg: true,
+        isMonochrome: true,
+        ocrLines: [{ text: 'PRESS', x: 0, y: 0, w: 10, h: 10, words: [] }],
+      },
+    ];
+
+    const extracted = extractTranslatableBlocks(blocks);
+    expect(extracted).toHaveLength(1);
+    expect(extracted[0]).toMatchObject({
+      id: 'img-ocr-only',
+      type: 'image',
+      alt: 'Progress curve',
+      ocrText: ['TIME', 'RESULTS'],
+    });
+    expect(hasUntranslatedBlockContent(blocks[0])).toBe(true);
+
+    const res = applyBlockPatches(blocks, {
+      'img-ocr-only': {
+        altFa: 'منحنی پیشرفت',
+        ocrLinesFa: ['زمان', 'نتایج'],
+      },
+    });
+    expect(res.warnings).toHaveLength(0);
+    expect(res.appliedCount).toBe(1);
+
+    const updated = res.blocks[0] as Extract<ReaderBlock, { type: 'image' }>;
+    expect(updated.altFa).toBe('منحنی پیشرفت');
+    expect(updated.ocrLines?.[0].fa).toBe('زمان');
+    expect(updated.ocrLines?.[1].fa).toBe('نتایج');
+    // Coordinates & word boxes stay untouched
+    expect(updated.ocrLines?.[0].x).toBe(10);
+    expect(updated.ocrLines?.[0].words).toHaveLength(1);
+    // Labels backfilled automatically from ocrLinesFa
+    expect(updated.labels).toEqual([
+      { en: 'TIME', fa: 'زمان' },
+      { en: 'RESULTS', fa: 'نتایج' },
+    ]);
+    expect(hasUntranslatedBlockContent(updated)).toBe(false);
+  });
+
+  it('collects actionable warnings for unknown block IDs and mismatched array lengths', () => {
+    const blocks: ReaderBlock[] = [
+      {
+        id: 'img-1',
+        type: 'image',
+        url: '/x.webp',
+        alt: 'A',
+        presentation: 'diagram',
+        hasLightBg: true,
+        isMonochrome: true,
+        sideLabelsEn: ['BEFORE', 'AFTER'],
+        ocrLines: [
+          { text: 'ONE', x: 1, y: 1, w: 10, h: 5, words: [] },
+          { text: 'TWO', x: 1, y: 10, w: 10, h: 5, words: [] },
+        ],
+      },
+      {
+        id: 'tbl-1',
+        type: 'table',
+        headersEn: ['Col 1', 'Col 2'],
+        rowsEn: [['a', 'b']],
+      },
+      {
+        id: 'list-1',
+        type: 'list',
+        ordered: false,
+        itemsEn: ['First', 'Second'],
+      },
+    ];
+
+    const res = applyBlockPatches(blocks, {
+      'does-not-exist': { fa: 'ناموجود' },
+      'img-1': { ocrLinesFa: ['یک'], sideLabelsFa: ['قبل'] },
+      'tbl-1': { headersFa: ['ستون ۱'], rowsFa: [['الف'], ['ب']] },
+      'list-1': { itemsFa: ['اول'] },
+    });
+
+    expect(res.warnings.length).toBeGreaterThanOrEqual(6);
+    expect(res.warnings.some((w) => w.includes('does-not-exist'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('ocrLinesFa'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('headersFa'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('rowsFa'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('itemsFa'))).toBe(true);
+  });
+
+  it('builds structured OCR-aware batch and single-block translation prompts', () => {
+    const imgBlock: Extract<ReaderBlock, { type: 'image' }> = {
+      id: 'c01-b0004',
+      type: 'image',
+      url: '/uploads/books/atomic/fig1.webp',
+      alt: 'Habit loop',
+      presentation: 'diagram',
+      hasLightBg: true,
+      isMonochrome: true,
+      ocrLines: [
+        { text: 'CUE', x: 10, y: 10, w: 10, h: 5, words: [] },
+        { text: '1%', x: 20, y: 20, w: 10, h: 5, words: [] },
+      ],
+    };
+
+    const fullPrompt = buildEpubBatchAiPrompt(
+      [{ pageNumber: 5, english: 'Sample paragraph.', meta: { version: 1, blocks: [imgBlock] } }],
+      { bookTitle: 'Atomic Habits', level: 'B2' },
+    );
+    expect(fullPrompt).toContain('ocrLinesFa');
+    expect(fullPrompt).toContain('ocrText');
+    expect(fullPrompt).toContain('CUE');
+    expect(fullPrompt).not.toContain('/uploads/');
+
+    const compactPrompt = buildEpubBatchAiPrompt(
+      [{ pageNumber: 5, english: 'Sample paragraph.', meta: { version: 1, blocks: [imgBlock] } }],
+      { bookTitle: 'Atomic Habits', level: 'B2', includeRules: false },
+    );
+    expect(compactPrompt).toContain('ocrLinesFa');
+
+    const single = buildSingleBlockTranslatePrompt(imgBlock, { bookTitle: 'Atomic Habits' });
+    expect(single.system).toContain('ocrLinesFa');
+    expect(single.user).toContain('CUE');
+    expect(single.user).not.toContain('/uploads/');
+  });
+
+  it('computes high-contrast Google-Lens OCR overlay colors and bounded font sizes', () => {
+    // Transparent diagram always adopts reader paper background
+    const darkTransparent = computeOverlayColors([255, 255, 255], 'dark', true, false);
+    expect(darkTransparent.background).toBe('#1a1814');
+    expect(darkTransparent.color).toBe('#e8e4dc');
+
+    // Light opaque photo patch picks dark ink
+    const onLight = computeOverlayColors([240, 238, 230], 'light', false, false);
+    expect(onLight.color).toBe('#1f1912');
+
+    // Dark opaque photo patch picks light ink
+    const onDark = computeOverlayColors([28, 30, 35], 'light', false, false);
+    expect(onDark.color).toBe('#f6f3ec');
+
+    // Font sizing remains bounded and legible
+    const shortSize = computeFittedOcrFontSize('زمان', 100, 24);
+    const longSize = computeFittedOcrFontSize('این یک برچسب نسبتاً طولانی روی نمودار است', 90, 22);
+    expect(shortSize).toBeGreaterThan(longSize);
+    expect(shortSize).toBeLessThanOrEqual(22);
+    expect(longSize).toBeGreaterThanOrEqual(8);
+  });
+
+  it('counts pages, structured blocks, and OCR lines in computeRichTranslationProgress', () => {
+    const progress = computeRichTranslationProgress([
+      {
+        english: 'Page 1',
+        farsi: 'صفحه ۱',
+        meta: {
+          version: 1,
+          blocks: [
+            {
+              id: 'i1',
+              type: 'image',
+              url: '/a.webp',
+              alt: 'Chart',
+              presentation: 'diagram',
+              hasLightBg: true,
+              isMonochrome: true,
+              ocrLines: [
+                { text: 'TIME', fa: 'زمان', x: 1, y: 1, w: 10, h: 5, words: [] },
+                { text: 'EFFORT', x: 1, y: 10, w: 10, h: 5, words: [] },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        english: 'Page 2',
+        farsi: '',
+        meta: JSON.stringify({
+          version: 1,
+          blocks: [{ id: 't1', type: 'table', rowsEn: [['A']], rowsFa: [['الف']] }],
+        }),
+      },
+    ]);
+
+    expect(progress.pages).toEqual({ total: 2, translated: 1, percent: 50 });
+    expect(progress.blocks).toEqual({ total: 2, translated: 1, percent: 50 });
+    expect(progress.ocrLines).toEqual({ total: 2, translated: 1, percent: 50 });
+    expect(progress.overallPercent).toBe(50);
   });
 });

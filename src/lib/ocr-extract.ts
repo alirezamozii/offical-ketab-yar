@@ -185,14 +185,16 @@ export function normalizeOcrLines(lines: RawLine[], width: number, height: numbe
   return out;
 }
 
-/** Merge clean multi-char OCR phrases into glossary legend items. */
+/** Merge clean multi-char OCR phrases into concise glossary legend items. */
 export function deriveDiagramLabels(ocrLines: OcrLineBox[]): DiagramLabelPair[] {
   const seen = new Set<string>();
   const labels: DiagramLabelPair[] = [];
   for (const line of ocrLines) {
     const t = line.text.trim();
-    // Skip lone numbers or single characters in the glossary strip
-    if (t.length < 2 || /^\d+$/.test(t)) continue;
+    // Skip lone numbers, punctuation, single chars, or full prose sentences
+    if (t.length < 2 || t.length > 65 || /^[\d.,%+\-–—/()×÷=:\s]+$/.test(t)) continue;
+    const wordCount = t.split(/\s+/).filter(Boolean).length;
+    if (wordCount > 9) continue;
     const key = t.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

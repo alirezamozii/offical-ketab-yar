@@ -301,6 +301,7 @@ export function buildLocalStorageSeed() {
       'atomic-habits': { currentPage: 288, totalPages: 288, percent: 100, ts: NOW - DAY, lastReadAt: new Date(NOW - DAY).toISOString() },
       'the-great-gatsby': { currentPage: 180, totalPages: 180, percent: 100, ts: NOW - 4 * DAY, lastReadAt: new Date(NOW - 4 * DAY).toISOString() },
       'the-alchemist': { currentPage: 197, totalPages: 197, percent: 100, ts: NOW - 7 * DAY, lastReadAt: new Date(NOW - 7 * DAY).toISOString() },
+      'of-mice-and-men': { currentPage: 107, totalPages: 107, percent: 100, ts: NOW - 11 * DAY, lastReadAt: new Date(NOW - 11 * DAY).toISOString() },
     },
     ky_streak: {
       activeDays,
@@ -312,16 +313,115 @@ export function buildLocalStorageSeed() {
       dailyGoalSeconds: 1800,
     },
     ky_reading_history: readingHistory,
+    // Use Bookzi's exact DEFAULT_COLLECTIONS ids ('default-*') + valid color/icon enums
+    // so CollectionsPageClient NEVER appends duplicate empty default shelves!
     ky_collections: [
-      { id: 'col-favorites', name: 'علاقه‌مندی‌ها', description: 'کتاب‌هایی که مسیر تفکرم را تغییر دادند.', bookSlugs: [HP_SLUG, 'atomic-habits', 'the-alchemist', 'the-great-gatsby'], color: 'gold', icon: 'Star', createdAt: new Date(NOW - 220 * DAY).toISOString(), updatedAt: new Date(NOW - 3600_000).toISOString(), isDefault: true },
-      { id: 'col-later', name: 'بعداً می‌خوانم', description: 'داستان‌های منتخب برای مطالعه‌ی شبانه.', bookSlugs: [HP_SLUG, 'the-alchemist'], color: 'emerald', icon: 'BookOpen', createdAt: new Date(NOW - 150 * DAY).toISOString(), updatedAt: new Date(NOW - 7200_000).toISOString() },
-      { id: 'col-reading', name: 'در حال مطالعه', description: 'کتاب‌های فعلی در جریان.', bookSlugs: [HP_SLUG], color: 'amber', icon: 'Flame', createdAt: new Date(NOW - 120 * DAY).toISOString(), updatedAt: new Date(NOW - DAY).toISOString() },
-      { id: 'col-completed', name: 'تکمیل شده', description: 'کتاب‌هایی که تا صفحه‌ی آخر خوانده‌ام.', bookSlugs: ['atomic-habits', 'the-great-gatsby', 'the-alchemist'], color: 'teal', icon: 'CheckCircle', createdAt: new Date(NOW - 90 * DAY).toISOString(), updatedAt: new Date(NOW - 2 * DAY).toISOString() },
+      {
+        id: 'default-favorites',
+        name: 'علاقه‌مندی‌ها',
+        description: 'کتاب‌هایی که دوست دارید بعداً دوباره بخوانید.',
+        bookSlugs: [HP_SLUG, 'atomic-habits', 'the-great-gatsby', 'the-alchemist'],
+        color: 'rose',
+        icon: 'Heart',
+        createdAt: new Date(NOW - 220 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 3600_000).toISOString(),
+        isDefault: true,
+      },
+      {
+        id: 'default-to-read',
+        name: 'بعداً می‌خوانم',
+        description: 'فهرست کتاب‌هایی که قصد خواندنشان را دارید.',
+        bookSlugs: ['of-mice-and-men', 'the-great-gatsby'],
+        color: 'gold',
+        icon: 'Bookmark',
+        createdAt: new Date(NOW - 150 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 7200_000).toISOString(),
+        isDefault: true,
+      },
+      {
+        id: 'default-reading',
+        name: 'در حال مطالعه',
+        description: 'کتاب‌هایی که الان در حال خواندن آن‌ها هستید.',
+        bookSlugs: [HP_SLUG, 'atomic-habits'],
+        color: 'teal',
+        icon: 'BookOpen',
+        createdAt: new Date(NOW - 120 * DAY).toISOString(),
+        updatedAt: new Date(NOW - DAY).toISOString(),
+        isDefault: true,
+      },
+      {
+        id: 'default-completed',
+        name: 'تکمیل شده',
+        description: 'کتاب‌هایی که تا انتها خوانده‌اید.',
+        bookSlugs: ['atomic-habits', 'the-alchemist', 'the-great-gatsby', 'of-mice-and-men'],
+        color: 'emerald',
+        icon: 'CheckCircle',
+        createdAt: new Date(NOW - 90 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 2 * DAY).toISOString(),
+        isDefault: true,
+      },
+      {
+        id: 'col-harry-potter',
+        name: 'سری هری پاتر و دنیای جادو ⚡',
+        description: 'قفسه‌ی جادویی هاگوارتز برای لذت‌بردن از انگلیسی طبیعی و داستان‌های فانتزی.',
+        bookSlugs: [HP_SLUG, 'the-alchemist'],
+        color: 'amber',
+        icon: 'Star',
+        createdAt: new Date(NOW - 60 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 1800_000).toISOString(),
+        isDefault: false,
+      },
+      {
+        id: 'col-university',
+        name: 'زبان دانشگاهی و آکادمیک 🎓',
+        description: 'منابع منتخب برای تقویت ریدینگ دانشگاهی، آیلتس و تفکر تحلیلی.',
+        bookSlugs: ['atomic-habits', 'of-mice-and-men', 'the-great-gatsby'],
+        color: 'teal',
+        icon: 'Clock',
+        createdAt: new Date(NOW - 45 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 3 * DAY).toISOString(),
+        isDefault: false,
+      },
+      {
+        id: 'col-psychology',
+        name: 'روان‌شناسی و رشد فردی 🧠',
+        description: 'کتاب‌های کاربردی درباره‌ی ساخت عادت‌های پایدار، تمرکز و خودشناسی.',
+        bookSlugs: ['atomic-habits', 'the-alchemist'],
+        color: 'emerald',
+        icon: 'Flame',
+        createdAt: new Date(NOW - 30 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 5 * DAY).toISOString(),
+        isDefault: false,
+      },
+      {
+        id: 'col-classics',
+        name: 'شاهکارهای ادبیات کلاسیک 🏛️',
+        description: 'رمان‌های جاودانه‌ی جهان با نثر اصیل انگلیسی و ترجمه‌ی روان فارسی.',
+        bookSlugs: ['the-great-gatsby', 'of-mice-and-men'],
+        color: 'stone',
+        icon: 'Trophy',
+        createdAt: new Date(NOW - 18 * DAY).toISOString(),
+        updatedAt: new Date(NOW - 8 * DAY).toISOString(),
+        isDefault: false,
+      },
     ],
     ky_vocab_games_played: String(MOCK_STATS.gamesPlayed),
     ky_vocab_activity: vocabActivity,
     ky_achievements_unlocked_at: achievementsUnlockedAt,
     ky_achievements_seen: achievementsSeen,
+    ky_goals_milestones: {
+      'ms-pages-100': isoDateDaysAgo(365),
+      'ms-pages-500': isoDateDaysAgo(270),
+      'ms-pages-2000': isoDateDaysAgo(160),
+      'ms-pages-10000': isoDateDaysAgo(24),
+      'ms-books-1': isoDateDaysAgo(375),
+      'ms-books-10': isoDateDaysAgo(180),
+      'ms-streak-7': isoDateDaysAgo(360),
+      'ms-streak-30': isoDateDaysAgo(260),
+      'ms-streak-100': isoDateDaysAgo(212),
+      'ms-vocab-500': isoDateDaysAgo(112),
+      'ms-level-99': isoDateDaysAgo(14),
+    },
     ky_last_level: String(MOCK_STATS.level),
     ky_xp_today: { date: isoDateDaysAgo(0), baseline: MOCK_STATS.totalXP - 1240, gained: 1240 },
     ky_goals: {
@@ -336,6 +436,7 @@ export function buildLocalStorageSeed() {
     'ky_complete_atomic-habits': '1',
     'ky_complete_the-great-gatsby': '1',
     'ky_complete_the-alchemist': '1',
+    'ky_complete_of-mice-and-men': '1',
     ky_onboarding: { completed: true, skipped: false, level: 'C1', genres: ['fantasy', 'self-help', 'classics'], firstBook: HP_SLUG },
     ky_notif_banner_dismissed: 'true',
     ky_reader_shortcuts_hint_seen: 'true',
@@ -350,11 +451,18 @@ export function buildNetworkMocks() {
 
   const monthsFa = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
   const readingByMonth = monthsFa.map((label, i) => ({
-    month: `${i + 1}`,
+    key: `2026-${String(i + 1).padStart(2, '0')}`,
     label,
     pages: 780 + Math.round(320 * Math.abs(Math.sin(i * 0.72))),
     minutes: 1420 + Math.round(620 * Math.abs(Math.sin(i * 0.72))),
-    books: 3 + (i % 3),
+  }));
+
+  const weekdaysFa = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+  const readingByDayOfWeek = weekdaysFa.map((label, day) => ({
+    day,
+    label,
+    pages: 140 + (day === 5 ? 95 : Math.round(55 * Math.abs(Math.cos(day * 0.9)))),
+    minutes: 340 + (day === 5 ? 210 : Math.round(120 * Math.abs(Math.cos(day * 0.9)))),
   }));
 
   const readingByHour = Array.from({ length: 24 }, (_, hour) => ({
@@ -362,10 +470,74 @@ export function buildNetworkMocks() {
     minutes: hour >= 19 && hour <= 23 ? 2800 - Math.abs(22 - hour) * 320 : hour >= 7 && hour <= 10 ? 1150 : 240,
   }));
 
-  const velocity = Array.from({ length: 14 }, (_, i) => ({
-    date: isoDateDaysAgo(13 - i),
-    pages: 34 + Math.round(28 * Math.abs(Math.sin(i * 0.65))),
-    minutes: 62 + Math.round(48 * Math.abs(Math.sin(i * 0.65))),
+  const timeDistribution = readingByHour.map((h) => ({
+    hour: h.hour,
+    minutes: h.minutes,
+    label: String(h.hour).padStart(2, '0'),
+  }));
+
+  const weekdayShortMap = ['ی', 'د', 'س', 'چ', 'پ', 'ج', 'ش'];
+  const velocity = Array.from({ length: 14 }, (_, i) => {
+    const daysAgo = 13 - i;
+    const d = new Date(NOW - daysAgo * DAY);
+    const pages = 34 + Math.round(28 * Math.abs(Math.sin(i * 0.65)));
+    return {
+      date: isoDateDaysAgo(daysAgo),
+      label: weekdayShortMap[d.getDay()],
+      pages,
+      isToday: daysAgo === 0,
+    };
+  });
+
+  const milestones = [
+    { id: 'ms-pages-100', title: 'صد صفحه مطالعه', description: '۱۰۰ صفحه کتاب انگلیسی بخوانید', icon: '📖', kind: 'pages', target: 100, daysAgo: 365 },
+    { id: 'ms-pages-500', title: 'پانصد صفحه مطالعه', description: '۵۰۰ صفحه از مرز داستان‌ها بگذرید', icon: '📜', kind: 'pages', target: 500, daysAgo: 270 },
+    { id: 'ms-pages-2000', title: 'دو هزار صفحه', description: '۲۰۰۰ صفحه مطالعه‌ی عمیق', icon: '🔥', kind: 'pages', target: 2000, daysAgo: 160 },
+    { id: 'ms-pages-10000', title: 'باشگاه ده‌هزار صفحه‌ای‌ها', description: '۱۰,۰۰۰ صفحه مطالعه دوزبانه', icon: '👑', kind: 'pages', target: 10000, daysAgo: 24 },
+    { id: 'ms-books-1', title: 'اولین کتاب کامل', description: 'یک کتاب را تا صفحه‌ی آخر بخوانید', icon: '🏆', kind: 'booksCompleted', target: 1, daysAgo: 375 },
+    { id: 'ms-books-10', title: 'استاد کتابخانه', description: '۱۰ کتاب را کامل تمام کنید', icon: '📚', kind: 'booksCompleted', target: 10, daysAgo: 180 },
+    { id: 'ms-streak-7', title: 'یک هفته پایدار', description: '۷ روز متوالی مطالعه', icon: '⚡', kind: 'streak', target: 7, daysAgo: 360 },
+    { id: 'ms-streak-30', title: 'یک ماه بدون وقفه', description: '۳۰ روز متوالی مطالعه', icon: '🌙', kind: 'streak', target: 30, daysAgo: 260 },
+    { id: 'ms-streak-100', title: 'زنجیره‌ی صدروزه', description: '۱۰۰ روز متوالی مطالعه', icon: '💎', kind: 'streak', target: 100, daysAgo: 212 },
+    { id: 'ms-vocab-500', title: 'گنجینه‌ی واژگان', description: '۵۰۰ واژه‌ی جدید ذخیره کنید', icon: '🧠', kind: 'vocab', target: 500, daysAgo: 112 },
+    { id: 'ms-level-99', title: 'افسانه‌ی سطح ۹۹', description: 'به بالاترین سطح بوکزی برسید', icon: '🏅', kind: 'level', target: 99, daysAgo: 14 },
+  ].map((m) => ({
+    id: m.id,
+    title: m.title,
+    description: m.description,
+    icon: m.icon,
+    kind: m.kind,
+    target: m.target,
+    progress: m.target,
+    pct: 100,
+    unlocked: true,
+    unlockedAt: isoDateDaysAgo(m.daysAgo),
+  }));
+
+  const vocabGrowth = Array.from({ length: 14 }, (_, i) => {
+    const daysAgo = 13 - i;
+    const reviewed = 18 + Math.round(14 * Math.abs(Math.sin(i * 0.55)));
+    return {
+      date: isoDateDaysAgo(daysAgo),
+      total: Math.max(980, MOCK_STATS.vocabCount - daysAgo * 22),
+      reviewed,
+    };
+  });
+
+  const bookJourney = [
+    { slug: HP_SLUG, title: "Harry Potter and the Philosopher's Stone", author: 'J.K. Rowling', pages: 164, totalPages: 223, percent: 74, coverFrom: '#4a1d1f', coverTo: '#1f0d0f', coverAccent: '#d4af37' },
+    { slug: 'atomic-habits', title: 'Atomic Habits', author: 'James Clear', pages: 288, totalPages: 288, percent: 100, coverFrom: '#1f2937', coverTo: '#0f172a', coverAccent: '#f59e0b' },
+    { slug: 'the-alchemist', title: 'The Alchemist', author: 'Paulo Coelho', pages: 197, totalPages: 197, percent: 100, coverFrom: '#78350f', coverTo: '#451a03', coverAccent: '#fbbf24' },
+    { slug: 'the-great-gatsby', title: 'The Great Gatsby', author: 'F. Scott Fitzgerald', pages: 180, totalPages: 180, percent: 100, coverFrom: '#064e3b', coverTo: '#022c22', coverAccent: '#34d399' },
+    { slug: 'of-mice-and-men', title: 'Of Mice and Men', author: 'John Steinbeck', pages: 107, totalPages: 107, percent: 100, coverFrom: '#3f3f46', coverTo: '#18181b', coverAccent: '#d4b389' },
+  ];
+
+  const recentAchievements = ALL_ACHIEVEMENTS.slice(-6).reverse().map((a) => ({
+    id: a.id,
+    title: a.title,
+    icon: a.icon,
+    rarity: a.rarity,
+    unlockedAt: a.unlockedAt,
   }));
 
   return [
@@ -477,16 +649,39 @@ export function buildNetworkMocks() {
         },
         streak: { current: MOCK_STATS.currentStreak, longest: MOCK_STATS.longestStreak, totalReadingDays: MOCK_STATS.totalReadingDays },
         topGenres: [
-          { genre: 'فانتزی و جادویی', count: 20, percent: 42 },
-          { genre: 'توسعه‌ی فردی و روان‌شناسی', count: 12, percent: 26 },
-          { genre: 'علمی‌تخیلی', count: 8, percent: 16 },
-          { genre: 'ادبیات کلاسیک جهان', count: 5, percent: 10 },
-          { genre: 'معمایی و هیجان‌انگیز', count: 3, percent: 6 },
+          { name: 'فانتزی و جادویی', count: 20, pages: 4820 },
+          { name: 'توسعه‌ی فردی و روان‌شناسی', count: 12, pages: 3140 },
+          { name: 'علمی‌تخیلی', count: 8, pages: 1960 },
+          { name: 'ادبیات کلاسیک جهان', count: 5, pages: 1580 },
+          { name: 'فلسفه و داستان', count: 3, pages: 980 },
+        ],
+        topAuthors: [
+          { name: 'J.K. Rowling', count: 4, pages: 3420 },
+          { name: 'James Clear', count: 3, pages: 2150 },
+          { name: 'F. Scott Fitzgerald', count: 2, pages: 1840 },
+          { name: 'Paulo Coelho', count: 2, pages: 1620 },
+          { name: 'John Steinbeck', count: 2, pages: 1210 },
         ],
         readingByMonth,
+        readingByDayOfWeek,
         readingByHour,
         bestHour: MOCK_STATS.bestHour,
         bestDayOfWeek: MOCK_STATS.bestDayOfWeek,
+        bookJourney,
+        vocabGrowth,
+        achievements: {
+          unlocked: unlockedCount,
+          total: unlockedCount,
+          rarest: { id: 'level-99', title: 'افسانه‌ی بوکزی', icon: '🏅', rarity: 'legendary' },
+          recent: recentAchievements,
+        },
+        personality: {
+          kind: 'night-owl',
+          title: 'خواننده شب‌کوش',
+          description: 'وقتی همه خوابند، شما در دنیای کتاب‌ها غرق می‌شوید. سکوت شب، همراه همیشگی شماست.',
+          icon: '🌙',
+          color: 'from-amber-300 to-orange-500',
+        },
         isEmpty: false,
       },
     },
@@ -497,18 +692,47 @@ export function buildNetworkMocks() {
       delayMs: 30,
       body: {
         goals: { daily: { target: 30, unit: 'pages' }, weekly: { target: 200, unit: 'pages' }, monthly: { target: 800, unit: 'pages' } },
-        daily: { current: 28, target: 30, unit: 'pages', percentage: 93, completed: false },
-        weekly: { current: 186, target: 200, unit: 'pages', percentage: 93, completed: false },
-        monthly: { current: 760, target: 800, unit: 'pages', percentage: 95, completed: false },
+        daily: { current: 28, target: 30, pct: 93, reached: false },
+        weekly: { current: 186, target: 200, pct: 93, reached: false },
+        monthly: { current: 760, target: 800, pct: 95, reached: false },
         velocity,
         avgPagesPerDay: MOCK_STATS.avgPagesPerDay,
         bestDayPages: MOCK_STATS.bestDayPages,
         bestDayDate: isoDateDaysAgo(6),
-        timeDistribution: readingByHour,
+        timeDistribution,
         bestHour: MOCK_STATS.bestHour,
         streak: { current: MOCK_STATS.currentStreak, longest: MOCK_STATS.longestStreak, totalReadingDays: MOCK_STATS.totalReadingDays },
+        milestones,
+        weeklySummary: {
+          pagesRead: 294,
+          secondsRead: 45570,
+          booksTouched: 5,
+          avgPagesPerDay: MOCK_STATS.avgPagesPerDay,
+          vsLastWeekPct: 18,
+        },
         stats: { totalXP: MOCK_STATS.totalXP, level: MOCK_STATS.level, pagesRead: MOCK_STATS.pagesRead, booksCompleted: MOCK_STATS.booksCompleted, streakDays: MOCK_STATS.currentStreak, vocabCount: MOCK_STATS.vocabCount },
       },
+    },
+    {
+      urlPattern: '*/api/collections/sync*',
+      method: 'POST',
+      matchSubstring: '/api/collections/sync',
+      delayMs: 15,
+      body: { ok: true },
+    },
+    {
+      urlPattern: '*/api/goals/sync*',
+      method: 'POST',
+      matchSubstring: '/api/goals/sync',
+      delayMs: 15,
+      body: { ok: true },
+    },
+    {
+      urlPattern: '*/api/reading/history/sync*',
+      method: 'POST',
+      matchSubstring: '/api/reading/history/sync',
+      delayMs: 15,
+      body: { ok: true },
     },
   ];
 }
@@ -520,11 +744,11 @@ export function buildBrowserSeedScript({ onlyIfUnset = false } = {}) {
     try {
       const DATA = ${JSON.stringify(seed)};
       const onlyIfUnset = ${onlyIfUnset ? 'true' : 'false'};
-      if (onlyIfUnset && localStorage.getItem('__vs_mock_seeded') === '1') return;
+      if (onlyIfUnset && localStorage.getItem('__vs_mock_seeded') === 'v18_2') return;
       for (const [k, v] of Object.entries(DATA)) {
         localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
       }
-      localStorage.setItem('__vs_mock_seeded', '1');
+      localStorage.setItem('__vs_mock_seeded', 'v18_2');
       window.__kyVocabCount = ${MOCK_STATS.vocabCount};
     } catch (e) {}
   })();`;

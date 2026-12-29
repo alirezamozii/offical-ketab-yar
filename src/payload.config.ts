@@ -49,6 +49,9 @@ export default buildConfig({
   // Admin panel — mounted at /admin (Payload's default)
   admin: {
     user: UsersCollection.slug,
+    meta: {
+      titleSuffix: '· مدیریت بوکزی',
+    },
     components: {
       views: {
         dashboard: {
@@ -60,17 +63,17 @@ export default buildConfig({
     disable: false,
     livePreview: {
       breakpoints: [
-        { label: 'Mobile', name: 'mobile', width: 375, height: 812 },
-        { label: 'Desktop', name: 'desktop', width: 1440, height: 900 },
+        { label: 'موبایل', name: 'mobile', width: 375, height: 812 },
+        { label: 'دسکتاپ', name: 'desktop', width: 1440, height: 900 },
       ],
     },
   },
 
   i18n: {
-    fallbackLanguage: 'en',
+    fallbackLanguage: 'fa',
     supportedLanguages: {
-      en,
       fa,
+      en,
     },
   },
 

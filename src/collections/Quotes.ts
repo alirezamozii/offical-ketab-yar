@@ -13,13 +13,13 @@ import { canDeleteContent } from '../payload/access'
 export const quotesCollection: CollectionConfig = {
   slug: 'quotes',
   labels: {
-    singular: 'کوت',
-    plural: '۴. کوت‌ها (Quotes)',
+    singular: 'نقل‌قول',
+    plural: 'نقل‌قول‌ها',
   },
   admin: {
     useAsTitle: 'text',
     defaultColumns: ['text', 'bookTitle', 'bookAuthor', 'isActive'],
-    group: 'محتوای آموزشی و کتاب‌ها',
+    group: 'محتوای کتابخانه',
     description: 'جملات قصار و برگزیده کتاب‌ها برای تمرین و نمایش روزانه',
   },
   access: {

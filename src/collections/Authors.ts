@@ -14,13 +14,13 @@ export const authorsCollection: CollectionConfig = {
   slug: 'authors',
   labels: {
     singular: 'نویسنده',
-    plural: '۱. نویسندگان (Authors)',
+    plural: 'نویسندگان',
   },
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'nameFa', 'era', 'featured'],
-    group: 'محتوای آموزشی و کتاب‌ها',
-    description: 'مدیریت مشخصات، بیوگرافی و آثار نویسندگان کتاب‌ها',
+    group: 'محتوای کتابخانه',
+    description: 'مدیریت مشخصات، زندگی‌نامه و آثار نویسندگان',
   },
   access: {
     read: () => true,

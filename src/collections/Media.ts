@@ -11,13 +11,13 @@ import { canDeleteContent } from '../payload/access';
 export const mediaCollection: CollectionConfig = {
   slug: 'media',
   labels: {
-    singular: 'رسانه و تصویر',
-    plural: '۵. رسانه‌ها و تصاویر (Media)',
+    singular: 'رسانه',
+    plural: 'رسانه‌ها و تصاویر',
   },
   admin: {
-    group: 'تنظیمات و رسانه',
+    group: 'سیستم و رسانه',
     defaultColumns: ['filename', 'mimeType', 'width', 'height'],
-    description: 'مدیریت و آپلود تصاویر جلد کتاب‌ها، تصاویر نویسندگان و وبلاگ',
+    description: 'مدیریت و آپلود تصاویر جلد کتاب‌ها، نویسندگان و مقالات',
   },
   access: {
     read: () => true,

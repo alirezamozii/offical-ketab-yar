@@ -1,22 +1,32 @@
 import { Gutter } from '@payloadcms/ui/elements/Gutter'
 import { DashboardClient } from './DashboardClient'
 import { fetchStats, searchUsers, getCurrentAdminRole } from './actions'
+import { getBookListForEditingAction } from './content-actions'
 
 export const Dashboard = async () => {
-  // Fetch initial data concurrently on the server
-  const [initialStats, initialUsers, currentAdminRole] = await Promise.all([
-    fetchStats(),
-    searchUsers(''),
-    getCurrentAdminRole(),
+  const [initialStats, initialUsers, currentAdminRole, initialBooks] = await Promise.all([
+    fetchStats().catch(() => ({
+      totalUsers: 0,
+      activeUsers: 0,
+      totalReadingSessions: 0,
+      totalPagesRead: 0,
+      totalMinutesRead: 0,
+      totalDownloads: 0,
+      openTickets: 0,
+      averagePagesPerUser: 0,
+    })),
+    searchUsers('').catch(() => []),
+    getCurrentAdminRole().catch(() => 'editor' as const),
+    getBookListForEditingAction().catch(() => []),
   ])
 
   return (
-    <div className="dashboard-wrapper" style={{ padding: '1rem 0' }}>
+    <div dir="rtl" className="py-5">
       <Gutter>
-        <h1 className="ky-admin-page-title">پیشخوان مدیریت و کنترل پنل بوکزی</h1>
         <DashboardClient
-          initialStats={initialStats} 
-          initialUsers={initialUsers} 
+          initialStats={initialStats}
+          initialUsers={initialUsers}
+          initialBooks={initialBooks}
           currentAdminRole={currentAdminRole}
         />
       </Gutter>

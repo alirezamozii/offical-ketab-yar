@@ -85,6 +85,8 @@ export type ReaderBlock =
       type: 'image';
       url: string;
       alt: string;
+      /** Localized Persian alt text for accessibility */
+      altFa?: string;
       /** Label above the image, e.g. "FIGURE 1" */
       figureLabel?: string;
       figureLabelFa?: string;

@@ -1,6 +1,8 @@
 import { ProfessionalReader } from '@/components/reader/professional-reader'
+import { getVerifiedAdminUser } from '@/lib/auth-session'
 import { getReaderBook, incrementViewCount } from '@/lib/data'
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { SITE } from '@/lib/site'
 
@@ -14,6 +16,7 @@ export async function generateStaticParams() {
 
 interface PageProps {
   params: Promise<{ slug: string }>
+  searchParams: Promise<{ mode?: string }>
 }
 
 export async function generateMetadata({
@@ -64,17 +67,49 @@ export async function generateMetadata({
   }
 }
 
-export default async function ReaderRoute({ params }: PageProps) {
+async function detectIsAdmin(): Promise<boolean> {
+  try {
+    const nextAuthAdmin = await getVerifiedAdminUser()
+    if (nextAuthAdmin) return true
+  } catch {
+    // continue checking Payload session
+  }
+  try {
+    const { getPayloadClient } = await import('@/lib/payload')
+    const payload = await getPayloadClient()
+    const reqHeaders = await headers()
+    const { user } = await payload.auth({ headers: reqHeaders })
+    return Boolean(user && ['owner', 'admin', 'editor'].includes(String(user.role || '')))
+  } catch {
+    return false
+  }
+}
+
+export default async function ReaderRoute({ params, searchParams }: PageProps) {
   const { slug } = await params
+  const { mode } = await searchParams
   const book = await getReaderBook(slug)
   if (!book) notFound()
 
+  const isAdmin = await detectIsAdmin()
   incrementViewCount(slug)
 
   return (
     <>
       <h1 className="sr-only">خواندن کتاب {book.title} اثر {book.author}</h1>
-      <ProfessionalReader book={book} />
+      <ProfessionalReader
+        book={book}
+        adminMode={
+          isAdmin
+            ? {
+                enabled: true,
+                initialMode: mode === 'edit' ? 'edit' : 'read',
+                backHref: '/admin?tab=library',
+                backLabel: 'پنل مدیریت',
+              }
+            : undefined
+        }
+      />
     </>
   )
 }

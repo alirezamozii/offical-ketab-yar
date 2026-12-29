@@ -1,1062 +1,1165 @@
 'use client'
 
-import React, { useState, useEffect, startTransition, useMemo, useRef, useCallback } from 'react'
-import Image from 'next/image'
-import { useSearchParams } from 'next/navigation'
+import React, { useMemo, useState, useEffect } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  Users,
-  UserCheck,
-  UserX,
-  Shield,
-  Crown,
-  Search,
-  X,
-  Copy,
-  Check,
+  AlertCircle,
+  Ban,
   BarChart3,
   BookOpen,
+  CheckCircle2,
   Clock,
   Download,
-  Ticket,
-  Sparkles,
-  Trophy,
-  Flame,
-  BookMarked,
-  AlertTriangle,
-  CheckCircle2,
-  Layers,
-  MessageSquare,
-  Bookmark,
-  Trash2,
-  Activity,
-  Database,
-  RefreshCw,
+  ExternalLink,
   Eye,
+  FileUp,
+  MessageSquare,
+  PencilLine,
+  RefreshCw,
+  Search,
+  Shield,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
 } from 'lucide-react'
-import dynamic from 'next/dynamic'
-const ContentStudio = dynamic(() => import('./ContentStudio').then((mod) => mod.ContentStudio), {
-  ssr: false,
-})
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import {
+  banUser,
+  deleteUser,
   fetchStats,
   searchUsers,
-  updateUserRole,
-  banUser,
   unbanUser,
-  deleteUser,
-  DashboardStats,
-  ManagedUser,
+  updateUserRole,
+  type DashboardStats,
+  type ManagedUser,
 } from './actions'
+import { getBookListForEditingAction } from './content-actions'
+import { ContentStudio } from './ContentStudio'
+import {
+  filterManagedUsers,
+  formatFaNumber,
+  formatReadingDurationFa,
+  getCefrLabelFa,
+  type UserSegmentFilter,
+} from '@/lib/admin-helpers'
+
+export interface AdminBookSummary {
+  id: string
+  title: string
+  slug: string
+  level: string
+  pageCount: number
+  pagesLength: number
+  authorName: string
+  isPublished: boolean
+}
 
 interface DashboardClientProps {
   initialStats: DashboardStats
   initialUsers: ManagedUser[]
-  currentAdminRole?: 'owner' | 'admin' | 'editor'
+  initialBooks: AdminBookSummary[]
+  currentAdminRole: 'owner' | 'admin' | 'editor'
 }
 
-type UserFilterCategory = 'all' | 'active' | 'banned' | 'admins'
+type DashboardTab = 'stats' | 'library' | 'users' | 'epub' | 'prompts'
 
-const PRESET_BAN_REASONS = [
-  'ارسال نقدهای اسپم و تبلیغاتی',
-  'استفاده از کلمات نامناسب و توهین‌آمیز',
-  'تلاش برای دور زدن سیستم و نقض قوانین سایت',
-  'درخواست مسدودسازی موقت توسط خود کاربر',
-]
+function normalizeTab(raw: string | null): DashboardTab {
+  if (raw === 'library' || raw === 'users' || raw === 'epub' || raw === 'prompts') return raw
+  if (raw === 'import' || raw === 'studio') return 'prompts'
+  return 'stats'
+}
 
-export const DashboardClient: React.FC<DashboardClientProps> = ({ 
-  initialStats, 
-  initialUsers, 
-  currentAdminRole = 'owner' 
+function getInitials(name: string | null, email: string | null): string {
+  const source = (name || email || 'ک').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  return source.slice(0, 2).toUpperCase()
+}
+
+export const DashboardClient: React.FC<DashboardClientProps> = ({
+  initialStats,
+  initialUsers,
+  initialBooks,
+  currentAdminRole,
 }) => {
+  const router = useRouter()
   const searchParams = useSearchParams()
-  const rawTab = searchParams?.get('tab') as 'stats' | 'users' | 'studio' | 'import' | null
-  const tabParam = rawTab === 'import' ? 'studio' : rawTab
-  const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'studio'>(
-    tabParam === 'users' ? 'users' : tabParam === 'studio' ? 'studio' : 'stats',
+  const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
+    normalizeTab(searchParams?.get('tab') || null),
   )
 
-  useEffect(() => {
-    if (tabParam === 'stats' || tabParam === 'users' || tabParam === 'studio') {
-      setActiveTab(tabParam)
-    } else {
-      setActiveTab('stats')
-    }
-  }, [tabParam])
-  
-  // Stats state
   const [stats, setStats] = useState<DashboardStats>(initialStats)
-  const [loadingStats, setLoadingStats] = useState(false)
-  
-  // Users state
   const [users, setUsers] = useState<ManagedUser[]>(initialUsers)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [loadingUsers, setLoadingUsers] = useState(false)
-  const [activeFilter, setActiveFilter] = useState<UserFilterCategory>('all')
+  const [books, setBooks] = useState<AdminBookSummary[]>(initialBooks)
+  const [refreshing, setRefreshing] = useState(false)
+
+  // Library filters
+  const [bookQuery, setBookQuery] = useState('')
+  const [bookLevelFilter, setBookLevelFilter] = useState<string>('all')
+  const [readerBookSlug, setReaderBookSlug] = useState<string>('')
+
+  // Users filters & modals
+  const [userSegment, setUserSegment] = useState<UserSegmentFilter>('all')
+  const [userQuery, setUserQuery] = useState('')
   const [selectedUser, setSelectedUser] = useState<ManagedUser | null>(null)
-  
-  // Modal / Action states
-  const [banningUserId, setBanningUserId] = useState<string | null>(null)
+  const [banTarget, setBanTarget] = useState<ManagedUser | null>(null)
   const [banReason, setBanReason] = useState('')
-  const [deletingUserId, setDeletingUserId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-
-  const searchSeqRef = useRef(0)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const alertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const showActionSuccess = useCallback((message: string) => {
-    setActionSuccess(message)
-    if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
-    alertTimerRef.current = setTimeout(() => {
-      setActionSuccess(null)
-      alertTimerRef.current = null
-    }, 3000)
-  }, [])
+  const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null)
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-      if (alertTimerRef.current) clearTimeout(alertTimerRef.current)
-    }
-  }, [])
+    setActiveTab(normalizeTab(searchParams?.get('tab') || null))
+  }, [searchParams])
 
-  const isOwner = currentAdminRole === 'owner'
+  const changeTab = (next: DashboardTab) => {
+    setActiveTab(next)
+    setReaderBookSlug('')
+    router.replace(`/admin?tab=${next}`, { scroll: false })
+  }
 
-  // Reload stats
-  const refreshStats = async () => {
-    setLoadingStats(true)
+  const handleRefreshAll = async () => {
+    setRefreshing(true)
     try {
-      const res = await fetchStats()
-      setStats(res)
-    } catch (err) {
-      console.error(err)
+      const [nextStats, nextUsers, nextBooks] = await Promise.all([
+        fetchStats(),
+        searchUsers(''),
+        getBookListForEditingAction(),
+      ])
+      setStats(nextStats)
+      setUsers(nextUsers)
+      setBooks(nextBooks)
+      setNotice({ type: 'success', text: 'اطلاعات پیشخوان به‌روزرسانی شد.' })
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'خطا در به‌روزرسانی اطلاعات.' })
     } finally {
-      setLoadingStats(false)
+      setRefreshing(false)
     }
   }
 
-  // Auto-reload stats on tab change
-  useEffect(() => {
-    if (activeTab === 'stats') {
-      refreshStats()
-    }
-  }, [activeTab])
-
-  // Search users with debounce + stale response guard
-  const handleSearch = useCallback(async (query: string, e?: React.FormEvent) => {
-    if (e) e.preventDefault()
-    const seq = ++searchSeqRef.current
-    setLoadingUsers(true)
-    try {
-      const res = await searchUsers(query)
-      if (seq === searchSeqRef.current) {
-        setUsers(res)
-      }
-    } catch (err) {
-      if (seq === searchSeqRef.current) {
-        console.error(err)
-      }
-    } finally {
-      if (seq === searchSeqRef.current) {
-        setLoadingUsers(false)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      startTransition(() => {
-        void handleSearch(searchQuery)
-      })
-    }, 400)
-    return () => clearTimeout(timer)
-  }, [searchQuery, handleSearch])
-
-  // Filtered users calculation
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      if (activeFilter === 'active') return !u.banned
-      if (activeFilter === 'banned') return u.banned
-      if (activeFilter === 'admins') return u.role === 'ADMIN' || u.role === 'OWNER'
-      return true
+  const filteredBooks = useMemo(() => {
+    const q = bookQuery.trim().toLowerCase()
+    return books.filter((b) => {
+      if (bookLevelFilter !== 'all' && b.level !== bookLevelFilter) return false
+      if (!q) return true
+      return (
+        b.title.toLowerCase().includes(q) ||
+        b.authorName.toLowerCase().includes(q) ||
+        b.slug.toLowerCase().includes(q)
+      )
     })
-  }, [users, activeFilter])
+  }, [books, bookLevelFilter, bookQuery])
 
-  // Computed counts for filter tabs
-  const counts = useMemo(() => ({
-    all: users.length,
-    active: users.filter((u) => !u.banned).length,
-    banned: users.filter((u) => u.banned).length,
-    admins: users.filter((u) => u.role === 'ADMIN' || u.role === 'OWNER').length,
-  }), [users])
+  const filteredUsers = useMemo(
+    () => filterManagedUsers(users, userSegment, userQuery),
+    [users, userSegment, userQuery],
+  )
 
-  // Copy ID helper
-  const handleCopyId = async (id: string) => {
-    try {
-      await navigator.clipboard?.writeText(id)
-      setCopiedId(id)
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = setTimeout(() => {
-        setCopiedId(null)
-        copyTimerRef.current = null
-      }, 2000)
-    } catch {
-      setActionError('امکان کپی در کلیپ‌بورد وجود ندارد.')
-    }
-  }
+  const levelDistribution = useMemo(() => {
+    const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+    return levels.map((lvl) => ({
+      level: lvl,
+      books: books.filter((b) => (b.level || '').toUpperCase() === lvl).length,
+    }))
+  }, [books])
 
-  // Permission helpers
-  const canBan = (target: ManagedUser) => {
-    if (target.role === 'OWNER') return false // No one can ban owner
-    if (target.role === 'ADMIN') return isOwner // Only owner can ban admin
-    return true // Admins and owner can ban regular users
-  }
+  const engagementChart = useMemo(
+    () => [
+      { label: 'کاربران کل', value: stats.totalUsers },
+      { label: 'کاربران فعال', value: stats.activeUsers },
+      { label: 'جلسات مطالعه', value: stats.totalReadingSessions },
+      { label: 'دانلودها', value: stats.totalDownloads },
+    ],
+    [stats],
+  )
 
-  const canUnban = (target: ManagedUser) => {
-    if (target.role === 'ADMIN') return isOwner // Only owner can unban admin
-    return true
-  }
-
-  const canDelete = (target: ManagedUser) => {
-    return isOwner && target.role !== 'OWNER' // Only owner can remove accounts, but cannot delete owner
-  }
-
-  // Handle Role Change
   const handleRoleChange = async (userId: string, role: string) => {
-    if (!isOwner) {
-      setActionError('تنها مالک اصلی سیستم مجاز به تغییر نقش‌ها است.')
-      return
-    }
-    setActionError(null)
-    setActionSuccess(null)
+    setActionBusyId(userId)
+    setNotice(null)
     try {
       await updateUserRole(userId, role)
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)))
-      if (selectedUser?.id === userId) {
-        setSelectedUser((prev) => (prev ? { ...prev, role } : null))
-      }
-      showActionSuccess('نقش کاربر با موفقیت تغییر یافت.')
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'خطا در تغییر نقش کاربر')
+      setNotice({ type: 'success', text: 'نقش کاربر با موفقیت تغییر کرد.' })
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'تغییر نقش کاربر ناموفق بود.' })
+    } finally {
+      setActionBusyId(null)
     }
   }
 
-  // Handle Ban
-  const handleBan = async () => {
-    if (!banningUserId) return
-    const target = users.find((u) => u.id === banningUserId)
-    if (target && !canBan(target)) {
-      setActionError('شما اجازه مسدودسازی این کاربر را ندارید.')
-      return
-    }
-
-    setActionError(null)
-    setActionSuccess(null)
+  const handleConfirmBan = async () => {
+    if (!banTarget) return
+    setActionBusyId(banTarget.id)
+    setNotice(null)
     try {
-      const reason = banReason.trim() || 'نقض قوانین وب‌سایت'
-      await banUser(banningUserId, reason)
+      await banUser(banTarget.id, banReason.trim() || 'مسدودشده توسط مدیر')
       setUsers((prev) =>
         prev.map((u) =>
-          u.id === banningUserId
-            ? { ...u, banned: true, banReason: reason, bannedAt: new Date() }
+          u.id === banTarget.id
+            ? { ...u, banned: true, banReason: banReason.trim() || 'مسدودشده توسط مدیر' }
             : u,
         ),
       )
-      if (selectedUser?.id === banningUserId) {
-        setSelectedUser((prev) =>
-          prev
-            ? { ...prev, banned: true, banReason: reason, bannedAt: new Date() }
-            : null,
-        )
-      }
-      setBanningUserId(null)
+      setNotice({ type: 'success', text: 'حساب کاربر مسدود شد.' })
+      setBanTarget(null)
       setBanReason('')
-      showActionSuccess('کاربر با موفقیت مسدود شد.')
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'خطا در مسدودسازی کاربر')
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'خطا در مسدودسازی کاربر.' })
+    } finally {
+      setActionBusyId(null)
     }
   }
 
-  // Handle Unban
-  const handleUnban = async (userId: string) => {
-    const target = users.find((u) => u.id === userId)
-    if (target && !canUnban(target)) {
-      setActionError('تنها مالک اصلی سیستم مجاز به رفع مسدودیت مدیران است.')
-      return
-    }
-
-    setActionError(null)
-    setActionSuccess(null)
+  const handleUnban = async (user: ManagedUser) => {
+    setActionBusyId(user.id)
+    setNotice(null)
     try {
-      await unbanUser(userId)
+      await unbanUser(user.id)
       setUsers((prev) =>
-        prev.map((u) =>
-          u.id === userId
-            ? { ...u, banned: false, banReason: null, bannedAt: null }
-            : u,
-        ),
+        prev.map((u) => (u.id === user.id ? { ...u, banned: false, banReason: null } : u)),
       )
-      if (selectedUser?.id === userId) {
-        setSelectedUser((prev) =>
-          prev
-            ? { ...prev, banned: false, banReason: null, bannedAt: null }
-            : null,
-        )
-      }
-      showActionSuccess('مسدودیت کاربر لغو و حساب وی فعال گردید.')
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'خطا در رفع مسدودسازی کاربر')
+      setNotice({ type: 'success', text: 'مسدودیت کاربر برداشته شد.' })
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'خطا در رفع مسدودیت کاربر.' })
+    } finally {
+      setActionBusyId(null)
     }
   }
 
-  // Handle Delete User (Owner only)
-  const handleDelete = async (userId: string) => {
-    if (!isOwner) {
-      setActionError('تنها مالک اصلی مجاز به حذف حساب کاربری است.')
-      return
-    }
-    setActionError(null)
-    setActionSuccess(null)
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setActionBusyId(deleteTarget.id)
+    setNotice(null)
     try {
-      await deleteUser(userId)
-      setUsers((prev) => prev.filter((u) => u.id !== userId))
-      if (selectedUser?.id === userId) {
-        setSelectedUser(null)
-      }
-      setDeletingUserId(null)
-      showActionSuccess('حساب کاربری با موفقیت از سیستم حذف گردید.')
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'خطا در حذف حساب کاربری')
+      await deleteUser(deleteTarget.id)
+      setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id))
+      setNotice({ type: 'success', text: 'حساب کاربر حذف شد.' })
+      setDeleteTarget(null)
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'خطا در حذف کاربر.' })
+    } finally {
+      setActionBusyId(null)
     }
   }
+
+  const tabs: Array<{ id: DashboardTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'stats', label: 'آمار و گزارش‌ها', icon: BarChart3 },
+    { id: 'library', label: 'کتابخانه و کتاب‌خوان', icon: BookOpen },
+    { id: 'users', label: 'کاربران', icon: Users },
+    { id: 'epub', label: 'استودیو EPUB', icon: FileUp },
+    { id: 'prompts', label: 'پرامپت‌ها و درون‌ریزی', icon: Sparkles },
+  ]
+
+  const isOwner = currentAdminRole === 'owner'
 
   return (
-    <div className="unified-dashboard-container" dir="rtl">
-      {/* Global Action Alerts */}
-      {actionError && (
-        <div className="alert-message error-alert">
-          <div className="alert-content-row">
-            <AlertTriangle size={18} />
-            <span>{actionError}</span>
-          </div>
-          <button onClick={() => setActionError(null)} className="close-alert-btn">
-            <X size={16} />
-          </button>
+    <div dir="rtl" className="space-y-6 pb-12">
+      {/* Header */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5" style={{ borderColor: 'var(--bz-border)' }}>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--bz-fg)' }}>
+            مدیریت بوکزی
+          </h1>
+          <p className="mt-1 text-xs bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
+            {formatFaNumber(books.length)} کتاب · {formatFaNumber(stats.totalUsers)} کاربر ·{' '}
+            {formatFaNumber(stats.totalPagesRead)} صفحه خوانده‌شده
+          </p>
         </div>
-      )}
-      {actionSuccess && (
-        <div className="alert-message success-alert">
-          <div className="alert-content-row">
-            <CheckCircle2 size={18} />
-            <span>{actionSuccess}</span>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="close-alert-btn">
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
-      {/* ========================================================= */}
-      {/* SECTION 1: PLATFORM ANALYTICS WORKSPACE */}
-      {/* ========================================================= */}
-      {activeTab === 'stats' && (
-        <div className="dashboard-standalone-workspace fade-in">
-          {/* Header */}
-          <div className="workspace-header-card">
-            <div className="workspace-header-text">
-              <div className="workspace-badge-row">
-                <span className="workspace-status-badge live-pulse">
-                  <Activity size={12} />
-                  <span>داده‌های زنده پلتفرم</span>
-                </span>
-                <span className="workspace-status-badge db-connected">
-                  <Database size={12} />
-                  <span>Postgres & Prisma متصل</span>
-                </span>
-              </div>
-              <h2>داشبورد جامع آمار و عملکرد بوکزی</h2>
-              <p className="tab-subtitle-text">تحلیل بلادرنگ تعامل کاربران، ساعات مطالعه، کتاب‌های خوانده‌شده و تقاضای پشتیبانی</p>
-            </div>
-            
-            <button 
-              onClick={refreshStats} 
-              className="refresh-data-btn"
-              disabled={loadingStats}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleRefreshAll()}
+            disabled={refreshing}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
+            style={{
+              borderColor: 'var(--bz-border)',
+              background: 'var(--bz-card)',
+              color: 'var(--bz-fg)',
+            }}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>به‌روزرسانی</span>
+          </button>
+          <a
+            href="/"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors"
+            style={{
+              borderColor: 'var(--bz-border)',
+              background: 'var(--bz-card)',
+              color: 'var(--bz-fg)',
+            }}
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>مشاهده سایت</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => changeTab('epub')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{ background: 'var(--bz-primary)', color: 'var(--bz-primary-fg)' }}
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            <span>افزودن کتاب</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Primary Navigation Tabs */}
+      <nav
+        role="tablist"
+        aria-label="بخش‌های پنل مدیریت"
+        className="flex flex-wrap items-center gap-1 border-b"
+        style={{ borderColor: 'var(--bz-border)' }}
+      >
+        {tabs.map((tab) => {
+          const Icon = tab.icon
+          const active = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => changeTab(tab.id)}
+              className="relative -mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors"
+              style={{
+                borderBottomColor: active ? 'var(--bz-primary)' : 'transparent',
+                color: active ? 'var(--bz-primary)' : 'var(--bz-muted-fg)',
+                fontWeight: active ? 600 : 500,
+              }}
             >
-              <RefreshCw size={15} className={loadingStats ? 'spin-icon' : ''} />
-              <span>{loadingStats ? 'در حال بروزرسانی...' : 'بروزرسانی داده‌ها'}</span>
+              <Icon className="h-4 w-4" />
+              <span>{tab.label}</span>
             </button>
+          )
+        })}
+      </nav>
+
+      {/* Inline Feedback Notice */}
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs font-medium"
+          style={{
+            borderColor: notice.type === 'success' ? 'var(--bz-success)' : 'var(--bz-danger)',
+            background: notice.type === 'success' ? 'var(--bz-success-soft)' : 'var(--bz-danger-soft)',
+            color: 'var(--bz-fg)',
+          }}
+        >
+          <span className="flex items-center gap-2">
+            {notice.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-success)' }} />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--bz-danger)' }} />
+            )}
+            {notice.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="بستن اعلان"
+            className="opacity-65 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: STATS & OVERVIEW */}
+      {activeTab === 'stats' && (
+        <div className="space-y-6">
+          {/* Primary KPI Row */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                label: 'کاربران کل',
+                value: formatFaNumber(stats.totalUsers),
+                sub: `${formatFaNumber(stats.activeUsers)} کاربر فعال`,
+                icon: Users,
+              },
+              {
+                label: 'صفحات خوانده‌شده',
+                value: formatFaNumber(stats.totalPagesRead),
+                sub: `میانگین ${formatFaNumber(stats.averagePagesPerUser)} صفحه به ازای هر کاربر`,
+                icon: BookOpen,
+              },
+              {
+                label: 'زمان مطالعه',
+                value: formatReadingDurationFa(stats.totalMinutesRead),
+                sub: `${formatFaNumber(stats.totalReadingSessions)} جلسه مطالعه ثبت‌شده`,
+                icon: Clock,
+              },
+              {
+                label: 'کتاب‌های کتابخانه',
+                value: formatFaNumber(books.length),
+                sub: `${formatFaNumber(books.filter((b) => b.isPublished).length)} منتشرشده`,
+                icon: Sparkles,
+              },
+            ].map((kpi) => {
+              const Icon = kpi.icon
+              return (
+                <div key={kpi.label} className="bz-admin-card p-5">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-xs font-medium" style={{ color: 'var(--bz-muted-fg)' }}>
+                      {kpi.label}
+                    </span>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div
+                    className="text-2xl font-bold bz-tabular"
+                    style={{ color: 'var(--bz-fg)' }}
+                  >
+                    {kpi.value}
+                  </div>
+                  <p className="mt-1.5 text-[11px] bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
+                    {kpi.sub}
+                  </p>
+                </div>
+              )
+            })}
           </div>
-          
-          {/* Stats Cards Grid */}
-          <div className="dashboard-stats-grid">
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-sky-400">
-                <Users size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>کل کاربران ثبت‌نامی</h4>
-                <p className="stat-number-value">{stats.totalUsers.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">حساب‌های ایجاد شده در سامانه</span>
-              </div>
-            </div>
 
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-emerald-400">
-                <UserCheck size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>کاربران فعال (تکمیل آنبوردینگ)</h4>
-                <p className="stat-number-value text-emerald-400">{stats.activeUsers.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">
-                  {stats.totalUsers > 0 
-                    ? `${Math.round((stats.activeUsers / stats.totalUsers) * 100)}٪ نرخ فعال‌سازی حساب‌ها`
-                    : 'بدون کاربر'}
-                </span>
-              </div>
+          {/* Secondary Metric Strip */}
+          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs">
+            <div className="flex items-center gap-2">
+              <Download className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
+              <span style={{ color: 'var(--bz-muted-fg)' }}>دانلودها:</span>
+              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
+                {formatFaNumber(stats.totalDownloads)}
+              </span>
             </div>
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
+              <span style={{ color: 'var(--bz-muted-fg)' }}>تیکت‌های باز:</span>
+              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
+                {formatFaNumber(stats.openTickets)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Ban className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
+              <span style={{ color: 'var(--bz-muted-fg)' }}>کاربران مسدود:</span>
+              <span className="font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
+                {formatFaNumber(users.filter((u) => u.banned).length)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Shield className="h-4 w-4" style={{ color: 'var(--bz-primary)' }} />
+              <span style={{ color: 'var(--bz-muted-fg)' }}>سطح دسترسی شما:</span>
+              <span className="font-bold" style={{ color: 'var(--bz-fg)' }}>
+                {currentAdminRole === 'owner'
+                  ? 'مالک اصلی'
+                  : currentAdminRole === 'admin'
+                    ? 'مدیر ارشد'
+                    : 'ویرایشگر'}
+              </span>
+            </div>
+          </div>
 
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-amber-400">
-                <BookOpen size={26} />
+          {/* Real Recharts Analytics Row */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <section className="bz-admin-card p-5">
+              <h2 className="mb-4 text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+                خلاصه تعامل کاربران
+              </h2>
+              <div className="h-64 w-full" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={engagementChart} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--bz-border)" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--bz-popover)',
+                        border: '1px solid var(--bz-border)',
+                        borderRadius: '10px',
+                        color: 'var(--bz-fg)',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="value" fill="var(--bz-primary)" radius={[6, 6, 0, 0]} maxBarSize={52} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-              <div className="stat-info-wrapper">
-                <h4>جلسات مطالعه ثبت‌شده</h4>
-                <p className="stat-number-value">{stats.totalReadingSessions.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">Reading Sessions فعال</span>
-              </div>
-            </div>
+            </section>
 
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-indigo-400">
-                <Layers size={26} />
+            <section className="bz-admin-card p-5">
+              <h2 className="mb-4 text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+                توزیع سطح کتاب‌ها (CEFR)
+              </h2>
+              <div className="h-64 w-full" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={levelDistribution} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--bz-border)" vertical={false} />
+                    <XAxis dataKey="level" tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fill: 'var(--bz-muted-fg)', fontSize: 11 }} />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--bz-popover)',
+                        border: '1px solid var(--bz-border)',
+                        borderRadius: '10px',
+                        color: 'var(--bz-fg)',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="books" fill="var(--bz-primary)" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-              <div className="stat-info-wrapper">
-                <h4>کل صفحات خوانده‌شده</h4>
-                <p className="stat-number-value">{stats.totalPagesRead.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">مجموع ورق‌های مطالعه شده</span>
-              </div>
-            </div>
+            </section>
+          </div>
 
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-purple-400">
-                <Clock size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>مجموع زمان مطالعه</h4>
-                <p className="stat-number-value">{stats.totalMinutesRead.toLocaleString('fa-IR')} <small>دقیقه</small></p>
-                <span className="stat-trend-sub">
-                  {stats.totalMinutesRead > 60 
-                    ? `معادل ${Math.round(stats.totalMinutesRead / 60)} ساعت مطالعه`
-                    : 'مطالعه ثبت‌شده'}
-                </span>
-              </div>
-            </div>
-
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-teal-400">
-                <Download size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>دانلود کتاب‌های چاپی</h4>
-                <p className="stat-number-value">{stats.totalDownloads.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">نسخه‌های دریافت شده</span>
-              </div>
-            </div>
-
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-rose-400">
-                <Ticket size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>تیکت‌های باز پشتیبانی</h4>
-                <p className="stat-number-value text-rose-400">{stats.openTickets.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">نیاز به پاسخگویی مدیریت</span>
-              </div>
-            </div>
-
-            <div className="stat-card-item">
-              <div className="stat-icon-wrapper text-cyan-400">
-                <BarChart3 size={26} />
-              </div>
-              <div className="stat-info-wrapper">
-                <h4>میانگین صفحات به ازای کاربر</h4>
-                <p className="stat-number-value">{stats.averagePagesPerUser.toLocaleString('fa-IR')}</p>
-                <span className="stat-trend-sub">شاخص میانگین درگیری کاربر</span>
-              </div>
-            </div>
+          {/* Quick Actions */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {[
+              {
+                tab: 'library' as const,
+                title: 'باز کردن کتاب در کتاب‌خوان',
+                desc: 'مطالعه و ویرایش مستقیم متن انگلیسی و ترجمه فارسی در همان کتاب‌خوان اصلی بوکزی.',
+                icon: BookOpen,
+              },
+              {
+                tab: 'epub' as const,
+                title: 'تبدیل و ورود EPUB جدید',
+                desc: 'بارگذاری فایل EPUB، ساخت پرامپت فصل‌به‌فصل، مقایسه ترجمه‌ها و ثبت نهایی.',
+                icon: FileUp,
+              },
+              {
+                tab: 'prompts' as const,
+                title: 'پرامپت‌ها و درون‌ریزی JSON',
+                desc: 'دسترسی به قالب‌های آماده نویسنده، کتاب، مقاله و نقل‌قول همراه با اعتبارسنجی.',
+                icon: Sparkles,
+              },
+            ].map((action) => {
+              const Icon = action.icon
+              return (
+                <button
+                  key={action.tab}
+                  type="button"
+                  onClick={() => changeTab(action.tab)}
+                  className="bz-admin-card flex flex-col items-start gap-2 p-5 text-right transition-colors hover:opacity-95"
+                >
+                  <span
+                    className="flex h-9 w-9 items-center justify-center rounded-lg"
+                    style={{ background: 'var(--bz-primary-soft)', color: 'var(--bz-primary)' }}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="text-sm font-bold" style={{ color: 'var(--bz-fg)' }}>
+                    {action.title}
+                  </span>
+                  <span className="text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
+                    {action.desc}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* SECTION 2: APP USER MANAGEMENT WORKSPACE */}
-      {/* ========================================================= */}
-      {activeTab === 'users' && (
-        <div className="dashboard-standalone-workspace fade-in">
-          {/* Header */}
-          <div className="workspace-header-card">
-            <div>
-              <h2>مدیریت و نظارت بر کاربران اپلیکیشن</h2>
-              <p className="tab-subtitle-text">بررسی سوابق مطالعه، تعیین نقش، مسدودسازی حساب‌های متخلف و رفع مسدودیت</p>
-            </div>
-          </div>
-
-          {/* Single Streamlined Action & Filter Toolbar */}
-          <div className="user-unified-toolbar">
-            {/* Segmented Filter Controls */}
-            <div className="studio-segmented-nav">
-              <button 
-                type="button"
-                className={`nav-segment-btn ${activeFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setActiveFilter('all')}
-              >
-                <Users size={15} />
-                <span>همه کاربران ({counts.all})</span>
-              </button>
-
-              <button 
-                type="button"
-                className={`nav-segment-btn ${activeFilter === 'active' ? 'active' : ''}`}
-                onClick={() => setActiveFilter('active')}
-              >
-                <UserCheck size={15} />
-                <span>فعال ({counts.active})</span>
-              </button>
-
-              <button 
-                type="button"
-                className={`nav-segment-btn ${activeFilter === 'banned' ? 'active' : ''}`}
-                onClick={() => setActiveFilter('banned')}
-              >
-                <UserX size={15} />
-                <span>مسدود ({counts.banned})</span>
-              </button>
-
-              <button 
-                type="button"
-                className={`nav-segment-btn ${activeFilter === 'admins' ? 'active' : ''}`}
-                onClick={() => setActiveFilter('admins')}
-              >
-                <Crown size={15} />
-                <span>مدیران ({counts.admins})</span>
-              </button>
-            </div>
-
-            {/* Live Search Input */}
-            <form onSubmit={(e) => void handleSearch(searchQuery, e)} className="user-search-form-control">
-              <div className="search-input-wrapper">
-                <Search size={15} className="search-icon-prefix" />
-                <input 
-                  type="text" 
-                  placeholder="جستجوی نام، ایمیل یا نام‌کاربری..." 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="search-input-field"
-                />
-                {searchQuery && (
-                  <button type="button" onClick={() => setSearchQuery('')} className="search-clear-btn">
-                    <X size={14} />
-                  </button>
-                )}
+      {/* TAB 2: LIBRARY & REAL READER */}
+      {activeTab === 'library' && (
+        <div className="space-y-4">
+          {readerBookSlug ? (
+            <ContentStudio
+              initialSection="reader"
+              initialBookSlug={readerBookSlug}
+              onSectionChange={(sec) => {
+                if (sec === 'epub') changeTab('epub')
+                else if (sec === 'prompts') changeTab('prompts')
+              }}
+            />
+          ) : (
+            <>
+              <div className="bz-admin-card flex flex-wrap items-center gap-3 p-4">
+                <div className="relative min-w-[220px] flex-1">
+                  <Search
+                    className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2"
+                    style={{ color: 'var(--bz-muted-fg)' }}
+                  />
+                  <input
+                    type="search"
+                    value={bookQuery}
+                    onChange={(e) => setBookQuery(e.target.value)}
+                    placeholder="جستجوی عنوان کتاب یا نویسنده..."
+                    aria-label="جستجو در کتابخانه"
+                    className="h-9 w-full rounded-lg border pr-9 pl-3 text-xs focus:outline-none"
+                    style={{
+                      borderColor: 'var(--bz-border)',
+                      background: 'var(--bz-popover)',
+                      color: 'var(--bz-fg)',
+                    }}
+                  />
+                </div>
+                <select
+                  value={bookLevelFilter}
+                  onChange={(e) => setBookLevelFilter(e.target.value)}
+                  aria-label="فیلتر بر اساس سطح زبان"
+                  className="h-9 rounded-lg border px-3 text-xs font-medium"
+                  style={{
+                    borderColor: 'var(--bz-border)',
+                    background: 'var(--bz-popover)',
+                    color: 'var(--bz-fg)',
+                  }}
+                >
+                  <option value="all">همه سطوح</option>
+                  {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {getCefrLabelFa(lvl)}
+                    </option>
+                  ))}
+                </select>
+                <a
+                  href="/admin/collections/books/create"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
+                  style={{
+                    borderColor: 'var(--bz-border)',
+                    background: 'var(--bz-surface-subtle)',
+                    color: 'var(--bz-fg)',
+                  }}
+                >
+                  ثبت دستی در کالکشن
+                </a>
               </div>
-              {loadingUsers && <span className="search-loading-text">در حال جستجو...</span>}
-            </form>
+
+              <div className="bz-admin-card overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-right text-xs">
+                  <thead>
+                    <tr
+                      className="border-b"
+                      style={{
+                        borderColor: 'var(--bz-border)',
+                        background: 'var(--bz-surface-subtle)',
+                        color: 'var(--bz-muted-fg)',
+                      }}
+                    >
+                      <th className="px-4 py-3 font-semibold">کتاب</th>
+                      <th className="px-4 py-3 font-semibold">نویسنده</th>
+                      <th className="px-4 py-3 font-semibold">سطح</th>
+                      <th className="px-4 py-3 font-semibold">صفحات</th>
+                      <th className="px-4 py-3 font-semibold">وضعیت</th>
+                      <th className="px-4 py-3 font-semibold">عملیات در کتاب‌خوان</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredBooks.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-12 text-center"
+                          style={{ color: 'var(--bz-muted-fg)' }}
+                        >
+                          کتابی با این مشخصات یافت نشد.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBooks.map((book) => (
+                        <tr
+                          key={book.id}
+                          className="border-b last:border-b-0"
+                          style={{ borderColor: 'var(--bz-border)' }}
+                        >
+                          <td className="px-4 py-3.5">
+                            <span className="font-semibold" dir="ltr" style={{ color: 'var(--bz-fg)' }}>
+                              {book.title}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5" style={{ color: 'var(--bz-muted-fg)' }}>
+                            {book.authorName || 'نامشخص'}
+                          </td>
+                          <td className="px-4 py-3.5 font-medium" style={{ color: 'var(--bz-fg)' }}>
+                            {book.level}
+                          </td>
+                          <td className="px-4 py-3.5 bz-tabular" style={{ color: 'var(--bz-fg)' }}>
+                            {formatFaNumber(book.pagesLength || book.pageCount)}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className="font-medium"
+                              style={{
+                                color: book.isPublished ? 'var(--bz-success)' : 'var(--bz-muted-fg)',
+                              }}
+                            >
+                              {book.isPublished ? 'منتشرشده' : 'پیش‌نویس'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setReaderBookSlug(book.slug)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium"
+                                style={{
+                                  borderColor: 'var(--bz-border)',
+                                  background: 'var(--bz-popover)',
+                                  color: 'var(--bz-fg)',
+                                }}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                <span>مطالعه / ویرایش</span>
+                              </button>
+                              <a
+                                href={`/books/read/${book.slug}?mode=edit`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold"
+                                style={{
+                                  background: 'var(--bz-primary)',
+                                  color: 'var(--bz-primary-fg)',
+                                }}
+                              >
+                                <PencilLine className="h-3.5 w-3.5" />
+                                <span>تمام‌صفحه</span>
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: USERS MANAGEMENT */}
+      {activeTab === 'users' && (
+        <div className="space-y-4">
+          <div className="bz-admin-card flex flex-wrap items-center justify-between gap-3 p-4">
+            <div
+              role="tablist"
+              aria-label="فیلتر وضعیت کاربران"
+              className="flex flex-wrap items-center gap-1 rounded-lg border p-1"
+              style={{
+                borderColor: 'var(--bz-border)',
+                background: 'var(--bz-surface-subtle)',
+              }}
+            >
+              {(
+                [
+                  { id: 'all', label: 'همه' },
+                  { id: 'active', label: 'فعال' },
+                  { id: 'banned', label: 'مسدود' },
+                  { id: 'staff', label: 'مدیران' },
+                ] as const
+              ).map((seg) => {
+                const active = userSegment === seg.id
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setUserSegment(seg.id)}
+                    className="rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
+                    style={
+                      active
+                        ? { background: 'var(--bz-card)', color: 'var(--bz-primary)' }
+                        : { color: 'var(--bz-muted-fg)' }
+                    }
+                  >
+                    {seg.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2"
+                style={{ color: 'var(--bz-muted-fg)' }}
+              />
+              <input
+                type="search"
+                value={userQuery}
+                onChange={(e) => setUserQuery(e.target.value)}
+                placeholder="جستجوی نام، ایمیل یا نام کاربری..."
+                aria-label="جستجوی کاربران"
+                className="h-9 w-full rounded-lg border pr-9 pl-3 text-xs focus:outline-none"
+                style={{
+                  borderColor: 'var(--bz-border)',
+                  background: 'var(--bz-popover)',
+                  color: 'var(--bz-fg)',
+                }}
+              />
+            </div>
           </div>
 
-          {/* User Table */}
-          <div className="users-table-wrapper">
-            <table className="users-dashboard-table">
+          <div className="bz-admin-card overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-right text-xs">
               <thead>
-                <tr>
-                  <th>پروفایل کاربر</th>
-                  <th>ایمیل / نام کاربری</th>
-                  <th>سطح زبان و امتیاز</th>
-                  <th>نقش سیستم</th>
-                  <th>وضعیت حساب</th>
-                  <th>آمار مطالعه</th>
-                  <th>عملیات</th>
+                <tr
+                  className="border-b"
+                  style={{
+                    borderColor: 'var(--bz-border)',
+                    background: 'var(--bz-surface-subtle)',
+                    color: 'var(--bz-muted-fg)',
+                  }}
+                >
+                  <th className="px-4 py-3 font-semibold">کاربر</th>
+                  <th className="px-4 py-3 font-semibold">نقش</th>
+                  <th className="px-4 py-3 font-semibold">پیشرفت مطالعه</th>
+                  <th className="px-4 py-3 font-semibold">وضعیت</th>
+                  <th className="px-4 py-3 font-semibold">عملیات</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="table-empty-row-text">
-                      هیچ کاربری با فیلتر انتخابی یا عبارت جستجو شده یافت نشد.
+                    <td
+                      colSpan={5}
+                      className="px-4 py-12 text-center"
+                      style={{ color: 'var(--bz-muted-fg)' }}
+                    >
+                      کاربری با این فیلتر یافت نشد.
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((user) => {
-                    const banAllowed = canBan(user)
-                    const unbanAllowed = canUnban(user)
-                    return (
-                      <tr 
-                        key={user.id} 
-                        className={`${user.banned ? 'banned-row-tint' : ''} ${selectedUser?.id === user.id ? 'selected-row-highlight' : ''}`}
-                      >
-                        {/* Profile & Name */}
-                        <td>
-                          <div 
-                            className="user-profile-cell cursor-pointer"
-                            onClick={() => setSelectedUser(user)}
+                  filteredUsers.map((user) => (
+                    <tr
+                      key={user.id}
+                      className="border-b last:border-b-0"
+                      style={{ borderColor: 'var(--bz-border)' }}
+                    >
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                            style={{
+                              background: 'var(--bz-primary-soft)',
+                              color: 'var(--bz-primary)',
+                            }}
                           >
-                            <div className="avatar-container">
-                              {user.image ? (
-                                <Image src={user.image} alt="" width={38} height={38} unoptimized referrerPolicy="no-referrer" className="user-avatar-image" />
-                              ) : (
-                                <div className="user-avatar-placeholder">
-                                  {user.name?.slice(0, 1) || user.email?.slice(0, 1) || 'U'}
-                                </div>
-                              )}
-                              {user.englishLevel && (
-                                <span className="avatar-level-badge">{user.englishLevel}</span>
-                              )}
-                            </div>
-                            <div className="user-name-stack">
-                              <span className="user-full-name">{user.name || 'نام مشخص نشده'}</span>
-                              <span className="user-registered-date">
-                                عضویت: {new Date(user.createdAt).toLocaleDateString('fa-IR')}
-                              </span>
-                            </div>
+                            {getInitials(user.name, user.email)}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold" style={{ color: 'var(--bz-fg)' }}>
+                              {user.name || user.username || 'کاربر بدون نام'}
+                            </p>
+                            <p className="truncate text-[11px]" dir="ltr" style={{ color: 'var(--bz-muted-fg)' }}>
+                              {user.email || user.username || '—'}
+                            </p>
                           </div>
-                        </td>
+                        </div>
+                      </td>
 
-                        {/* Email & Username */}
-                        <td>
-                          <div className="user-credentials-cell">
-                            <span className="user-email-text">{user.email || 'فاقد ایمیل'}</span>
-                            <span className="user-username-text">
-                              {user.username ? `@${user.username}` : 'فاقد نام‌کاربری'}
-                            </span>
-                          </div>
-                        </td>
+                      <td className="px-4 py-3.5">
+                        {isOwner ? (
+                          <select
+                            value={user.role}
+                            disabled={actionBusyId === user.id}
+                            onChange={(e) => void handleRoleChange(user.id, e.target.value)}
+                            aria-label={`نقش کاربر ${user.name || user.email || ''}`}
+                            className="h-8 rounded-lg border px-2 text-[11px] font-medium"
+                            style={{
+                              borderColor: 'var(--bz-border)',
+                              background: 'var(--bz-popover)',
+                              color: 'var(--bz-fg)',
+                            }}
+                          >
+                            <option value="USER">کاربر</option>
+                            <option value="ADMIN">مدیر</option>
+                            <option value="OWNER">مالک</option>
+                          </select>
+                        ) : (
+                          <span className="font-medium" style={{ color: 'var(--bz-fg)' }}>
+                            {user.role === 'OWNER'
+                              ? 'مالک'
+                              : user.role === 'ADMIN'
+                                ? 'مدیر'
+                                : 'کاربر'}
+                          </span>
+                        )}
+                      </td>
 
-                        {/* Level & XP */}
-                        <td>
-                          <div className="user-gamification-cell">
-                            <span className="user-xp-badge">
-                              <Sparkles size={13} />
-                              {user.stats.xp.toLocaleString('fa-IR')} XP
-                            </span>
-                            <span className="user-level-sub">سطح {user.stats.level} • {user.stats.streakDays} روز استریک</span>
-                          </div>
-                        </td>
+                      <td className="px-4 py-3.5 bz-tabular" style={{ color: 'var(--bz-muted-fg)' }}>
+                        سطح {formatFaNumber(user.stats.level)} · {formatFaNumber(user.stats.xp)} امتیاز ·{' '}
+                        {formatReadingDurationFa(user.stats.totalMinutesRead)}
+                      </td>
 
-                        {/* Role */}
-                        <td>
-                          <div className="role-dropdown-wrapper">
-                            {user.role === 'OWNER' ? (
-                              <div className="role-badge owner-role-badge">
-                                <Crown size={13} />
-                                <span>مالک اصلی</span>
-                              </div>
-                            ) : isOwner ? (
-                              <select 
-                                value={user.role} 
-                                onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                                className={`user-role-select-box ${user.role !== 'USER' ? 'admin-role-select' : ''}`}
-                              >
-                                <option value="USER">کاربر عادی</option>
-                                <option value="ADMIN">مدیر ارشد</option>
-                                <option value="OWNER">مالک اصلی</option>
-                              </select>
-                            ) : (
-                              <span className={`role-badge ${user.role === 'ADMIN' ? 'admin-role-badge' : 'user-role-badge'}`}>
-                                {user.role === 'ADMIN' ? (
-                                  <>
-                                    <Shield size={13} />
-                                    <span>مدیر ارشد</span>
-                                  </>
-                                ) : (
-                                  <span>کاربر عادی</span>
-                                )}
-                              </span>
-                            )}
-                          </div>
-                        </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className="font-medium"
+                          style={{ color: user.banned ? 'var(--bz-danger)' : 'var(--bz-success)' }}
+                        >
+                          {user.banned ? 'مسدود' : 'فعال'}
+                        </span>
+                      </td>
 
-                        {/* Status */}
-                        <td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedUser(user)}
+                            className="h-8 rounded-lg border px-2.5 text-[11px] font-medium"
+                            style={{
+                              borderColor: 'var(--bz-border)',
+                              background: 'var(--bz-popover)',
+                              color: 'var(--bz-fg)',
+                            }}
+                          >
+                            جزئیات
+                          </button>
+
                           {user.banned ? (
-                            <div className="banned-chip-wrapper" title={user.banReason || 'دلیل نامشخص'}>
-                              <span className="badge-status-chip banned-chip">
-                                <UserX size={13} />
-                                مسدود شده
-                              </span>
-                              {user.banReason && (
-                                <span className="ban-reason-tooltip-preview">{user.banReason}</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="badge-status-chip active-chip">
-                              <UserCheck size={13} />
-                              فعال
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Stats */}
-                        <td>
-                          <div className="user-stats-summary-cell">
-                            <span><b>{user.stats.sessionsCount}</b> جلسه ({user.stats.totalMinutesRead} دقیقه)</span>
-                            <span><b>{user.stats.booksCompleted}</b> کتاب • <b>{user.stats.vocabulariesCount}</b> لغت</span>
-                          </div>
-                        </td>
-
-                        {/* Actions */}
-                        <td>
-                          <div className="action-buttons-cell">
-                            <button 
-                              onClick={() => setSelectedUser(user)}
-                              className="action-icon-btn inspect-action-btn"
-                              title="مشاهده جزئیات کامل کاربر"
+                            <button
+                              type="button"
+                              disabled={actionBusyId === user.id}
+                              onClick={() => void handleUnban(user)}
+                              className="h-8 rounded-lg border px-2.5 text-[11px] font-medium"
+                              style={{
+                                borderColor: 'var(--bz-success)',
+                                color: 'var(--bz-success)',
+                              }}
                             >
-                              <Eye size={16} />
+                              رفع مسدودیت
                             </button>
-                            {user.banned ? (
-                              <button 
-                                onClick={() => handleUnban(user.id)}
-                                className="action-icon-btn unban-action-btn"
-                                disabled={!unbanAllowed}
-                                title={!unbanAllowed ? 'تنها مالک می‌تواند مسدودیت مدیر را لغو کند' : 'رفع مسدودیت'}
-                              >
-                                <CheckCircle2 size={16} />
-                              </button>
-                            ) : user.role === 'OWNER' ? (
-                              <button 
-                                className="action-icon-btn disabled-btn"
-                                disabled
-                                title="حساب مالک اصلی غیرقابل مسدودسازی است"
-                              >
-                                <Crown size={16} />
-                              </button>
-                            ) : user.role === 'ADMIN' && !isOwner ? (
-                              <button 
-                                className="action-icon-btn disabled-btn"
-                                disabled
-                                title="مدیران نمی‌توانند سایر مدیران را مسدود کنند"
-                              >
-                                <Shield size={16} />
-                              </button>
-                            ) : (
-                              <button 
-                                onClick={() => { setBanningUserId(user.id); setBanReason(''); }}
-                                className="action-icon-btn ban-action-btn"
-                                disabled={!banAllowed}
-                                title="مسدودسازی حساب کاربری"
-                              >
-                                <UserX size={16} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={actionBusyId === user.id || user.role === 'OWNER'}
+                              onClick={() => {
+                                setBanTarget(user)
+                                setBanReason('')
+                              }}
+                              className="h-8 rounded-lg border px-2.5 text-[11px] font-medium disabled:opacity-35"
+                              style={{
+                                borderColor: 'var(--bz-border)',
+                                color: 'var(--bz-danger)',
+                              }}
+                            >
+                              مسدودسازی
+                            </button>
+                          )}
+
+                          {isOwner && user.role !== 'OWNER' && (
+                            <button
+                              type="button"
+                              disabled={actionBusyId === user.id}
+                              onClick={() => setDeleteTarget(user)}
+                              title="حذف حساب کاربر"
+                              aria-label={`حذف کاربر ${user.name || user.email || ''}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+                              style={{
+                                borderColor: 'var(--bz-border)',
+                                color: 'var(--bz-danger)',
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
           </div>
-
-          {/* USER DETAILS MODAL / DRAWER */}
-          {selectedUser && (
-            <div className="user-details-modal-overlay" onClick={() => setSelectedUser(null)}>
-              <div className="user-details-modal-content" onClick={(e) => e.stopPropagation()}>
-                {/* Modal Header */}
-                <div className="user-modal-header">
-                  <div className="user-modal-profile-header">
-                    <div className="modal-avatar-wrapper">
-                      {selectedUser.image ? (
-                        <Image src={selectedUser.image} alt="" width={64} height={64} unoptimized referrerPolicy="no-referrer" className="modal-avatar-img" />
-                      ) : (
-                        <div className="modal-avatar-placeholder">
-                          {selectedUser.name?.slice(0, 1) || selectedUser.email?.slice(0, 1) || 'U'}
-                        </div>
-                      )}
-                      {selectedUser.englishLevel && (
-                        <span className="modal-level-tag">{selectedUser.englishLevel}</span>
-                      )}
-                    </div>
-                    <div className="modal-user-title-stack">
-                      <h3>{selectedUser.name || 'کاربر بدون نام'}</h3>
-                      <p className="modal-user-email">{selectedUser.email}</p>
-                      <div className="modal-id-copy-row">
-                        <span className="modal-user-id-code">ID: {selectedUser.id}</span>
-                        <button 
-                          onClick={() => handleCopyId(selectedUser.id)} 
-                          className="copy-id-small-btn"
-                        >
-                          {copiedId === selectedUser.id ? (
-                            <>
-                              <Check size={12} />
-                              <span>کپی شد</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy size={12} />
-                              <span>کپی ID</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <button onClick={() => setSelectedUser(null)} className="modal-close-icon">
-                    <X size={20} />
-                  </button>
-                </div>
-
-                {/* Ban Status Warning Box */}
-                {selectedUser.banned && (
-                  <div className="user-modal-banned-alert">
-                    <div className="banned-alert-header">
-                      <div className="banned-alert-title-row">
-                        <AlertTriangle size={18} />
-                        <span>این حساب کاربری مسدود شده است</span>
-                      </div>
-                      {selectedUser.bannedAt && (
-                        <span className="banned-date-sub">
-                          {new Date(selectedUser.bannedAt).toLocaleString('fa-IR')}
-                        </span>
-                      )}
-                    </div>
-                    <p className="banned-reason-detail">
-                      <b>علت مسدودسازی:</b> {selectedUser.banReason || 'دلیلی ثبت نشده است.'}
-                    </p>
-                    {canUnban(selectedUser) && (
-                      <button 
-                        onClick={() => handleUnban(selectedUser.id)}
-                        className="modal-btn unban-confirm-btn"
-                      >
-                        لغو مسدودیت و بازگردانی دسترسی کاربر
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* User Stats Overview Grid */}
-                <h4 className="modal-section-title">شاخص‌های یادگیری و فعالیت کاربر</h4>
-                <div className="modal-stats-card-grid">
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <Sparkles size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">امتیاز تجربه (XP)</span>
-                      <span className="modal-stat-val">{selectedUser.stats.xp.toLocaleString('fa-IR')} XP</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <Trophy size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">سطح کاربر</span>
-                      <span className="modal-stat-val">سطح {selectedUser.stats.level}</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper text-amber-400">
-                      <Flame size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">استریک مطالعه</span>
-                      <span className="modal-stat-val">{selectedUser.stats.streakDays} روز متوالی</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <Clock size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">زمان کل مطالعه</span>
-                      <span className="modal-stat-val">{selectedUser.stats.totalMinutesRead} دقیقه</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <BookMarked size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">کتاب‌های پایان‌یافته</span>
-                      <span className="modal-stat-val">{selectedUser.stats.booksCompleted} عنوان</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <BookOpen size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">جلسات مطالعه</span>
-                      <span className="modal-stat-val">{selectedUser.stats.sessionsCount} جلسه</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <Bookmark size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">لغات ذخیره‌شده</span>
-                      <span className="modal-stat-val">{selectedUser.stats.vocabulariesCount} لغت</span>
-                    </div>
-                  </div>
-                  <div className="modal-stat-box">
-                    <div className="modal-stat-icon-wrapper">
-                      <MessageSquare size={18} />
-                    </div>
-                    <div>
-                      <span className="modal-stat-title">نظرات و نقدها</span>
-                      <span className="modal-stat-val">{selectedUser.stats.reviewsCount} نقد</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Management Quick Actions */}
-                <h4 className="modal-section-title">مدیریت سطح دسترسی و حساب</h4>
-                <div className="modal-management-actions-row">
-                  <div className="role-change-control">
-                    <label>نقش در سیستم:</label>
-                    {isOwner && selectedUser.role !== 'OWNER' ? (
-                      <select 
-                        value={selectedUser.role} 
-                        onChange={(e) => handleRoleChange(selectedUser.id, e.target.value)}
-                        className="modal-role-select"
-                      >
-                        <option value="USER">کاربر عادی</option>
-                        <option value="ADMIN">مدیر ارشد</option>
-                        <option value="OWNER">مالک اصلی</option>
-                      </select>
-                    ) : (
-                      <span className="role-badge owner-role-badge">
-                        {selectedUser.role === 'OWNER' ? 'مالک اصلی (OWNER)' : selectedUser.role}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="modal-action-buttons-group">
-                    {!selectedUser.banned && canBan(selectedUser) && (
-                      <button 
-                        onClick={() => { setBanningUserId(selectedUser.id); setBanReason(''); }}
-                        className="modal-btn ban-trigger-btn"
-                      >
-                        مسدودسازی
-                      </button>
-                    )}
-
-                    {canDelete(selectedUser) && (
-                      <button 
-                        onClick={() => setDeletingUserId(selectedUser.id)}
-                        className="modal-btn delete-trigger-btn"
-                      >
-                        <Trash2 size={15} />
-                        <span>حذف حساب</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* BAN REASON MODAL */}
-          {banningUserId && (
-            <div className="ban-reason-modal-overlay">
-              <div className="ban-modal-content-wrapper">
-                <div className="ban-modal-header-line">
-                  <div className="ban-header-title-row">
-                    <AlertTriangle size={20} className="text-red-500" />
-                    <h3>مسدودسازی کاربر در سیستم</h3>
-                  </div>
-                  <button onClick={() => { setBanningUserId(null); setBanReason(''); }} className="modal-close-icon">
-                    <X size={18} />
-                  </button>
-                </div>
-                <p className="ban-modal-desc">
-                  با مسدودسازی، دسترسی کاربر به اپلیکیشن و نشست‌های فعال وی قطع خواهد شد. علت مسدودسازی را مشخص کنید:
-                </p>
-
-                {/* Quick Presets */}
-                <div className="preset-reasons-block">
-                  <span className="preset-title">انتخاب دلیل آماده:</span>
-                  <div className="preset-chips-row">
-                    {PRESET_BAN_REASONS.map((preset) => (
-                      <button 
-                        key={preset}
-                        type="button" 
-                        onClick={() => setBanReason(preset)}
-                        className={`preset-chip-btn ${banReason === preset ? 'selected' : ''}`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <textarea 
-                  value={banReason} 
-                  onChange={(e) => setBanReason(e.target.value)} 
-                  placeholder="یا متن دلیل سفارشی خود را اینجا وارد کنید..."
-                  className="ban-reason-textarea-field"
-                  rows={3}
-                />
-
-                <div className="modal-action-buttons-row">
-                  <button onClick={handleBan} className="modal-btn confirm-ban-btn">
-                    تایید مسدودسازی حساب
-                  </button>
-                  <button 
-                    onClick={() => { setBanningUserId(null); setBanReason(''); }} 
-                    className="modal-btn cancel-ban-btn"
-                  >
-                    انصراف
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* DELETE CONFIRMATION MODAL */}
-          {deletingUserId && (
-            <div className="ban-reason-modal-overlay">
-              <div className="ban-modal-content-wrapper">
-                <div className="ban-modal-header-line">
-                  <div className="ban-header-title-row">
-                    <Trash2 size={20} className="text-red-500" />
-                    <h3>تایید حذف کامل کاربر</h3>
-                  </div>
-                  <button onClick={() => setDeletingUserId(null)} className="modal-close-icon">
-                    <X size={18} />
-                  </button>
-                </div>
-                <p className="ban-modal-desc">
-                  آیا از حذف کامل این حساب کاربری اطمینان دارید؟ تمام داده‌های مرتبط با این حساب به صورت دائمی از دیتابیس پاک خواهد شد.
-                </p>
-
-                <div className="modal-action-buttons-row">
-                  <button onClick={() => handleDelete(deletingUserId)} className="modal-btn confirm-ban-btn">
-                    بله، حذف قطعی حساب
-                  </button>
-                  <button 
-                    onClick={() => setDeletingUserId(null)} 
-                    className="modal-btn cancel-ban-btn"
-                  >
-                    انصراف
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* SECTION 3: CONTENT STUDIO & AI IMPORTER WORKSPACE */}
-      {/* ========================================================= */}
-      {activeTab === 'studio' && (
-        <div className="dashboard-standalone-workspace fade-in">
-          <ContentStudio />
+      {/* TAB 4: EPUB STUDIO */}
+      {activeTab === 'epub' && (
+        <ContentStudio
+          initialSection="epub"
+          onSectionChange={(sec) => {
+            if (sec === 'prompts') changeTab('prompts')
+            else if (sec === 'reader') changeTab('library')
+          }}
+        />
+      )}
+
+      {/* TAB 5: PROMPTS & JSON IMPORTER */}
+      {activeTab === 'prompts' && (
+        <ContentStudio
+          initialSection="prompts"
+          onSectionChange={(sec) => {
+            if (sec === 'epub') changeTab('epub')
+            else if (sec === 'reader') changeTab('library')
+          }}
+        />
+      )}
+
+      {/* USER DETAILS MODAL */}
+      {selectedUser && (
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setSelectedUser(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="جزئیات حساب کاربر"
+        >
+          <div
+            className="bz-admin-card w-full max-w-lg p-6"
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--bz-card)' }}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+                {selectedUser.name || selectedUser.username || 'جزئیات کاربر'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedUser(null)}
+                aria-label="بستن"
+                className="opacity-70 hover:opacity-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs" dir="ltr" style={{ color: 'var(--bz-muted-fg)' }}>
+              {selectedUser.email || 'بدون ایمیل'}
+            </p>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              {[
+                { label: 'جلسات مطالعه', value: formatFaNumber(selectedUser.stats.sessionsCount) },
+                { label: 'کتاب‌های تکمیل‌شده', value: formatFaNumber(selectedUser.stats.booksCompleted) },
+                { label: 'زمان مطالعه', value: formatReadingDurationFa(selectedUser.stats.totalMinutesRead) },
+                { label: 'واژگان ذخیره‌شده', value: formatFaNumber(selectedUser.stats.vocabulariesCount) },
+                { label: 'رشته مطالعه (روز)', value: formatFaNumber(selectedUser.stats.streakDays) },
+                { label: 'دستاوردها', value: formatFaNumber(selectedUser.stats.achievementsCount) },
+              ].map((row) => (
+                <div key={row.label} className="bz-admin-card-subtle p-3">
+                  <span className="block text-[11px]" style={{ color: 'var(--bz-muted-fg)' }}>
+                    {row.label}
+                  </span>
+                  <span className="mt-1 block text-sm font-bold bz-tabular" style={{ color: 'var(--bz-fg)' }}>
+                    {row.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {selectedUser.banned && selectedUser.banReason && (
+              <div
+                className="mt-4 rounded-lg border p-3 text-xs"
+                style={{
+                  borderColor: 'var(--bz-danger)',
+                  background: 'var(--bz-danger-soft)',
+                  color: 'var(--bz-fg)',
+                }}
+              >
+                علت مسدودسازی: {selectedUser.banReason}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BAN DIALOG */}
+      {banTarget && (
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setBanTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="مسدودسازی کاربر"
+        >
+          <div
+            className="bz-admin-card w-full max-w-md space-y-4 p-6"
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--bz-card)' }}
+          >
+            <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+              مسدودسازی {banTarget.name || banTarget.email}
+            </h3>
+            <div>
+              <label
+                htmlFor="bz-ban-reason"
+                className="mb-1.5 block text-xs font-medium"
+                style={{ color: 'var(--bz-muted-fg)' }}
+              >
+                علت مسدودسازی
+              </label>
+              <textarea
+                id="bz-ban-reason"
+                rows={3}
+                value={banReason}
+                onChange={(e) => setBanReason(e.target.value)}
+                placeholder="مثال: نقض قوانین استفاده از پلتفرم"
+                className="w-full rounded-lg border p-3 text-xs"
+                style={{
+                  borderColor: 'var(--bz-border)',
+                  background: 'var(--bz-popover)',
+                  color: 'var(--bz-fg)',
+                }}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBanTarget(null)}
+                className="h-9 rounded-lg border px-4 text-xs font-medium"
+                style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === banTarget.id}
+                onClick={() => void handleConfirmBan()}
+                className="h-9 rounded-lg px-4 text-xs font-semibold text-white"
+                style={{ background: 'var(--bz-danger)' }}
+              >
+                تأیید مسدودسازی
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRM DIALOG */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setDeleteTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="حذف حساب کاربر"
+        >
+          <div
+            className="bz-admin-card w-full max-w-md space-y-4 p-6"
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--bz-card)' }}
+          >
+            <h3 className="text-base font-bold" style={{ color: 'var(--bz-fg)' }}>
+              حذف دائمی حساب کاربری
+            </h3>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--bz-muted-fg)' }}>
+              آیا از حذف کامل حساب «{deleteTarget.name || deleteTarget.email}» اطمینان دارید؟ این عملیات قابل بازگشت نیست.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="h-9 rounded-lg border px-4 text-xs font-medium"
+                style={{ borderColor: 'var(--bz-border)', color: 'var(--bz-fg)' }}
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === deleteTarget.id}
+                onClick={() => void handleConfirmDelete()}
+                className="h-9 rounded-lg px-4 text-xs font-semibold text-white"
+                style={{ background: 'var(--bz-danger)' }}
+              >
+                حذف دائمی
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

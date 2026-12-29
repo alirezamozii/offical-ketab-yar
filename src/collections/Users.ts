@@ -4,14 +4,14 @@ export const UsersCollection: CollectionConfig = {
   slug: 'users',
   auth: true,
   labels: {
-    singular: 'مدیر سیستم',
-    plural: '۶. مدیران سیستم (Admins)',
+    singular: 'مدیر',
+    plural: 'مدیران پنل',
   },
   admin: {
     useAsTitle: 'email',
     defaultColumns: ['name', 'email', 'role', 'createdAt'],
-    group: 'تنظیمات و رسانه',
-    description: 'مدیریت حساب‌های کاربری مدیران پنل و سطوح دسترسی',
+    group: 'سیستم و رسانه',
+    description: 'مدیریت حساب‌های مدیران پنل و سطوح دسترسی',
   },
   access: {
     read: ({ req: { user } }) => Boolean(user),

@@ -575,21 +575,35 @@ html, body {
 }
 /* Giant oversized IT! perimeter flank texture right on the final vocal punch! */
 #outro-big-it-layer {
-  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  position: absolute; inset: 0; z-index: 4; pointer-events: none;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 64px;
+  padding: 0 54px;
   direction: ltr;
-  mix-blend-mode: soft-light;
   opacity: 0;
-  -webkit-mask-image: radial-gradient(ellipse 36% 46% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.05) 48%, rgba(0,0,0,1) 82%);
-  mask-image: radial-gradient(ellipse 36% 46% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.05) 48%, rgba(0,0,0,1) 82%);
+  -webkit-mask-image: radial-gradient(ellipse 23% 38% at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.35) 58%, rgba(0,0,0,1) 88%);
+  mask-image: radial-gradient(ellipse 23% 38% at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.35) 58%, rgba(0,0,0,1) 88%);
 }
-.big-it-word {
-  font-family: 'Segoe UI', 'Impact', system-ui, sans-serif;
-  font-weight: 900; font-style: italic;
-  font-size: 270px; line-height: 0.9; letter-spacing: -0.04em;
-  color: rgba(255, 236, 206, 0.94);
-  text-shadow: 0 0 60px rgba(212,179,137,0.45);
+.big-it-box {
+  position: relative;
+  width: 470px;
+  height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 32px rgba(212,179,137,0.42)) drop-shadow(0 12px 38px rgba(0,0,0,0.65));
+}
+.big-it-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+}
+.big-it-svg text {
+  font-family: 'Segoe UI', 'Arial Black', 'Impact', system-ui, sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 252px;
+  letter-spacing: -0.04em;
 }
 #outro-foreground {
   position: relative; z-index: 12;
@@ -717,8 +731,46 @@ html, body {
     <div id="outro-aura"></div>
     <div id="outro-lyric-wall"></div>
     <div id="outro-big-it-layer">
-      <div class="big-it-word">IT!</div>
-      <div class="big-it-word">IT!</div>
+      <div class="big-it-box">
+        <svg class="big-it-svg" viewBox="0 0 470 320">
+          <defs>
+            <filter id="it-bloom" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="11" result="blurWide" />
+              <feGaussianBlur in="SourceGraphic" stdDeviation="3.4" result="blurTight" />
+              <feMerge>
+                <feMergeNode in="blurWide" />
+                <feMergeNode in="blurTight" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id="it-fill-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="rgba(255,244,224,0.34)" />
+              <stop offset="52%" stop-color="rgba(232,196,144,0.22)" />
+              <stop offset="100%" stop-color="rgba(180,128,72,0.14)" />
+            </linearGradient>
+            <linearGradient id="it-rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff0d4" stop-opacity="0.92" />
+              <stop offset="50%" stop-color="#e2b980" stop-opacity="0.82" />
+              <stop offset="100%" stop-color="#ffe7c2" stop-opacity="0.90" />
+            </linearGradient>
+            <linearGradient id="it-sweep-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="45%" stop-color="#ffe1a8" />
+              <stop offset="100%" stop-color="#fff8ea" />
+            </linearGradient>
+          </defs>
+          <text x="235" y="250" text-anchor="middle" fill="url(#it-fill-grad)" stroke="url(#it-rim-grad)" stroke-width="3.2" stroke-linejoin="round">IT!</text>
+          <text class="it-stroke-halo" x="235" y="250" text-anchor="middle" fill="none" stroke="url(#it-sweep-grad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" filter="url(#it-bloom)" opacity="0">IT!</text>
+          <text class="it-stroke-core" x="235" y="250" text-anchor="middle" fill="none" stroke="#fffefb" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" opacity="0">IT!</text>
+        </svg>
+      </div>
+      <div class="big-it-box">
+        <svg class="big-it-svg" viewBox="0 0 470 320">
+          <text x="235" y="250" text-anchor="middle" fill="url(#it-fill-grad)" stroke="url(#it-rim-grad)" stroke-width="3.2" stroke-linejoin="round">IT!</text>
+          <text class="it-stroke-halo" x="235" y="250" text-anchor="middle" fill="none" stroke="url(#it-sweep-grad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" filter="url(#it-bloom)" opacity="0">IT!</text>
+          <text class="it-stroke-core" x="235" y="250" text-anchor="middle" fill="none" stroke="#fffefb" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" opacity="0">IT!</text>
+        </svg>
+      </div>
     </div>
     <div id="outro-foreground">
       ${iconDataUri ? `<div id="outro-logo-wrap"><img id="outro-logo" src="${iconDataUri}" alt="Bookzi" /><div id="outro-logo-sheen"></div></div>` : ''}
@@ -1161,6 +1213,8 @@ const elClimaxRing = document.getElementById('climax-ring');
 const elClimaxBurst = document.getElementById('climax-burst');
 const elOutroLyricWall = document.getElementById('outro-lyric-wall');
 const elOutroBigIt = document.getElementById('outro-big-it-layer');
+const elItStrokeHalos = Array.from(document.querySelectorAll('.it-stroke-halo'));
+const elItStrokeCores = Array.from(document.querySelectorAll('.it-stroke-core'));
 const elOutroLogoWrap = document.getElementById('outro-logo-wrap');
 const elOutroSheen = document.getElementById('outro-logo-sheen');
 const elOutroBrand = document.getElementById('outro-brand');
@@ -1509,18 +1563,24 @@ window.renderAtTime = async function(globalT) {
 
     // Vocal texture timing (relative to Act 5 start = 55.296s):
     // 0.65s (55.946s): "LIKE..."
-    // 0.92s (56.216s): "WEEEEEEEE..."
-    // 1.45s -> 2.60s (56.746s -> 57.896s): "DOOOOOOOOOOOOOOOOOOOOO..."
-    // 2.65s (57.946s): HUGE "IT!" slam!
+    // 0.90s (56.196s): "WEEEEEEEE..."
+    // 1.30s -> 2.15s (56.596s -> 57.446s): "DOOOOOOOOOOOOOOOOOOOOO..."
+    // 2.15s (57.446s): HUGE "IT!" slam (500ms earlier + stays luminous!)
     const tLike = Number(cur.lyricStartLocal ?? 0.65);
-    const tWe = tLike + 0.27;
-    const tDo = tLike + 0.78;
-    const tIt = tLike + 2.00;
+    const tWe = tLike + 0.25;
+    const tDo = tLike + 0.65;
+    const tIt = tLike + 1.50;
+
+    // Ease-in-out quintic curve: slow start -> sharp crisp mid whip -> slow silky finish!
+    const easeInOutQuint = (x) => {
+      const k = clamp(x, 0, 1);
+      return k < 0.5 ? 16 * k * k * k * k * k : 1 - Math.pow(-2 * k + 2, 5) / 2;
+    };
 
     let auraScale = lerp(0.74, 1.10, easeOutCubic(localT / cur.duration));
     if (localT >= tIt) {
-      const itPop = Math.sin(clamp((localT - tIt) / 0.42, 0, 1) * Math.PI);
-      auraScale += itPop * 0.24;
+      const itPop = Math.sin(clamp((localT - tIt) / 0.55, 0, 1) * Math.PI);
+      auraScale += itPop * 0.28;
     }
     elOutroAura.style.transform = 'scale(' + auraScale.toFixed(3) + ')';
 
@@ -1528,8 +1588,8 @@ window.renderAtTime = async function(globalT) {
     if (localT >= tLike) {
       const dtV = localT - tLike;
       const wallFadeIn = smootherstep(clamp(dtV / 0.28, 0, 1));
-      const wallFadeOut = localT > cur.duration - 1.15 ? 1 - smootherstep((localT - (cur.duration - 1.15)) / 0.95) : 1;
-      const baseOp = localT >= tIt ? 0.25 : 0.19;
+      const wallFadeOut = localT > cur.duration - 0.85 ? 1 - smootherstep((localT - (cur.duration - 0.85)) / 0.85) : 1;
+      const baseOp = localT >= tIt ? 0.26 : 0.19;
       elOutroLyricWall.style.opacity = (baseOp * wallFadeIn * wallFadeOut).toFixed(3);
       elOutroLyricWall.style.transform = 'scale(' + lerp(1.04, 1.0, wallFadeIn).toFixed(4) + ')';
 
@@ -1552,19 +1612,40 @@ window.renderAtTime = async function(globalT) {
         r.el.style.transform = 'translate3d(' + drift.toFixed(1) + 'px, 0px, 0px)';
       });
 
-      // Giant outer-flank "IT!" slam right at 57.946s!
+      // Giant outer-flank "IT!" slam 500ms earlier, stays high-opacity with single luminous stroke orbit!
       if (localT >= tIt) {
         const itDt = localT - tIt;
         const itIn = springPop(clamp(itDt / 0.34, 0, 1));
-        const itOut = localT > cur.duration - 1.1 ? 1 - smootherstep((localT - (cur.duration - 1.1)) / 0.9) : 1;
-        elOutroBigIt.style.opacity = (0.34 * clamp(itDt / 0.08, 0, 1) * itOut).toFixed(3);
-        elOutroBigIt.style.transform = 'scale(' + lerp(0.80, 1.04, itIn).toFixed(4) + ')';
+        const opIn = clamp(itDt / 0.06, 0, 1);
+        elOutroBigIt.style.opacity = (0.94 * opIn).toFixed(3);
+        elOutroBigIt.style.transform = 'scale(' + lerp(0.84, 1.04, itIn).toFixed(4) + ')';
+
+        // Single slow -> fast -> slow luminous stroke sweep around IT! glyphs + glossy bloom
+        const sweepRaw = clamp((itDt - 0.03) / 1.42, 0, 1);
+        const sweepP = easeInOutQuint(sweepRaw);
+        const dashOffset = lerp(240, -1120, sweepP);
+        const sweepActive = sweepRaw > 0 && sweepRaw < 1;
+        const beamEnv = sweepActive ? Math.pow(Math.sin(sweepP * Math.PI), 0.65) : 0;
+        const haloOp = (beamEnv * 0.98).toFixed(3);
+        const coreOp = (beamEnv * 1.00).toFixed(3);
+        for (let k = 0; k < elItStrokeHalos.length; k++) {
+          elItStrokeHalos[k].setAttribute('stroke-dashoffset', dashOffset.toFixed(1));
+          elItStrokeHalos[k].setAttribute('opacity', haloOp);
+        }
+        for (let k = 0; k < elItStrokeCores.length; k++) {
+          elItStrokeCores[k].setAttribute('stroke-dashoffset', dashOffset.toFixed(1));
+          elItStrokeCores[k].setAttribute('opacity', coreOp);
+        }
       } else {
         elOutroBigIt.style.opacity = '0';
+        for (let k = 0; k < elItStrokeHalos.length; k++) elItStrokeHalos[k].setAttribute('opacity', '0');
+        for (let k = 0; k < elItStrokeCores.length; k++) elItStrokeCores[k].setAttribute('opacity', '0');
       }
     } else {
       elOutroLyricWall.style.opacity = '0';
       elOutroBigIt.style.opacity = '0';
+      for (let k = 0; k < elItStrokeHalos.length; k++) elItStrokeHalos[k].setAttribute('opacity', '0');
+      for (let k = 0; k < elItStrokeCores.length; k++) elItStrokeCores[k].setAttribute('opacity', '0');
     }
 
     if (elOutroLogoWrap) {
@@ -1829,8 +1910,8 @@ export async function renderStoryboard({
         });
       } else if (act.type === 'brand_outro') {
         sfxEvents.push({ time: actStart + 0.04, type: 'chime', vol: 0.98 });
-        // Crisp sub impact right on the giant final "IT!" slam!
-        const tIt = Number(act.lyricStartLocal ?? 0.65) + 2.00;
+        // Crisp sub impact right on the giant final "IT!" slam (500ms earlier)
+        const tIt = Number(act.lyricStartLocal ?? 0.65) + 1.50;
         sfxEvents.push({ time: actStart + tIt, type: 'impact', vol: 0.95 });
       }
       actStart += act.duration;

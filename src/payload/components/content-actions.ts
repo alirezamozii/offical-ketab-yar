@@ -645,7 +645,7 @@ export async function getBookListForEditingAction() {
       level: b.level,
       pageCount: b.pageCount || (b.pages?.length ?? 0),
       pagesLength: b.pages?.length ?? 0,
-      authorName: typeof b.author === 'object' ? b.author?.name : 'Author',
+      authorName: typeof b.author === 'object' ? b.author?.nameFa || b.author?.name : 'نویسنده',
       isPublished: Boolean(b.isPublished),
     }));
   } catch (err) {
@@ -1214,6 +1214,84 @@ export async function parseEpubFileAction(formData: FormData): Promise<{
     return {
       success: false,
       message: `خطا در استخراج فایل EPUB: ${err?.message || String(err)}`,
+    };
+  }
+}
+
+/**
+ * 15. Admin-only on-demand AI translation for a single structured block
+ * (works for both saved DB books and unsaved EPUB Studio drafts).
+ */
+export async function translateDraftBlockAction(
+  block: unknown,
+  context: { bookTitle?: string; level?: string } = {},
+): Promise<{
+  success: boolean;
+  block?: any;
+  warnings?: string[];
+  message?: string;
+}> {
+  await assertAdminPermission();
+  try {
+    if (!block || typeof block !== 'object') {
+      throw new Error('بلوک معتبری برای ترجمه ارسال نشد.');
+    }
+    const candidateBlock = block as import('@/lib/reader/types').ReaderBlock;
+    if (candidateBlock.type === 'divider' || candidateBlock.type === 'code') {
+      throw new Error('این نوع بلوک قابل ترجمه نیست.');
+    }
+
+    const { buildSingleBlockTranslatePrompt } = await import('@/payload/prompts/ai-prompts');
+    const { aiChat } = await import('@/lib/ai');
+    const { applyBlockPatches } = await import('@/lib/reader/page-meta');
+
+    const { system, user } = buildSingleBlockTranslatePrompt(candidateBlock, context);
+    const out = await aiChat(
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      { temperature: 0.2 },
+    );
+    if (!out) {
+      throw new Error('سرویس هوش مصنوعی پاسخی برنگرداند. تنظیمات سرور هوش مصنوعی را بررسی کنید.');
+    }
+
+    const cleaned = out
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first === -1 || last === -1 || last <= first) {
+      throw new Error('پاسخ دریافتی قالب JSON معتبر ندارد.');
+    }
+
+    const rawPatch = JSON.parse(cleaned.slice(first, last + 1)) as Record<string, unknown>;
+    const nestedBlocks = rawPatch.blocks as Record<string, unknown> | undefined;
+    const patch = (
+      nestedBlocks && nestedBlocks[candidateBlock.id]
+        ? nestedBlocks[candidateBlock.id]
+        : rawPatch[candidateBlock.id] && typeof rawPatch[candidateBlock.id] === 'object'
+          ? rawPatch[candidateBlock.id]
+          : rawPatch
+    ) as import('@/lib/reader/page-meta').BlockTranslationPatch;
+
+    const merged = applyBlockPatches([candidateBlock], { [candidateBlock.id]: patch });
+    return {
+      success: true,
+      block: merged.blocks[0],
+      warnings: merged.warnings,
+      message:
+        merged.warnings.length > 0
+          ? `ترجمه اعمال شد (${merged.warnings.length} هشدار بررسی شود).`
+          : 'ترجمه هوشمند این بلوک با موفقیت انجام شد.',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'ترجمه هوشمند این بلوک ناموفق بود.',
     };
   }
 }

@@ -598,7 +598,9 @@ export default {
       title: 'ببین چقدر پیشرفت کردی',
       subtitle: 'تصویرِ شفاف از مسیر مطالعه‌ت، بدون شلوغی و جدول‌های خسته‌کننده',
       waitMs: 1800,
+      waitForNoText: 'بارگذاری آمار',
       prepare: async (d) => {
+        await d.waitForText('خواننده شب‌کوش', 3500).catch(() => {});
         await d.eval(`(() => {
           const main = document.querySelector('main') || document.body;
 
@@ -677,7 +679,11 @@ export default {
       subtitle: 'هدفِ روزانه‌ی خودت رو بذار و کم‌کم کتاب خوندن رو عادت کن',
       waitMs: 1800,
       prepare: async (d) => {
+        await d.waitForText('هدف روزانه', 3500).catch(() => {});
         await d.eval(`(() => {
+          document.querySelectorAll('[role="alert"]').forEach((el) => {
+            if (/ناموفق|خطا|دوباره/.test(el.innerText || '')) el.remove();
+          });
           const main = document.querySelector('main') || document.body;
 
           const goalSpecs = [
@@ -844,49 +850,28 @@ export default {
       title: 'قفسه‌ی کتاب‌ها به سلیقه‌ی خودت',
       subtitle: 'کتاب‌ها رو هرجور دوست داری دسته‌بندی کن؛ از حس‌وحال تا سطح زبان',
       waitMs: 1800,
+      waitForNoText: 'در حال بارگذاری پلی‌لیست‌ها',
       prepare: async (d) => {
-        await d.eval(`(() => {
+        await d.waitForText('علاقه‌مندی‌ها', 3500).catch(() => {});
+        const summary = await d.eval(`(() => {
           const main = document.querySelector('main') || document.body;
-
-          const kpiCards = Array.from(main.querySelectorAll('div')).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.width > 180 && r.width < 460 && r.height > 60 && r.height < 160 && r.top < 360;
-          });
-          const setKpi = (needle, val) => {
-            const c = kpiCards.find((x) => (x.innerText || '').includes(needle));
-            if (!c) return;
-            const n = Array.from(c.querySelectorAll('span, p, div, strong')).find((el) =>
-              el.children.length === 0 && /^[۰-۹0-9]+$/.test((el.textContent || '').trim())
-            );
-            if (n) n.textContent = val;
-          };
-          setKpi('کل پلی‌لیست', '۶');
-          setKpi('سفارشی', '۲');
-          setKpi('دسته‌بندی', '۶۴');
-          setKpi('بیشترین کتاب', '۲۸');
-
-          const counts = [
-            ['علاقه‌مندی', '۱۸ کتاب'],
-            ['بعداً می‌خوانم', '۱۴ کتاب'],
-            ['در حال مطالعه', '۴ کتاب'],
-            ['تکمیل شده', '۲۸ کتاب'],
-          ];
-          const tiles = Array.from(main.querySelectorAll('a, div')).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.width > 240 && r.width < 560 && r.height > 140 && r.height < 340 && r.top > 300;
-          });
-          for (const [titleKey, valStr] of counts) {
-            const tile = tiles.find((t) => (t.innerText || '').includes(titleKey));
-            if (!tile) continue;
-            const w = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT);
-            while (w.nextNode()) {
-              const s = w.currentNode.nodeValue || '';
-              if (/^[۰0]\\s*کتاب$/.test(s.trim()) || s.includes('۰ کتاب')) {
-                w.currentNode.nodeValue = s.replace(/[۰0]\\s*کتاب/, valStr);
-              }
+          // Scroll slightly if needed or ensure all cards sit cleanly in view
+          const items = Array.from(main.querySelectorAll('[role="list"] > *, main h3'));
+          const seen = new Set();
+          let dedupRemoved = 0;
+          for (const h of Array.from(main.querySelectorAll('[role="list"] h3, [role="list"] h2'))) {
+            const name = (h.textContent || '').trim();
+            if (!name) continue;
+            if (seen.has(name)) {
+              const card = h.closest('[role="listitem"]') || h.parentElement?.parentElement;
+              if (card) { card.remove(); dedupRemoved++; }
+            } else {
+              seen.add(name);
             }
           }
+          return { titles: Array.from(seen), dedupRemoved };
         })()`);
+        console.log('      📚 پلی‌لیست‌های رندرشده (بدون تکرار):', JSON.stringify(summary));
       },
     },
     {

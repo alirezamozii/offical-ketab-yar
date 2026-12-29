@@ -1,6 +1,12 @@
 'use client';
 
 import { BookCompletionCelebration } from '@/components/reader/book-completion-celebration';
+import {
+  ReaderAdminProvider,
+  type ReaderAdminConfig,
+  type ReaderAdminContextValue,
+  type ReaderViewMode,
+} from '@/components/reader/reader-admin-context';
 import { ReaderBottomBar } from '@/components/reader/reader-bottom-bar';
 import { ReaderContent } from '@/components/reader/reader-content';
 import { ReaderOverlays } from '@/components/reader/reader-overlays';
@@ -8,22 +14,371 @@ import { ReaderProvider } from '@/components/reader/reader-context';
 import { ReaderToolbar } from '@/components/reader/reader-toolbar';
 import { useReaderState } from '@/hooks/reader/use-reader-state';
 import { TTSProvider } from '@/hooks/tts-provider';
+import {
+  applyInlineFormat,
+  createEmptyPage,
+  makeCleanSlug,
+  renumberPages,
+  reorderItems,
+  splitTextAtCursor,
+  type EditableChapter,
+  type EditablePage,
+  type InlineFormatKind,
+} from '@/lib/admin-helpers';
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
 import { saveOfflineBookPages } from '@/lib/offline-cache';
-import { EMPTY_READER_COPY, toPersianDigits, type ReaderBook } from '@/lib/reader/types';
-import { ChevronRight, Sparkles } from 'lucide-react';
-import { useEffect } from 'react';
+import { parsePageMeta } from '@/lib/reader/page-meta';
+import {
+  EMPTY_READER_COPY,
+  toPersianDigits,
+  type BilingualItemType,
+  type ReaderBook,
+  type ReaderPage,
+} from '@/lib/reader/types';
+import { ChevronRight, Plus, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface ReaderProps {
   book: ReaderBook;
+  adminMode?: ReaderAdminConfig;
 }
 
-export function ProfessionalReader({ book }: ReaderProps) {
-  const state = useReaderState(book);
+function readerBookToEditablePages(book: ReaderBook): EditablePage[] {
+  return (book.pages || []).map((p, idx) => {
+    const first = p.items?.[0];
+    return {
+      pageNumber: p.pageNumber || idx + 1,
+      english: first?.english ?? '',
+      farsi: first?.farsi ?? '',
+      type: first?.type ?? 'text',
+      meta: p.meta ?? first?.meta,
+    };
+  });
+}
 
-  // Immediately persist the already-loaded pages to IndexedDB (zero extra bandwidth)
-  // and schedule full offline prefetching when online.
+function editablePagesToReaderPages(pages: EditablePage[]): ReaderPage[] {
+  return pages.map((p, idx) => {
+    const parsedMeta = parsePageMeta(p.meta);
+    return {
+      pageNumber: p.pageNumber || idx + 1,
+      meta: parsedMeta,
+      items: [
+        {
+          english: p.english,
+          farsi: p.farsi,
+          type: (p.type || 'text') as BilingualItemType,
+          meta: parsedMeta,
+        },
+      ],
+    };
+  });
+}
+
+export function ProfessionalReader({ book, adminMode }: ReaderProps) {
+  const adminEnabled = Boolean(adminMode?.enabled);
+  const embedded = Boolean(adminMode?.embedded);
+
+  const [mode, setMode] = useState<ReaderViewMode>(adminMode?.initialMode || 'read');
+  const [draftTitle, setDraftTitle] = useState<string>(book.title);
+  const [draftLevel, setDraftLevel] = useState<string>(book.level || 'B1');
+  const [draftPages, setDraftPages] = useState<EditablePage[]>(() =>
+    readerBookToEditablePages(book),
+  );
+  const [draftChapters, setDraftChapters] = useState<EditableChapter[]>(() =>
+    (book.chapters || []).map((c, idx) => ({
+      order: c.order || idx + 1,
+      title: c.title || '',
+      titleFa: c.titleFa || '',
+      slug: c.slug || makeCleanSlug(c.title || `chapter-${idx + 1}`),
+      startPage: c.startPage || 1,
+    })),
+  );
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  // Simple bounded undo/redo history for live reader edits
+  const historyRef = useRef<EditablePage[][]>([]);
+  const futureRef = useRef<EditablePage[][]>([]);
+  const [, setHistoryVersion] = useState(0);
+
+  const activeFieldRef = useRef<{
+    pageIndex: number;
+    lang: 'english' | 'farsi';
+    el: HTMLTextAreaElement;
+  } | null>(null);
+
+  // Sync draft state when switching to a different book
+  const bookKeyRef = useRef(`${book.slug}:${book.pages.length}`);
   useEffect(() => {
+    const nextKey = `${book.slug}:${book.pages.length}`;
+    if (bookKeyRef.current !== nextKey && !isDirty) {
+      bookKeyRef.current = nextKey;
+      setDraftTitle(book.title);
+      setDraftLevel(book.level || 'B1');
+      setDraftPages(readerBookToEditablePages(book));
+      setDraftChapters(
+        (book.chapters || []).map((c, idx) => ({
+          order: c.order || idx + 1,
+          title: c.title || '',
+          titleFa: c.titleFa || '',
+          slug: c.slug || makeCleanSlug(c.title || `chapter-${idx + 1}`),
+          startPage: c.startPage || 1,
+        })),
+      );
+    }
+  }, [book, isDirty]);
+
+  const commitPages = useCallback(
+    (updater: (prev: EditablePage[]) => EditablePage[], recordHistory = true) => {
+      setDraftPages((prev) => {
+        if (recordHistory) {
+          historyRef.current = [...historyRef.current.slice(-24), prev];
+          futureRef.current = [];
+          setHistoryVersion((v) => v + 1);
+        }
+        const next = updater(prev);
+        adminMode?.onPagesChange?.(next);
+        return next;
+      });
+      setIsDirty(true);
+    },
+    [adminMode],
+  );
+
+  const undo = useCallback(() => {
+    if (historyRef.current.length === 0) return;
+    const prevSnapshot = historyRef.current[historyRef.current.length - 1];
+    historyRef.current = historyRef.current.slice(0, -1);
+    setDraftPages((current) => {
+      futureRef.current = [current, ...futureRef.current.slice(0, 24)];
+      adminMode?.onPagesChange?.(prevSnapshot);
+      return prevSnapshot;
+    });
+    setIsDirty(true);
+    setHistoryVersion((v) => v + 1);
+  }, [adminMode]);
+
+  const redo = useCallback(() => {
+    if (futureRef.current.length === 0) return;
+    const nextSnapshot = futureRef.current[0];
+    futureRef.current = futureRef.current.slice(1);
+    setDraftPages((current) => {
+      historyRef.current = [...historyRef.current.slice(-24), current];
+      adminMode?.onPagesChange?.(nextSnapshot);
+      return nextSnapshot;
+    });
+    setIsDirty(true);
+    setHistoryVersion((v) => v + 1);
+  }, [adminMode]);
+
+  const updatePage = useCallback(
+    (index: number, patch: Partial<EditablePage>) => {
+      commitPages((prev) =>
+        prev.map((p, i) => (i === index ? { ...p, ...patch } : p)),
+      );
+    },
+    [commitPages],
+  );
+
+  const addPageAfter = useCallback(
+    (index: number) => {
+      commitPages((prev) => {
+        const next = prev.slice();
+        const insertAt = Math.max(0, Math.min(index + 1, next.length));
+        next.splice(insertAt, 0, createEmptyPage(insertAt + 1));
+        return renumberPages(next);
+      });
+    },
+    [commitPages],
+  );
+
+  const duplicatePage = useCallback(
+    (index: number) => {
+      commitPages((prev) => {
+        const source = prev[index];
+        if (!source) return prev;
+        const next = prev.slice();
+        next.splice(index + 1, 0, { ...source });
+        return renumberPages(next);
+      });
+    },
+    [commitPages],
+  );
+
+  const deletePage = useCallback(
+    (index: number) => {
+      commitPages((prev) => {
+        if (prev.length <= 1) return prev;
+        return renumberPages(prev.filter((_, i) => i !== index));
+      });
+    },
+    [commitPages],
+  );
+
+  const movePage = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      commitPages((prev) => renumberPages(reorderItems(prev, fromIndex, toIndex)));
+    },
+    [commitPages],
+  );
+
+  const splitPageAt = useCallback(
+    (index: number, lang: 'english' | 'farsi', cursorPos: number) => {
+      commitPages((prev) => {
+        const target = prev[index];
+        if (!target) return prev;
+        const [partA, partB] = splitTextAtCursor(target[lang] || '', cursorPos);
+        const updatedCurrent: EditablePage = { ...target, [lang]: partA };
+        const createdNext: EditablePage = {
+          pageNumber: target.pageNumber + 1,
+          english: lang === 'english' ? partB : '',
+          farsi: lang === 'farsi' ? partB : '',
+          type: 'text',
+        };
+        const next = prev.slice();
+        next.splice(index, 1, updatedCurrent, createdNext);
+        return renumberPages(next);
+      });
+    },
+    [commitPages],
+  );
+
+  const addChapter = useCallback(
+    (startPage: number) => {
+      setDraftChapters((prev) => {
+        const nextOrder = prev.length + 1;
+        const next = [
+          ...prev,
+          {
+            order: nextOrder,
+            title: `Chapter ${nextOrder}`,
+            titleFa: `فصل ${toPersianDigits(nextOrder)}`,
+            slug: `chapter-${nextOrder}`,
+            startPage,
+          },
+        ];
+        adminMode?.onChaptersChange?.(next);
+        return next;
+      });
+      setIsDirty(true);
+    },
+    [adminMode],
+  );
+
+  const updateChapter = useCallback(
+    (index: number, patch: Partial<EditableChapter>) => {
+      setDraftChapters((prev) => {
+        const next = prev.map((ch, i) => (i === index ? { ...ch, ...patch } : ch));
+        adminMode?.onChaptersChange?.(next);
+        return next;
+      });
+      setIsDirty(true);
+    },
+    [adminMode],
+  );
+
+  const deleteChapter = useCallback(
+    (index: number) => {
+      setDraftChapters((prev) => {
+        const next = prev
+          .filter((_, i) => i !== index)
+          .map((ch, idx) => ({ ...ch, order: idx + 1 }));
+        adminMode?.onChaptersChange?.(next);
+        return next;
+      });
+      setIsDirty(true);
+    },
+    [adminMode],
+  );
+
+  const registerActiveField = useCallback(
+    (pageIndex: number, lang: 'english' | 'farsi', el: HTMLTextAreaElement | null) => {
+      if (el) {
+        activeFieldRef.current = { pageIndex, lang, el };
+      }
+    },
+    [],
+  );
+
+  const applyFormat = useCallback(
+    (kind: InlineFormatKind) => {
+      const target = activeFieldRef.current;
+      if (!target || !target.el) return;
+      const { pageIndex, lang, el } = target;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      const result = applyInlineFormat(el.value, start, end, kind);
+      updatePage(pageIndex, { [lang]: result.text });
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(result.selectionStart, result.selectionEnd);
+      });
+    },
+    [updatePage],
+  );
+
+  const saveNow = useCallback(async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSaveMessage(null);
+    try {
+      let res: { success: boolean; message: string };
+      if (adminMode?.onSave) {
+        res = await adminMode.onSave(draftPages, draftChapters, {
+          title: draftTitle,
+          level: draftLevel,
+        });
+      } else {
+        const { saveBookPagesAction } = await import('@/payload/components/content-actions');
+        res = await saveBookPagesAction(book.slug, draftChapters, draftPages, {
+          title: draftTitle,
+          level: draftLevel,
+        });
+      }
+      if (res.success) {
+        setIsDirty(false);
+        setSaveMessage({ type: 'success', text: res.message || 'تغییرات با موفقیت ذخیره شد.' });
+      } else {
+        setSaveMessage({ type: 'error', text: res.message || 'ذخیره تغییرات با خطا مواجه شد.' });
+      }
+    } catch (err: any) {
+      setSaveMessage({
+        type: 'error',
+        text: err?.message || 'خطا در ارتباط با سرور هنگام ذخیره‌سازی.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }, [adminMode, book.slug, draftChapters, draftLevel, draftPages, draftTitle, isSaving]);
+
+  // Build the live ReaderBook rendered in Read Mode so admins instantly preview edits
+  const effectiveBook = useMemo<ReaderBook>(() => {
+    if (!adminEnabled) return book;
+    return {
+      ...book,
+      title: draftTitle,
+      level: draftLevel,
+      pages: editablePagesToReaderPages(draftPages),
+      pageCount: draftPages.length,
+      chapters: draftChapters.map((c, idx) => ({
+        id: c.slug || `chapter-${idx + 1}`,
+        title: c.title,
+        titleFa: c.titleFa,
+        slug: c.slug || `chapter-${idx + 1}`,
+        order: c.order || idx + 1,
+        startPage: c.startPage || 1,
+      })),
+    };
+  }, [adminEnabled, book, draftChapters, draftLevel, draftPages, draftTitle]);
+
+  const state = useReaderState(effectiveBook);
+
+  // Immediately persist already-loaded pages to IndexedDB in normal public reader mode
+  useEffect(() => {
+    if (embedded) return;
     if (book.slug && book.pages.length > 0) {
       void saveOfflineBookPages(book.slug, book.pages);
     }
@@ -53,9 +408,84 @@ export function ProfessionalReader({ book }: ReaderProps) {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [book.slug, book.title, book.pageCount, book.pages]);
+  }, [book.slug, book.title, book.pageCount, book.pages, embedded]);
 
-  if (!book.pages.length) {
+  const adminContextValue = useMemo<ReaderAdminContextValue | null>(() => {
+    if (!adminEnabled) return null;
+    return {
+      mode,
+      setMode,
+      embedded,
+      backHref: adminMode?.backHref,
+      backLabel: adminMode?.backLabel || 'پنل مدیریت',
+      onClose: adminMode?.onClose,
+      pages: draftPages,
+      chapters: draftChapters,
+      title: draftTitle,
+      level: draftLevel,
+      setTitle: (val: string) => {
+        setDraftTitle(val);
+        setIsDirty(true);
+      },
+      setLevel: (val: string) => {
+        setDraftLevel(val);
+        setIsDirty(true);
+      },
+      updatePage,
+      addPageAfter,
+      duplicatePage,
+      deletePage,
+      movePage,
+      splitPageAt,
+      addChapter,
+      updateChapter,
+      deleteChapter,
+      isDirty,
+      isSaving,
+      saveMessage,
+      clearSaveMessage: () => setSaveMessage(null),
+      saveNow,
+      applyFormat,
+      registerActiveField,
+      canUndo: historyRef.current.length > 0,
+      canRedo: futureRef.current.length > 0,
+      undo,
+      redo,
+      openFullscreenHref:
+        embedded && book.slug ? `/books/read/${book.slug}?mode=${mode}` : undefined,
+    };
+  }, [
+    addChapter,
+    addPageAfter,
+    adminEnabled,
+    adminMode?.backHref,
+    adminMode?.backLabel,
+    adminMode?.onClose,
+    applyFormat,
+    book.slug,
+    deleteChapter,
+    deletePage,
+    draftChapters,
+    draftLevel,
+    draftPages,
+    draftTitle,
+    duplicatePage,
+    embedded,
+    isDirty,
+    isSaving,
+    mode,
+    movePage,
+    redo,
+    registerActiveField,
+    saveMessage,
+    saveNow,
+    splitPageAt,
+    undo,
+    updateChapter,
+    updatePage,
+  ]);
+
+  if (!effectiveBook.pages.length && !adminEnabled) {
     const { themeStyle } = state;
     return (
       <div
@@ -112,16 +542,24 @@ export function ProfessionalReader({ book }: ReaderProps) {
     isLastPage,
   } = state;
 
-  return (
+  const readerShell = (
     <ReaderProvider value={state}>
       <TTSProvider>
         <div
-          data-fullscreen-route="reader"
+          data-fullscreen-route={embedded ? undefined : 'reader'}
           role="application"
-          aria-label={`خواننده کتاب: ${book.title}${book.author ? ` از ${book.author}` : ''}`}
+          aria-label={`خواننده کتاب: ${effectiveBook.title}${effectiveBook.author ? ` از ${effectiveBook.author}` : ''}`}
           aria-keyshortcuts="ArrowRight ArrowLeft PageUp PageDown Escape"
-          className="fixed inset-0 z-[9999] isolate flex h-screen w-screen flex-col overflow-hidden"
-          style={{ background: themeStyle.bg, color: themeStyle.text }}
+          className={
+            embedded
+              ? 'relative isolate flex h-[78vh] min-h-[580px] w-full flex-col overflow-hidden rounded-2xl border shadow-sm'
+              : 'fixed inset-0 z-[9999] isolate flex h-screen w-screen flex-col overflow-hidden'
+          }
+          style={{
+            background: themeStyle.bg,
+            color: themeStyle.text,
+            borderColor: embedded ? themeStyle.border : undefined,
+          }}
         >
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-50 h-1">
             <div
@@ -140,9 +578,28 @@ export function ProfessionalReader({ book }: ReaderProps) {
           </div>
 
           <ReaderToolbar />
-          <ReaderContent />
 
-          {isFocusMode && showFocusHint && (
+          {!effectiveBook.pages.length && mode === 'read' && adminEnabled ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+              <p className="text-base font-bold">این کتاب هنوز صفحه‌ای ندارد.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  addPageAfter(-1);
+                  setMode('edit');
+                }}
+                className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold"
+                style={{ background: themeStyle.accent, color: '#fdfaf3' }}
+              >
+                <Plus className="h-4 w-4" />
+                <span>شروع نگارش در حالت ویرایش</span>
+              </button>
+            </div>
+          ) : (
+            <ReaderContent />
+          )}
+
+          {isFocusMode && showFocusHint && mode === 'read' && (
             <div
               role="status"
               aria-live="polite"
@@ -161,7 +618,7 @@ export function ProfessionalReader({ book }: ReaderProps) {
             </div>
           )}
 
-          {isLastPage && chromeVisible && (
+          {isLastPage && chromeVisible && mode === 'read' && !embedded && (
             <div
               className="pointer-events-none absolute left-1/2 top-20 z-30 -translate-x-1/2 animate-in fade-in slide-in-from-top-2 duration-200"
               role="status"
@@ -175,19 +632,21 @@ export function ProfessionalReader({ book }: ReaderProps) {
                   color: themeStyle.accent,
                 }}
               >
-                <span aria-hidden="true" role="img">
-                  🎉
-                </span>{' '}
                 پایان کتاب · {toPersianDigits(sessionMinutes)} دقیقه مطالعه
               </div>
             </div>
           )}
 
-          <ReaderBottomBar />
+          {mode === 'read' && !embedded && <ReaderBottomBar />}
           <ReaderOverlays />
-          <BookCompletionCelebration />
+          {mode === 'read' && !embedded && <BookCompletionCelebration />}
         </div>
       </TTSProvider>
     </ReaderProvider>
   );
+
+  if (adminContextValue) {
+    return <ReaderAdminProvider value={adminContextValue}>{readerShell}</ReaderAdminProvider>;
+  }
+  return readerShell;
 }
