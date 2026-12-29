@@ -52,22 +52,30 @@ let serverAudioCacheBytes = 0;
 // ── Persistent Shared Disk Cache (Tier 0.5) ────────────────────────────────
 // Survives server restarts/deploys so once ANY user plays a sentence of a book,
 // EVERY subsequent user gets it in < 5ms with zero Edge TTS synthesis or CPU load.
-const DISK_CACHE_DIR =
-  process.env.TTS_CACHE_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), '.cache', 'tts');
+const DEFAULT_DISK_CACHE_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.cache', 'tts');
 let diskCacheDirReady: Promise<void> | null = null;
+
+function getDiskCacheDir(): string {
+  const override = process.env.TTS_CACHE_DIR?.trim();
+  return override ? path.resolve(/*turbopackIgnore: true*/ override) : DEFAULT_DISK_CACHE_DIR;
+}
 
 function ensureDiskCacheDir(): Promise<void> {
   if (!diskCacheDirReady) {
-    diskCacheDirReady = fs.mkdir(DISK_CACHE_DIR, { recursive: true }).then(() => undefined);
+    const cacheDir = getDiskCacheDir();
+    diskCacheDirReady = fs
+      .mkdir(/*turbopackIgnore: true*/ cacheDir, { recursive: true })
+      .then(() => undefined);
   }
   return diskCacheDirReady;
 }
 
 function diskCachePaths(cacheKey: string): { audioPath: string; metaPath: string } {
   const hash = crypto.createHash('sha256').update(cacheKey).digest('hex');
+  const cacheDir = getDiskCacheDir();
   return {
-    audioPath: path.join(DISK_CACHE_DIR, `${hash}.mp3`),
-    metaPath: path.join(DISK_CACHE_DIR, `${hash}.json`),
+    audioPath: path.join(/*turbopackIgnore: true*/ cacheDir, `${hash}.mp3`),
+    metaPath: path.join(/*turbopackIgnore: true*/ cacheDir, `${hash}.json`),
   };
 }
 
@@ -75,8 +83,8 @@ async function readDiskCache(cacheKey: string): Promise<CachedAudioEntry | null>
   try {
     const { audioPath, metaPath } = diskCachePaths(cacheKey);
     const [buffer, metaRaw] = await Promise.all([
-      fs.readFile(audioPath),
-      fs.readFile(metaPath, 'utf-8').catch(() => ''),
+      fs.readFile(/*turbopackIgnore: true*/ audioPath),
+      fs.readFile(/*turbopackIgnore: true*/ metaPath, 'utf-8').catch(() => ''),
     ]);
     if (!buffer || buffer.length === 0) return null;
     let wordBoundaries: WordBoundaryItem[] | undefined;
@@ -110,10 +118,13 @@ async function writeDiskCache(cacheKey: string, entry: CachedAudioEntry): Promis
     const { audioPath, metaPath } = diskCachePaths(cacheKey);
     const tmpAudio = `${audioPath}.${process.pid}.${Date.now()}.tmp`;
     const tmpMeta = `${metaPath}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmpAudio, entry.buffer);
-    await fs.rename(tmpAudio, audioPath);
+    await fs.writeFile(/*turbopackIgnore: true*/ tmpAudio, entry.buffer);
+    await fs.rename(
+      /*turbopackIgnore: true*/ tmpAudio,
+      /*turbopackIgnore: true*/ audioPath,
+    );
     await fs.writeFile(
-      tmpMeta,
+      /*turbopackIgnore: true*/ tmpMeta,
       JSON.stringify({
         engine: entry.engine,
         wordBoundaries: entry.wordBoundaries,
@@ -121,7 +132,10 @@ async function writeDiskCache(cacheKey: string, entry: CachedAudioEntry): Promis
       }),
       'utf-8',
     );
-    await fs.rename(tmpMeta, metaPath);
+    await fs.rename(
+      /*turbopackIgnore: true*/ tmpMeta,
+      /*turbopackIgnore: true*/ metaPath,
+    );
   } catch {
     // Non-fatal: RAM cache still serves requests
   }

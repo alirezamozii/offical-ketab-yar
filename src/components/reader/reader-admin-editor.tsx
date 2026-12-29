@@ -393,6 +393,9 @@ export function ReaderAdminEditor() {
                   registerActiveField(index, 'english', el)
                 }}
                 onShortcutFormat={(kind) => applyFormat(kind)}
+                onShortcutSave={() => void saveNow()}
+                onShortcutUndo={undo}
+                onShortcutRedo={redo}
                 dir="ltr"
                 accent={themeStyle.accent}
                 placeholder="متن انگلیسی صفحه را اینجا بنویسید..."
@@ -430,6 +433,9 @@ export function ReaderAdminEditor() {
                   registerActiveField(index, 'farsi', el)
                 }}
                 onShortcutFormat={(kind) => applyFormat(kind)}
+                onShortcutSave={() => void saveNow()}
+                onShortcutUndo={undo}
+                onShortcutRedo={redo}
                 dir="rtl"
                 accent={themeStyle.accent}
                 placeholder="ترجمه روان و دقیق فارسی را اینجا بنویسید..."

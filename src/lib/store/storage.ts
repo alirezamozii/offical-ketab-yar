@@ -7,9 +7,18 @@ import { StateStorage } from 'zustand/middleware'
  * essential for storing large data like downloaded books and images
  * offline, enabling a true local-first architecture.
  */
+function getBrowserLocalStorage(): Storage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return typeof window.localStorage !== 'undefined' ? window.localStorage : null
+  } catch {
+    return null
+  }
+}
+
 function fallbackGet(name: string): string | null {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(name) : null
+    return getBrowserLocalStorage()?.getItem(name) ?? null
   } catch {
     return null
   }
@@ -17,7 +26,7 @@ function fallbackGet(name: string): string | null {
 
 function fallbackSet(name: string, value: string): void {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(name, value)
+    getBrowserLocalStorage()?.setItem(name, value)
   } catch {
     /* ignore storage quota / private mode errors */
   }
@@ -25,7 +34,7 @@ function fallbackSet(name: string, value: string): void {
 
 function fallbackRemove(name: string): void {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(name)
+    getBrowserLocalStorage()?.removeItem(name)
   } catch {
     /* ignore */
   }

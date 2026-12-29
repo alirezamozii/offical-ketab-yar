@@ -515,24 +515,38 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     translationProgress.pages.translated > 0 || translationProgress.blocks.translated > 0
 
   const steps = [
-    { num: 1, title: 'آپلود EPUB', done: Boolean(parsedBook), active: !parsedBook },
+    {
+      num: 1,
+      title: 'آپلود EPUB',
+      done: Boolean(parsedBook),
+      active: !parsedBook,
+      onClick: () => document.getElementById('epub-step-upload')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    },
     {
       num: 2,
       title: 'بازبینی و پرامپت',
       done: Boolean(parsedBook && hasTranslations),
       active: Boolean(parsedBook && !hasTranslations),
+      onClick: () => document.getElementById('epub-step-prompt')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
     },
     {
       num: 3,
       title: 'ورود ترجمه JSON',
       done: Boolean(parsedBook && translationProgress.overallPercent >= 100),
       active: Boolean(parsedBook && hasTranslations && translationProgress.overallPercent < 100),
+      onClick: () => document.getElementById('epub-step-json')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
     },
     {
       num: 4,
       title: 'پیش‌نمایش و ثبت',
       done: false,
       active: Boolean(parsedBook && translationProgress.overallPercent >= 100),
+      onClick: () => {
+        if (parsedBook) {
+          setReaderInitialMode('read')
+          setShowReaderModal(true)
+        }
+      },
     },
   ]
 
@@ -540,9 +554,15 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     <div dir="rtl" className="space-y-5">
       {/* 4-Step Progress Bar */}
       <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
-        <CardContent className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+        <CardContent className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 sm:gap-3 sm:p-4">
           {steps.map((step) => (
-            <div key={step.num} className="flex items-center gap-2.5 text-xs">
+            <button
+              key={step.num}
+              type="button"
+              disabled={step.num > 1 && !parsedBook}
+              onClick={step.onClick}
+              className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-start text-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
               <span
                 className={cn(
                   'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-bold bz-tabular transition-colors',
@@ -563,7 +583,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
               >
                 {step.title}
               </span>
-            </div>
+            </button>
           ))}
         </CardContent>
       </Card>
@@ -635,7 +655,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       )}
 
       {/* Upload Dropzone & Draft Restore */}
-      <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+      <Card id="epub-step-upload" className="scroll-mt-24 rounded-2xl border-border/60 bg-card py-0 shadow-sm">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-5 pb-3">
           <div className="space-y-0.5">
             <CardTitle className="text-base font-bold text-foreground">
@@ -994,7 +1014,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
 
           {/* Prompt Builder + Translation Ingestion */}
           <div className="space-y-5 xl:col-span-8">
-            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+            <Card id="epub-step-prompt" className="scroll-mt-24 rounded-2xl border-border/60 bg-card py-0 shadow-sm">
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
                 <div className="space-y-0.5">
                   <CardTitle className="text-sm font-bold text-foreground">
@@ -1141,7 +1161,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             </Card>
 
             {/* Step 3: Translation JSON Ingestion */}
-            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+            <Card id="epub-step-json" className="scroll-mt-24 rounded-2xl border-border/60 bg-card py-0 shadow-sm">
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
                 <div className="space-y-0.5">
                   <CardTitle className="text-sm font-bold text-foreground">

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  detectBlockPrefix,
   escapeHtml,
   inlineMarkupToHtml,
+  parseFormattedBlocks,
   parseInlineTokens,
   stripInlineMarkup,
 } from '@/lib/reader/rich-inline-format'
@@ -35,7 +37,10 @@ describe('rich-inline-format', () => {
   })
 
   it('renders heading, quote, highlight, and vocab markup cleanly without raw delimiters', () => {
-    const html = inlineMarkupToHtml('## Chapter One\n\n> A **wise** ==note==\n\nWord [[ephemeral]].', '#b8860b')
+    const html = inlineMarkupToHtml(
+      '## Chapter One\n\n> A **wise** ==note==\n\nWord [[ephemeral]].',
+      '#b8860b',
+    )
     expect(html).toContain('<h2 data-bz-block="heading"')
     expect(html).toContain('<blockquote data-bz-block="quote"')
     expect(html).toContain('<strong>wise</strong>')
@@ -44,6 +49,28 @@ describe('rich-inline-format', () => {
     expect(html).not.toContain('**')
     expect(html).not.toContain('==')
     expect(html).not.toContain('[[')
+  })
+
+  it('parses formatted blocks and detects block prefixes consistently for Read and Edit modes', () => {
+    const blocks = parseFormattedBlocks('### Subheading\n\n> Quote line\n\nNormal text.')
+    expect(blocks).toEqual([
+      { type: 'heading', level: 3, text: 'Subheading' },
+      { type: 'quote', text: 'Quote line' },
+      { type: 'paragraph', text: 'Normal text.' },
+    ])
+    expect(detectBlockPrefix('## Heading Two')).toEqual({
+      kind: 'heading',
+      level: 2,
+      text: 'Heading Two',
+    })
+    expect(detectBlockPrefix('> First line\n> Second line')).toEqual({
+      kind: 'quote',
+      text: 'First line\nSecond line',
+    })
+    expect(detectBlockPrefix('Plain line')).toEqual({
+      kind: 'paragraph',
+      text: 'Plain line',
+    })
   })
 
   it('strips inline formatting markers for plain-text comparison', () => {

@@ -111,6 +111,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     lang: 'english' | 'farsi';
     el: HTMLElement;
   } | null>(null);
+  const themeAccentRef = useRef<string>('#b8860b');
 
   // Sync draft state when switching to a different book
   const bookKeyRef = useRef(`${book.slug}:${book.pages.length}`);
@@ -329,58 +330,98 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       // True WYSIWYG contentEditable formatting via Selection/Range API
       if (el.getAttribute('data-bz-wysiwyg') === 'true') {
         el.focus();
-        const accentColor = 'currentColor';
+        const accentColor = themeAccentRef.current || '#b8860b';
         const selection = window.getSelection();
         if (!selection || selection.rangeCount === 0) return;
         const range = selection.getRangeAt(0);
         if (!el.contains(range.commonAncestorContainer)) return;
+
+        const unwrapClosest = (selector: string): boolean => {
+          const anchor =
+            range.commonAncestorContainer.nodeType === 1
+              ? (range.commonAncestorContainer as HTMLElement)
+              : range.commonAncestorContainer.parentElement;
+          const existing = anchor?.closest(selector);
+          if (!existing || !el.contains(existing)) return false;
+          const parent = existing.parentNode;
+          if (!parent) return false;
+          while (existing.firstChild) {
+            parent.insertBefore(existing.firstChild, existing);
+          }
+          parent.removeChild(existing);
+          return true;
+        };
+
+        const getCurrentBlock = (): HTMLElement | null => {
+          const anchor =
+            range.startContainer.nodeType === 1
+              ? (range.startContainer as HTMLElement)
+              : range.startContainer.parentElement;
+          const block = anchor?.closest('p,h1,h2,h3,blockquote,div');
+          return block && block !== el && el.contains(block) ? (block as HTMLElement) : null;
+        };
 
         if (kind === 'bold') {
           document.execCommand('bold', false);
         } else if (kind === 'italic') {
           document.execCommand('italic', false);
         } else if (kind === 'highlight') {
-          const text = range.toString();
-          if (text) {
-            const mark = document.createElement('mark');
-            mark.setAttribute('data-bz-fmt', 'highlight');
-            mark.style.background = 'rgba(201, 138, 50, 0.28)';
-            mark.style.color = 'inherit';
-            mark.style.borderRadius = '4px';
-            mark.style.padding = '0 3px';
-            mark.textContent = text;
-            range.deleteContents();
-            range.insertNode(mark);
-            range.setStartAfter(mark);
-            range.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(range);
+          if (!unwrapClosest('mark[data-bz-fmt="highlight"], mark')) {
+            const text = range.toString();
+            if (text) {
+              const mark = document.createElement('mark');
+              mark.setAttribute('data-bz-fmt', 'highlight');
+              mark.style.background = `color-mix(in srgb, ${accentColor} 24%, transparent)`;
+              mark.style.color = 'inherit';
+              mark.style.borderRadius = '4px';
+              mark.style.padding = '0 3px';
+              mark.textContent = text;
+              range.deleteContents();
+              range.insertNode(mark);
+              range.setStartAfter(mark);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
           }
         } else if (kind === 'vocab') {
-          const text = range.toString();
-          if (text) {
-            const span = document.createElement('span');
-            span.setAttribute('data-bz-fmt', 'vocab');
-            span.style.borderBottom = '2px dotted currentColor';
-            span.style.fontWeight = '600';
-            span.style.padding = '0 2px';
-            span.textContent = text;
-            range.deleteContents();
-            range.insertNode(span);
-            range.setStartAfter(span);
-            range.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(range);
+          if (!unwrapClosest('span[data-bz-fmt="vocab"]')) {
+            const text = range.toString();
+            if (text) {
+              const span = document.createElement('span');
+              span.setAttribute('data-bz-fmt', 'vocab');
+              span.style.borderBottom = `2px dotted ${accentColor}`;
+              span.style.color = accentColor;
+              span.style.fontWeight = '600';
+              span.style.padding = '0 2px';
+              span.textContent = text;
+              range.deleteContents();
+              range.insertNode(span);
+              range.setStartAfter(span);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
           }
         } else if (kind === 'heading') {
-          document.execCommand('formatBlock', false, 'h2');
+          const current = getCurrentBlock();
+          const isHeadingBlock =
+            current &&
+            (current.tagName === 'H2' || current.getAttribute('data-bz-block') === 'heading');
+          document.execCommand('formatBlock', false, isHeadingBlock ? 'p' : 'h2');
         } else if (kind === 'quote') {
-          document.execCommand('formatBlock', false, 'blockquote');
+          const current = getCurrentBlock();
+          const isQuoteBlock =
+            current &&
+            (current.tagName === 'BLOCKQUOTE' ||
+              current.getAttribute('data-bz-block') === 'quote');
+          document.execCommand('formatBlock', false, isQuoteBlock ? 'p' : 'blockquote');
         }
 
-        // Normalize visual styling on newly created headings/blockquotes
+        // Normalize visual styling on newly created headings/blockquotes/paragraphs
         el.querySelectorAll('h2').forEach((h) => {
           h.setAttribute('data-bz-block', 'heading');
+          h.style.color = accentColor;
           h.style.fontWeight = '700';
           h.style.fontSize = '1.25em';
           h.style.lineHeight = '1.35';
@@ -393,6 +434,10 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
           bq.style.margin = '0.4em 0';
           bq.style.opacity = '0.9';
           bq.style.fontStyle = 'italic';
+        });
+        el.querySelectorAll('p').forEach((p) => {
+          p.removeAttribute('data-bz-block');
+          p.style.margin = '0';
         });
 
         const nextMarkup = htmlNodeToMarkup(el);
@@ -457,6 +502,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   }, [adminEnabled, book, draftChapters, draftLevel, draftPages, draftTitle]);
 
   const state = useReaderState(effectiveBook);
+  themeAccentRef.current = state.themeStyle.accent;
 
   // Immediately persist already-loaded pages to IndexedDB in normal public reader mode
   useEffect(() => {

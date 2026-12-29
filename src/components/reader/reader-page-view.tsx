@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
-import { parseInlineTokens } from '@/lib/reader/rich-inline-format';
+import { detectBlockPrefix, parseInlineTokens } from '@/lib/reader/rich-inline-format';
 import { Fragment, memo, useMemo } from 'react';
 
 interface ParagraphBlockProps {
@@ -294,11 +294,12 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   ]);
 
   const renderFormattedText = (raw: string) => {
-    if (!raw || (!raw.includes('*') && !raw.includes('==') && !raw.includes('[['))) {
-      return raw;
+    const cleaned = raw.replace(/^(#{1,3}|>)\s+/gm, '');
+    if (!cleaned || (!cleaned.includes('*') && !cleaned.includes('==') && !cleaned.includes('[['))) {
+      return cleaned;
     }
-    const nodes = parseInlineTokens(raw);
-    if (nodes.length === 1 && nodes[0].type === 'text') return raw;
+    const nodes = parseInlineTokens(cleaned);
+    if (nodes.length === 1 && nodes[0].type === 'text') return cleaned;
     return nodes.map((node, idx) => {
       switch (node.type) {
         case 'bold':
@@ -473,50 +474,93 @@ export const ParagraphBlock = memo(function ParagraphBlock({
         <div className="space-y-6">
           {paragraphGroups.map((group) => (
             <div key={group.pIdx} className="bilingual-para-block">
-              {group.pairs.map((pair) => (
-                <div key={pair.id} className="mb-4 last:mb-0">
-                  {pair.primary && (
-                    <p
-                      className="mb-1 text-inherit"
-                      dir={primaryDir}
-                      style={{
-                        textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
-                        lineHeight: prefs.lineHeight,
-                      }}
-                    >
-                      {renderSentence(
-                        pair.primary,
-                        pair.id,
-                        wordOffsets.get(pair.id) ?? 0,
-                        isSpeakingPrimary,
-                      )}
-                    </p>
-                  )}
-                  {pair.secondary && (
-                    <div
-                      className="rounded-lg py-1.5 text-[0.86em] transition-colors"
-                      dir={secondaryDir}
-                      style={{
-                        borderInlineStart: `3px solid ${accent}`,
-                        paddingInlineStart: '0.75rem',
-                        paddingInlineEnd: '0.5rem',
-                        background: accent + '0c',
-                        lineHeight: prefs.lineHeight,
-                        color: 'inherit',
-                        opacity: 0.85,
-                        textAlign: secondaryDir === 'rtl' ? 'right' : 'start',
-                      }}
-                    >
-                      {renderSentence(
-                        pair.secondary,
-                        pair.id,
-                        wordOffsets.get(pair.id) ?? 0,
-                        !isSpeakingPrimary,
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+              {group.pairs.map((pair) => {
+                const primaryPrefix = detectBlockPrefix(pair.primary);
+                return (
+                  <div key={pair.id} className="mb-4 last:mb-0">
+                    {pair.primary &&
+                      (primaryPrefix.kind === 'heading' ? (
+                        <h2
+                          className="mb-1.5 font-bold tracking-tight"
+                          dir={primaryDir}
+                          style={{
+                            color: accent,
+                            fontSize:
+                              primaryPrefix.level === 1
+                                ? '1.35em'
+                                : primaryPrefix.level === 3
+                                  ? '1.12em'
+                                  : '1.25em',
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {renderSentence(
+                            primaryPrefix.text,
+                            pair.id,
+                            wordOffsets.get(pair.id) ?? 0,
+                            isSpeakingPrimary,
+                          )}
+                        </h2>
+                      ) : primaryPrefix.kind === 'quote' ? (
+                        <blockquote
+                          className="mb-1.5 italic opacity-90"
+                          dir={primaryDir}
+                          style={{
+                            borderInlineStart: `3px solid ${accent}`,
+                            paddingInlineStart: '0.85rem',
+                            lineHeight: prefs.lineHeight,
+                          }}
+                        >
+                          {renderSentence(
+                            primaryPrefix.text,
+                            pair.id,
+                            wordOffsets.get(pair.id) ?? 0,
+                            isSpeakingPrimary,
+                          )}
+                        </blockquote>
+                      ) : (
+                        <p
+                          className="mb-1 text-inherit"
+                          dir={primaryDir}
+                          style={{
+                            textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
+                            lineHeight: prefs.lineHeight,
+                          }}
+                        >
+                          {renderSentence(
+                            pair.primary,
+                            pair.id,
+                            wordOffsets.get(pair.id) ?? 0,
+                            isSpeakingPrimary,
+                          )}
+                        </p>
+                      ))}
+                    {pair.secondary && (
+                      <div
+                        className="rounded-lg py-1.5 text-[0.86em] transition-colors"
+                        dir={secondaryDir}
+                        style={{
+                          borderInlineStart: `3px solid ${accent}`,
+                          paddingInlineStart: '0.75rem',
+                          paddingInlineEnd: '0.5rem',
+                          background: accent + '0c',
+                          lineHeight: prefs.lineHeight,
+                          color: 'inherit',
+                          opacity: 0.85,
+                          textAlign: secondaryDir === 'rtl' ? 'right' : 'start',
+                        }}
+                      >
+                        {renderSentence(
+                          pair.secondary,
+                          pair.id,
+                          wordOffsets.get(pair.id) ?? 0,
+                          !isSpeakingPrimary,
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ))}
         </div>
@@ -526,19 +570,52 @@ export const ParagraphBlock = memo(function ParagraphBlock({
         <div className="space-y-6">
           {paragraphGroups.map((group) => {
             const hasSecondary = group.pairs.some((p) => p.secondary);
+            const firstPrimary = group.pairs[0]?.primary || '';
+            const primaryPrefix = detectBlockPrefix(firstPrimary);
             return (
               <div key={group.pIdx} className="bilingual-para-block transition-all duration-150">
-                {/* Primary Paragraph */}
-                <p
-                  className="mb-0 text-inherit transition-colors"
-                  dir={primaryDir}
-                  style={{
-                    textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
-                    lineHeight: prefs.lineHeight,
-                  }}
-                >
-                  {renderPairSequence(group.pairs, 'primary')}
-                </p>
+                {/* Primary Paragraph / Heading / Quote */}
+                {primaryPrefix.kind === 'heading' ? (
+                  <h2
+                    className="mb-0 font-bold tracking-tight"
+                    dir={primaryDir}
+                    style={{
+                      color: accent,
+                      fontSize:
+                        primaryPrefix.level === 1
+                          ? '1.35em'
+                          : primaryPrefix.level === 3
+                            ? '1.12em'
+                            : '1.25em',
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {renderPairSequence(group.pairs, 'primary')}
+                  </h2>
+                ) : primaryPrefix.kind === 'quote' ? (
+                  <blockquote
+                    className="mb-0 italic opacity-90"
+                    dir={primaryDir}
+                    style={{
+                      borderInlineStart: `3px solid ${accent}`,
+                      paddingInlineStart: '0.85rem',
+                      lineHeight: prefs.lineHeight,
+                    }}
+                  >
+                    {renderPairSequence(group.pairs, 'primary')}
+                  </blockquote>
+                ) : (
+                  <p
+                    className="mb-0 text-inherit transition-colors"
+                    dir={primaryDir}
+                    style={{
+                      textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
+                      lineHeight: prefs.lineHeight,
+                    }}
+                  >
+                    {renderPairSequence(group.pairs, 'primary')}
+                  </p>
+                )}
 
                 {/* Matching Secondary (Subtitle) Paragraph */}
                 {prefs.showSubtitles && hasSecondary && (

@@ -9,6 +9,9 @@ export interface WysiwygEditableBlockProps {
   onChange: (nextValue: string) => void
   onFocusElement: (el: HTMLElement) => void
   onShortcutFormat?: (kind: InlineFormatKind) => void
+  onShortcutSave?: () => void
+  onShortcutUndo?: () => void
+  onShortcutRedo?: () => void
   dir: 'ltr' | 'rtl'
   placeholder: string
   ariaLabel: string
@@ -17,6 +20,29 @@ export interface WysiwygEditableBlockProps {
   style?: React.CSSProperties
   /** Increment when external undo/redo/split replaces value to force DOM resync. */
   syncVersion?: number
+}
+
+function applyAccentToEditableDom(el: HTMLElement, accent: string) {
+  el.querySelectorAll<HTMLElement>('mark[data-bz-fmt="highlight"]').forEach((node) => {
+    node.style.background = `color-mix(in srgb, ${accent} 24%, transparent)`
+    node.style.color = 'inherit'
+    node.style.borderRadius = '4px'
+    node.style.padding = '0 3px'
+  })
+  el.querySelectorAll<HTMLElement>('span[data-bz-fmt="vocab"]').forEach((node) => {
+    node.style.borderBottom = `2px dotted ${accent}`
+    node.style.color = accent
+    node.style.fontWeight = '600'
+    node.style.padding = '0 2px'
+  })
+  el.querySelectorAll<HTMLElement>('h2[data-bz-block="heading"], h2').forEach((node) => {
+    node.style.color = accent
+  })
+  el.querySelectorAll<HTMLElement>('blockquote[data-bz-block="quote"], blockquote').forEach(
+    (node) => {
+      node.style.borderInlineStart = `3px solid ${accent}`
+    },
+  )
 }
 
 /**
@@ -30,6 +56,9 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
   onChange,
   onFocusElement,
   onShortcutFormat,
+  onShortcutSave,
+  onShortcutUndo,
+  onShortcutRedo,
   dir,
   placeholder,
   ariaLabel,
@@ -57,6 +86,9 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
     } else if (!el.innerHTML) {
       el.innerHTML = inlineMarkupToHtml(value, accent)
       lastEmittedRef.current = value
+    } else {
+      // Keep live colors synced when the reader theme changes
+      applyAccentToEditableDom(el, accent)
     }
   }, [value, accent, syncVersion])
 
@@ -90,14 +122,23 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     // Allow reader shortcut isolation while editing
     e.stopPropagation()
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey) {
+    if (e.metaKey || e.ctrlKey) {
       const k = e.key.toLowerCase()
-      if (k === 'b' && onShortcutFormat) {
+      if (k === 'b' && !e.shiftKey && onShortcutFormat) {
         e.preventDefault()
         onShortcutFormat('bold')
-      } else if (k === 'i' && onShortcutFormat) {
+      } else if (k === 'i' && !e.shiftKey && onShortcutFormat) {
         e.preventDefault()
         onShortcutFormat('italic')
+      } else if (k === 's' && !e.shiftKey && onShortcutSave) {
+        e.preventDefault()
+        onShortcutSave()
+      } else if (k === 'z' && !e.shiftKey && onShortcutUndo) {
+        e.preventDefault()
+        onShortcutUndo()
+      } else if (((k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey)) && onShortcutRedo) {
+        e.preventDefault()
+        onShortcutRedo()
       }
     }
   }
@@ -112,8 +153,8 @@ export const WysiwygEditableBlock: React.FC<WysiwygEditableBlockProps> = ({
           className="pointer-events-none select-none opacity-45"
           style={{
             position: 'absolute',
-            insetInlineStart: '0.85rem',
-            top: '0.65rem',
+            insetInlineStart: '0.65rem',
+            top: '0.5rem',
             fontSize: style?.fontSize,
             lineHeight: style?.lineHeight,
           }}

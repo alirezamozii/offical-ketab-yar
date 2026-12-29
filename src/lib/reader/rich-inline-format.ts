@@ -5,6 +5,11 @@ export type InlineNode =
   | { type: 'highlight'; value: string }
   | { type: 'vocab'; value: string }
 
+export type FormattedBlock =
+  | { type: 'heading'; text: string; level: 1 | 2 | 3 }
+  | { type: 'quote'; text: string }
+  | { type: 'paragraph'; text: string }
+
 /**
  * Escapes HTML special characters so markup converted for contentEditable
  * can never inject raw HTML or scripts.
@@ -16,6 +21,10 @@ export function escapeHtml(raw: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+function sanitizeCssAccent(accent: string): string {
+  return /^[#a-zA-Z0-9(),.%\s-]+$/.test(accent) ? accent : '#b8860b'
 }
 
 /**
@@ -53,7 +62,70 @@ export function parseInlineTokens(input: string): InlineNode[] {
 }
 
 /**
- * Removes inline formatting markers while keeping the readable text intact.
+ * Parses a block string into structured heading / quote / paragraph entries
+ * so Read Mode and Edit Mode render identically with zero raw markers.
+ */
+export function parseFormattedBlocks(source: string): FormattedBlock[] {
+  const normalized = (source || '').replace(/\r\n/g, '\n')
+  if (!normalized.trim()) return []
+
+  return normalized
+    .split(/\n{2,}/)
+    .map<FormattedBlock | null>((rawBlock) => {
+      const trimmed = rawBlock.trim()
+      if (!trimmed) return null
+
+      const headingMatch = trimmed.match(/^(#{1,3})\s+([\s\S]+)$/)
+      if (headingMatch) {
+        const level = Math.min(3, Math.max(1, headingMatch[1].length)) as 1 | 2 | 3
+        return {
+          type: 'heading',
+          level,
+          text: headingMatch[2].replace(/\n+/g, ' ').trim(),
+        }
+      }
+
+      const lines = trimmed.split('\n')
+      if (lines.every((l) => l.trim().startsWith('>'))) {
+        return {
+          type: 'quote',
+          text: lines.map((l) => l.trim().replace(/^>\s?/, '')).join('\n'),
+        }
+      }
+
+      return { type: 'paragraph', text: trimmed }
+    })
+    .filter((b): b is FormattedBlock => b !== null)
+}
+
+/**
+ * Checks whether a single block/paragraph starts with a block-level prefix (`## `, `### `, `> `).
+ */
+export function detectBlockPrefix(raw: string):
+  | { kind: 'heading'; level: 1 | 2 | 3; text: string }
+  | { kind: 'quote'; text: string }
+  | { kind: 'paragraph'; text: string } {
+  const trimmed = (raw || '').trim()
+  const headingMatch = trimmed.match(/^(#{1,3})\s+([\s\S]+)$/)
+  if (headingMatch) {
+    return {
+      kind: 'heading',
+      level: Math.min(3, Math.max(1, headingMatch[1].length)) as 1 | 2 | 3,
+      text: headingMatch[2].replace(/\n+/g, ' ').trim(),
+    }
+  }
+  const lines = trimmed.split('\n')
+  if (lines.length > 0 && lines.every((l) => l.trim().startsWith('>'))) {
+    return {
+      kind: 'quote',
+      text: lines.map((l) => l.trim().replace(/^>\s?/, '')).join('\n'),
+    }
+  }
+  return { kind: 'paragraph', text: raw }
+}
+
+/**
+ * Removes inline and block formatting markers while keeping the readable text intact.
  */
 export function stripInlineMarkup(input: string): string {
   if (!input) return ''
@@ -91,47 +163,39 @@ function inlineTokensToHtml(line: string, accent: string): string {
  * true WYSIWYG editing inside contentEditable.
  */
 export function inlineMarkupToHtml(source: string, accent: string = '#b8860b'): string {
-  const normalized = (source || '').replace(/\r\n/g, '\n')
-  if (!normalized.trim()) {
+  const blocks = parseFormattedBlocks(source)
+  if (blocks.length === 0) {
     return '<p><br></p>'
   }
 
-  const safeAccent = /^[#a-zA-Z0-9(),.%\s-]+$/.test(accent) ? accent : '#b8860b'
-  const blocks = normalized.split(/\n{2,}/)
+  const safeAccent = sanitizeCssAccent(accent)
 
   return blocks
-    .map((rawBlock) => {
-      const trimmed = rawBlock.trim()
-      if (!trimmed) return ''
-
-      const headingMatch = trimmed.match(/^##\s+([\s\S]+)$/)
-      if (headingMatch) {
-        return `<h2 data-bz-block="heading" style="color: ${safeAccent}; font-weight: 700; font-size: 1.25em; line-height: 1.35; margin: 0.35em 0;">${inlineTokensToHtml(headingMatch[1].replace(/\n/g, '<br>'), safeAccent)}</h2>`
+    .map((block) => {
+      if (block.type === 'heading') {
+        const size = block.level === 1 ? '1.35em' : block.level === 3 ? '1.12em' : '1.25em'
+        return `<h2 data-bz-block="heading" style="color: ${safeAccent}; font-weight: 700; font-size: ${size}; line-height: 1.35; margin: 0.35em 0;">${inlineTokensToHtml(block.text, safeAccent)}</h2>`
       }
-
-      const singleHeadingMatch = trimmed.match(/^#\s+([\s\S]+)$/)
-      if (singleHeadingMatch) {
-        return `<h2 data-bz-block="heading" style="color: ${safeAccent}; font-weight: 700; font-size: 1.35em; line-height: 1.3; margin: 0.35em 0;">${inlineTokensToHtml(singleHeadingMatch[1], safeAccent)}</h2>`
-      }
-
-      const lines = trimmed.split('\n')
-      if (lines.every((l) => l.trim().startsWith('>'))) {
-        const inner = lines
-          .map((l) => inlineTokensToHtml(l.trim().replace(/^>\s?/, ''), safeAccent))
+      if (block.type === 'quote') {
+        const inner = block.text
+          .split('\n')
+          .map((l) => inlineTokensToHtml(l, safeAccent))
           .join('<br>')
         return `<blockquote data-bz-block="quote" style="border-inline-start: 3px solid ${safeAccent}; padding-inline-start: 0.85rem; margin: 0.4em 0; opacity: 0.9; font-style: italic;">${inner}</blockquote>`
       }
-
-      const inner = lines
+      const inner = block.text
+        .split('\n')
         .map((l) => inlineTokensToHtml(l, safeAccent))
         .join('<br>')
       return `<p style="margin: 0;">${inner}</p>`
     })
-    .filter(Boolean)
     .join('')
 }
 
-function serializeInlineChildren(node: Node): string {
+function serializeInlineChildren(
+  node: Node,
+  activeMarks: { bold?: boolean; italic?: boolean; highlight?: boolean; vocab?: boolean } = {},
+): string {
   if (node.nodeType === 3) {
     return (node.textContent || '').replace(/\u00a0/g, ' ')
   }
@@ -143,19 +207,34 @@ function serializeInlineChildren(node: Node): string {
 
   if (tag === 'BR') return '\n'
 
-  const inner = Array.from(el.childNodes).map(serializeInlineChildren).join('')
+  const isHighlight = fmt === 'highlight' || tag === 'MARK'
+  const isVocab = fmt === 'vocab'
+  const isBold = tag === 'STRONG' || tag === 'B'
+  const isItalic = tag === 'EM' || tag === 'I'
+
+  const nextMarks = {
+    bold: activeMarks.bold || isBold,
+    italic: activeMarks.italic || isItalic,
+    highlight: activeMarks.highlight || isHighlight,
+    vocab: activeMarks.vocab || isVocab,
+  }
+
+  const inner = Array.from(el.childNodes)
+    .map((child) => serializeInlineChildren(child, nextMarks))
+    .join('')
   if (!inner) return ''
 
-  if (fmt === 'highlight' || tag === 'MARK') {
+  // Avoid double-wrapping identical nested markers (e.g. ====text==== or [[[[text]]]])
+  if (isHighlight && !activeMarks.highlight) {
     return `==${inner}==`
   }
-  if (fmt === 'vocab') {
+  if (isVocab && !activeMarks.vocab) {
     return `[[${inner}]]`
   }
-  if (tag === 'STRONG' || tag === 'B') {
+  if (isBold && !activeMarks.bold) {
     return `**${inner}**`
   }
-  if (tag === 'EM' || tag === 'I') {
+  if (isItalic && !activeMarks.italic) {
     return `*${inner}*`
   }
   return inner
@@ -164,7 +243,10 @@ function serializeInlineChildren(node: Node): string {
 function serializeBlockElement(el: HTMLElement): string {
   const tag = el.tagName.toUpperCase()
   const blockKind = el.getAttribute('data-bz-block')
-  const content = Array.from(el.childNodes).map(serializeInlineChildren).join('').trim()
+  const content = Array.from(el.childNodes)
+    .map((child) => serializeInlineChildren(child))
+    .join('')
+    .trim()
 
   if (!content) return ''
 
