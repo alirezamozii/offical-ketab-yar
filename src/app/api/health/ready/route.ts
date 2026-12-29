@@ -11,7 +11,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,6 +23,17 @@ const NO_STORE_HEADERS = {
 } as const
 
 export async function GET() {
+  if (isDbOffline()) {
+    return NextResponse.json(
+      {
+        status: 'not ready',
+        db: 'offline',
+        timestamp: new Date().toISOString(),
+      },
+      { status: 503, headers: NO_STORE_HEADERS },
+    )
+  }
+
   try {
     // Trivial query — exercises the full Prisma → Postgres path. A timeout
     // or rejected connection bubbles up to the catch below.

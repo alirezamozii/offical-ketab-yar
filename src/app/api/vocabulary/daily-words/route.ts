@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
+import { SEED_BOOKS } from '@/lib/data/seed-data'
 import { getEffectiveOwner } from '@/lib/session'
 
 /**
@@ -86,42 +87,61 @@ export async function GET(req: NextRequest) {
     // Seeded RNG so the same (day, owner) returns the same word set.
     const rng = seededRandom(`${day}:${seedOwner}`)
 
-    // Personalized source: prefer pages from books the reader is actually
-    // reading (ReadingProgress for this user or guest), then top up from the
-    // rest of the published catalog so there are always enough candidates.
-    const progress = await db.readingProgress.findMany({
-      where: owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! },
-      select: { bookSlug: true },
-      orderBy: { lastReadAt: 'desc' },
-      take: 20,
-    })
-    const mySlugs = Array.from(new Set(progress.map((p) => p.bookSlug)))
+    let pages: Array<{
+      english: string
+      book: { slug: string; title: string; author: { name: string } | null }
+    }> = []
 
-    const pageSelect = {
-      english: true,
-      book: { select: { slug: true, title: true, author: { select: { name: true } } } },
-    } as const
+    if (isDbOffline()) {
+      for (const book of SEED_BOOKS) {
+        const textPages = book.pages
+          .filter((p) => (!p.type || p.type === 'text') && Boolean(p.english))
+          .slice(0, 40)
+        for (const p of textPages) {
+          pages.push({
+            english: p.english,
+            book: { slug: book.slug, title: book.title, author: { name: book.author } },
+          })
+        }
+      }
+    } else {
+      // Personalized source: prefer pages from books the reader is actually
+      // reading (ReadingProgress for this user or guest), then top up from the
+      // rest of the published catalog so there are always enough candidates.
+      const progress = await db.readingProgress.findMany({
+        where: owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! },
+        select: { bookSlug: true },
+        orderBy: { lastReadAt: 'desc' },
+        take: 20,
+      })
+      const mySlugs = Array.from(new Set(progress.map((p) => p.bookSlug)))
 
-    const pages = mySlugs.length
-      ? await db.bookPage.findMany({
+      const pageSelect = {
+        english: true,
+        book: { select: { slug: true, title: true, author: { select: { name: true } } } },
+      } as const
+
+      pages = mySlugs.length
+        ? await db.bookPage.findMany({
+            take: 200,
+            where: { type: 'text', book: { isPublished: true, slug: { in: mySlugs } } },
+            orderBy: { id: 'asc' },
+            select: pageSelect,
+          })
+        : []
+
+      if (pages.length < 50) {
+        const rest = await db.bookPage.findMany({
           take: 200,
-          where: { type: 'text', book: { isPublished: true, slug: { in: mySlugs } } },
+          where: {
+            type: 'text',
+            book: { isPublished: true, ...(mySlugs.length ? { slug: { notIn: mySlugs } } : {}) },
+          },
           orderBy: { id: 'asc' },
           select: pageSelect,
         })
-      : []
-
-    if (pages.length < 50) {
-      const rest = await db.bookPage.findMany({
-        take: 200,
-        where: {
-          type: 'text',
-          book: { isPublished: true, ...(mySlugs.length ? { slug: { notIn: mySlugs } } : {}) },
-        },
-        orderBy: { id: 'asc' },
-        select: pageSelect,
-      })
-      pages.push(...rest)
+        pages.push(...rest)
+      }
     }
 
     // No pages at all (empty catalog) → return an empty list

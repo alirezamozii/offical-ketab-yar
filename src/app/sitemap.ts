@@ -1,4 +1,4 @@
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { SITE } from '@/lib/site'
 import type { MetadataRoute } from 'next'
 
@@ -95,6 +95,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     },
   ]
+
+  if (isDbOffline()) {
+    return staticPages
+  }
 
   // Dynamic book detail pages — only published books.
   let books: { slug: string; createdAt: Date }[] = []

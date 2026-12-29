@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db } from '@/lib/db';
+import { db, isDbOffline } from '@/lib/db';
 import { getOrCreateGuestId } from '@/lib/session';
 import { getCurrentUser } from '@/lib/auth-session';
 import { parseBody } from '@/lib/api-validate';
@@ -40,6 +40,9 @@ const VocabPatchSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  if (isDbOffline()) {
+    return NextResponse.json([], { status: 200, headers: { 'x-db-fallback': 'true' } });
+  }
   try {
     const { id: guestId } = await getOrCreateGuestId();
     // Attach the signed-in user (if any) so vocab is cross-device synced via

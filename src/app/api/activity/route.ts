@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { getEffectiveOwner } from '@/lib/session'
 
 interface ActivityItem {
@@ -12,6 +12,11 @@ interface ActivityItem {
 }
 
 export async function GET() {
+  if (isDbOffline()) {
+    return NextResponse.json({ items: [] }, {
+      headers: { 'Cache-Control': 'private, no-store', 'x-db-fallback': 'true' },
+    })
+  }
   const owner = await getEffectiveOwner()
   const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! }
   const items: ActivityItem[] = []

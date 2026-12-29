@@ -41,7 +41,7 @@ import {
   ArrowLeft,
 } from 'lucide-react'
 
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { SITE } from '@/lib/site'
 import { safeJsonLd } from '@/lib/json-ld'
 import { lexicalToMarkdown } from '@/lib/lexical-to-markdown'
@@ -87,6 +87,7 @@ function authorInitials(name?: string | null, username?: string | null): string 
 }
 
 const getBlogPostBySlug = cache(async (slug: string) => {
+  if (isDbOffline()) return null
   try {
     return await db.blogPost.findUnique({
       where: { slug },
@@ -201,6 +202,7 @@ export async function generateMetadata({
  * fails on a missing DB.
  */
 export async function generateStaticParams() {
+  if (isDbOffline()) return []
   try {
     const posts = await db.blogPost.findMany({
       where: { published: true },

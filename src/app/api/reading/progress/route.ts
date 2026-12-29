@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { db } from '@/lib/db'
+import { db, isDbOffline } from '@/lib/db'
 import { getEffectiveOwner } from '@/lib/session'
 import { parseBody } from '@/lib/api-validate'
 import { apiError } from '@/lib/api-error'
@@ -16,6 +16,9 @@ import { serializable } from '@/lib/transaction'
  */
 
 export async function GET() {
+  if (isDbOffline()) {
+    return NextResponse.json([], { headers: { 'Cache-Control': 'private, no-store', 'x-db-fallback': 'true' } })
+  }
   try {
     const owner = await getEffectiveOwner()
     const where = owner.userId ? { userId: owner.userId } : { guestId: owner.guestId! }

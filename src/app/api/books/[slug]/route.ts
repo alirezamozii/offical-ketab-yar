@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getBookBySlug } from '@/lib/data'
+import { isDbOffline } from '@/lib/db'
 import {
   REST_DELETE,
   REST_GET,
@@ -42,6 +43,12 @@ export async function GET(
     const isPayloadQuery = url.searchParams.has('depth') || url.searchParams.has('draft')
 
     if (isPayloadId || isPayloadQuery) {
+      if (isDbOffline()) {
+        return NextResponse.json(
+          { error: 'کتاب مورد نظر یافت نشد.' },
+          { status: 404 }
+        )
+      }
       return (payloadGet as any)(req, {
         params: Promise.resolve({ slug: ['books', slug] }),
       })
@@ -50,6 +57,12 @@ export async function GET(
     const book = await getBookBySlug(slug)
 
     if (!book) {
+      if (isDbOffline()) {
+        return NextResponse.json(
+          { error: 'کتاب مورد نظر یافت نشد.' },
+          { status: 404 }
+        )
+      }
       return (payloadGet as any)(req, {
         params: Promise.resolve({ slug: ['books', slug] }),
       })

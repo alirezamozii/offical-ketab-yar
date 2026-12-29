@@ -1,4 +1,4 @@
-import { db } from '@/lib/db';
+import { db, isDbOffline } from '@/lib/db';
 import {
   getOfflineDictStatus,
   lookupOfflineEnEn,
@@ -103,6 +103,8 @@ export async function lookupLocalDict(word: string): Promise<LocalDictResult | n
       source: offlineHit.source,
     };
   }
+
+  if (isDbOffline()) return null;
 
   try {
     const wordLower = clean.toLowerCase();
@@ -254,6 +256,7 @@ export async function autoCacheDictionaryEntry(
   const clean = normalizeLookupWord(word);
   if (!clean || !persian) return;
   const wordLower = clean.toLowerCase();
+  if (isDbOffline()) return;
   try {
     await db.dictionaryEntry.upsert({
       where: { wordLower },
