@@ -90,6 +90,7 @@ function getCaretCharOffset(container: HTMLElement): number {
 export function ReaderAdminEditor() {
   const { prefs, themeStyle, columnMaxWidth, marginStyle, fontFamilyCss } = useReader()
   const admin = useReaderAdmin()
+  const isDarkTheme = prefs.theme === 'dark' || prefs.theme === 'high-contrast'
   const [layoutMode, setLayoutMode] = useState<EditorLayoutMode>('stacked')
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [jumpInput, setJumpInput] = useState('1')
@@ -473,11 +474,18 @@ export function ReaderAdminEditor() {
                 borderColor: themeStyle.border,
                 background: themeStyle.bg,
                 color: themeStyle.text,
+                colorScheme: isDarkTheme ? 'dark' : 'light',
               }}
             >
-              <option value="">پرش به فصل...</option>
+              <option value="" style={{ background: themeStyle.bg, color: themeStyle.text }}>
+                پرش به فصل...
+              </option>
               {chapters.map((ch, cIdx) => (
-                <option key={`jump-ch-${cIdx}`} value={ch.startPage}>
+                <option
+                  key={`jump-ch-${cIdx}`}
+                  value={ch.startPage}
+                  style={{ background: themeStyle.bg, color: themeStyle.text }}
+                >
                   {ch.titleFa || ch.title} (ص {formatFaNumber(ch.startPage)})
                 </option>
               ))}
@@ -594,10 +602,15 @@ export function ReaderAdminEditor() {
                   borderColor: themeStyle.border,
                   background: themeStyle.bg,
                   color: themeStyle.text,
+                  colorScheme: isDarkTheme ? 'dark' : 'light',
                 }}
               >
                 {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lvl) => (
-                  <option key={lvl} value={lvl}>
+                  <option
+                    key={lvl}
+                    value={lvl}
+                    style={{ background: themeStyle.bg, color: themeStyle.text }}
+                  >
                     {getCefrLabelFa(lvl)}
                   </option>
                 ))}
@@ -673,6 +686,18 @@ export function ReaderAdminEditor() {
           const startingChapter = chapters.find((ch) => ch.startPage === page.pageNumber)
           const enParas = splitParagraphs(page.english)
           const faParas = splitParagraphs(page.farsi)
+          const hasProseText = Boolean(page.english?.trim() || page.farsi?.trim())
+          const hasNonProseBlocks = Boolean(
+            page.meta &&
+              typeof page.meta === 'object' &&
+              Array.isArray((page.meta as any).blocks) &&
+              (page.meta as any).blocks.some(
+                (b: any) =>
+                  b?.type &&
+                  !['divider', 'code', 'heading', 'paragraph'].includes(b.type) &&
+                  !(b.type === 'image' && (b.presentation === 'logo' || b.presentation === 'divider')),
+              ),
+          )
           const pairCount = Math.max(enParas.length, faParas.length, 1)
 
           const renderFullBlock = (lang: 'english' | 'farsi', isSecondary: boolean) => (
@@ -758,10 +783,17 @@ export function ReaderAdminEditor() {
                     onChange={(e) => updatePage(index, { type: e.target.value })}
                     aria-label={`نوع صفحه ${page.pageNumber}`}
                     className="rounded bg-transparent py-0.5 text-[11px] outline-none hover:underline"
-                    style={{ color: themeStyle.muted }}
+                    style={{
+                      color: themeStyle.muted,
+                      colorScheme: isDarkTheme ? 'dark' : 'light',
+                    }}
                   >
                     {PAGE_TYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value} style={{ color: '#111', background: '#fff' }}>
+                      <option
+                        key={opt.value}
+                        value={opt.value}
+                        style={{ color: themeStyle.text, background: themeStyle.bg }}
+                      >
                         {opt.label}
                       </option>
                     ))}
@@ -849,7 +881,19 @@ export function ReaderAdminEditor() {
                 </div>
               </div>
 
-              {layoutMode === 'stacked' ? (
+              {!hasProseText && hasNonProseBlocks ? (
+                <div className="mb-2 flex justify-start" dir="rtl">
+                  <button
+                    type="button"
+                    onClick={() => updatePage(index, { english: ' ', farsi: '' })}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium opacity-75 transition-opacity hover:opacity-100 ${hoverBtnClass}`}
+                    style={{ borderColor: themeStyle.border, color: themeStyle.muted }}
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>افزودن متن پاراگراف به این صفحه</span>
+                  </button>
+                </div>
+              ) : layoutMode === 'stacked' ? (
                 /* ─── True Read-Mode Vertical Stacked Editing (exact site layout!) ─── */
                 <div className="space-y-6">
                   {Array.from({ length: pairCount }, (_, pIdx) => {
@@ -1023,12 +1067,13 @@ export function ReaderAdminEditor() {
                 </div>
               )}
 
-              {/* Structured Blocks & In-Place OCR Translation Editor */}
+              {/* Structured Visual Blocks & In-Place OCR Translation Editor */}
               <ReaderAdminBlocksEditor
                 pageNumber={page.pageNumber}
                 meta={page.meta}
                 bookTitle={title}
                 bookLevel={level}
+                readerTheme={prefs.theme}
                 themeStyle={themeStyle}
                 onChangeMeta={(nextMeta) => updatePage(index, { meta: nextMeta })}
               />

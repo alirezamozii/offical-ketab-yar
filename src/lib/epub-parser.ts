@@ -347,17 +347,34 @@ export function expandSelfClosingNonVoidTags(markup: string): string {
 
 function decodeHtmlToPlainText(raw: string): string {
   if (!raw) return '';
-  const $ = cheerio.load(`<div>${expandSelfClosingNonVoidTags(raw)}</div>`, { xmlMode: false });
-  $('script, style').remove();
-  $('br').replaceWith('\n');
-  $('p, li, div, h1, h2, h3, h4, h5, h6').append('\n');
-  return $('div')
-    .first()
-    .text()
+  let current = raw;
+  // Run up to 2 passes to handle double-escaped OPF strings (e.g. &amp;lt;p&amp;gt;).
+  for (let pass = 0; pass < 2; pass++) {
+    const $ = cheerio.load(`<div>${expandSelfClosingNonVoidTags(current)}</div>`, { xmlMode: false });
+    $('script, style').remove();
+    $('br').replaceWith('\n');
+    $('p, li, div, h1, h2, h3, h4, h5, h6').append('\n');
+    const extracted = $('div')
+      .first()
+      .text()
+      .replace(/\u00a0/g, ' ');
+    if (extracted === current) break;
+    current = extracted;
+    if (!/<\/?[a-z][\s\S]*?>|&(?:lt|gt|amp|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(current)) {
+      break;
+    }
+  }
+  return current
+    .replace(/<[^>]*>/g, ' ')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function cleanMetadataPlainText(raw: string): string {
+  if (!raw) return '';
+  return decodeHtmlToPlainText(raw).replace(/\s+/g, ' ').trim();
 }
 
 function normalizeInlineWhitespace(text: string): string {
@@ -475,9 +492,9 @@ function parseOpfDocument(opfXml: string, opfPath: string): ParsedOpf {
   const metas = asArray(metadata.meta);
 
   if (titles.length > 0) {
-    rawTitle = extractTextFromXmlNode(titles[0]) || 'Untitled Book';
+    rawTitle = cleanMetadataPlainText(extractTextFromXmlNode(titles[0])) || 'Untitled Book';
     if (titles.length > 1) {
-      const second = extractTextFromXmlNode(titles[1]);
+      const second = cleanMetadataPlainText(extractTextFromXmlNode(titles[1]));
       if (second) subtitle = second;
     }
   }
@@ -509,15 +526,18 @@ function parseOpfDocument(opfXml: string, opfPath: string): ParsedOpf {
           (c) => c && typeof c === 'object' && (c as Record<string, unknown>)['@_id'] === refId,
         )
       : creators[0];
-    author = extractTextFromXmlNode(matchedCreator || creators[0]) || 'Unknown Author';
+    author =
+      cleanMetadataPlainText(extractTextFromXmlNode(matchedCreator || creators[0])) ||
+      'Unknown Author';
   }
 
   // Description (EPUB descriptions often contain escaped HTML like &lt;b&gt;...&lt;/b&gt;)
   const rawDesc = extractTextFromXmlNode(asArray(metadata['dc:description'])[0]);
   const description = decodeHtmlToPlainText(rawDesc).slice(0, 2000);
 
-  const language = extractTextFromXmlNode(asArray(metadata['dc:language'])[0]) || 'en';
-  const publisher = extractTextFromXmlNode(asArray(metadata['dc:publisher'])[0]) || undefined;
+  const language = cleanMetadataPlainText(extractTextFromXmlNode(asArray(metadata['dc:language'])[0])) || 'en';
+  const publisher =
+    cleanMetadataPlainText(extractTextFromXmlNode(asArray(metadata['dc:publisher'])[0])) || undefined;
 
   const rawDate = extractTextFromXmlNode(asArray(metadata['dc:date'])[0]);
   const yearMatch = rawDate.match(/\b(1[4-9]\d{2}|20\d{2})\b/);
@@ -537,7 +557,7 @@ function parseOpfDocument(opfXml: string, opfPath: string): ParsedOpf {
   }
 
   const subjects = asArray(metadata['dc:subject'])
-    .map((s) => extractTextFromXmlNode(s))
+    .map((s) => cleanMetadataPlainText(extractTextFromXmlNode(s)))
     .filter(Boolean);
 
   // Manifest
@@ -649,7 +669,7 @@ function parseTocFromNav(navXml: string, navDir: string): TocEntry[] {
   const entries: TocEntry[] = [];
   root.find('a[href]').each((_, el) => {
     const href = $(el).attr('href') || '';
-    const title = compactText($(el).text());
+    const title = cleanMetadataPlainText(compactText($(el).text()));
     const resolvedPath = resolveZipPath(navDir, href);
     if (resolvedPath && title) {
       entries.push({ href, resolvedPath, title });
@@ -662,7 +682,9 @@ function parseTocFromNcx(ncxXml: string, ncxDir: string): TocEntry[] {
   const $ = cheerio.load(ncxXml, { xmlMode: true });
   const entries: TocEntry[] = [];
   $('navPoint').each((_, el) => {
-    const title = compactText($(el).children('navLabel').children('text').text());
+    const title = cleanMetadataPlainText(
+      compactText($(el).children('navLabel').children('text').text()),
+    );
     const href = $(el).children('content').attr('src') || '';
     const resolvedPath = resolveZipPath(ncxDir, href);
     if (resolvedPath && title) {

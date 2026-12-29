@@ -30,9 +30,18 @@ import {
   downloadCsvFile,
   estimateReadingMinutes,
 } from '@/lib/admin-automation'
-import { formatFaNumber } from '@/lib/admin-helpers'
+import { formatFaNumber, stripJsonFences } from '@/lib/admin-helpers'
+import {
+  clearOverridesForKeys,
+  isFieldChecked,
+  isFieldFilled,
+  type FieldCheckOverrides,
+  type SmartPromptFieldDef,
+} from '@/lib/smart-field-prompt'
 import { cn } from '@/lib/utils'
+import { FieldPromptCheck } from './FieldPromptCheck'
 import { SearchableSelect } from './SearchableSelect'
+import { SmartDialogPromptBar } from './SmartDialogPromptBar'
 import {
   joinCsvList,
   splitCsvList,
@@ -146,6 +155,71 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminBlogPostRecord | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
+  const [dialogFeedback, setDialogFeedback] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
+
+  const setOverride = (key: string, checked: boolean) => {
+    setFieldOverrides((prev) => ({ ...prev, [key]: checked }))
+  }
+
+  const blogStatusFieldValue = form.id || form.contentMarkdown.trim() ? form.status : ''
+  const blogPromptFields = useMemo<SmartPromptFieldDef[]>(
+    () => [
+      {
+        key: 'title',
+        label: 'عنوان مقاله',
+        value: form.title,
+        hint: 'عنوان جذاب و سئوپسند فارسی مقاله',
+        example: 'چگونه خواندن رمان انگلیسی مهارت زبان را متحول می‌کند؟',
+      },
+      {
+        key: 'slug',
+        label: 'اسلاگ',
+        value: form.slug,
+        hint: 'شناسه انگلیسی با خط تیره (kebab-case)',
+        example: 'how-reading-english-novels-transforms-fluency',
+      },
+      {
+        key: 'excerpt',
+        label: 'خلاصه کوتاه',
+        value: form.excerpt,
+        hint: 'چکیده ۱ تا ۲ جمله‌ای فارسی برای کارت مقاله',
+        example: 'راهنمای کاربردی برای انتخاب رمان مناسب سطح شما...',
+      },
+      {
+        key: 'contentMarkdown',
+        label: 'متن کامل مقاله',
+        value: form.contentMarkdown,
+        hint: 'مقاله فارسی ساختاریافته با تیترهای ## و ### (حداقل ۴ پاراگراف)',
+        example: '## مقدمه\n\nمطالعه داستان...',
+      },
+      {
+        key: 'tags',
+        label: 'برچسب‌ها',
+        value: form.tags,
+        hint: 'آرایه ۳ تا ۵ برچسب فارسی',
+        example: ['یادگیری زبان', 'کتاب‌خوانی', 'دوزبانه'],
+      },
+      {
+        key: 'publishedAt',
+        label: 'تاریخ انتشار',
+        value: form.publishedAt,
+        hint: 'تاریخ میلادی به فرمت YYYY-MM-DD',
+        example: new Date().toISOString().slice(0, 10),
+      },
+      {
+        key: 'status',
+        label: 'وضعیت انتشار',
+        value: blogStatusFieldValue,
+        hint: 'یکی از draft یا published',
+        example: 'draft',
+      },
+    ],
+    [blogStatusFieldValue, form],
+  )
 
   const openEdit = (post: AdminBlogPostRecord) => {
     setForm({
@@ -159,6 +233,8 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
       publishedAt: post.publishedAt || new Date().toISOString().slice(0, 10),
       status: post.status,
     })
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogTab('write')
     setPreviewMode(false)
     setDialogOpen(true)
@@ -188,6 +264,8 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
 
   const openCreate = () => {
     setForm({ ...EMPTY_FORM, publishedAt: new Date().toISOString().slice(0, 10) })
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogTab('write')
     setPreviewMode(false)
     setDialogOpen(true)
@@ -293,12 +371,83 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
       status:
         data?.status === 'published' || data?.status === 'draft' ? data.status : prev.status,
     }))
+    setFieldOverrides({})
+    setDialogFeedback(null)
     if (openModalAfter) {
       setDialogTab('write')
       setPreviewMode(false)
       setDialogOpen(true)
     }
     return 'تمام اطلاعات و متن مقاله در فرم قرار گرفت.'
+  }
+
+  const applySmartDialogJson = (rawText: string) => {
+    let raw: any
+    try {
+      raw = JSON.parse(stripJsonFences(rawText))
+    } catch (err: any) {
+      setDialogFeedback({ type: 'error', text: `JSON نامعتبر است: ${err?.message || 'خطای نحو'}` })
+      return
+    }
+    const data = raw?.post && typeof raw.post === 'object' ? raw.post : raw
+    if (!data || typeof data !== 'object') {
+      setDialogFeedback({ type: 'error', text: 'ساختار JSON مقاله معتبر نیست.' })
+      return
+    }
+
+    const updatedKeys: string[] = []
+    setForm((prev) => {
+      const next = { ...prev }
+      if (typeof data.title === 'string' && data.title.trim()) {
+        next.title = data.title.trim()
+        updatedKeys.push('title')
+      }
+      if (typeof data.slug === 'string' && data.slug.trim()) {
+        next.slug = data.slug.trim()
+        updatedKeys.push('slug')
+      }
+      if (typeof data.excerpt === 'string' && data.excerpt.trim()) {
+        next.excerpt = data.excerpt.trim()
+        updatedKeys.push('excerpt')
+      }
+      const nextContent =
+        typeof data.contentMarkdown === 'string'
+          ? data.contentMarkdown
+          : typeof data.content === 'string'
+            ? data.content
+            : ''
+      if (nextContent.trim()) {
+        next.contentMarkdown = nextContent.trim()
+        updatedKeys.push('contentMarkdown')
+      }
+      const tagsText = Array.isArray(data.tags)
+        ? data.tags.map((t: unknown) => String(t).trim()).filter(Boolean).join(', ')
+        : typeof data.tags === 'string'
+          ? data.tags.trim()
+          : ''
+      if (tagsText) {
+        next.tags = tagsText
+        updatedKeys.push('tags')
+      }
+      if (typeof data.publishedAt === 'string' && data.publishedAt.length >= 10) {
+        next.publishedAt = data.publishedAt.slice(0, 10)
+        updatedKeys.push('publishedAt')
+      }
+      if (data.status === 'published' || data.status === 'draft') {
+        next.status = data.status
+        updatedKeys.push('status')
+      }
+      return next
+    })
+
+    setFieldOverrides((prev) => clearOverridesForKeys(prev, updatedKeys))
+    setDialogFeedback({
+      type: 'success',
+      text:
+        updatedKeys.length > 0
+          ? `${formatFaNumber(updatedKeys.length)} فیلد به‌روزرسانی شد و تیک آن‌ها خودکار خاموش گردید.`
+          : 'بررسی انجام شد: هوش مصنوعی تمام فیلدهای فعلی را تایید کرد و تغییری لازم نبود.',
+    })
   }
 
   const handleDirectBlogImport = async (rawJson: string) => {
@@ -557,12 +706,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            <InlinePromptAssistant
-              promptIds={['blog-post']}
-              title="تکمیل خودکار با پرامپت مقاله"
-              compact
-              onApplyToForm={(parsed) => applyBlogJson(parsed, false)}
-              applyLabel="پر کردن همه فیلدهای این فرم"
+            <SmartDialogPromptBar
+              entityLabel={form.title ? `مقاله «${form.title}»` : 'این مقاله'}
+              fields={blogPromptFields}
+              overrides={fieldOverrides}
+              onResetOverrides={() => setFieldOverrides({})}
+              onApplyJson={applySmartDialogJson}
+              placeholder='{ "excerpt": "...", "contentMarkdown": "## ..." }'
+              feedback={dialogFeedback}
+              onClearFeedback={() => setDialogFeedback(null)}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -603,7 +755,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">عنوان مقاله *</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="عنوان مقاله"
+                        filled={isFieldFilled(form.title)}
+                        checked={isFieldChecked('title', form.title, fieldOverrides)}
+                        onChange={(c) => setOverride('title', c)}
+                      />
+                      عنوان مقاله *
+                    </label>
                     <Input
                       value={form.title}
                       onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -612,7 +772,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium">شناسه (Slug)</label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck
+                          label="شناسه"
+                          filled={isFieldFilled(form.slug)}
+                          checked={isFieldChecked('slug', form.slug, fieldOverrides)}
+                          onChange={(c) => setOverride('slug', c)}
+                        />
+                        شناسه (Slug)
+                      </label>
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, slug: buildSmartSlug(form.title) })}
@@ -634,7 +802,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">خلاصه کوتاه</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="خلاصه کوتاه"
+                      filled={isFieldFilled(form.excerpt)}
+                      checked={isFieldChecked('excerpt', form.excerpt, fieldOverrides)}
+                      onChange={(c) => setOverride('excerpt', c)}
+                    />
+                    خلاصه کوتاه
+                  </label>
                   <Textarea
                     rows={2}
                     value={form.excerpt}
@@ -645,7 +821,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-medium">متن کامل مقاله</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="متن کامل مقاله"
+                        filled={isFieldFilled(form.contentMarkdown)}
+                        checked={isFieldChecked('contentMarkdown', form.contentMarkdown, fieldOverrides)}
+                        onChange={(c) => setOverride('contentMarkdown', c)}
+                      />
+                      متن کامل مقاله
+                    </label>
                     <button
                       type="button"
                       onClick={() => setPreviewMode((prev) => !prev)}
@@ -690,7 +874,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">وضعیت انتشار</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="وضعیت انتشار"
+                        filled={isFieldFilled(blogStatusFieldValue)}
+                        checked={isFieldChecked('status', blogStatusFieldValue, fieldOverrides)}
+                        onChange={(c) => setOverride('status', c)}
+                      />
+                      وضعیت انتشار
+                    </label>
                     <SearchableSelect
                       value={form.status}
                       onValueChange={(v) =>
@@ -706,7 +898,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">تاریخ انتشار</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="تاریخ انتشار"
+                        filled={isFieldFilled(form.publishedAt)}
+                        checked={isFieldChecked('publishedAt', form.publishedAt, fieldOverrides)}
+                        onChange={(c) => setOverride('publishedAt', c)}
+                      />
+                      تاریخ انتشار
+                    </label>
                     <Input
                       type="date"
                       dir="ltr"
@@ -718,7 +918,15 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">برچسب‌ها (با ویرگول جدا کنید)</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="برچسب‌ها"
+                      filled={isFieldFilled(form.tags)}
+                      checked={isFieldChecked('tags', form.tags, fieldOverrides)}
+                      onChange={(c) => setOverride('tags', c)}
+                    />
+                    برچسب‌ها (با ویرگول جدا کنید)
+                  </label>
                   <Input
                     value={form.tags}
                     onChange={(e) => setForm({ ...form, tags: e.target.value })}

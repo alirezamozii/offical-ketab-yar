@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireUserApi } from '@/lib/auth-session';
 import { parseGenres } from '@/lib/books-query';
+import { getPreferredBilingualText, parseBilingualText } from '@/lib/bilingual-text';
 import { parsePageMeta } from '@/lib/reader/page-meta';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -67,10 +68,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       console.warn('[/api/books/[slug]/download] log insert failed:', err);
     });
 
+  const descParts = parseBilingualText(book.description);
   const payload = {
     title: book.title,
     slug: book.slug,
-    description: book.description,
+    description: getPreferredBilingualText(book.description, 'fa'),
+    descriptionFa: descParts.fa || undefined,
+    descriptionEn: descParts.en || undefined,
     coverFrom: book.coverFrom,
     coverTo: book.coverTo,
     coverAccent: book.coverAccent,

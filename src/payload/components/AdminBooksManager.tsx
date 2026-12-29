@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileJson,
   FileUp,
   Languages,
   Loader2,
@@ -48,7 +47,7 @@ import {
   listBooksAdminAction,
   toggleBookPublishAdminAction,
 } from './cms-crud-actions'
-import { importBookContentAction, importFullBookBundleAction } from './content-actions'
+import { importFullBookBundleAction } from './content-actions'
 import { AdminBookWizard } from './AdminBookWizard'
 import { ContentStudio } from './ContentStudio'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
@@ -71,7 +70,6 @@ export interface AdminBooksManagerProps {
 type SortField = 'title' | 'level' | 'pages' | 'year' | 'status'
 type SortDir = 'asc' | 'desc'
 type BookStatusFilter = 'all' | 'published' | 'draft' | 'needsContent'
-type EpubMode = 'studio' | 'json'
 
 const LEVEL_RANK: Record<AdminBookRecord['level'], number> = {
   A1: 1,
@@ -88,8 +86,7 @@ const SUB_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>
 }> = [
   { id: 'list', label: 'فهرست کتاب‌ها', icon: BookOpen },
-  { id: 'wizard', label: 'ورود کتاب جدید', icon: Plus },
-  { id: 'epub', label: 'محتوا و ترجمه', icon: FileUp },
+  { id: 'wizard', label: 'کتاب، EPUB و ترجمه', icon: Plus },
   { id: 'reader', label: 'ویرایشگر کتاب‌خوان', icon: Languages },
 ]
 
@@ -139,7 +136,6 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [sortField, setSortField] = useState<SortField>('title')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
-  const [epubMode, setEpubMode] = useState<EpubMode>('studio')
   const [sharedEpubDraft, setSharedEpubDraft] = useState<any | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -278,7 +274,8 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
   }
 
   const handleOpenTranslate = (bookSlug: string) => {
-    setEpubMode('studio')
+    const targetBook = books.find((b) => b.slug === bookSlug) || null
+    setEditingBook(targetBook)
     changeView('epub', bookSlug)
   }
 
@@ -462,22 +459,6 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
     }
   }
 
-  const handleDirectContentImport = async (rawJson: string) => {
-    const res = await importBookContentAction(rawJson)
-    if (res.success) {
-      await refreshBooksAndAuthors(res.bookSlug || activeBookSlug)
-      onNotify('success', 'فصل‌ها و صفحات دوزبانه با موفقیت در کتاب ثبت شدند.')
-    }
-    return {
-      success: res.success,
-      message: res.success
-        ? 'محتوا و ترجمه صفحات با موفقیت ثبت شد.'
-        : 'ثبت محتوای کتاب ناموفق بود.',
-      details: res.log,
-      bookSlug: res.bookSlug || activeBookSlug,
-    }
-  }
-
   const SortHeaderButton: React.FC<{ field: SortField; label: string }> = ({ field, label }) => {
     const active = sortField === field
     return (
@@ -515,7 +496,7 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
         >
           {SUB_TABS.map((tab) => {
             const Icon = tab.icon
-            const active = view === tab.id
+            const active = tab.id === 'wizard' ? view === 'wizard' || view === 'epub' : view === tab.id
             return (
               <button
                 key={tab.id}
@@ -895,101 +876,29 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
         </div>
       )}
 
-      {/* VIEW 2: GUIDED BOOK ENTRY WIZARD */}
-      {view === 'wizard' && (
-        <AdminBookWizard
-          key={editingBook?.id || 'new'}
-          authors={authors}
-          allBooks={books}
-          editingBook={editingBook}
-          initialEpubData={editingBook ? null : sharedEpubDraft}
-          onEpubParsed={(d) => setSharedEpubDraft(d)}
-          onCancel={() => {
-            setEditingBook(null)
-            changeView('list', '')
-          }}
-          onSaved={handleWizardSaved}
-          onRefreshAfterImport={refreshBooksAndAuthors}
-          onOpenTranslateStudio={handleOpenTranslate}
-          onOpenReaderEditor={handleOpenReader}
-        />
-      )}
-
-      {/* VIEW 3: CONTENT, TRANSLATION & EPUB STUDIO (clean 2-mode switcher) */}
-      {view === 'epub' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
-            <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5">
-              <button
-                type="button"
-                onClick={() => setEpubMode('studio')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                  epubMode === 'studio'
-                    ? 'bg-card font-semibold text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <FileUp className="h-3.5 w-3.5" />
-                EPUB و ترجمه دسته‌ای
-              </button>
-              <button
-                type="button"
-                onClick={() => setEpubMode('json')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                  epubMode === 'json'
-                    ? 'bg-card font-semibold text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <FileJson className="h-3.5 w-3.5" />
-                ورود مستقیم JSON
-              </button>
-            </div>
-
-            {activeBookRecord && (
-              <p className="text-xs text-muted-foreground">
-                <span dir="ltr" className="font-semibold text-foreground">
-                  {activeBookRecord.title}
-                </span>
-              </p>
-            )}
-          </div>
-
-          {epubMode === 'json' ? (
-            <InlinePromptAssistant
-              promptIds={['book-content', 'epub-batch']}
-              defaultOpen
-              title="پرامپت محتوا و ترجمه دسته‌ای"
-              contextSuffix={
-                activeBookRecord
-                  ? `bookTitle: ${activeBookRecord.title}\nbookSlug: ${activeBookRecord.slug}\nlevel: ${activeBookRecord.level}`
-                  : undefined
-              }
-              onDirectImport={handleDirectContentImport}
-              importLabel="ثبت صفحات در کتاب"
-              onOpenImportedBook={(slug) => handleOpenReader(slug)}
-            />
-          ) : (
-            <ContentStudio
-              initialSection="epub"
-              initialBookSlug={activeBookSlug}
-              initialParsedEpub={sharedEpubDraft}
-              onParsedEpubChange={setSharedEpubDraft}
-              hideSectionTabs
-              onBookSelect={(slug) => {
-                setActiveBookSlug(slug)
-                onRouteChange?.('epub', slug)
-              }}
-              onSectionChange={(sec) => {
-                if (sec === 'reader') changeView('reader')
-                else if (sec === 'epub') changeView('epub')
-              }}
-            />
-          )}
-        </div>
-      )}
+      {/* VIEW 2: UNIFIED BOOK ENTRY, EPUB & TRANSLATION STUDIO */}
+      {(view === 'wizard' || view === 'epub') && (() => {
+        const wizardBook = editingBook || (view === 'epub' ? activeBookRecord : null)
+        return (
+          <AdminBookWizard
+            key={wizardBook?.id || 'new'}
+            authors={authors}
+            allBooks={books}
+            editingBook={wizardBook}
+            initialStep={view === 'epub' ? 2 : 1}
+            initialEpubData={wizardBook ? null : sharedEpubDraft}
+            onEpubParsed={(d) => setSharedEpubDraft(d)}
+            onCancel={() => {
+              setEditingBook(null)
+              changeView('list', '')
+            }}
+            onSaved={handleWizardSaved}
+            onRefreshAfterImport={refreshBooksAndAuthors}
+            onOpenTranslateStudio={handleOpenTranslate}
+            onOpenReaderEditor={handleOpenReader}
+          />
+        )
+      })()}
 
       {/* VIEW 4: EMBEDDED BILINGUAL READER EDITOR */}
       {view === 'reader' && (

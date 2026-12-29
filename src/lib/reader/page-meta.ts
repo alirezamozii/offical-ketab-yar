@@ -331,7 +331,11 @@ export function mergeBlockTranslations(
  * stay compact and NEVER expose image URLs, blurhashes, or binary metadata.
  * Includes OCR-only images so baked-in English diagram labels get translated.
  */
-export function extractTranslatableBlocks(blocks: ReaderBlock[]): Array<Record<string, unknown>> {
+export function extractTranslatableBlocks(
+  blocks: ReaderBlock[],
+  options: { includeProse?: boolean } = {},
+): Array<Record<string, unknown>> {
+  const { includeProse = true } = options;
   const out: Array<Record<string, unknown>> = [];
   for (const b of blocks) {
     if (b.type === 'divider' || b.type === 'code') continue;
@@ -363,7 +367,9 @@ export function extractTranslatableBlocks(blocks: ReaderBlock[]): Array<Record<s
       continue;
     }
     if (b.type === 'heading' || b.type === 'paragraph') {
-      out.push({ id: b.id, type: b.type, en: b.english });
+      if (includeProse) {
+        out.push({ id: b.id, type: b.type, en: b.english });
+      }
       continue;
     }
     if (b.type === 'quote') {

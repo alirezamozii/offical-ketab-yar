@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  FileJson,
   FileUp,
   Languages,
   Loader2,
@@ -27,13 +28,13 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
   BOOK_COVER_PRESETS,
-  COMMON_GENRE_SUGGESTIONS,
   buildSmartSlug,
   findDuplicateAuthor,
   findDuplicateBook,
 } from '@/lib/admin-automation'
 import { formatFaNumber, stripJsonFences } from '@/lib/admin-helpers'
 import { parseBilingualText, serializeBilingualText } from '@/lib/bilingual-text'
+import { parsePageMeta } from '@/lib/reader/page-meta'
 import {
   STANDARD_ERA_OPTIONS,
   buildUnifiedEraOptions,
@@ -65,11 +66,14 @@ import {
   toggleBookPublishAdminAction,
 } from './cms-crud-actions'
 import {
+  getBookContentForEditingAction,
   importBookContentAction,
   importFullBookBundleAction,
   parseEpubFileAction,
 } from './content-actions'
+import { EpubBatchStudio } from './EpubBatchStudio'
 import { FieldPromptCheck } from './FieldPromptCheck'
+import { GenreSelector } from './GenreSelector'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
 import { SearchableSelect, type SearchableOption } from './SearchableSelect'
 
@@ -77,12 +81,13 @@ export interface AdminBookWizardProps {
   authors: AdminAuthorRecord[]
   allBooks?: AdminBookRecord[]
   editingBook?: AdminBookRecord | null
+  initialStep?: 1 | 2 | 3
   initialEpubData?: any | null
   onEpubParsed?: (epubData: any | null) => void
   onCancel: () => void
   onSaved: (result: { book: AdminBookRecord; author?: AdminAuthorRecord }) => void
   onRefreshAfterImport?: (bookSlug?: string) => Promise<void> | void
-  onOpenTranslateStudio: (bookSlug: string) => void
+  onOpenTranslateStudio?: (bookSlug: string) => void
   onOpenReaderEditor: (bookSlug: string) => void
 }
 
@@ -99,15 +104,18 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   authors,
   allBooks = [],
   editingBook,
+  initialStep = 1,
   initialEpubData = null,
   onEpubParsed,
   onCancel,
   onSaved,
   onRefreshAfterImport,
-  onOpenTranslateStudio,
   onOpenReaderEditor,
 }) => {
-  const [step, setStep] = useState<WizardStep>(1)
+  const [step, setStep] = useState<WizardStep>(initialStep)
+  const [step2Mode, setStep2Mode] = useState<'epub' | 'json'>('epub')
+  const [loadingExistingContent, setLoadingExistingContent] = useState(false)
+  const loadedContentSlugRef = useRef<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [parsingEpub, setParsingEpub] = useState(false)
   const [draggingEpub, setDraggingEpub] = useState(false)
@@ -115,6 +123,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [epubCommitted, setEpubCommitted] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
   const [savedBook, setSavedBook] = useState<AdminBookRecord | null>(editingBook ?? null)
+
+  useEffect(() => {
+    setStep(initialStep)
+  }, [initialStep])
 
   // Smart prompt controls
   const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
@@ -149,11 +161,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     editingBook ? editingBook.allowDownload : true,
   )
 
-  // Author selection / inline new author form
+  // Author selection / inline new author form (never auto-default to first author)
   const [authorMode, setAuthorMode] = useState<'existing' | 'new'>(
     editingBook?.authorId || authors.length > 0 ? 'existing' : 'new',
   )
-  const [authorId, setAuthorId] = useState(editingBook?.authorId || authors[0]?.id || '')
+  const [authorId, setAuthorId] = useState(editingBook?.authorId || '')
   const [authorTab, setAuthorTab] = useState<AuthorTab>('fa')
 
   // Full new author fields
@@ -638,7 +650,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
   const handleCopySmartPrompt = async () => {
     if (!builtPrompt.prompt) {
-      setFeedback({ type: 'error', text: 'هیچ فیلدی برای ساخت پرامپت تیک نخورده است.' })
+      setFeedback({ type: 'error', text: 'هیچ فیلدی برای ساخت پرامپت یافت نشد.' })
       return
     }
     try {
@@ -824,17 +836,172 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       text:
         updatedKeys.length > 0
           ? `${formatFaNumber(updatedKeys.length)} فیلد به‌روزرسانی شد و تیک آن‌ها به‌طور خودکار خاموش گردید.`
-          : 'فیلد جدیدی در JSON یافت نشد.',
+          : 'بررسی انجام شد: هوش مصنوعی تمام فیلدهای فعلی را تایید کرد و تغییری لازم نبود.',
     })
   }
 
-  const handleAddGenreSuggestion = (genre: string) => {
-    const lower = genre.toLowerCase()
-    if (parsedGenres.some((g) => g.toLowerCase() === lower)) {
-      setGenresText(parsedGenres.filter((g) => g.toLowerCase() !== lower).join(', '))
-      return
+  useEffect(() => {
+    if (step !== 2 || epubData || !savedBook?.slug) return
+    const knownPages = Math.max(savedBook.pagesLength || 0, savedBook.pageCount || 0)
+    if (knownPages === 0) return
+    if (loadedContentSlugRef.current === savedBook.slug) return
+
+    let cancelled = false
+    loadedContentSlugRef.current = savedBook.slug
+    setLoadingExistingContent(true)
+
+    getBookContentForEditingAction(savedBook.slug)
+      .then((content) => {
+        if (cancelled || !content || !Array.isArray(content.pages) || content.pages.length === 0) {
+          return
+        }
+        const formatted = {
+          title: content.title || savedBook.title,
+          slug: content.slug || savedBook.slug,
+          level: content.level || savedBook.level,
+          genres: savedBook.genres || [],
+          description: content.description || savedBook.description || '',
+          publishedYear: savedBook.publishedYear || new Date().getFullYear(),
+          totalPages: content.pages.length,
+          author: {
+            name: savedBook.authorName || selectedAuthor?.name || 'Author',
+            nameFa: savedBook.authorNameFa || selectedAuthor?.nameFa || '',
+          },
+          cover: {
+            url: savedBook.coverImageUrl || undefined,
+            colors: {
+              from: coverFrom,
+              to: coverTo,
+              accent: coverAccent,
+            },
+          },
+          chapters: content.chapters || [],
+          pages: content.pages.map((p: any, idx: number) => ({
+            pageNumber: Number(p.pageNumber) || idx + 1,
+            english: String(p.english || ''),
+            farsi: String(p.farsi || ''),
+            type: p.type || 'text',
+            meta: parsePageMeta(p.meta) ?? (typeof p.meta === 'object' && p.meta ? p.meta : undefined),
+          })),
+        }
+        setEpubData(formatted)
+      })
+      .catch((err) => {
+        console.error('Failed to load existing book content for Step 2:', err)
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingExistingContent(false)
+      })
+
+    return () => {
+      cancelled = true
     }
-    setGenresText([...parsedGenres, genre].join(', '))
+  }, [
+    step,
+    epubData,
+    savedBook,
+    selectedAuthor?.name,
+    selectedAuthor?.nameFa,
+    coverFrom,
+    coverTo,
+    coverAccent,
+  ])
+
+  const syncedBookMetaOverride = useMemo(() => {
+    const effectiveSlugValue =
+      slug.trim() || savedBook?.slug || epubData?.slug || buildSmartSlug(title)
+    const parsedYearNum = Number.parseInt(publishedYear, 10)
+    const nextAuthor =
+      authorMode === 'existing' && selectedAuthor
+        ? {
+            name: selectedAuthor.name,
+            nameFa: selectedAuthor.nameFa || selectedAuthor.name,
+            slug: selectedAuthor.slug,
+          }
+        : authorName.trim()
+          ? {
+              name: authorName.trim(),
+              nameFa: authorNameFa.trim(),
+              slug: authorSlug.trim() || buildSmartSlug(authorName),
+            }
+          : undefined
+
+    return {
+      title: title.trim() || savedBook?.title || undefined,
+      slug: effectiveSlugValue || undefined,
+      level,
+      genres: parsedGenres.length > 0 ? parsedGenres : undefined,
+      description:
+        serializeBilingualText({ fa: descriptionFa, en: descriptionEn }) ||
+        savedBook?.description ||
+        undefined,
+      publishedYear: Number.isFinite(parsedYearNum) ? parsedYearNum : savedBook?.publishedYear,
+      coverFrom,
+      coverTo,
+      coverAccent,
+      author: nextAuthor,
+    }
+  }, [
+    title,
+    slug,
+    savedBook,
+    epubData?.slug,
+    publishedYear,
+    authorMode,
+    selectedAuthor,
+    authorName,
+    authorNameFa,
+    authorSlug,
+    level,
+    parsedGenres,
+    descriptionFa,
+    descriptionEn,
+    coverFrom,
+    coverTo,
+    coverAccent,
+  ])
+
+  const buildSyncedEpubDraft = (effectiveSlug: string) => {
+    if (!epubData) return null
+    const nextDescription = serializeBilingualText({ fa: descriptionFa, en: descriptionEn })
+    const nextGenres = splitCsvList(genresText)
+    const parsedYearNum = Number.parseInt(publishedYear, 10)
+    const nextAuthor =
+      authorMode === 'existing' && selectedAuthor
+        ? {
+            name: selectedAuthor.name,
+            nameFa: selectedAuthor.nameFa || selectedAuthor.name,
+            slug: selectedAuthor.slug,
+          }
+        : authorName.trim()
+          ? {
+              name: authorName.trim(),
+              nameFa: authorNameFa.trim(),
+              slug: authorSlug.trim() || buildSmartSlug(authorName),
+            }
+          : epubData.author
+
+    return {
+      ...epubData,
+      title: title.trim() || epubData.title,
+      slug: effectiveSlug || epubData.slug,
+      level,
+      genres: nextGenres.length > 0 ? nextGenres : epubData.genres,
+      description: nextDescription || epubData.description,
+      publishedYear: Number.isFinite(parsedYearNum)
+        ? parsedYearNum
+        : epubData.publishedYear || 1900,
+      author: nextAuthor,
+      cover: {
+        ...(epubData.cover || {}),
+        colors: {
+          ...(epubData.cover?.colors || {}),
+          from: coverFrom,
+          to: coverTo,
+          accent: coverAccent,
+        },
+      },
+    }
   }
 
   const handleSaveAndContinue = async () => {
@@ -858,6 +1025,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       const birth = authorBirthYear.trim() ? Number.parseInt(authorBirthYear, 10) : null
       const death = authorDeathYear.trim() ? Number.parseInt(authorDeathYear, 10) : null
       const effectiveSlug = slug.trim() || buildSmartSlug(title)
+      const syncedDraft = buildSyncedEpubDraft(effectiveSlug)
+      if (syncedDraft) {
+        setEpubData(syncedDraft)
+        onEpubParsed?.(syncedDraft)
+      }
 
       // If an EPUB was uploaded first and not yet committed, persist book + author + chapters + pages in one step!
       if (epubData && !epubCommitted && !savedBook?.id) {
@@ -1064,7 +1236,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
             {STEPS.map((s, idx) => {
               const active = step === s.id
               const done = step > s.id
-              const canClick = s.id === 1 || Boolean(savedBook)
+              const canClick = s.id === 1 || s.id === 2 || Boolean(savedBook)
               return (
                 <li key={s.id} className="flex items-center gap-2">
                   {idx > 0 && <span aria-hidden="true" className="h-px w-5 bg-border" />}
@@ -1238,8 +1410,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 <span className="font-semibold text-foreground">پرامپت هوشمند</span>
                 <span className="text-muted-foreground tabular-nums">
                   {activeFieldCount > 0
-                    ? `${formatFaNumber(activeFieldCount)} فیلد انتخاب شده${builtPrompt.replaceCount > 0 ? ` (${formatFaNumber(builtPrompt.replaceCount)} بازنویسی)` : ''}`
-                    : 'همه فیلدها پر و خاموش هستند'}
+                    ? `${formatFaNumber(activeFieldCount)} فیلد انتخاب شده${builtPrompt.replaceCount > 0 ? ` (${formatFaNumber(builtPrompt.replaceCount)} بازنویسی)` : ''}${builtPrompt.factCheckCount > 0 ? ` · ${formatFaNumber(builtPrompt.factCheckCount)} فیلد بررسی صحت` : ''}`
+                    : builtPrompt.factCheckCount > 0
+                      ? `همه فیلدها پر و خاموش هستند · ${formatFaNumber(builtPrompt.factCheckCount)} فیلد آماده بررسی صحت`
+                      : 'هیچ فیلدی پر یا انتخاب نشده است'}
                 </span>
               </div>
 
@@ -1260,7 +1434,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={activeFieldCount === 0}
+                  disabled={!builtPrompt.prompt}
                   onClick={() => setShowPromptPreview((prev) => !prev)}
                   className="h-8 rounded-lg px-2 text-[11px]"
                 >
@@ -1270,7 +1444,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={activeFieldCount === 0}
+                  disabled={!builtPrompt.prompt}
                   onClick={() => void handleCopySmartPrompt()}
                   className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
                 >
@@ -1279,7 +1453,11 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedPrompt ? 'کپی شد' : 'کپی پرامپت'}
+                  {copiedPrompt
+                    ? 'کپی شد'
+                    : activeFieldCount === 0 && builtPrompt.factCheckCount > 0
+                      ? 'کپی پرامپت فکت‌چک'
+                      : 'کپی پرامپت'}
                 </Button>
                 <Button
                   type="button"
@@ -1311,7 +1489,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   rows={5}
                   value={promptJsonInput}
                   onChange={(e) => setPromptJsonInput(e.target.value)}
-                  placeholder='{ "description": "...", "genres": ["Classic"] }'
+                  placeholder='{ "descriptionFa": "...", "descriptionEn": "...", "genres": ["Classic"] }'
                   className="rounded-lg bg-background font-mono text-xs"
                 />
                 <div className="flex justify-end gap-2">
@@ -1414,7 +1592,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 </div>
               )}
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
                     <FieldPromptCheck
@@ -1458,49 +1636,23 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                     className="rounded-lg text-left tabular-nums"
                   />
                 </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="bz-book-genres"
-                    className="inline-flex items-center gap-2 text-xs font-medium text-foreground"
-                  >
-                    <FieldPromptCheck
-                      label="ژانرها"
-                      filled={isFieldFilled(genresText)}
-                      checked={fieldOverrideFor('book', 'genres', genresText)}
-                      onChange={(c) => setOverride('genres', c)}
-                    />
-                    ژانرها
-                  </label>
-                  <Input
-                    id="bz-book-genres"
-                    value={genresText}
-                    onChange={(e) => setGenresText(e.target.value)}
-                    placeholder="Classic, Drama"
-                    className="rounded-lg"
-                  />
-                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {COMMON_GENRE_SUGGESTIONS.map((genre) => {
-                  const active = parsedGenres.some((g) => g.toLowerCase() === genre.toLowerCase())
-                  return (
-                    <button
-                      key={genre}
-                      type="button"
-                      onClick={() => handleAddGenreSuggestion(genre)}
-                      className={cn(
-                        'rounded-md border px-2 py-0.5 text-[11px] transition-colors',
-                        active
-                          ? 'border-primary/50 bg-primary/10 font-semibold text-primary'
-                          : 'border-border/60 text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {genre}
-                    </button>
-                  )
-                })}
+              <div className="space-y-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+                  <FieldPromptCheck
+                    label="ژانرها"
+                    filled={parsedGenres.length > 0}
+                    checked={fieldOverrideFor('book', 'genres', genresText)}
+                    onChange={(c) => setOverride('genres', c)}
+                  />
+                  ژانرها (انتخاب از لیست دوزبانه یا افزودن ژانر جدید)
+                </label>
+                <GenreSelector
+                  value={parsedGenres}
+                  onChange={(next) => setGenresText(next.join(', '))}
+                  books={allBooks}
+                />
               </div>
 
               <div className="space-y-2">
@@ -1742,6 +1894,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   value={authorId}
                   onValueChange={(nextId) => setAuthorId(nextId)}
                   options={authorOptions}
+                  clearable
                   placeholder="انتخاب یا جستجوی نویسنده..."
                   searchPlaceholder="نام فارسی، انگلیسی یا دوره ادبی..."
                   emptyText="نویسنده‌ای با این عبارت پیدا نشد."
@@ -2046,58 +2199,118 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         </div>
       )}
 
-      {/* STEP 2: Content & Translation */}
-      {step === 2 && savedBook && (
+      {/* STEP 2: Unified EPUB Batch Studio & Direct JSON Content Import */}
+      {step === 2 && (
         <div className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => onOpenTranslateStudio(savedBook.slug)}
-              className="flex items-center justify-between rounded-xl border border-border/70 bg-card p-5 text-right transition-colors hover:border-primary/50"
-            >
-              <div className="space-y-1">
-                <span className="flex items-center gap-2 text-sm font-bold text-foreground">
-                  <FileUp className="h-4 w-4 text-primary" />
-                  {epubData ? 'ترجمه دسته‌ای همین EPUB' : 'آپلود EPUB و ترجمه دسته‌ای'}
-                </span>
-                {epubData && (
-                  <span className="block text-xs text-muted-foreground tabular-nums">
-                    {formatFaNumber(epubData.chapters?.length || 0)} فصل ·{' '}
-                    {formatFaNumber(epubData.totalPages || epubData.pages?.length || 0)} صفحه آماده است
-                  </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
+            <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setStep2Mode('epub')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                  step2Mode === 'epub'
+                    ? 'bg-card font-semibold text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
-              </div>
-              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </button>
+              >
+                <FileUp className="h-3.5 w-3.5" />
+                EPUB و ترجمه دسته‌ای
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep2Mode('json')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                  step2Mode === 'json'
+                    ? 'bg-card font-semibold text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <FileJson className="h-3.5 w-3.5" />
+                ورود مستقیم JSON
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => onOpenReaderEditor(savedBook.slug)}
-              className="flex items-center justify-between rounded-xl border border-border/70 bg-card p-5 text-right transition-colors hover:border-primary/50"
-            >
-              <span className="flex items-center gap-2 text-sm font-bold text-foreground">
-                <Languages className="h-4 w-4 text-primary" />
-                ویرایشگر کتاب‌خوان
-              </span>
-              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </button>
+            {savedBook?.slug && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenReaderEditor(savedBook.slug)}
+                className="h-8 gap-1.5 rounded-lg text-xs"
+              >
+                <Languages className="h-3.5 w-3.5 text-primary" />
+                باز کردن در ویرایشگر کتاب‌خوان
+              </Button>
+            )}
           </div>
 
-          <InlinePromptAssistant
-            promptIds={['book-content', 'epub-batch']}
-            title="ورود مستقیم JSON فصل‌ها و ترجمه"
-            contextSuffix={`bookTitle: ${savedBook.title}\nbookSlug: ${savedBook.slug}\nlevel: ${savedBook.level}`}
-            onDirectImport={handleDirectImportStep2}
-            importLabel="ثبت صفحات"
-            onOpenImportedBook={(bookSlug) => onOpenReaderEditor(bookSlug)}
-          />
+          {step2Mode === 'epub' ? (
+            loadingExistingContent ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-card py-16 text-xs text-muted-foreground">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                <span>در حال بارگذاری فصل‌ها و صفحات کتاب برای ترجمه...</span>
+              </div>
+            ) : (
+              <EpubBatchStudio
+                initialParsedBook={epubData}
+                existingBookSlug={savedBook?.slug}
+                hideMetadataCard={Boolean(savedBook || title.trim())}
+                availableBooks={allBooks}
+                bookMetaOverride={syncedBookMetaOverride}
+                onParsedBookChange={(next) => {
+                  setEpubData(next)
+                  onEpubParsed?.(next)
+                }}
+                onBookCreated={async (createdSlug) => {
+                  setEpubCommitted(true)
+                  await onRefreshAfterImport?.(createdSlug)
+                  if (!savedBook) {
+                    const freshBooks = await listBooksAdminAction().catch(() => [])
+                    const created = freshBooks.find((b) => b.slug === createdSlug)
+                    if (created) {
+                      setSavedBook(created)
+                      setSlug(created.slug)
+                      onSaved({ book: created })
+                    }
+                  }
+                  setFeedback({
+                    type: 'success',
+                    text: 'محتوا و ترجمه‌های کتاب با موفقیت ذخیره شدند.',
+                  })
+                }}
+              />
+            )
+          ) : (
+            <InlinePromptAssistant
+              promptIds={['book-content', 'epub-batch']}
+              defaultOpen
+              title="ورود مستقیم JSON فصل‌ها و ترجمه"
+              contextSuffix={
+                savedBook
+                  ? `bookTitle: ${savedBook.title}\nbookSlug: ${savedBook.slug}\nlevel: ${savedBook.level}`
+                  : epubData
+                    ? `bookTitle: ${title || epubData.title}\nbookSlug: ${slug || epubData.slug}\nlevel: ${level}`
+                    : undefined
+              }
+              onDirectImport={handleDirectImportStep2}
+              importLabel="ثبت صفحات"
+              onOpenImportedBook={(bookSlug) => onOpenReaderEditor(bookSlug)}
+            />
+          )}
 
           <div className="flex items-center justify-between border-t border-border/60 pt-4">
             <Button type="button" variant="outline" onClick={() => setStep(1)} className="rounded-lg">
               <ArrowRight className="ml-1.5 h-4 w-4" />
               مشخصات
             </Button>
-            <Button type="button" onClick={() => setStep(3)} className="rounded-lg px-5">
+            <Button
+              type="button"
+              disabled={!savedBook}
+              onClick={() => savedBook && setStep(3)}
+              className="rounded-lg px-5"
+            >
               انتشار
               <ArrowLeft className="mr-1.5 h-4 w-4" />
             </Button>

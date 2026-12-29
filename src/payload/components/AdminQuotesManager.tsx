@@ -18,7 +18,14 @@ import {
   countWords,
   downloadCsvFile,
 } from '@/lib/admin-automation'
-import { formatFaNumber } from '@/lib/admin-helpers'
+import { formatFaNumber, stripJsonFences } from '@/lib/admin-helpers'
+import {
+  clearOverridesForKeys,
+  isFieldChecked,
+  isFieldFilled,
+  type FieldCheckOverrides,
+  type SmartPromptFieldDef,
+} from '@/lib/smart-field-prompt'
 import { cn } from '@/lib/utils'
 import {
   QUOTE_LENGTHS,
@@ -34,8 +41,10 @@ import {
   toggleQuoteActiveAdminAction,
 } from './cms-crud-actions'
 import { importQuoteAction } from './content-actions'
+import { FieldPromptCheck } from './FieldPromptCheck'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
 import { SearchableSelect } from './SearchableSelect'
+import { SmartDialogPromptBar } from './SmartDialogPromptBar'
 
 export interface AdminQuotesManagerProps {
   quotes: AdminQuoteRecord[]
@@ -80,6 +89,74 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<AdminQuoteRecord | null>(null)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
+  const [dialogFeedback, setDialogFeedback] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
+
+  const setOverride = (key: string, checked: boolean) => {
+    setFieldOverrides((prev) => ({ ...prev, [key]: checked }))
+  }
+
+  const lengthFieldValue = form.text.trim() || form.id ? form.length : ''
+  const pageNumberFieldValue =
+    !form.id && form.pageNumber === '1' && !form.text.trim() ? '' : form.pageNumber
+
+  const quotePromptFields = useMemo<SmartPromptFieldDef[]>(
+    () => [
+      {
+        key: 'text',
+        label: 'متن انگلیسی نقل‌قول',
+        value: form.text,
+        hint: 'جمله دقیق انگلیسی نقل‌قول',
+        example: 'The only way out is through.',
+      },
+      {
+        key: 'textFa',
+        label: 'ترجمه فارسی',
+        value: form.textFa,
+        hint: 'ترجمه ادبی، روان و دقیق فارسی',
+        example: 'تنها راه بیرون آمدن، گذر از دل آن است.',
+      },
+      {
+        key: 'bookTitle',
+        label: 'عنوان کتاب',
+        value: form.bookTitle,
+        hint: 'عنوان کتاب منبع به انگلیسی',
+        example: 'The Obstacle Is the Way',
+      },
+      {
+        key: 'bookAuthor',
+        label: 'نام نویسنده',
+        value: form.bookAuthor,
+        hint: 'نام نویسنده کتاب به فارسی یا انگلیسی',
+        example: 'رایان هالیدی',
+      },
+      {
+        key: 'pageNumber',
+        label: 'شماره صفحه',
+        value: pageNumberFieldValue,
+        hint: 'شماره صفحه تقریبی در کتاب (عدد صحیح)',
+        example: 42,
+      },
+      {
+        key: 'length',
+        label: 'طول نقل‌قول',
+        value: lengthFieldValue,
+        hint: 'یکی از: کوتاه، متوسط، بلند',
+        example: 'کوتاه',
+      },
+      {
+        key: 'themes',
+        label: 'موضوعات',
+        value: form.themes,
+        hint: 'آرایه ۲ تا ۴ کلیدواژه موضوعی فارسی',
+        example: ['امید', 'پایداری', 'خرد'],
+      },
+    ],
+    [form, lengthFieldValue, pageNumberFieldValue],
+  )
 
   const openEdit = (quote: AdminQuoteRecord) => {
     setForm({
@@ -97,6 +174,8 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
       displayOrder: String(quote.displayOrder || 0),
       isActive: quote.isActive,
     })
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogOpen(true)
   }
 
@@ -163,6 +242,8 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
 
   const openCreate = () => {
     setForm(EMPTY_FORM)
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogOpen(true)
   }
 
@@ -284,6 +365,8 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
           : prev.displayOrder,
       isActive: typeof first.isActive === 'boolean' ? first.isActive : prev.isActive,
     }))
+    setFieldOverrides({})
+    setDialogFeedback(null)
     if (openModalAfter) {
       setDialogOpen(true)
     }
@@ -295,6 +378,78 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
     return count > 1
       ? `اولین نقل‌قول از ${formatFaNumber(count)} مورد در فرم قرار گرفت. برای ثبت همه آن‌ها از دکمه «ثبت مستقیم نقل‌قول‌ها» استفاده کنید.`
       : 'مشخصات نقل‌قول در فرم قرار گرفت.'
+  }
+
+  const applySmartDialogJson = (rawText: string) => {
+    let raw: any
+    try {
+      raw = JSON.parse(stripJsonFences(rawText))
+    } catch (err: any) {
+      setDialogFeedback({ type: 'error', text: `JSON نامعتبر است: ${err?.message || 'خطای نحو'}` })
+      return
+    }
+    const first = Array.isArray(raw)
+      ? raw[0]
+      : Array.isArray(raw?.quotes)
+        ? raw.quotes[0]
+        : raw?.quote && typeof raw.quote === 'object'
+          ? raw.quote
+          : raw
+    if (!first || typeof first !== 'object') {
+      setDialogFeedback({ type: 'error', text: 'ساختار JSON نقل‌قول معتبر نیست.' })
+      return
+    }
+
+    const updatedKeys: string[] = []
+    setForm((prev) => {
+      const next = { ...prev }
+      if (typeof first.text === 'string' && first.text.trim()) {
+        next.text = first.text.trim()
+        updatedKeys.push('text')
+        if (!prev.id && !first.length) {
+          next.length = classifyQuoteLength(next.text)
+        }
+      }
+      if (typeof first.textFa === 'string' && first.textFa.trim()) {
+        next.textFa = first.textFa.trim()
+        updatedKeys.push('textFa')
+      }
+      if (typeof first.bookTitle === 'string' && first.bookTitle.trim()) {
+        next.bookTitle = first.bookTitle.trim()
+        updatedKeys.push('bookTitle')
+      }
+      if (typeof first.bookAuthor === 'string' && first.bookAuthor.trim()) {
+        next.bookAuthor = first.bookAuthor.trim()
+        updatedKeys.push('bookAuthor')
+      }
+      if (first.pageNumber !== undefined && first.pageNumber !== null && String(first.pageNumber).trim()) {
+        next.pageNumber = String(first.pageNumber)
+        updatedKeys.push('pageNumber')
+      }
+      const themesText = Array.isArray(first.themes)
+        ? first.themes.map((t: unknown) => String(t).trim()).filter(Boolean).join(', ')
+        : typeof first.themes === 'string'
+          ? first.themes.trim()
+          : ''
+      if (themesText) {
+        next.themes = themesText
+        updatedKeys.push('themes')
+      }
+      if (QUOTE_LENGTHS.some((l) => l.value === first.length)) {
+        next.length = first.length as AdminQuoteRecord['length']
+        updatedKeys.push('length')
+      }
+      return next
+    })
+
+    setFieldOverrides((prev) => clearOverridesForKeys(prev, updatedKeys))
+    setDialogFeedback({
+      type: 'success',
+      text:
+        updatedKeys.length > 0
+          ? `${formatFaNumber(updatedKeys.length)} فیلد به‌روزرسانی شد و تیک آن‌ها خودکار خاموش گردید.`
+          : 'بررسی انجام شد: هوش مصنوعی تمام فیلدهای فعلی را تایید کرد و تغییری لازم نبود.',
+    })
   }
 
   const handleDirectQuoteImport = async (rawJson: string) => {
@@ -697,17 +852,28 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            <InlinePromptAssistant
-              promptIds={['quotes']}
-              title="تکمیل خودکار با پرامپت نقل‌قول"
-              compact
-              onApplyToForm={(parsed) => applyQuoteJson(parsed, false)}
-              applyLabel="پر کردن فیلدهای این فرم"
+            <SmartDialogPromptBar
+              entityLabel={form.bookTitle ? `این نقل‌قول از کتاب «${form.bookTitle}»` : 'این نقل‌قول'}
+              fields={quotePromptFields}
+              overrides={fieldOverrides}
+              onResetOverrides={() => setFieldOverrides({})}
+              onApplyJson={applySmartDialogJson}
+              placeholder='{ "textFa": "...", "themes": ["امید", "خرد"] }'
+              feedback={dialogFeedback}
+              onClearFeedback={() => setDialogFeedback(null)}
             />
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-medium">متن انگلیسی نقل‌قول *</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="متن انگلیسی نقل‌قول"
+                    filled={isFieldFilled(form.text)}
+                    checked={isFieldChecked('text', form.text, fieldOverrides)}
+                    onChange={(c) => setOverride('text', c)}
+                  />
+                  متن انگلیسی نقل‌قول *
+                </label>
                 <span className="text-[11px] text-muted-foreground tabular-nums">
                   {formatFaNumber(quoteWordCount)} کلمه
                   {quoteWordCount > 0 && suggestedLength !== form.length && (
@@ -741,7 +907,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">ترجمه فارسی</label>
+              <label className="inline-flex items-center gap-2 text-xs font-medium">
+                <FieldPromptCheck
+                  label="ترجمه فارسی"
+                  filled={isFieldFilled(form.textFa)}
+                  checked={isFieldChecked('textFa', form.textFa, fieldOverrides)}
+                  onChange={(c) => setOverride('textFa', c)}
+                />
+                ترجمه فارسی
+              </label>
               <Textarea
                 rows={3}
                 value={form.textFa}
@@ -771,7 +945,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">طول نقل‌قول</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="طول نقل‌قول"
+                    filled={isFieldFilled(lengthFieldValue)}
+                    checked={isFieldChecked('length', lengthFieldValue, fieldOverrides)}
+                    onChange={(c) => setOverride('length', c)}
+                  />
+                  طول نقل‌قول
+                </label>
                 <SearchableSelect
                   value={form.length}
                   onValueChange={(v) =>
@@ -791,7 +973,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">عنوان کتاب</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="عنوان کتاب"
+                    filled={isFieldFilled(form.bookTitle)}
+                    checked={isFieldChecked('bookTitle', form.bookTitle, fieldOverrides)}
+                    onChange={(c) => setOverride('bookTitle', c)}
+                  />
+                  عنوان کتاب
+                </label>
                 <Input
                   value={form.bookTitle}
                   onChange={(e) => setForm({ ...form, bookTitle: e.target.value })}
@@ -799,7 +989,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">نام نویسنده</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="نام نویسنده"
+                    filled={isFieldFilled(form.bookAuthor)}
+                    checked={isFieldChecked('bookAuthor', form.bookAuthor, fieldOverrides)}
+                    onChange={(c) => setOverride('bookAuthor', c)}
+                  />
+                  نام نویسنده
+                </label>
                 <Input
                   value={form.bookAuthor}
                   onChange={(e) => setForm({ ...form, bookAuthor: e.target.value })}
@@ -807,7 +1005,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">شماره صفحه</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="شماره صفحه"
+                    filled={isFieldFilled(pageNumberFieldValue)}
+                    checked={isFieldChecked('pageNumber', pageNumberFieldValue, fieldOverrides)}
+                    onChange={(c) => setOverride('pageNumber', c)}
+                  />
+                  شماره صفحه
+                </label>
                 <Input
                   type="number"
                   dir="ltr"
@@ -820,7 +1026,15 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">موضوعات (با ویرگول جدا کنید)</label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium">
+                  <FieldPromptCheck
+                    label="موضوعات"
+                    filled={isFieldFilled(form.themes)}
+                    checked={isFieldChecked('themes', form.themes, fieldOverrides)}
+                    onChange={(c) => setOverride('themes', c)}
+                  />
+                  موضوعات (با ویرگول جدا کنید)
+                </label>
                 <Input
                   value={form.themes}
                   onChange={(e) => setForm({ ...form, themes: e.target.value })}

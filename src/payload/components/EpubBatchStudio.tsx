@@ -20,14 +20,16 @@ import {
   X,
 } from 'lucide-react'
 import { buildEpubBatchAiPrompt } from '@/payload/prompts/ai-prompts'
-import { importFullBookBundleAction, parseEpubFileAction } from './content-actions'
+import {
+  importFullBookBundleAction,
+  parseEpubFileAction,
+  saveBookPagesAction,
+} from './content-actions'
 import { parseAnyJsonPayload } from '@/lib/json-payload-helpers'
 import { applyBlockPatches, type BlockTranslationPatch } from '@/lib/reader/page-meta'
 import { ProfessionalReader } from '@/components/reader/professional-reader'
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types'
-import { getGenreLabelFa } from '@/lib/genres'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -49,12 +51,32 @@ import {
   type EditablePage,
 } from '@/lib/admin-helpers'
 import { cn } from '@/lib/utils'
+import { GenreSelector } from './GenreSelector'
 import { SearchableSelect } from './SearchableSelect'
 
 export interface EpubBatchStudioProps {
   initialParsedBook?: any | null
   onParsedBookChange?: (book: any | null) => void
   onBookCreated?: (slug: string) => void
+  /** When inside AdminBookWizard Step 2 for an existing saved book slug, saves pages/chapters directly to that book. */
+  existingBookSlug?: string
+  /** Optional metadata overrides synced from Step 1 of the book wizard. */
+  bookMetaOverride?: {
+    title?: string
+    slug?: string
+    level?: string
+    genres?: string[]
+    description?: string
+    publishedYear?: number
+    coverFrom?: string
+    coverTo?: string
+    coverAccent?: string
+    author?: any
+  }
+  /** Hide redundant metadata card when embedded inside AdminBookWizard Step 2. */
+  hideMetadataCard?: boolean
+  /** Books list used to dynamically populate GenreSelector suggestions. */
+  availableBooks?: ReadonlyArray<{ genres: unknown; viewCount?: number | null }>
 }
 
 interface PageConflict {
@@ -68,6 +90,10 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   initialParsedBook = null,
   onParsedBookChange,
   onBookCreated,
+  existingBookSlug,
+  bookMetaOverride,
+  hideMetadataCard = false,
+  availableBooks = [],
 }) => {
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -96,16 +122,18 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
 
   // Step 4: metadata & real Reader modal
   const [bookGenres, setBookGenres] = useState<string[]>(
-    Array.isArray(initialParsedBook?.genres) && initialParsedBook.genres.length > 0
-      ? initialParsedBook.genres
-      : ['Non-Fiction'],
+    bookMetaOverride?.genres?.length
+      ? bookMetaOverride.genres
+      : Array.isArray(initialParsedBook?.genres) && initialParsedBook.genres.length > 0
+        ? initialParsedBook.genres
+        : ['Non-Fiction'],
   )
-  const [genreInputText, setGenreInputText] = useState('')
   const [bookLevel, setBookLevel] = useState(
-    typeof initialParsedBook?.level === 'string' &&
+    bookMetaOverride?.level ||
+      (typeof initialParsedBook?.level === 'string' &&
       ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(initialParsedBook.level)
-      ? initialParsedBook.level
-      : 'B2',
+        ? initialParsedBook.level
+        : 'B2'),
   )
   const [coverFrom, setCoverFrom] = useState(initialParsedBook?.cover?.colors?.from || '#3b2d1f')
   const [coverTo, setCoverTo] = useState(initialParsedBook?.cover?.colors?.to || '#1a140e')
@@ -123,6 +151,51 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   const jsonBatchFilesRef = useRef<HTMLInputElement | null>(null)
   const restoreDraftRef = useRef<HTMLInputElement | null>(null)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastSyncedPropRef = useRef<any | null>(initialParsedBook)
+
+  const syncParsedBook = (nextBookOrUpdater: any | ((prev: any) => any)) => {
+    setParsedBook((prev: any) => {
+      const next =
+        typeof nextBookOrUpdater === 'function'
+          ? nextBookOrUpdater(prev)
+          : nextBookOrUpdater
+      lastSyncedPropRef.current = next
+      if (onParsedBookChange) {
+        queueMicrotask(() => onParsedBookChange(next))
+      }
+      return next
+    })
+  }
+
+  useEffect(() => {
+    if (initialParsedBook === lastSyncedPropRef.current) return
+    lastSyncedPropRef.current = initialParsedBook
+    setParsedBook(initialParsedBook)
+    if (!initialParsedBook) return
+    if (Array.isArray(initialParsedBook.genres) && initialParsedBook.genres.length > 0) {
+      setBookGenres(initialParsedBook.genres)
+    }
+    if (
+      typeof initialParsedBook.level === 'string' &&
+      ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(initialParsedBook.level)
+    ) {
+      setBookLevel(initialParsedBook.level)
+    }
+    if (initialParsedBook.cover?.colors) {
+      if (initialParsedBook.cover.colors.from) setCoverFrom(initialParsedBook.cover.colors.from)
+      if (initialParsedBook.cover.colors.to) setCoverTo(initialParsedBook.cover.colors.to)
+      if (initialParsedBook.cover.colors.accent) {
+        setCoverAccent(initialParsedBook.cover.colors.accent)
+      }
+    }
+    setStartPage(1)
+    setEndPage((prev) =>
+      initialParsedBook.totalPages ? Math.min(25, initialParsedBook.totalPages) : prev,
+    )
+    if (initialParsedBook.chapters?.[0]?.order) {
+      setSelectedChapterOrder(initialParsedBook.chapters[0].order)
+    }
+  }, [initialParsedBook])
 
   const nextUntranslatedRange = useMemo(
     () => findNextUntranslatedRange(parsedBook?.pages || [], 20),
@@ -159,8 +232,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       const result = await parseEpubFileAction(formData)
       if (result.success && result.data) {
         const d = result.data
-        setParsedBook(d)
-        onParsedBookChange?.(d)
+        syncParsedBook(d)
         setStartPage(1)
         setEndPage(Math.min(25, d.totalPages || 1))
         setSelectedChapterOrder(d.chapters?.[0]?.order || 1)
@@ -227,17 +299,23 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     return ch?.titleFa || ch?.title
   }, [parsedBook, selectedChapterOrder])
 
+  const effectiveTitle = bookMetaOverride?.title || parsedBook?.title || 'کتاب'
+  const effectiveSlug = bookMetaOverride?.slug || existingBookSlug || parsedBook?.slug || ''
+  const effectiveAuthor = bookMetaOverride?.author || parsedBook?.author
+  const effectiveLevel = bookMetaOverride?.level || bookLevel
+  const effectiveGenres = bookMetaOverride?.genres?.length ? bookMetaOverride.genres : bookGenres
+
   const generatedAiPrompt = useMemo(() => {
     if (!parsedBook || selectedPages.length === 0) return ''
     return buildEpubBatchAiPrompt(selectedPages, {
-      bookTitle: parsedBook.title,
-      authorName: parsedBook.author?.name,
+      bookTitle: effectiveTitle,
+      authorName: effectiveAuthor?.name,
       chapterTitle: activeChapterTitle,
-      genres: bookGenres,
-      level: bookLevel,
+      genres: effectiveGenres,
+      level: effectiveLevel,
       includeRules,
     })
-  }, [parsedBook, selectedPages, activeChapterTitle, bookGenres, bookLevel, includeRules])
+  }, [parsedBook, selectedPages, effectiveTitle, effectiveAuthor, activeChapterTitle, effectiveGenres, effectiveLevel, includeRules])
 
   const translationProgress = useMemo(
     () => computeRichTranslationProgress(parsedBook?.pages || []),
@@ -390,7 +468,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return
     }
 
-    setParsedBook((prev: any) => (prev ? { ...prev, pages: mergedPages } : prev))
+    syncParsedBook((prev: any) => (prev ? { ...prev, pages: mergedPages } : prev))
     setPersianJsonInput('')
     setStatusMessage({
       type: 'success',
@@ -461,7 +539,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return p
     })
 
-    setParsedBook((prev: any) => (prev ? { ...prev, pages: resolved } : prev))
+    syncParsedBook((prev: any) => (prev ? { ...prev, pages: resolved } : prev))
     setShowConflictModal(false)
     setConflicts([])
     setPendingMergedPages(null)
@@ -496,7 +574,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       const text = await f.text()
       const data = JSON.parse(text)
       if (!data?.parsedBook?.pages) throw new Error('فایل پیش‌نویس معتبر نیست.')
-      setParsedBook(data.parsedBook)
+      syncParsedBook(data.parsedBook)
       if (Array.isArray(data.bookGenres)) setBookGenres(data.bookGenres)
       if (data.bookLevel) setBookLevel(data.bookLevel)
       if (data.coverFrom) setCoverFrom(data.coverFrom)
@@ -512,33 +590,50 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     }
   }
 
-  const handleAddGenre = () => {
-    const cleaned = genreInputText.trim()
-    if (!cleaned) return
-    if (!bookGenres.includes(cleaned)) {
-      setBookGenres((prev) => [...prev, cleaned])
-    }
-    setGenreInputText('')
-  }
-
   const handleCommitToDatabase = async () => {
     if (!parsedBook || committing) return
     setCommitting(true)
     setStatusMessage(null)
     try {
+      // When working on an already-saved DB book without a freshly uploaded EPUB bundle override, update pages & chapters cleanly
+      if (existingBookSlug && !file) {
+        const res = await saveBookPagesAction(
+          existingBookSlug,
+          parsedBook.chapters || [],
+          parsedBook.pages || [],
+          {
+            title: effectiveTitle,
+            level: effectiveLevel,
+          },
+        )
+        if (res.success) {
+          setStatusMessage({
+            type: 'success',
+            text: res.message || `صفحات و ترجمه‌های «${effectiveTitle}» با موفقیت ذخیره شدند.`,
+          })
+          if (onBookCreated) {
+            onBookCreated(existingBookSlug)
+          }
+        } else {
+          setStatusMessage({ type: 'error', text: res.message || 'ذخیره صفحات ناموفق بود.' })
+        }
+        return
+      }
+
       const bundle = {
-        author: parsedBook.author || { name: 'Unknown Author' },
+        author: effectiveAuthor || { name: 'Unknown Author' },
         book: {
-          title: parsedBook.title,
-          slug: parsedBook.slug,
-          description: parsedBook.description || '',
-          level: bookLevel,
-          genres: bookGenres,
+          title: effectiveTitle,
+          slug: effectiveSlug || parsedBook.slug,
+          description: bookMetaOverride?.description ?? parsedBook.description ?? '',
+          level: effectiveLevel,
+          genres: effectiveGenres,
           pageCount: parsedBook.pages?.length || 0,
-          publishedYear: parsedBook.publishedYear || new Date().getFullYear(),
-          coverFrom,
-          coverTo,
-          coverAccent,
+          publishedYear:
+            bookMetaOverride?.publishedYear || parsedBook.publishedYear || new Date().getFullYear(),
+          coverFrom: bookMetaOverride?.coverFrom || coverFrom,
+          coverTo: bookMetaOverride?.coverTo || coverTo,
+          coverAccent: bookMetaOverride?.coverAccent || coverAccent,
           coverImageUrl: parsedBook.cover?.url || parsedBook.coverImageUrl || undefined,
           coverBlurhash: parsedBook.cover?.blurhash || undefined,
         },
@@ -550,7 +645,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       if (res.success) {
         setStatusMessage({
           type: 'success',
-          text: `کتاب «${parsedBook.title}» با موفقیت در پایگاه داده ثبت شد.`,
+          text: `کتاب «${effectiveTitle}» با موفقیت در پایگاه داده ثبت شد.`,
         })
         if (res.bookSlug && onBookCreated) {
           onBookCreated(res.bookSlug)
@@ -849,8 +944,99 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
 
       {/* Main Workspace after EPUB parse */}
       {parsedBook && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="space-y-5">
+          {hideMetadataCard && (
+            <Card className="rounded-2xl border-border/60 bg-card py-0 shadow-sm">
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+                <div className="min-w-[200px] flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-foreground" dir="ltr">
+                      {effectiveTitle}
+                    </span>
+                    <span className="font-bold text-primary bz-tabular">
+                      پیشرفت ترجمه: {formatFaNumber(translationProgress.overallPercent)}٪
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-l from-gold-400 to-gold-600 transition-all duration-300"
+                      style={{ width: `${translationProgress.overallPercent}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground bz-tabular">
+                    <span>
+                      صفحات متنی: {formatFaNumber(translationProgress.pages.translated)} از{' '}
+                      {formatFaNumber(translationProgress.pages.total)}
+                    </span>
+                    {translationProgress.blocks.total > 0 && (
+                      <span>
+                        بلوک‌ها: {formatFaNumber(translationProgress.blocks.translated)} از{' '}
+                        {formatFaNumber(translationProgress.blocks.total)}
+                      </span>
+                    )}
+                    {translationProgress.ocrLines.total > 0 && (
+                      <span>
+                        OCR تصاویر: {formatFaNumber(translationProgress.ocrLines.translated)} از{' '}
+                        {formatFaNumber(translationProgress.ocrLines.total)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setReaderInitialMode('read')
+                      setShowReaderModal(true)
+                    }}
+                    className="h-9 gap-1.5 rounded-xl text-xs"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>پیش‌نمایش</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setReaderInitialMode('edit')
+                      setShowReaderModal(true)
+                    }}
+                    className="h-9 gap-1.5 rounded-xl border border-primary/35 bg-primary/10 text-xs text-primary hover:bg-primary/15"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>ویرایش در کتاب‌خوان</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={committing}
+                    onClick={() => void handleCommitToDatabase()}
+                    className="h-9 gap-1.5 rounded-xl px-4 text-xs font-semibold shadow-sm"
+                  >
+                    {committing ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {committing
+                        ? 'در حال ذخیره...'
+                        : existingBookSlug && !file
+                          ? 'ذخیره صفحات و ترجمه‌ها'
+                          : 'ثبت نهایی کتاب در بوکزی'}
+                    </span>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className={cn('grid grid-cols-1 gap-5', !hideMetadataCard && 'xl:grid-cols-12')}>
           {/* Metadata & Publish Panel */}
+          {!hideMetadataCard && (
           <Card className="h-fit rounded-2xl border-border/60 bg-card py-0 shadow-sm xl:col-span-4">
             <CardContent className="space-y-4 p-5">
               <div className="flex items-start gap-3.5">
@@ -991,50 +1177,12 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
               {/* Genres */}
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-medium text-muted-foreground">ژانرها</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {bookGenres.map((genre) => (
-                    <Badge
-                      key={genre}
-                      variant="secondary"
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium"
-                    >
-                      <span>{getGenreLabelFa(genre)}</span>
-                      <button
-                        type="button"
-                        onClick={() => setBookGenres((prev) => prev.filter((g) => g !== genre))}
-                        aria-label={`حذف ژانر ${getGenreLabelFa(genre)}`}
-                        className="opacity-65 hover:opacity-100"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-                <div className="flex gap-1.5">
-                  <Input
-                    type="text"
-                    value={genreInputText}
-                    onChange={(e) => setGenreInputText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        handleAddGenre()
-                      }
-                    }}
-                    placeholder="افزودن ژانر..."
-                    className="h-8 flex-1 rounded-lg text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={handleAddGenre}
-                    aria-label="افزودن ژانر"
-                    className="h-8 w-8 rounded-lg"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
+                <GenreSelector
+                  value={bookGenres}
+                  onChange={setBookGenres}
+                  books={availableBooks}
+                  ariaLabel="انتخاب ژانرهای کتاب"
+                />
               </div>
 
               {/* Cover Palette */}
@@ -1103,9 +1251,10 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
               </Button>
             </CardContent>
           </Card>
+          )}
 
           {/* Prompt Builder + Translation Ingestion */}
-          <div className="space-y-5 xl:col-span-8">
+          <div className={cn('space-y-5', !hideMetadataCard && 'xl:col-span-8')}>
             <Card id="epub-step-prompt" className="scroll-mt-24 rounded-2xl border-border/60 bg-card py-0 shadow-sm">
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 p-5">
                 <div className="space-y-0.5">
@@ -1323,6 +1472,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
             </Card>
           </div>
         </div>
+        </div>
       )}
 
       {/* REAL READER MODAL */}
@@ -1343,11 +1493,11 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                 embedded: true,
                 onClose: () => setShowReaderModal(false),
                 onPagesChange: (nextPages: EditablePage[]) =>
-                  setParsedBook((prev: any) => (prev ? { ...prev, pages: nextPages } : prev)),
+                  syncParsedBook((prev: any) => (prev ? { ...prev, pages: nextPages } : prev)),
                 onChaptersChange: (nextChapters: EditableChapter[]) =>
-                  setParsedBook((prev: any) => (prev ? { ...prev, chapters: nextChapters } : prev)),
+                  syncParsedBook((prev: any) => (prev ? { ...prev, chapters: nextChapters } : prev)),
                 onSave: async (nextPages, nextChapters, meta) => {
-                  setParsedBook((prev: any) =>
+                  syncParsedBook((prev: any) =>
                     prev
                       ? {
                           ...prev,

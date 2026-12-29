@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import { SITE } from '@/lib/site'
+import { getPreferredBilingualText } from '@/lib/bilingual-text'
 import { NextResponse } from 'next/server'
 
 /**
@@ -94,7 +95,7 @@ export async function GET() {
           '@type': 'Book',
           '@id': `${canonical}#book`,
           name: b.title,
-          description: b.description,
+          description: getPreferredBilingualText(b.description, 'en') || b.title,
           inLanguage: 'en',
           url: canonical,
           author: { '@type': 'Person', name: b.author?.name ?? b.authorId },

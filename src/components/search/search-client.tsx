@@ -54,6 +54,7 @@ import {
   X,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'framer-motion'
+import { getGenreLabelFa } from '@/lib/genres'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -1073,9 +1074,9 @@ function FilterSidebar({
                     <Checkbox
                       checked={active}
                       onCheckedChange={() => onToggleGenre(g.name)}
-                      aria-label={`فیلتر بر اساس ژانر ${g.name}`}
+                      aria-label={`فیلتر بر اساس ژانر ${getGenreLabelFa(g.name)}`}
                     />
-                    <span className="flex-1 truncate">{g.name}</span>
+                    <span className="flex-1 truncate">{getGenreLabelFa(g.name)}</span>
                     <span className="text-[10px] text-muted-foreground">
                       {toPersianDigits(g.count)}
                     </span>

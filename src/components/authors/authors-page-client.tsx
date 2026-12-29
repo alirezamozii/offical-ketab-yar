@@ -92,6 +92,8 @@ export function AuthorsPageClient({
         const nameFa = a.bio?.nameFa ?? ''
         const nationality = a.bio?.nationality.toLowerCase() ?? ''
         const nationalityFa = a.bio?.nationalityFa ?? ''
+        const eraFa = a.bio?.eraFa ?? ''
+        const era = a.bio?.era?.toLowerCase() ?? ''
         const tags = a.bio?.tags || []
         const hasTagMatch = tags.some((t) => t.toLowerCase().includes(q))
         return (
@@ -99,6 +101,8 @@ export function AuthorsPageClient({
           nameFa.includes(query.trim()) ||
           nationality.includes(q) ||
           nationalityFa.includes(query.trim()) ||
+          eraFa.includes(query.trim()) ||
+          era.includes(q) ||
           hasTagMatch
         )
       })

@@ -28,7 +28,7 @@ import {
   downloadCsvFile,
   findDuplicateAuthor,
 } from '@/lib/admin-automation'
-import { formatFaNumber } from '@/lib/admin-helpers'
+import { formatFaNumber, stripJsonFences } from '@/lib/admin-helpers'
 import {
   STANDARD_ERA_OPTIONS,
   buildUnifiedEraOptions,
@@ -36,6 +36,13 @@ import {
   matchStandardEra,
   resolveEraSelection,
 } from '@/lib/literary-eras'
+import {
+  clearOverridesForKeys,
+  isFieldChecked,
+  isFieldFilled,
+  type FieldCheckOverrides,
+  type SmartPromptFieldDef,
+} from '@/lib/smart-field-prompt'
 import { cn } from '@/lib/utils'
 import {
   AUTHOR_ERAS,
@@ -50,8 +57,10 @@ import {
   saveAuthorAdminAction,
 } from './cms-crud-actions'
 import { importAuthorAction } from './content-actions'
+import { FieldPromptCheck } from './FieldPromptCheck'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
 import { SearchableSelect, type SearchableOption } from './SearchableSelect'
+import { SmartDialogPromptBar } from './SmartDialogPromptBar'
 
 export interface AdminAuthorsManagerProps {
   authors: AdminAuthorRecord[]
@@ -130,6 +139,140 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminAuthorRecord | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
+  const [dialogFeedback, setDialogFeedback] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
+
+  const setOverride = (key: string, checked: boolean) => {
+    setFieldOverrides((prev) => ({ ...prev, [key]: checked }))
+  }
+
+  const authorPromptFields = useMemo<SmartPromptFieldDef[]>(
+    () => [
+      {
+        key: 'name',
+        label: 'نام انگلیسی',
+        value: form.name,
+        hint: 'نام کامل انگلیسی نویسنده',
+        example: 'Jane Austen',
+      },
+      {
+        key: 'nameFa',
+        label: 'نام فارسی',
+        value: form.nameFa,
+        hint: 'نام رایج فارسی نویسنده',
+        example: 'جین آستین',
+      },
+      {
+        key: 'slug',
+        label: 'اسلاگ',
+        value: form.slug,
+        hint: 'شناسه انگلیسی با خط تیره (kebab-case)',
+        example: 'jane-austen',
+      },
+      {
+        key: 'nationalityFa',
+        label: 'ملیت فارسی',
+        value: form.nationalityFa,
+        hint: 'ملیت نویسنده به فارسی',
+        example: 'بریتانیایی',
+      },
+      {
+        key: 'nationality',
+        label: 'ملیت انگلیسی',
+        value: form.nationality,
+        hint: 'ملیت نویسنده به انگلیسی',
+        example: 'British',
+      },
+      {
+        key: 'era',
+        label: 'دسته دوره ادبی',
+        value: form.eraFa.trim() ? form.era : '',
+        hint: 'یکی از Augustan, Romantic, Victorian, Edwardian, Modern, Postmodern',
+        example: 'Romantic',
+      },
+      {
+        key: 'eraFa',
+        label: 'نام فارسی دوره ادبی',
+        value: form.eraFa,
+        hint: 'نام فارسی دقیق دوره ادبی',
+        example: 'دوران رمانتیک',
+      },
+      {
+        key: 'birthYear',
+        label: 'سال تولد',
+        value: form.birthYear,
+        hint: 'سال تولد میلادی (عدد)',
+        example: 1775,
+      },
+      {
+        key: 'deathYear',
+        label: 'سال وفات',
+        value: form.deathYear,
+        hint: 'سال وفات میلادی (عدد یا null اگر در قید حیات است)',
+        example: 1817,
+      },
+      {
+        key: 'bioFa',
+        label: 'بیوگرافی کوتاه فارسی',
+        value: form.bioFa,
+        hint: 'معرفی ۱ تا ۲ جمله‌ای فارسی',
+        example: 'رمان‌نویس برجسته انگلیسی...',
+      },
+      {
+        key: 'biographyFa',
+        label: 'زندگی‌نامه کامل فارسی',
+        value: form.biographyFa,
+        hint: 'زندگی‌نامه جامع فارسی (۲ تا ۴ پاراگراف)',
+        example: 'متن زندگی‌نامه...',
+      },
+      {
+        key: 'bio',
+        label: 'بیوگرافی کوتاه انگلیسی',
+        value: form.bio,
+        hint: '1-2 sentence English bio',
+        example: 'English novelist known for...',
+      },
+      {
+        key: 'biography',
+        label: 'زندگی‌نامه کامل انگلیسی',
+        value: form.biography,
+        hint: 'Full English biography',
+        example: 'Detailed biography...',
+      },
+      {
+        key: 'notableWorks',
+        label: 'آثار برجسته',
+        value: form.notableWorks,
+        hint: 'آرایه ۳ تا ۵ اثر مهم انگلیسی',
+        example: ['Pride and Prejudice', 'Emma'],
+      },
+      {
+        key: 'tags',
+        label: 'برچسب‌ها',
+        value: form.tags,
+        hint: 'آرایه برچسب‌های فارسی سبک و دوره',
+        example: ['رمان کلاسیک', 'ادبیات انگلیسی'],
+      },
+      {
+        key: 'website',
+        label: 'وب‌سایت',
+        value: form.website,
+        hint: 'لینک وب‌سایت رسمی یا رشته خالی',
+        example: '',
+      },
+      {
+        key: 'wikipedia',
+        label: 'ویکی‌پدیا',
+        value: form.wikipedia,
+        hint: 'لینک صفحه ویکی‌پدیا انگلیسی',
+        example: 'https://en.wikipedia.org/wiki/...',
+      },
+    ],
+    [form],
+  )
 
   const openEdit = (author: AdminAuthorRecord) => {
     setForm({
@@ -153,6 +296,8 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
       wikipedia: author.wikipedia,
       featured: author.featured,
     })
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogTab('primary')
     setDialogOpen(true)
   }
@@ -224,6 +369,8 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
         a.name.toLowerCase().includes(q) ||
         a.nameFa.toLowerCase().includes(q) ||
         a.nationalityFa.toLowerCase().includes(q) ||
+        a.nationality.toLowerCase().includes(q) ||
+        a.eraFa.toLowerCase().includes(q) ||
         a.slug.toLowerCase().includes(q)
       )
     })
@@ -231,6 +378,8 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
   const openCreate = () => {
     setForm(EMPTY_FORM)
+    setFieldOverrides({})
+    setDialogFeedback(null)
     setDialogTab('primary')
     setDialogOpen(true)
   }
@@ -361,11 +510,126 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
       wikipedia: typeof data?.wikipedia === 'string' ? data.wikipedia : prev.wikipedia,
       featured: typeof data?.featured === 'boolean' ? data.featured : prev.featured,
     }))
+    setFieldOverrides({})
+    setDialogFeedback(null)
     if (openModalAfter) {
       setDialogTab('primary')
       setDialogOpen(true)
     }
     return 'تمام مشخصات و بیوگرافی نویسنده در فرم قرار گرفت.'
+  }
+
+  const applySmartDialogJson = (rawText: string) => {
+    let raw: any
+    try {
+      raw = JSON.parse(stripJsonFences(rawText))
+    } catch (err: any) {
+      setDialogFeedback({ type: 'error', text: `JSON نامعتبر است: ${err?.message || 'خطای نحو'}` })
+      return
+    }
+    const data = raw?.author && typeof raw.author === 'object' ? raw.author : raw
+    if (!data || typeof data !== 'object') {
+      setDialogFeedback({ type: 'error', text: 'ساختار JSON معتبر نیست.' })
+      return
+    }
+
+    const listToCsv = (val: unknown) =>
+      Array.isArray(val)
+        ? val.map((v) => String(v).trim()).filter(Boolean).join(', ')
+        : typeof val === 'string'
+          ? val
+          : ''
+
+    const updatedKeys: string[] = []
+    setForm((prev) => {
+      const next = { ...prev }
+      if (typeof data.name === 'string' && data.name.trim()) {
+        next.name = data.name.trim()
+        updatedKeys.push('name')
+      }
+      if (typeof data.nameFa === 'string' && data.nameFa.trim()) {
+        next.nameFa = data.nameFa.trim()
+        updatedKeys.push('nameFa')
+      }
+      if (typeof data.slug === 'string' && data.slug.trim()) {
+        next.slug = data.slug.trim()
+        updatedKeys.push('slug')
+      }
+      if (typeof data.nationality === 'string' && data.nationality.trim()) {
+        next.nationality = data.nationality.trim()
+        updatedKeys.push('nationality')
+      }
+      if (typeof data.nationalityFa === 'string' && data.nationalityFa.trim()) {
+        next.nationalityFa = data.nationalityFa.trim()
+        updatedKeys.push('nationalityFa')
+      }
+      if (AUTHOR_ERAS.some((e) => e.value === data.era)) {
+        next.era = data.era as AdminAuthorRecord['era']
+        updatedKeys.push('era')
+      }
+      if (typeof data.eraFa === 'string' && data.eraFa.trim()) {
+        const resolved = resolveEraSelection(data.eraFa.trim(), next.era, authors)
+        next.eraFa = resolved.eraFa
+        if (!AUTHOR_ERAS.some((e) => e.value === data.era)) next.era = resolved.era
+        updatedKeys.push('eraFa', 'era')
+      }
+      if (data.birthYear !== undefined && data.birthYear !== null && String(data.birthYear).trim()) {
+        next.birthYear = String(data.birthYear)
+        updatedKeys.push('birthYear')
+      }
+      if (data.deathYear === null) {
+        next.deathYear = ''
+        updatedKeys.push('deathYear')
+      } else if (data.deathYear !== undefined && String(data.deathYear).trim()) {
+        next.deathYear = String(data.deathYear)
+        updatedKeys.push('deathYear')
+      }
+      if (typeof data.bio === 'string' && data.bio.trim()) {
+        next.bio = data.bio.trim()
+        updatedKeys.push('bio')
+      }
+      if (typeof data.bioFa === 'string' && data.bioFa.trim()) {
+        next.bioFa = data.bioFa.trim()
+        updatedKeys.push('bioFa')
+      }
+      if (typeof data.biography === 'string' && data.biography.trim()) {
+        next.biography = data.biography.trim()
+        updatedKeys.push('biography')
+      }
+      if (typeof data.biographyFa === 'string' && data.biographyFa.trim()) {
+        next.biographyFa = data.biographyFa.trim()
+        updatedKeys.push('biographyFa')
+      }
+      const worksCsv = listToCsv(data.notableWorks)
+      if (worksCsv) {
+        next.notableWorks = worksCsv
+        updatedKeys.push('notableWorks')
+      }
+      const tagsCsv = listToCsv(data.tags)
+      if (tagsCsv) {
+        next.tags = tagsCsv
+        updatedKeys.push('tags')
+      }
+      if (typeof data.website === 'string' && data.website.trim()) {
+        next.website = data.website.trim()
+        updatedKeys.push('website')
+      }
+      if (typeof data.wikipedia === 'string' && data.wikipedia.trim()) {
+        next.wikipedia = data.wikipedia.trim()
+        updatedKeys.push('wikipedia')
+      }
+      if (typeof data.featured === 'boolean') next.featured = data.featured
+      return next
+    })
+
+    setFieldOverrides((prev) => clearOverridesForKeys(prev, updatedKeys))
+    setDialogFeedback({
+      type: 'success',
+      text:
+        updatedKeys.length > 0
+          ? `${formatFaNumber(new Set(updatedKeys).size)} فیلد به‌روزرسانی شد و تیک آن‌ها خودکار خاموش گردید.`
+          : 'بررسی انجام شد: هوش مصنوعی تمام فیلدهای فعلی را تایید کرد و تغییری لازم نبود.',
+    })
   }
 
   const handleDirectAuthorImport = async (rawJson: string) => {
@@ -639,12 +903,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            <InlinePromptAssistant
-              promptIds={['author']}
-              title="تکمیل خودکار با پرامپت نویسنده"
-              compact
-              onApplyToForm={(parsed) => applyAuthorJson(parsed, false)}
-              applyLabel="پر کردن همه فیلدهای این فرم"
+            <SmartDialogPromptBar
+              entityLabel={form.nameFa || form.name ? `نویسنده «${form.nameFa || form.name}»` : 'این نویسنده'}
+              fields={authorPromptFields}
+              overrides={fieldOverrides}
+              onResetOverrides={() => setFieldOverrides({})}
+              onApplyJson={applySmartDialogJson}
+              placeholder='{ "nameFa": "...", "bioFa": "...", "eraFa": "..." }'
+              feedback={dialogFeedback}
+              onClearFeedback={() => setDialogFeedback(null)}
             />
 
             <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5">
@@ -691,7 +958,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">نام انگلیسی *</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="نام انگلیسی"
+                        filled={isFieldFilled(form.name)}
+                        checked={isFieldChecked('name', form.name, fieldOverrides)}
+                        onChange={(c) => setOverride('name', c)}
+                      />
+                      نام انگلیسی *
+                    </label>
                     <Input
                       dir="ltr"
                       value={form.name}
@@ -700,7 +975,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">نام فارسی</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="نام فارسی"
+                        filled={isFieldFilled(form.nameFa)}
+                        checked={isFieldChecked('nameFa', form.nameFa, fieldOverrides)}
+                        onChange={(c) => setOverride('nameFa', c)}
+                      />
+                      نام فارسی
+                    </label>
                     <Input
                       value={form.nameFa}
                       onChange={(e) => setForm({ ...form, nameFa: e.target.value })}
@@ -709,7 +992,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium">شناسه (Slug)</label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium">
+                        <FieldPromptCheck
+                          label="شناسه"
+                          filled={isFieldFilled(form.slug)}
+                          checked={isFieldChecked('slug', form.slug, fieldOverrides)}
+                          onChange={(c) => setOverride('slug', c)}
+                        />
+                        شناسه (Slug)
+                      </label>
                       <button
                         type="button"
                         onClick={() => setForm({ ...form, slug: buildSmartSlug(form.name) })}
@@ -732,7 +1023,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
                 <div className="grid gap-4 sm:grid-cols-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">ملیت فارسی</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="ملیت فارسی"
+                        filled={isFieldFilled(form.nationalityFa)}
+                        checked={isFieldChecked('nationalityFa', form.nationalityFa, fieldOverrides)}
+                        onChange={(c) => setOverride('nationalityFa', c)}
+                      />
+                      ملیت فارسی
+                    </label>
                     <SearchableSelect
                       value={form.nationalityFa}
                       onValueChange={(val) => setForm({ ...form, nationalityFa: val })}
@@ -749,7 +1048,18 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
-                    <label className="text-xs font-medium">دوره ادبی</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="دوره ادبی"
+                        filled={isFieldFilled(form.eraFa)}
+                        checked={isFieldChecked('eraFa', form.eraFa, fieldOverrides)}
+                        onChange={(c) => {
+                          setOverride('eraFa', c)
+                          setOverride('era', c)
+                        }}
+                      />
+                      دوره ادبی
+                    </label>
                     <SearchableSelect
                       value={form.eraFa}
                       onValueChange={(val) => {
@@ -765,7 +1075,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">سال تولد</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="سال تولد"
+                        filled={isFieldFilled(form.birthYear)}
+                        checked={isFieldChecked('birthYear', form.birthYear, fieldOverrides)}
+                        onChange={(c) => setOverride('birthYear', c)}
+                      />
+                      سال تولد
+                    </label>
                     <Input
                       type="number"
                       dir="ltr"
@@ -778,7 +1096,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">سال وفات</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="سال وفات"
+                        filled={isFieldFilled(form.deathYear)}
+                        checked={isFieldChecked('deathYear', form.deathYear, fieldOverrides)}
+                        onChange={(c) => setOverride('deathYear', c)}
+                      />
+                      سال وفات
+                    </label>
                     <Input
                       type="number"
                       dir="ltr"
@@ -803,7 +1129,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">بیوگرافی کوتاه فارسی</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="بیوگرافی کوتاه فارسی"
+                      filled={isFieldFilled(form.bioFa)}
+                      checked={isFieldChecked('bioFa', form.bioFa, fieldOverrides)}
+                      onChange={(c) => setOverride('bioFa', c)}
+                    />
+                    بیوگرافی کوتاه فارسی
+                  </label>
                   <Textarea
                     rows={3}
                     value={form.bioFa}
@@ -813,7 +1147,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">زندگی‌نامه کامل فارسی</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="زندگی‌نامه کامل فارسی"
+                      filled={isFieldFilled(form.biographyFa)}
+                      checked={isFieldChecked('biographyFa', form.biographyFa, fieldOverrides)}
+                      onChange={(c) => setOverride('biographyFa', c)}
+                    />
+                    زندگی‌نامه کامل فارسی
+                  </label>
                   <Textarea
                     rows={5}
                     value={form.biographyFa}
@@ -835,7 +1177,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
             ) : (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">ملیت انگلیسی</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="ملیت انگلیسی"
+                      filled={isFieldFilled(form.nationality)}
+                      checked={isFieldChecked('nationality', form.nationality, fieldOverrides)}
+                      onChange={(c) => setOverride('nationality', c)}
+                    />
+                    ملیت انگلیسی
+                  </label>
                   <SearchableSelect
                     value={form.nationality}
                     onValueChange={(val) => setForm({ ...form, nationality: val })}
@@ -857,7 +1207,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">بیوگرافی کوتاه انگلیسی</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="بیوگرافی کوتاه انگلیسی"
+                      filled={isFieldFilled(form.bio)}
+                      checked={isFieldChecked('bio', form.bio, fieldOverrides)}
+                      onChange={(c) => setOverride('bio', c)}
+                    />
+                    بیوگرافی کوتاه انگلیسی
+                  </label>
                   <Textarea
                     dir="ltr"
                     rows={3}
@@ -868,7 +1226,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">زندگی‌نامه کامل انگلیسی</label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <FieldPromptCheck
+                      label="زندگی‌نامه کامل انگلیسی"
+                      filled={isFieldFilled(form.biography)}
+                      checked={isFieldChecked('biography', form.biography, fieldOverrides)}
+                      onChange={(c) => setOverride('biography', c)}
+                    />
+                    زندگی‌نامه کامل انگلیسی
+                  </label>
                   <Textarea
                     dir="ltr"
                     rows={5}
@@ -880,7 +1246,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">آثار برجسته (با ویرگول جدا کنید)</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="آثار برجسته"
+                        filled={isFieldFilled(form.notableWorks)}
+                        checked={isFieldChecked('notableWorks', form.notableWorks, fieldOverrides)}
+                        onChange={(c) => setOverride('notableWorks', c)}
+                      />
+                      آثار برجسته (با ویرگول جدا کنید)
+                    </label>
                     <Input
                       dir="ltr"
                       value={form.notableWorks}
@@ -889,7 +1263,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">برچسب‌ها</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="برچسب‌ها"
+                        filled={isFieldFilled(form.tags)}
+                        checked={isFieldChecked('tags', form.tags, fieldOverrides)}
+                        onChange={(c) => setOverride('tags', c)}
+                      />
+                      برچسب‌ها
+                    </label>
                     <Input
                       value={form.tags}
                       onChange={(e) => setForm({ ...form, tags: e.target.value })}
@@ -900,7 +1282,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">وب‌سایت رسمی</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="وب‌سایت رسمی"
+                        filled={isFieldFilled(form.website)}
+                        checked={isFieldChecked('website', form.website, fieldOverrides)}
+                        onChange={(c) => setOverride('website', c)}
+                      />
+                      وب‌سایت رسمی
+                    </label>
                     <Input
                       dir="ltr"
                       value={form.website}
@@ -909,7 +1299,15 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">صفحه ویکی‌پدیا</label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium">
+                      <FieldPromptCheck
+                        label="صفحه ویکی‌پدیا"
+                        filled={isFieldFilled(form.wikipedia)}
+                        checked={isFieldChecked('wikipedia', form.wikipedia, fieldOverrides)}
+                        onChange={(c) => setOverride('wikipedia', c)}
+                      />
+                      صفحه ویکی‌پدیا
+                    </label>
                     <Input
                       dir="ltr"
                       value={form.wikipedia}

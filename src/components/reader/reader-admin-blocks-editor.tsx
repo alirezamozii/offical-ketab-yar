@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -11,13 +11,16 @@ import {
   Languages,
   List,
   Loader2,
+  Plus,
   Quote,
   Table2,
+  Trash2,
   Type,
 } from 'lucide-react';
+import { getDiagramImageStyle } from '@/components/reader/reader-blocks';
 import { formatFaNumber } from '@/lib/admin-helpers';
 import { parsePageMeta } from '@/lib/reader/page-meta';
-import type { ReaderBlock, ReaderPageMeta } from '@/lib/reader/types';
+import type { ReaderBlock, ReaderPageMeta, ReaderTheme } from '@/lib/reader/types';
 
 interface ThemeTokens {
   bg: string;
@@ -33,6 +36,7 @@ interface ReaderAdminBlocksEditorProps {
   meta: unknown;
   bookTitle?: string;
   bookLevel?: string;
+  readerTheme?: ReaderTheme;
   themeStyle: ThemeTokens;
   onChangeMeta: (nextMeta: ReaderPageMeta) => void;
 }
@@ -73,13 +77,31 @@ export function ReaderAdminBlocksEditor({
   meta,
   bookTitle,
   bookLevel,
+  readerTheme = 'light',
   themeStyle,
   onChangeMeta,
 }: ReaderAdminBlocksEditorProps) {
   const parsedMeta = useMemo<ReaderPageMeta | undefined>(() => parsePageMeta(meta), [meta]);
   const blocks = useMemo<ReaderBlock[]>(() => parsedMeta?.blocks || [], [parsedMeta]);
 
-  const [expanded, setExpanded] = useState(false);
+  // Only edit genuine structured / non-prose elements here (images, OCR overlays, tables, lists, callouts, quotes, footnotes).
+  // Normal prose `heading` and `paragraph` blocks are already edited cleanly inline above without duplication.
+  const editableBlocks = useMemo(
+    () =>
+      blocks.filter(
+        (b) =>
+          b.type !== 'divider' &&
+          b.type !== 'code' &&
+          b.type !== 'heading' &&
+          b.type !== 'paragraph' &&
+          !(b.type === 'image' && (b.presentation === 'logo' || b.presentation === 'divider')),
+      ),
+    [blocks],
+  );
+
+  const [expanded, setExpanded] = useState<boolean>(() => editableBlocks.length > 0);
+  const [focusedOcrKey, setFocusedOcrKey] = useState<string | null>(null);
+  const ocrInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [showRawJson, setShowRawJson] = useState(false);
   const [rawDraft, setRawDraft] = useState('');
   const [rawError, setRawError] = useState<string | null>(null);
@@ -94,14 +116,15 @@ export function ReaderAdminBlocksEditor({
   const stats = useMemo(() => {
     let images = 0;
     let tables = 0;
+    let others = 0;
     let ocrTotal = 0;
     let ocrDone = 0;
-    for (const b of blocks) {
-      if (b.type === 'image' && b.presentation !== 'logo' && b.presentation !== 'divider') {
+    for (const b of editableBlocks) {
+      if (b.type === 'image') {
         images++;
         if (b.ocrLines) {
           for (const l of b.ocrLines) {
-            if (l.text.trim()) {
+            if (l.text.trim() || l.fa?.trim()) {
               ocrTotal++;
               if (l.fa?.trim()) ocrDone++;
             }
@@ -109,12 +132,14 @@ export function ReaderAdminBlocksEditor({
         }
       } else if (b.type === 'table') {
         tables++;
+      } else {
+        others++;
       }
     }
-    return { total: blocks.length, images, tables, ocrTotal, ocrDone };
-  }, [blocks]);
+    return { total: editableBlocks.length, images, tables, others, ocrTotal, ocrDone };
+  }, [editableBlocks]);
 
-  if (blocks.length === 0 && !parsedMeta) {
+  if (editableBlocks.length === 0 && !parsedMeta) {
     return null;
   }
 
@@ -194,11 +219,73 @@ export function ReaderAdminBlocksEditor({
     color: themeStyle.text,
   };
 
-  const editableBlocks = blocks.filter((b) => b.type !== 'divider' && b.type !== 'code');
+  const focusOcrInput = (blockId: string, lineIdx: number) => {
+    const key = `${blockId}:${lineIdx}`;
+    setFocusedOcrKey(key);
+    const el = ocrInputRefs.current[key];
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.select();
+    }
+  };
+
+  // Purely text pages without images/tables/lists only need subtle raw JSON access
+  if (editableBlocks.length === 0) {
+    return (
+      <div className="mt-4">
+        <button
+          type="button"
+          onClick={openRawJson}
+          className="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-55 transition-opacity hover:opacity-100"
+          style={{ color: themeStyle.muted }}
+        >
+          <Code2 className="h-3.5 w-3.5" />
+          <span>{showRawJson ? 'بستن JSON صفحه' : 'ساختار خام JSON صفحه (پیشرفته)'}</span>
+        </button>
+
+        {showRawJson && (
+          <div className="mt-2 space-y-2 rounded-xl border p-3" style={{ borderColor: themeStyle.border }}>
+            <textarea
+              dir="ltr"
+              rows={7}
+              value={rawDraft}
+              onChange={(e) => setRawDraft(e.target.value)}
+              aria-label="داده خام JSON صفحه"
+              className="w-full rounded-lg border p-2.5 font-mono text-[11px] leading-relaxed"
+              style={inputStyle}
+            />
+            {rawError && <p className="text-xs text-red-600 dark:text-red-400">{rawError}</p>}
+            <div className="flex items-center justify-end gap-2">
+              {rawSaved && <span className="text-xs text-emerald-600 dark:text-emerald-400">اعمال شد</span>}
+              <button
+                type="button"
+                onClick={applyRawJson}
+                className="rounded-lg px-3 py-1.5 text-[11px] font-semibold"
+                style={{
+                  background: themeStyle.accent,
+                  color: themeStyle.accentFg || '#1a140e',
+                }}
+              >
+                اعتبارسنجی و اعمال JSON
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const sectionTitle =
+    stats.images > 0
+      ? `تصاویر، نمودارها (OCR) و اجزای صفحه ${formatFaNumber(pageNumber)}`
+      : stats.tables > 0
+        ? `جدول‌ها و اجزای صفحه ${formatFaNumber(pageNumber)}`
+        : `اجزای ساختاریافته صفحه ${formatFaNumber(pageNumber)}`;
 
   return (
     <div
-      className="mt-4 rounded-xl border"
+      className="mt-5 rounded-xl border"
+      dir="rtl"
       style={{
         borderColor: themeStyle.border,
         background: `color-mix(in srgb, ${themeStyle.text} 2%, ${themeStyle.bg})`,
@@ -212,14 +299,17 @@ export function ReaderAdminBlocksEditor({
         style={{ color: themeStyle.text }}
       >
         <span className="flex flex-wrap items-center gap-2 font-semibold">
-          <span>بلوک‌ها و ترجمه تصاویر (OCR) صفحه {formatFaNumber(pageNumber)}</span>
+          <span>{sectionTitle}</span>
           <span className="bz-tabular text-[11px] font-normal" style={{ color: themeStyle.muted }}>
-            {formatFaNumber(stats.total)} بلوک
-            {stats.images > 0 ? ` · ${formatFaNumber(stats.images)} تصویر` : ''}
+            {stats.images > 0 ? `${formatFaNumber(stats.images)} تصویر` : ''}
+            {stats.images > 0 && stats.ocrTotal > 0 ? ' · ' : ''}
             {stats.ocrTotal > 0
-              ? ` · ${formatFaNumber(stats.ocrDone)} از ${formatFaNumber(stats.ocrTotal)} خط OCR ترجمه‌شده`
+              ? `${formatFaNumber(stats.ocrDone)} از ${formatFaNumber(stats.ocrTotal)} متن OCR`
               : ''}
-            {stats.tables > 0 ? ` · ${formatFaNumber(stats.tables)} جدول` : ''}
+            {stats.tables > 0 ? `${stats.images > 0 || stats.ocrTotal > 0 ? ' · ' : ''}${formatFaNumber(stats.tables)} جدول` : ''}
+            {stats.others > 0
+              ? `${stats.images > 0 || stats.tables > 0 || stats.ocrTotal > 0 ? ' · ' : ''}${formatFaNumber(stats.others)} جز دیگر`
+              : ''}
           </span>
         </span>
         {expanded ? (
@@ -276,14 +366,14 @@ export function ReaderAdminBlocksEditor({
                 </div>
 
                 {notice && (() => {
-                  const bg = (themeStyle.bg || '').replace('#', '')
+                  const bg = (themeStyle.bg || '').replace('#', '');
                   const isDarkBg =
                     bg.length === 6 &&
                     (parseInt(bg.slice(0, 2), 16) * 299 +
                       parseInt(bg.slice(2, 4), 16) * 587 +
                       parseInt(bg.slice(4, 6), 16) * 114) /
                       1000 <
-                      140
+                      140;
                   return (
                     <p
                       className="flex items-center gap-1.5 text-[11px]"
@@ -304,26 +394,69 @@ export function ReaderAdminBlocksEditor({
                       )}
                       <span>{notice.text}</span>
                     </p>
-                  )
+                  );
                 })()}
 
-                {/* IMAGE BLOCK EDITOR (including in-place OCR lines!) */}
-                {block.type === 'image' && (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div
-                        className="flex items-center justify-center overflow-hidden rounded-lg border p-2 sm:col-span-3"
-                        style={{ borderColor: themeStyle.border }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={block.url}
-                          alt={block.altFa || block.alt || ''}
-                          className="max-h-28 w-auto object-contain"
-                        />
+                {/* IMAGE BLOCK EDITOR with visual live OCR preview */}
+                {block.type === 'image' && (() => {
+                  const diagStyle = getDiagramImageStyle(block, readerTheme);
+                  const ocrLines = block.ocrLines || [];
+                  return (
+                    <div className="space-y-4">
+                      {/* Interactive Visual Preview + OCR Overlays */}
+                      <div className="flex flex-col items-center rounded-xl border p-3" style={{ borderColor: themeStyle.border }}>
+                        <div className={`relative w-full max-w-md ${diagStyle.frameClass}`} style={diagStyle.frameStyle}>
+                          <div className="relative w-full">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={block.url}
+                              alt={block.altFa || block.alt || ''}
+                              className="mx-auto block max-h-72 w-auto max-w-full select-none object-contain"
+                              style={diagStyle.imgStyle}
+                            />
+                            {ocrLines.map((line, lIdx) => {
+                              const ocrKey = `${block.id}:${lIdx}`;
+                              const isFocused = focusedOcrKey === ocrKey;
+                              const left = Math.max(0, Math.min(92, line.x));
+                              const top = Math.max(0, Math.min(92, line.y));
+                              const width = Math.max(6, Math.min(100 - left, line.w || 20));
+                              const height = Math.max(5, Math.min(100 - top, line.h || 7));
+                              const label = line.fa?.trim() || line.text;
+                              const hasFa = Boolean(line.fa?.trim());
+                              return (
+                                <button
+                                  key={lIdx}
+                                  type="button"
+                                  onClick={() => focusOcrInput(block.id, lIdx)}
+                                  title={`${line.text}${line.fa ? ` ← ${line.fa}` : ' (کلیک برای ترجمه)'}`}
+                                  dir={hasFa ? 'rtl' : 'ltr'}
+                                  className="absolute flex items-center justify-center overflow-hidden rounded px-1 text-[10px] font-semibold shadow-xs transition-all"
+                                  style={{
+                                    left: `${left}%`,
+                                    top: `${top}%`,
+                                    width: `${width}%`,
+                                    height: `${height}%`,
+                                    background: hasFa ? themeStyle.bg : `${themeStyle.accent}22`,
+                                    color: hasFa ? themeStyle.text : themeStyle.accent,
+                                    border: `1.5px ${hasFa ? 'solid' : 'dashed'} ${
+                                      isFocused ? themeStyle.accent : hasFa ? themeStyle.border : themeStyle.accent
+                                    }`,
+                                  }}
+                                >
+                                  <span className="truncate">{label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <p className="mt-2 text-[10px]" style={{ color: themeStyle.muted }}>
+                          {ocrLines.length > 0
+                            ? 'برای ویرایش سریع هر برچسب روی کادر آن در تصویر کلیک کنید.'
+                            : 'متن انگلیسی/کپشن و برچسب‌های تصویر را پایین ویرایش کنید یا برچسب OCR دستی بیفزایید.'}
+                        </p>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2 sm:col-span-9 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <LabeledInput
                           label="برچسب شکل (فارسی)"
                           placeholder={block.figureLabel || 'مثلاً شکل ۱'}
@@ -376,140 +509,215 @@ export function ReaderAdminBlocksEditor({
                           style={inputStyle}
                           muted={themeStyle.muted}
                         />
-                        {(block.captionEn || block.captionFa) && (
-                          <div className="sm:col-span-2">
-                            <LabeledInput
-                              label={`کپشن زیر تصویر (فارسی)${block.captionEn ? ` — اصلی: ${block.captionEn.slice(0, 70)}` : ''}`}
-                              value={block.captionFa || ''}
-                              onChange={(val) =>
-                                updateBlock(block.id, (prev) => ({
-                                  ...(prev as Extract<ReaderBlock, { type: 'image' }>),
-                                  captionFa: val,
-                                }))
-                              }
-                              style={inputStyle}
-                              muted={themeStyle.muted}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Side-by-side comparison labels (BEFORE / AFTER) */}
-                    {block.sideLabelsEn && block.sideLabelsEn.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {block.sideLabelsEn.map((enLabel, sIdx) => (
+                        <div className="sm:col-span-2">
                           <LabeledInput
-                            key={sIdx}
-                            label={`برچسب کناری «${enLabel}»`}
-                            value={block.sideLabelsFa?.[sIdx] || ''}
+                            label={`کپشن زیر تصویر (فارسی)${block.captionEn ? ` — اصلی: ${block.captionEn.slice(0, 70)}` : ''}`}
+                            value={block.captionFa || ''}
                             onChange={(val) =>
-                              updateBlock(block.id, (prev) => {
-                                const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                                const next = [...(img.sideLabelsFa || img.sideLabelsEn?.map(() => '') || [])];
-                                next[sIdx] = val;
-                                return { ...img, sideLabelsFa: next };
-                              })
+                              updateBlock(block.id, (prev) => ({
+                                ...(prev as Extract<ReaderBlock, { type: 'image' }>),
+                                captionFa: val,
+                              }))
                             }
                             style={inputStyle}
                             muted={themeStyle.muted}
                           />
-                        ))}
+                        </div>
                       </div>
-                    )}
 
-                    {/* OCR LINE-BY-LINE IN-PLACE TRANSLATION EDITOR */}
-                    {block.ocrLines && block.ocrLines.length > 0 && (
+                      {/* Side-by-side comparison labels (BEFORE / AFTER) */}
+                      {block.sideLabelsEn && block.sideLabelsEn.length > 0 && (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {block.sideLabelsEn.map((enLabel, sIdx) => (
+                            <LabeledInput
+                              key={sIdx}
+                              label={`برچسب کناری «${enLabel}»`}
+                              value={block.sideLabelsFa?.[sIdx] || ''}
+                              onChange={(val) =>
+                                updateBlock(block.id, (prev) => {
+                                  const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                  const next = [...(img.sideLabelsFa || img.sideLabelsEn?.map(() => '') || [])];
+                                  next[sIdx] = val;
+                                  return { ...img, sideLabelsFa: next };
+                                })
+                              }
+                              style={inputStyle}
+                              muted={themeStyle.muted}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {/* OCR LINE-BY-LINE IN-PLACE TRANSLATION EDITOR (with manual add support) */}
                       <div className="space-y-2 border-t pt-3" style={{ borderColor: themeStyle.border }}>
-                        <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
-                          خطوط متن داخل تصویر (جایگزینی درجا روی نمودار) —{' '}
-                          <span className="bz-tabular font-normal" style={{ color: themeStyle.muted }}>
-                            {formatFaNumber(block.ocrLines.filter((l) => l.fa?.trim()).length)} از{' '}
-                            {formatFaNumber(block.ocrLines.length)} خط
-                          </span>
-                        </p>
-                        <div className="space-y-1.5">
-                          {block.ocrLines.map((line, lIdx) => (
-                            <div
-                              key={lIdx}
-                              className="grid grid-cols-1 items-center gap-2 sm:grid-cols-2"
-                            >
-                              <div
-                                dir="ltr"
-                                className="truncate rounded-lg border px-2.5 py-1.5 font-mono text-[11px] opacity-80"
-                                style={{ borderColor: themeStyle.border, color: themeStyle.muted }}
-                                title={line.text}
-                              >
-                                {line.text}
-                              </div>
-                              <input
-                                type="text"
-                                dir="rtl"
-                                value={line.fa || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  updateBlock(block.id, (prev) => {
-                                    const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                                    const nextLines = (img.ocrLines || []).map((ol, i) =>
-                                      i === lIdx ? { ...ol, fa: val } : ol,
-                                    );
-                                    return { ...img, ocrLines: nextLines };
-                                  });
-                                }}
-                                placeholder="ترجمه کوتاه فارسی برای نمایش روی عکس..."
-                                aria-label={`ترجمه فارسی خط OCR: ${line.text}`}
-                                className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1"
-                                style={inputStyle}
-                              />
-                            </div>
-                          ))}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
+                            خطوط متن داخل تصویر (جایگزینی درجا روی نمودار)
+                            {ocrLines.length > 0 && (
+                              <>
+                                {' — '}
+                                <span className="bz-tabular font-normal" style={{ color: themeStyle.muted }}>
+                                  {formatFaNumber(ocrLines.filter((l) => l.fa?.trim()).length)} از{' '}
+                                  {formatFaNumber(ocrLines.length)} خط
+                                </span>
+                              </>
+                            )}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateBlock(block.id, (prev) => {
+                                const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                const cur = img.ocrLines || [];
+                                return {
+                                  ...img,
+                                  ocrLines: [
+                                    ...cur,
+                                    {
+                                      text: '',
+                                      fa: '',
+                                      x: 20,
+                                      y: Math.min(82, 12 + cur.length * 10),
+                                      w: 28,
+                                      h: 7,
+                                      words: [],
+                                    },
+                                  ],
+                                };
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium hover:opacity-80"
+                            style={{ borderColor: themeStyle.border, color: themeStyle.accent }}
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>افزودن برچسب OCR</span>
+                          </button>
                         </div>
-                      </div>
-                    )}
 
-                    {/* Glossary Labels */}
-                    {block.labels && block.labels.length > 0 && (
-                      <div className="space-y-1.5 border-t pt-3" style={{ borderColor: themeStyle.border }}>
-                        <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
-                          واژه‌نامه اصطلاحات نمودار
-                        </p>
-                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {block.labels.map((lbl, gIdx) => (
-                            <div key={gIdx} className="flex items-center gap-2">
-                              <span
-                                dir="ltr"
-                                className="w-2/5 truncate font-mono text-[10px]"
-                                style={{ color: themeStyle.muted }}
-                                title={lbl.en}
-                              >
-                                {lbl.en}
-                              </span>
-                              <input
-                                type="text"
-                                dir="rtl"
-                                value={lbl.fa || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  updateBlock(block.id, (prev) => {
-                                    const img = prev as Extract<ReaderBlock, { type: 'image' }>;
-                                    const nextLabels = (img.labels || []).map((item, i) =>
-                                      i === gIdx ? { ...item, fa: val } : item,
-                                    );
-                                    return { ...img, labels: nextLabels };
-                                  });
-                                }}
-                                placeholder="معادل فارسی"
-                                aria-label={`معادل فارسی ${lbl.en}`}
-                                className="flex-1 rounded-md border px-2 py-1 text-[11px]"
-                                style={inputStyle}
-                              />
-                            </div>
-                          ))}
-                        </div>
+                        {ocrLines.length > 0 && (
+                          <div className="space-y-2">
+                            {ocrLines.map((line, lIdx) => {
+                              const ocrKey = `${block.id}:${lIdx}`;
+                              return (
+                                <div
+                                  key={lIdx}
+                                  className="grid grid-cols-1 items-center gap-2 rounded-lg border p-2 sm:grid-cols-12"
+                                  style={{
+                                    borderColor:
+                                      focusedOcrKey === ocrKey ? themeStyle.accent : themeStyle.border,
+                                  }}
+                                >
+                                  <input
+                                    type="text"
+                                    dir="ltr"
+                                    value={line.text}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateBlock(block.id, (prev) => {
+                                        const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                        const nextLines = (img.ocrLines || []).map((ol, i) =>
+                                          i === lIdx ? { ...ol, text: val } : ol,
+                                        );
+                                        return { ...img, ocrLines: nextLines };
+                                      });
+                                    }}
+                                    placeholder="متن انگلیسی روی تصویر..."
+                                    aria-label={`متن انگلیسی OCR خط ${lIdx + 1}`}
+                                    className="rounded-md border px-2 py-1 font-mono text-[11px] focus:outline-none sm:col-span-5"
+                                    style={inputStyle}
+                                  />
+                                  <input
+                                    ref={(el) => {
+                                      ocrInputRefs.current[ocrKey] = el;
+                                    }}
+                                    type="text"
+                                    dir="rtl"
+                                    value={line.fa || ''}
+                                    onFocus={() => setFocusedOcrKey(ocrKey)}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateBlock(block.id, (prev) => {
+                                        const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                        const nextLines = (img.ocrLines || []).map((ol, i) =>
+                                          i === lIdx ? { ...ol, fa: val } : ol,
+                                        );
+                                        return { ...img, ocrLines: nextLines };
+                                      });
+                                    }}
+                                    placeholder="ترجمه کوتاه فارسی برای نمایش روی عکس..."
+                                    aria-label={`ترجمه فارسی خط OCR: ${line.text || lIdx + 1}`}
+                                    className="rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-1 sm:col-span-6"
+                                    style={inputStyle}
+                                  />
+                                  <div className="flex items-center justify-end gap-1 sm:col-span-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(block.id, (prev) => {
+                                          const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                          return {
+                                            ...img,
+                                            ocrLines: (img.ocrLines || []).filter((_, i) => i !== lIdx),
+                                          };
+                                        })
+                                      }
+                                      aria-label={`حذف خط OCR ${lIdx + 1}`}
+                                      className="inline-flex h-6 w-6 items-center justify-center rounded text-red-600 hover:bg-red-500/15 dark:text-red-400"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                )}
+
+                      {/* Glossary Labels */}
+                      {block.labels && block.labels.length > 0 && (
+                        <div className="space-y-1.5 border-t pt-3" style={{ borderColor: themeStyle.border }}>
+                          <p className="text-[11px] font-semibold" style={{ color: themeStyle.text }}>
+                            واژه‌نامه اصطلاحات نمودار
+                          </p>
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {block.labels.map((lbl, gIdx) => (
+                              <div key={gIdx} className="flex items-center gap-2">
+                                <span
+                                  dir="ltr"
+                                  className="w-2/5 truncate font-mono text-[10px]"
+                                  style={{ color: themeStyle.muted }}
+                                  title={lbl.en}
+                                >
+                                  {lbl.en}
+                                </span>
+                                <input
+                                  type="text"
+                                  dir="rtl"
+                                  value={lbl.fa || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateBlock(block.id, (prev) => {
+                                      const img = prev as Extract<ReaderBlock, { type: 'image' }>;
+                                      const nextLabels = (img.labels || []).map((item, i) =>
+                                        i === gIdx ? { ...item, fa: val } : item,
+                                      );
+                                      return { ...img, labels: nextLabels };
+                                    });
+                                  }}
+                                  placeholder="معادل فارسی"
+                                  aria-label={`معادل فارسی ${lbl.en}`}
+                                  className="flex-1 rounded-md border px-2 py-1 text-[11px]"
+                                  style={inputStyle}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* TABLE BLOCK EDITOR */}
                 {block.type === 'table' && (
@@ -738,13 +946,11 @@ export function ReaderAdminBlocksEditor({
                   </div>
                 )}
 
-                {/* HEADING / PARAGRAPH / FOOTNOTE */}
-                {(block.type === 'heading' ||
-                  block.type === 'paragraph' ||
-                  block.type === 'footnote') && (
+                {/* FOOTNOTE BLOCK EDITOR */}
+                {block.type === 'footnote' && (
                   <div className="space-y-1.5">
                     <p dir="ltr" className="text-[11px] opacity-75" style={{ color: themeStyle.muted }}>
-                      {block.type === 'footnote' ? `[${block.label}] ` : ''}
+                      {`[${block.label}] `}
                       {block.english}
                     </p>
                     <input
@@ -754,15 +960,12 @@ export function ReaderAdminBlocksEditor({
                       onChange={(e) => {
                         const val = e.target.value;
                         updateBlock(block.id, (prev) => ({
-                          ...(prev as Extract<
-                            ReaderBlock,
-                            { type: 'heading' | 'paragraph' | 'footnote' }
-                          >),
+                          ...(prev as Extract<ReaderBlock, { type: 'footnote' }>),
                           farsi: val,
                         }));
                       }}
-                      placeholder="ترجمه فارسی..."
-                      aria-label={`ترجمه فارسی بلوک ${block.id}`}
+                      placeholder="ترجمه فارسی پانویس..."
+                      aria-label={`ترجمه فارسی پانویس ${block.id}`}
                       className="w-full rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none"
                       style={inputStyle}
                     />

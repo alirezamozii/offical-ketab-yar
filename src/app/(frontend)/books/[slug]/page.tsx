@@ -26,6 +26,7 @@ import { Separator } from '@/components/ui/separator';
 import { BilingualTextToggle } from '@/components/shared/bilingual-text-toggle';
 import { getPreferredBilingualText, parseBilingualText } from '@/lib/bilingual-text';
 import { getBookBySlug, getHighestRatedBooks, getRelatedBooks } from '@/lib/data';
+import { getGenreLabelFa } from '@/lib/genres';
 import { toPersianDigits } from '@/lib/typography';
 import {
   BookOpen,
@@ -454,7 +455,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                       variant="secondary"
                       className="bg-gold-500/15 text-gold-800 dark:text-gold-300"
                     >
-                      {g}
+                      {getGenreLabelFa(g)}
                     </Badge>
                   ))}
                   <CefrLevelIndicator level={book.level} compact />

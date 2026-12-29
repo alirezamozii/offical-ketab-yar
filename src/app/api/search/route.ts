@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isDbOffline } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { cache, TTL } from '@/lib/cache'
+import { getPreferredBilingualText, parseBilingualText } from '@/lib/bilingual-text'
 import { SEED_BOOKS } from '@/lib/data/seed-data'
 
 interface Segment {
@@ -278,12 +279,14 @@ export async function GET(req: NextRequest) {
 
         const authorName = p.book.author?.name ?? ''
         const authorNameFa = p.book.author?.nameFa ?? ''
+        const descParts = parseBilingualText(p.book.description)
+        const cleanBookDesc = [descParts.fa, descParts.en].filter(Boolean).join(' ')
         const pageScore = scoreRelevance(source, normalized)
         const bookBoost = bookMatchBoost(
           p.book.title,
           authorName,
           authorNameFa,
-          p.book.description,
+          cleanBookDesc,
           p.book.genres,
           normalized,
         )
@@ -354,25 +357,34 @@ export async function GET(req: NextRequest) {
       const synthetic: SearchHit[] = bookOnlyMatches.map((b) => {
         const authorName = b.author?.name ?? ''
         const authorNameFa = b.author?.nameFa ?? ''
+        const descParts = parseBilingualText(b.description)
+        const cleanBookDesc = [descParts.fa, descParts.en].filter(Boolean).join(' ')
         const boost = bookMatchBoost(
           b.title,
           authorName,
           authorNameFa,
-          b.description,
+          cleanBookDesc,
           b.genres,
           normalized,
         )
-        // Classify the metadata hit: author > title (an author hit means the
-        // user is searching for a person, not a book; surfacing it under the
-        // "authors" tab is more useful than under "books").
         const tLower = b.title.toLowerCase()
         const aLower = authorName.toLowerCase()
         const aFaLower = authorNameFa.toLowerCase()
         const isAuthorHit =
           (aLower.includes(normalized) || aFaLower.includes(normalized)) &&
           !tLower.includes(normalized)
-        const source = b.description || b.title
+        const matchedFa = descParts.fa && descParts.fa.toLowerCase().includes(normalized)
+        const matchedEn = descParts.en && descParts.en.toLowerCase().includes(normalized)
+        const source = matchedFa
+          ? descParts.fa
+          : matchedEn
+            ? descParts.en
+            : getPreferredBilingualText(b.description, lang === 'en' ? 'en' : 'fa') || b.title
+        const isFarsiSource = Boolean(
+          matchedFa || (!matchedEn && descParts.fa && source === descParts.fa),
+        )
         const snippet = makeSnippet(source, normalized, SNIPPET_LEN)
+        const segments = highlightSegments(snippet, normalized)
         return {
           bookSlug: b.slug,
           bookTitle: b.title,
@@ -384,12 +396,12 @@ export async function GET(req: NextRequest) {
           coverImage: b.coverImage || undefined,
           coverBlurhash: b.coverBlurhash || undefined,
           pageNumber: 0,
-          snippetEn: snippet,
-          snippetFa: '',
-          segments: highlightSegments(snippet, normalized),
-          matchType: 'english',
+          snippetEn: isFarsiSource ? '' : snippet,
+          snippetFa: isFarsiSource ? snippet : '',
+          segments,
+          matchType: isFarsiSource ? 'farsi' : 'english',
           score: boost,
-          highlight: renderHighlighted(highlightSegments(snippet, normalized)),
+          highlight: renderHighlighted(segments),
           type: (isAuthorHit ? 'author' : 'book') as SearchHitType,
         }
       })
@@ -507,8 +519,10 @@ function searchSeedBooks(params: {
         const matchType: 'english' | 'farsi' =
           lang === 'fa' ? 'farsi' : enHit || lang === 'en' ? 'english' : 'farsi'
         const source = matchType === 'english' ? en : fa
+        const descParts = parseBilingualText(b.description)
+        const cleanSeedDesc = [b.descriptionFa, descParts.fa, descParts.en].filter(Boolean).join(' ')
         const pageScore = scoreRelevance(source, normalized)
-        const bookBoost = bookMatchBoost(b.title, b.author, authorFa, b.description, genresJson, normalized)
+        const bookBoost = bookMatchBoost(b.title, b.author, authorFa, cleanSeedDesc, genresJson, normalized)
         const snippet = makeSnippet(source, normalized, SNIPPET_LEN)
         const segments = highlightSegments(snippet, normalized)
 
@@ -560,13 +574,16 @@ function searchSeedBooks(params: {
     if (slugsWithPageHits.has(b.slug)) continue
     const authorFa = b.authorFa ?? ''
     const titleFa = b.titleFa ?? ''
-    const descriptionFa = b.descriptionFa ?? ''
+    const descParts = parseBilingualText(b.description)
+    const descriptionFa = b.descriptionFa || descParts.fa
+    const descriptionEn = descParts.en
+    const cleanSeedDesc = [descriptionFa, descriptionEn].filter(Boolean).join(' ')
     const matchesMeta =
       b.title.toLowerCase().includes(normalized) ||
       titleFa.toLowerCase().includes(normalized) ||
       b.author.toLowerCase().includes(normalized) ||
       authorFa.toLowerCase().includes(normalized) ||
-      b.description.toLowerCase().includes(normalized) ||
+      descriptionEn.toLowerCase().includes(normalized) ||
       descriptionFa.toLowerCase().includes(normalized)
     if (!matchesMeta) continue
 
@@ -574,14 +591,21 @@ function searchSeedBooks(params: {
       b.title,
       b.author,
       authorFa,
-      b.description,
+      cleanSeedDesc,
       JSON.stringify(b.genres),
       normalized,
     )
     const isAuthorHit =
       (b.author.toLowerCase().includes(normalized) || authorFa.toLowerCase().includes(normalized)) &&
       !b.title.toLowerCase().includes(normalized)
-    const source = b.description || b.title
+    const matchedFa = Boolean(descriptionFa && descriptionFa.toLowerCase().includes(normalized))
+    const matchedEn = Boolean(descriptionEn && descriptionEn.toLowerCase().includes(normalized))
+    const source = matchedFa
+      ? descriptionFa
+      : matchedEn
+        ? descriptionEn
+        : (lang === 'fa' ? descriptionFa || descriptionEn : descriptionEn || descriptionFa) || b.title
+    const isFarsiSource = Boolean(matchedFa || (!matchedEn && descriptionFa && source === descriptionFa))
     const snippet = makeSnippet(source, normalized, SNIPPET_LEN)
     const segments = highlightSegments(snippet, normalized)
     synthetic.push({
@@ -595,10 +619,10 @@ function searchSeedBooks(params: {
       coverImage: b.coverImage || undefined,
       coverBlurhash: b.coverBlurhash || undefined,
       pageNumber: 0,
-      snippetEn: snippet,
-      snippetFa: '',
+      snippetEn: isFarsiSource ? '' : snippet,
+      snippetFa: isFarsiSource ? snippet : '',
       segments,
-      matchType: 'english',
+      matchType: isFarsiSource ? 'farsi' : 'english',
       score: boost,
       highlight: renderHighlighted(segments),
       type: isAuthorHit ? 'author' : 'book',
