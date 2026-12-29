@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { toPersianNumber } from '@/lib/gamification';
 import { onXPUpdate } from '@/lib/xp-events';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
+import { markDashboardAlert } from '@/lib/dashboard-badge';
 
 interface LevelUpDetail {
   level: number;
@@ -67,6 +68,10 @@ export function LevelUpCelebration() {
 
   const tryShow = useCallback((d: LevelUpDetail) => {
     saveLastLevel(d.level);
+    markDashboardAlert('level-up');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bookzi:level-up'));
+    }
     if (isAnotherModalOpen()) {
       setPending(d);
       return;

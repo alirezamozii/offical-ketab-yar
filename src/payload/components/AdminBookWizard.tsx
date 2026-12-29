@@ -634,19 +634,26 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
             <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5">
               <h3 className="text-sm font-bold text-foreground">پیش‌نمایش جلد و رنگ‌ها</h3>
               <div
-                className="flex aspect-[2/3] max-h-60 w-full flex-col justify-between rounded-xl p-4 text-white shadow-sm"
+                className="relative flex aspect-[2/3] max-h-60 w-full flex-col justify-between overflow-hidden rounded-xl p-4 text-white shadow-sm"
                 style={{
                   background: `linear-gradient(150deg, ${coverFrom} 0%, ${coverTo} 100%)`,
                 }}
               >
-                <span className="text-[11px] font-semibold tracking-wide" style={{ color: coverAccent }}>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/25"
+                />
+                <span
+                  className="relative z-10 text-[11px] font-semibold tracking-wide drop-shadow-sm"
+                  style={{ color: coverAccent }}
+                >
                   {level}
                 </span>
-                <div>
-                  <p className="text-base font-extrabold leading-snug line-clamp-2">
+                <div className="relative z-10">
+                  <p className="text-base font-extrabold leading-snug line-clamp-2 drop-shadow-sm">
                     {title.trim() || 'Book Title'}
                   </p>
-                  <p className="mt-1 text-xs opacity-85">
+                  <p className="mt-1 text-xs opacity-90 drop-shadow-sm">
                     {authorMode === 'existing'
                       ? selectedAuthor?.name || 'Author Name'
                       : authorName.trim() || 'New Author'}

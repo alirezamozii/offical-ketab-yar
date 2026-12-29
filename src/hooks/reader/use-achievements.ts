@@ -5,6 +5,7 @@ import { useReadingStreak } from '@/hooks/reader/use-reading-streak'
 import { getLocalProgress } from '@/hooks/reader/use-local-progress'
 import { onXPUpdate } from '@/lib/xp-events'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
+import { markDashboardAlert } from '@/lib/dashboard-badge'
 
 const SEEN_KEY = STORAGE_KEYS.achievementsSeen
 const GAMES_PLAYED_KEY = STORAGE_KEYS.vocabGamesPlayed
@@ -245,6 +246,10 @@ export function useAchievements() {
       newly.forEach((id) => next.add(id))
       setSeen(next)
       saveSeen(next)
+      markDashboardAlert('achievement')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bookzi:achievement-unlocked'))
+      }
     }
   }, [loaded, achievements, seen, booksStarted, booksCompleted, longestStreak, totalReadingDays, currentStreak, vocabCount, gamesPlayed])
 

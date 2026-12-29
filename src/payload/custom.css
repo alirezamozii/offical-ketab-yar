@@ -336,3 +336,113 @@ body.bz-admin-shell-active .template-default__wrap > .gutter {
   opacity: 1;
 }
 
+/* ============================================================
+   Payload CMS Collection Views Polish (/admin/collections/*)
+   Keep fallback CMS menus, drawers, modals, pills & paginators
+   harmonized with Bookzi warm sepia / charcoal surfaces.
+   ============================================================ */
+.rs__control {
+  background-color: var(--bz-card) !important;
+  border-color: var(--bz-border) !important;
+  border-radius: 0.625rem !important;
+  color: var(--bz-fg) !important;
+}
+
+.rs__control:hover {
+  border-color: var(--bz-border-strong) !important;
+}
+
+.rs__single-value,
+.rs__input-container,
+.rs__placeholder {
+  color: var(--bz-fg) !important;
+}
+
+.rs__placeholder {
+  color: var(--bz-muted-fg) !important;
+}
+
+.rs__menu {
+  background-color: var(--bz-card) !important;
+  border: 1px solid var(--bz-border) !important;
+  border-radius: 0.75rem !important;
+  box-shadow: var(--bz-shadow-md) !important;
+  overflow: hidden;
+}
+
+.rs__option {
+  color: var(--bz-fg) !important;
+  background-color: transparent !important;
+  font-size: 0.875rem !important;
+}
+
+.rs__option--is-focused {
+  background-color: var(--bz-surface-subtle) !important;
+}
+
+.rs__option--is-selected {
+  background-color: var(--bz-primary-soft) !important;
+  color: var(--bz-primary) !important;
+  font-weight: 600 !important;
+}
+
+.popup__content,
+.drawer__content,
+.modal-container .modal-dialog,
+.doc-drawer__content {
+  background-color: var(--bz-card) !important;
+  border: 1px solid var(--bz-border) !important;
+  color: var(--bz-fg) !important;
+  box-shadow: var(--bz-shadow-md) !important;
+}
+
+.search-filter__input,
+.field-type.text input,
+.field-type.textarea textarea,
+.field-type.number input,
+.field-type.email input,
+.field-type.password input {
+  background-color: var(--bz-card) !important;
+  border-color: var(--bz-border) !important;
+  color: var(--bz-fg) !important;
+  border-radius: 0.625rem !important;
+}
+
+.search-filter__input:focus,
+.field-type.text input:focus,
+.field-type.textarea textarea:focus,
+.field-type.number input:focus,
+.field-type.email input:focus,
+.field-type.password input:focus {
+  border-color: var(--bz-primary) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bz-primary) 22%, transparent) !important;
+}
+
+.pill,
+.list-controls__toggle-columns,
+.list-controls__toggle-where {
+  border-radius: 0.625rem !important;
+  border-color: var(--bz-border) !important;
+  background-color: var(--bz-surface-subtle) !important;
+  color: var(--bz-fg) !important;
+}
+
+.paginator__page {
+  border-radius: 0.5rem !important;
+  color: var(--bz-fg) !important;
+}
+
+.paginator__page--is-current {
+  background-color: var(--bz-primary-soft) !important;
+  color: var(--bz-primary) !important;
+  font-weight: 700 !important;
+}
+
+.toast-container .Toastify__toast {
+  background-color: var(--bz-card) !important;
+  color: var(--bz-fg) !important;
+  border: 1px solid var(--bz-border) !important;
+  border-radius: 0.875rem !important;
+  box-shadow: var(--bz-shadow-md) !important;
+  font-family: var(--font-body) !important;
+}

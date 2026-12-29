@@ -116,6 +116,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     }
   }, [])
 
+  useEffect(() => {
+    if (!showReaderModal) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[data-reader-fullscreen]')) {
+        setShowReaderModal(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showReaderModal])
+
   const parseUploadedFile = async (uploadedFile: File, targetPageCount?: number) => {
     setFile(uploadedFile)
     setParsing(true)
@@ -239,24 +250,62 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
   const applyTranslationsList = (incomingPages: any[]) => {
     if (!parsedBook?.pages) return
     const byPage = new Map<number, any>()
+    let invalidCount = 0
     for (const item of incomingPages) {
       const pNum = Number(item?.pageNumber)
-      if (Number.isFinite(pNum) && pNum > 0) byPage.set(pNum, item)
+      if (Number.isFinite(pNum) && pNum > 0) {
+        byPage.set(pNum, item)
+      } else {
+        invalidCount++
+      }
+    }
+
+    const existingPageSet = new Set<number>(
+      parsedBook.pages.map((p: any) => Number(p?.pageNumber)).filter((n: number) => Number.isFinite(n)),
+    )
+    const unmatchedPageNumbers: number[] = []
+    for (const pNum of byPage.keys()) {
+      if (!existingPageSet.has(pNum)) {
+        unmatchedPageNumbers.push(pNum)
+      }
     }
 
     const foundConflicts: PageConflict[] = []
     const collectedWarnings: string[] = []
+    const emptyPageNumbers: number[] = []
     let blocksPatchedCount = 0
+    let matchedPagesCount = 0
+
+    if (invalidCount > 0) {
+      collectedWarnings.push(
+        `${formatFaNumber(invalidCount)} مورد در JSON ورودی شماره صفحه معتبر (pageNumber) نداشت و نادیده گرفته شد.`,
+      )
+    }
+    if (unmatchedPageNumbers.length > 0) {
+      const sample = unmatchedPageNumbers
+        .slice(0, 8)
+        .map((n) => formatFaNumber(n))
+        .join('، ')
+      collectedWarnings.push(
+        `شماره صفحه‌های زیر در کتاب یافت نشدند: ${sample}${unmatchedPageNumbers.length > 8 ? ' و...' : ''}`,
+      )
+    }
 
     const mergedPages = parsedBook.pages.map((existing: any) => {
       const inc = byPage.get(existing.pageNumber)
       if (!inc) return existing
 
+      matchedPagesCount++
       const incomingFa = String(inc.fa ?? inc.farsi ?? '').trim()
       const existingFa = String(existing.farsi ?? '').trim()
       let nextMeta = existing.meta
+      const hasBlocksPayload = Boolean(inc.blocks && typeof inc.blocks === 'object')
 
-      if (inc.blocks && typeof inc.blocks === 'object') {
+      if (!incomingFa && !hasBlocksPayload) {
+        emptyPageNumbers.push(existing.pageNumber)
+      }
+
+      if (hasBlocksPayload) {
         if (existing.meta?.blocks && Array.isArray(existing.meta.blocks)) {
           const patchRes = applyBlockPatches(
             existing.meta.blocks,
@@ -293,7 +342,25 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       }
     })
 
+    if (emptyPageNumbers.length > 0) {
+      const sample = emptyPageNumbers
+        .slice(0, 8)
+        .map((n) => formatFaNumber(n))
+        .join('، ')
+      collectedWarnings.push(
+        `برای صفحه‌های ${sample}${emptyPageNumbers.length > 8 ? ' و...' : ''} نه متن ترجمه (fa) و نه blocks ارسال شده بود.`,
+      )
+    }
+
     setMergeWarnings(collectedWarnings)
+
+    if (matchedPagesCount === 0 && blocksPatchedCount === 0) {
+      setStatusMessage({
+        type: 'error',
+        text: 'هیچ‌یک از صفحات JSON ورودی با صفحات این کتاب مطابقت نداشت. شماره صفحه‌ها را بررسی کنید.',
+      })
+      return
+    }
 
     if (foundConflicts.length > 0) {
       setConflicts(foundConflicts)
@@ -307,7 +374,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
     setPersianJsonInput('')
     setStatusMessage({
       type: 'success',
-      text: `ترجمه ${formatFaNumber(byPage.size)} صفحه${blocksPatchedCount > 0 ? ` و ${formatFaNumber(blocksPatchedCount)} بلوک ساختاریافته` : ''} با موفقیت روی کتاب اعمال شد${collectedWarnings.length > 0 ? ` (${formatFaNumber(collectedWarnings.length)} هشدار)` : ''}.`,
+      text: `ترجمه ${formatFaNumber(matchedPagesCount)} صفحه${blocksPatchedCount > 0 ? ` و ${formatFaNumber(blocksPatchedCount)} بلوک ساختاریافته` : ''} با موفقیت روی کتاب اعمال شد${collectedWarnings.length > 0 ? ` (${formatFaNumber(collectedWarnings.length)} هشدار)` : ''}.`,
     })
   }
 
@@ -768,7 +835,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
             <CardContent className="space-y-4 p-5">
               <div className="flex items-start gap-3.5">
                 <div
-                  className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 text-center text-[10px] font-bold text-white shadow-sm"
+                  className="relative flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 text-center text-[10px] font-bold text-white shadow-sm"
                   style={{
                     background: `linear-gradient(135deg, ${coverFrom}, ${coverTo})`,
                   }}
@@ -781,7 +848,15 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="line-clamp-3 px-1">{parsedBook.title}</span>
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-black/35"
+                      />
+                      <span className="relative z-10 line-clamp-3 px-1 drop-shadow-sm">
+                        {parsedBook.title}
+                      </span>
+                    </>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1227,7 +1302,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({ onBookCreated 
       {/* REAL READER MODAL */}
       {showReaderModal && readerBook && (
         <div
-          className="fixed inset-0 z-[100020] flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-5"
+          className="fixed inset-0 z-[100015] flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-5"
           onClick={() => setShowReaderModal(false)}
           role="dialog"
           aria-modal="true"

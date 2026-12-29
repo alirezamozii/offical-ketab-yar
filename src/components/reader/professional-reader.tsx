@@ -28,7 +28,6 @@ import {
 import { isBookFullyCached, prefetchBook } from '@/lib/book-prefetcher';
 import { saveOfflineBookPages } from '@/lib/offline-cache';
 import { parsePageMeta } from '@/lib/reader/page-meta';
-import { htmlNodeToMarkup } from '@/lib/reader/rich-inline-format';
 import {
   EMPTY_READER_COPY,
   toPersianDigits,
@@ -100,11 +99,72 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     null,
   );
 
-  // Simple bounded undo/redo history for live reader edits
-  const historyRef = useRef<EditablePage[][]>([]);
-  const futureRef = useRef<EditablePage[][]>([]);
-  const [, setHistoryVersion] = useState(0);
+  // Unified bounded undo/redo history covering pages, chapters, title, and level
+  interface EditorSnapshot {
+    pages: EditablePage[];
+    chapters: EditableChapter[];
+    title: string;
+    level: string;
+  }
+  const MAX_HISTORY = 60;
+  const clonePages = (list: EditablePage[]): EditablePage[] => list.map((p) => ({ ...p }));
+  const cloneChapters = (list: EditableChapter[]): EditableChapter[] =>
+    list.map((c) => ({ ...c }));
+
+  const historyRef = useRef<EditorSnapshot[]>([]);
+  const futureRef = useRef<EditorSnapshot[]>([]);
+  const latestRef = useRef<EditorSnapshot>({
+    pages: draftPages,
+    chapters: draftChapters,
+    title: draftTitle,
+    level: draftLevel,
+  });
+  latestRef.current = {
+    pages: draftPages,
+    chapters: draftChapters,
+    title: draftTitle,
+    level: draftLevel,
+  };
+  const lastTypingAtRef = useRef<number>(0);
+  const lastTypingKeyRef = useRef<string>('');
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [syncVersion, setSyncVersion] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const pushSnapshot = useCallback((snapshot?: EditorSnapshot) => {
+    const base = snapshot ?? latestRef.current;
+    const cloned: EditorSnapshot = {
+      pages: clonePages(base.pages),
+      chapters: cloneChapters(base.chapters),
+      title: base.title,
+      level: base.level,
+    };
+    historyRef.current = [...historyRef.current.slice(-(MAX_HISTORY - 1)), cloned];
+    futureRef.current = [];
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => !prev);
+  }, []);
+
+  // Lock background scroll and allow Escape to exit in-place fullscreen
+  useEffect(() => {
+    if (!embedded || !isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [embedded, isFullscreen]);
 
   const activeFieldRef = useRef<{
     pageIndex: number;
@@ -134,55 +194,126 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     }
   }, [book, isDirty]);
 
-  const commitPages = useCallback(
-    (updater: (prev: EditablePage[]) => EditablePage[], recordHistory = true) => {
-      setDraftPages((prev) => {
-        if (recordHistory) {
-          historyRef.current = [...historyRef.current.slice(-24), prev];
-          futureRef.current = [];
-          setHistoryVersion((v) => v + 1);
-        }
-        const next = updater(prev);
-        adminMode?.onPagesChange?.(next);
-        return next;
-      });
+  const applySnapshot = useCallback(
+    (snap: EditorSnapshot) => {
+      const nextPages = clonePages(snap.pages);
+      const nextChapters = cloneChapters(snap.chapters);
+      latestRef.current = {
+        pages: nextPages,
+        chapters: nextChapters,
+        title: snap.title,
+        level: snap.level,
+      };
+      setDraftPages(nextPages);
+      setDraftChapters(nextChapters);
+      setDraftTitle(snap.title);
+      setDraftLevel(snap.level);
+      adminMode?.onPagesChange?.(nextPages);
+      adminMode?.onChaptersChange?.(nextChapters);
       setIsDirty(true);
+      lastTypingAtRef.current = 0;
+      lastTypingKeyRef.current = '';
+      setSyncVersion((v) => v + 1);
     },
     [adminMode],
+  );
+
+  const commitPages = useCallback(
+    (
+      updater: (prev: EditablePage[]) => EditablePage[],
+      options?: { recordHistory?: boolean; typingKey?: string },
+    ) => {
+      const recordHistory = options?.recordHistory ?? true;
+      const typingKey = options?.typingKey;
+      if (recordHistory) {
+        if (typingKey) {
+          const now = Date.now();
+          const shouldRecord =
+            typingKey !== lastTypingKeyRef.current || now - lastTypingAtRef.current > 800;
+          lastTypingAtRef.current = now;
+          lastTypingKeyRef.current = typingKey;
+          if (shouldRecord) {
+            pushSnapshot();
+          }
+        } else {
+          lastTypingAtRef.current = 0;
+          lastTypingKeyRef.current = '';
+          pushSnapshot();
+        }
+      }
+      const next = updater(latestRef.current.pages);
+      latestRef.current = { ...latestRef.current, pages: next };
+      setDraftPages(next);
+      adminMode?.onPagesChange?.(next);
+      setIsDirty(true);
+    },
+    [adminMode, pushSnapshot],
   );
 
   const undo = useCallback(() => {
     if (historyRef.current.length === 0) return;
     const prevSnapshot = historyRef.current[historyRef.current.length - 1];
     historyRef.current = historyRef.current.slice(0, -1);
-    setDraftPages((current) => {
-      futureRef.current = [current, ...futureRef.current.slice(0, 24)];
-      adminMode?.onPagesChange?.(prevSnapshot);
-      return prevSnapshot;
-    });
-    setIsDirty(true);
+    const cur = latestRef.current;
+    futureRef.current = [
+      {
+        pages: clonePages(cur.pages),
+        chapters: cloneChapters(cur.chapters),
+        title: cur.title,
+        level: cur.level,
+      },
+      ...futureRef.current.slice(0, MAX_HISTORY - 1),
+    ];
+    applySnapshot(prevSnapshot);
     setHistoryVersion((v) => v + 1);
-    setSyncVersion((v) => v + 1);
-  }, [adminMode]);
+  }, [applySnapshot]);
 
   const redo = useCallback(() => {
     if (futureRef.current.length === 0) return;
     const nextSnapshot = futureRef.current[0];
     futureRef.current = futureRef.current.slice(1);
-    setDraftPages((current) => {
-      historyRef.current = [...historyRef.current.slice(-24), current];
-      adminMode?.onPagesChange?.(nextSnapshot);
-      return nextSnapshot;
-    });
-    setIsDirty(true);
+    const cur = latestRef.current;
+    historyRef.current = [
+      ...historyRef.current.slice(-(MAX_HISTORY - 1)),
+      {
+        pages: clonePages(cur.pages),
+        chapters: cloneChapters(cur.chapters),
+        title: cur.title,
+        level: cur.level,
+      },
+    ];
+    applySnapshot(nextSnapshot);
     setHistoryVersion((v) => v + 1);
-    setSyncVersion((v) => v + 1);
-  }, [adminMode]);
+  }, [applySnapshot]);
+
+  // Global keyboard shortcuts for Undo/Redo/Save while editing
+  useEffect(() => {
+    if (!adminEnabled || mode !== 'edit') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        undo();
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [adminEnabled, mode, undo, redo]);
 
   const updatePage = useCallback(
     (index: number, patch: Partial<EditablePage>) => {
-      commitPages((prev) =>
-        prev.map((p, i) => (i === index ? { ...p, ...patch } : p)),
+      const patchKeys = Object.keys(patch).sort().join(',');
+      const isTextPatch =
+        patchKeys === 'english' || patchKeys === 'farsi' || patchKeys === 'english,farsi';
+      commitPages(
+        (prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)),
+        isTextPatch ? { typingKey: `page:${index}:${patchKeys}` } : undefined,
       );
     },
     [commitPages],
@@ -254,50 +385,63 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
 
   const addChapter = useCallback(
     (startPage: number) => {
-      setDraftChapters((prev) => {
-        const nextOrder = prev.length + 1;
-        const next = [
-          ...prev,
-          {
-            order: nextOrder,
-            title: `Chapter ${nextOrder}`,
-            titleFa: `فصل ${toPersianDigits(nextOrder)}`,
-            slug: `chapter-${nextOrder}`,
-            startPage,
-          },
-        ];
-        adminMode?.onChaptersChange?.(next);
-        return next;
-      });
+      lastTypingAtRef.current = 0;
+      lastTypingKeyRef.current = '';
+      pushSnapshot();
+      const prev = latestRef.current.chapters;
+      const nextOrder = prev.length + 1;
+      const next = [
+        ...prev,
+        {
+          order: nextOrder,
+          title: `Chapter ${nextOrder}`,
+          titleFa: `فصل ${toPersianDigits(nextOrder)}`,
+          slug: `chapter-${nextOrder}`,
+          startPage,
+        },
+      ];
+      latestRef.current = { ...latestRef.current, chapters: next };
+      setDraftChapters(next);
+      adminMode?.onChaptersChange?.(next);
       setIsDirty(true);
     },
-    [adminMode],
+    [adminMode, pushSnapshot],
   );
 
   const updateChapter = useCallback(
     (index: number, patch: Partial<EditableChapter>) => {
-      setDraftChapters((prev) => {
-        const next = prev.map((ch, i) => (i === index ? { ...ch, ...patch } : ch));
-        adminMode?.onChaptersChange?.(next);
-        return next;
-      });
+      const typingKey = `chapter:${index}:${Object.keys(patch).sort().join(',')}`;
+      const now = Date.now();
+      const shouldRecord =
+        typingKey !== lastTypingKeyRef.current || now - lastTypingAtRef.current > 800;
+      lastTypingAtRef.current = now;
+      lastTypingKeyRef.current = typingKey;
+      if (shouldRecord) pushSnapshot();
+      const next = latestRef.current.chapters.map((ch, i) =>
+        i === index ? { ...ch, ...patch } : ch,
+      );
+      latestRef.current = { ...latestRef.current, chapters: next };
+      setDraftChapters(next);
+      adminMode?.onChaptersChange?.(next);
       setIsDirty(true);
     },
-    [adminMode],
+    [adminMode, pushSnapshot],
   );
 
   const deleteChapter = useCallback(
     (index: number) => {
-      setDraftChapters((prev) => {
-        const next = prev
-          .filter((_, i) => i !== index)
-          .map((ch, idx) => ({ ...ch, order: idx + 1 }));
-        adminMode?.onChaptersChange?.(next);
-        return next;
-      });
+      lastTypingAtRef.current = 0;
+      lastTypingKeyRef.current = '';
+      pushSnapshot();
+      const next = latestRef.current.chapters
+        .filter((_, i) => i !== index)
+        .map((ch, idx) => ({ ...ch, order: idx + 1 }));
+      latestRef.current = { ...latestRef.current, chapters: next };
+      setDraftChapters(next);
+      adminMode?.onChaptersChange?.(next);
       setIsDirty(true);
     },
-    [adminMode],
+    [adminMode, pushSnapshot],
   );
 
   const registerActiveField = useCallback(
@@ -440,8 +584,9 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
           p.style.margin = '0';
         });
 
-        const nextMarkup = htmlNodeToMarkup(el);
-        updatePage(pageIndex, { [lang]: nextMarkup });
+        // Notify the focused WysiwygEditableBlock so both full-page and paired-paragraph
+        // editors serialize their own segment cleanly without overwriting sibling paragraphs.
+        el.dispatchEvent(new Event('input', { bubbles: true }));
       }
     },
     [updatePage],
@@ -552,10 +697,22 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       title: draftTitle,
       level: draftLevel,
       setTitle: (val: string) => {
+        const typingKey = 'meta:title';
+        const now = Date.now();
+        if (typingKey !== lastTypingKeyRef.current || now - lastTypingAtRef.current > 800) {
+          pushSnapshot();
+        }
+        lastTypingAtRef.current = now;
+        lastTypingKeyRef.current = typingKey;
+        latestRef.current = { ...latestRef.current, title: val };
         setDraftTitle(val);
         setIsDirty(true);
       },
       setLevel: (val: string) => {
+        lastTypingAtRef.current = 0;
+        lastTypingKeyRef.current = '';
+        pushSnapshot();
+        latestRef.current = { ...latestRef.current, level: val };
         setDraftLevel(val);
         setIsDirty(true);
       },
@@ -576,12 +733,12 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       applyFormat,
       registerActiveField,
       syncVersion,
-      canUndo: historyRef.current.length > 0,
-      canRedo: futureRef.current.length > 0,
+      canUndo: historyVersion >= 0 && historyRef.current.length > 0,
+      canRedo: historyVersion >= 0 && futureRef.current.length > 0,
       undo,
       redo,
-      openFullscreenHref:
-        embedded && book.slug ? `/books/read/${book.slug}?mode=${mode}` : undefined,
+      isFullscreen,
+      toggleFullscreen,
     };
   }, [
     addChapter,
@@ -591,7 +748,6 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     adminMode?.backLabel,
     adminMode?.onClose,
     applyFormat,
-    book.slug,
     deleteChapter,
     deletePage,
     draftChapters,
@@ -600,16 +756,20 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     draftTitle,
     duplicatePage,
     embedded,
+    historyVersion,
     isDirty,
+    isFullscreen,
     isSaving,
     mode,
     movePage,
+    pushSnapshot,
     redo,
     registerActiveField,
     saveMessage,
     saveNow,
     splitPageAt,
     syncVersion,
+    toggleFullscreen,
     undo,
     updateChapter,
     updatePage,
@@ -651,8 +811,8 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
           </div>
           <a
             href={`/books/${book.slug}`}
-            className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-bold text-white shadow-md transition-transform hover:scale-105"
-            style={{ background: themeStyle.accent }}
+            className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-bold shadow-md transition-transform hover:scale-105"
+            style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
           >
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
             {EMPTY_READER_COPY.cta}
@@ -681,9 +841,9 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
           aria-label={`خواننده کتاب: ${effectiveBook.title}${effectiveBook.author ? ` از ${effectiveBook.author}` : ''}`}
           aria-keyshortcuts="ArrowRight ArrowLeft PageUp PageDown Escape"
           className={
-            embedded
+            embedded && !isFullscreen
               ? 'relative isolate flex h-[78vh] min-h-[580px] w-full flex-col overflow-hidden rounded-2xl border shadow-sm'
-              : 'fixed inset-0 z-[9999] isolate flex h-screen w-screen flex-col overflow-hidden'
+              : 'fixed inset-0 z-[100020] isolate flex h-screen w-screen flex-col overflow-hidden'
           }
           style={{
             background: themeStyle.bg,
@@ -719,7 +879,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
                   setMode('edit');
                 }}
                 className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold"
-                style={{ background: themeStyle.accent, color: '#fdfaf3' }}
+                style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
               >
                 <Plus className="h-4 w-4" />
                 <span>شروع نگارش در حالت ویرایش</span>

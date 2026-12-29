@@ -385,12 +385,13 @@ export const HIGHLIGHT_LABELS: Record<Highlight['color'], string> = {
 
 export const THEME_STYLES: Record<
   ReaderTheme,
-  { bg: string; text: string; accent: string; border: string; muted: string }
+  { bg: string; text: string; accent: string; accentFg: string; border: string; muted: string }
 > = {
   light: {
     bg: '#faf8f3',
     text: '#2a2a2a',
     accent: '#734d26',
+    accentFg: '#ffffff',
     border: '#e4dcc8',
     muted: '#595043',
   },
@@ -398,6 +399,7 @@ export const THEME_STYLES: Record<
     bg: '#f4ecd8',
     text: '#3d2e1d',
     accent: '#66482f',
+    accentFg: '#ffffff',
     border: '#d9c8a6',
     muted: '#5e4835',
   },
@@ -405,15 +407,17 @@ export const THEME_STYLES: Record<
     bg: '#1a1814',
     text: '#e8e4dc',
     accent: '#cdb89a',
+    accentFg: '#1a140e',
     border: '#3d3830',
-    muted: '#9a948a',
+    muted: '#b5aea2',
   },
   'high-contrast': {
     bg: '#000000',
     text: '#ffffff',
     accent: '#ffd54a',
+    accentFg: '#000000',
     border: '#ffffff',
-    muted: '#d4d4d4',
+    muted: '#e0e0e0',
   },
 };
 

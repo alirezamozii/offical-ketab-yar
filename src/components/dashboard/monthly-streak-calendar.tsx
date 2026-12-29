@@ -83,7 +83,7 @@ const LEVEL_CLASSES: Record<IntensityLevel, string> = {
   0: 'border border-border/40 bg-muted/45 text-muted-foreground hover:bg-muted/70',
   1: 'border border-gold-500/25 bg-gold-500/20 text-gold-900 hover:bg-gold-500/30 dark:border-gold-400/25 dark:bg-gold-500/20 dark:text-gold-200 dark:hover:bg-gold-500/30',
   2: 'border border-gold-500/40 bg-gold-500/40 text-gold-950 hover:bg-gold-500/50 dark:border-gold-400/40 dark:bg-gold-500/40 dark:text-gold-100 dark:hover:bg-gold-500/50',
-  3: 'border border-gold-600/50 bg-gold-500/70 font-semibold text-gold-950 hover:bg-gold-500/80 dark:border-gold-400/50 dark:bg-gold-500/65 dark:text-white dark:hover:bg-gold-500/75',
+  3: 'border border-gold-600/50 bg-gold-500/70 font-semibold text-gold-950 hover:bg-gold-500/80 dark:border-gold-400/50 dark:bg-gold-500/75 dark:text-gold-950 dark:hover:bg-gold-400/90',
   4: 'border border-gold-700/60 bg-gradient-to-br from-gold-600 to-gold-800 font-bold text-white shadow-sm shadow-gold-500/25 hover:brightness-105 dark:border-gold-400/60 dark:from-gold-500 dark:to-gold-700',
 };
 

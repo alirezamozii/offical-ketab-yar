@@ -23,6 +23,7 @@ interface ThemeTokens {
   bg: string;
   text: string;
   accent: string;
+  accentFg?: string;
   border: string;
   muted: string;
 }
@@ -274,15 +275,37 @@ export function ReaderAdminBlocksEditor({
                   </button>
                 </div>
 
-                {notice && (
-                  <p
-                    className="flex items-center gap-1.5 text-[11px]"
-                    style={{ color: notice.ok ? 'hsl(145 45% 36%)' : 'hsl(4 70% 45%)' }}
-                  >
-                    {notice.ok ? <Check className="h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
-                    <span>{notice.text}</span>
-                  </p>
-                )}
+                {notice && (() => {
+                  const bg = (themeStyle.bg || '').replace('#', '')
+                  const isDarkBg =
+                    bg.length === 6 &&
+                    (parseInt(bg.slice(0, 2), 16) * 299 +
+                      parseInt(bg.slice(2, 4), 16) * 587 +
+                      parseInt(bg.slice(4, 6), 16) * 114) /
+                      1000 <
+                      140
+                  return (
+                    <p
+                      className="flex items-center gap-1.5 text-[11px]"
+                      style={{
+                        color: notice.ok
+                          ? isDarkBg
+                            ? '#86efac'
+                            : '#15803d'
+                          : isDarkBg
+                            ? '#fca5a5'
+                            : '#b91c1c',
+                      }}
+                    >
+                      {notice.ok ? (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>{notice.text}</span>
+                    </p>
+                  )
+                })()}
 
                 {/* IMAGE BLOCK EDITOR (including in-place OCR lines!) */}
                 {block.type === 'image' && (
@@ -773,13 +796,13 @@ export function ReaderAdminBlocksEditor({
                   style={inputStyle}
                 />
                 {rawError && (
-                  <p className="text-[11px]" style={{ color: 'hsl(4 70% 45%)' }}>
+                  <p className="text-xs text-red-600 dark:text-red-400">
                     {rawError}
                   </p>
                 )}
                 <div className="flex items-center justify-end gap-2">
                   {rawSaved && (
-                    <span className="text-[11px]" style={{ color: 'hsl(145 45% 36%)' }}>
+                    <span className="text-xs text-emerald-600 dark:text-emerald-400">
                       اعمال شد
                     </span>
                   )}
@@ -787,7 +810,10 @@ export function ReaderAdminBlocksEditor({
                     type="button"
                     onClick={applyRawJson}
                     className="rounded-lg px-3 py-1.5 text-[11px] font-semibold"
-                    style={{ background: themeStyle.accent, color: '#fdfaf3' }}
+                    style={{
+                      background: themeStyle.accent,
+                      color: themeStyle.accentFg || '#1a140e',
+                    }}
                   >
                     اعتبارسنجی و اعمال JSON
                   </button>

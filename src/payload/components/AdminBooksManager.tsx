@@ -522,6 +522,7 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
       {/* VIEW 2: GUIDED BOOK ENTRY WIZARD */}
       {view === 'wizard' && (
         <AdminBookWizard
+          key={editingBook?.id || 'new'}
           authors={authors}
           editingBook={editingBook}
           onCancel={() => {

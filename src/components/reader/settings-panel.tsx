@@ -409,7 +409,7 @@ function ToggleRow({
       >
         <span
           className={cn(
-            'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[transform,opacity,colors,border-color,background-color]',
+            'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow ring-1 ring-black/15 transition-[transform,opacity,colors,border-color,background-color]',
             active ? 'start-0.5' : 'start-5',
           )}
         />

@@ -265,11 +265,11 @@ function OnboardingContent() {
                       'text-right p-4 rounded-xl border-2 transition-[transform,opacity,colors,border-color,background-color] relative',
                       level === l.value
                         ? 'border-primary bg-primary/5 shadow-md'
-                        : 'border-stone-200 bg-white hover:border-stone-300',
+                        : 'border-border bg-card hover:border-primary/40',
                     )}
                   >
                     {l.recommended && (
-                      <span className="absolute top-2 left-2 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">
+                      <span className="absolute top-2 left-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
                         پیشنهادی
                       </span>
                     )}

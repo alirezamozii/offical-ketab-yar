@@ -190,7 +190,7 @@ export function GettingStartedGuide({ ready: _ready }: GettingStartedGuideProps 
                 className="group flex items-start gap-3 rounded-2xl border border-transparent p-2.5 transition-[transform,opacity,colors,border-color,background-color] hover:border-border hover:bg-card/80 sm:p-3"
               >
                 {/* Step number circle */}
-                <span className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-gold-500/40 bg-card text-sm font-bold text-gold-700 transition-colors group-hover:border-gold-500 group-hover:bg-gold-500 group-hover:text-white dark:text-gold-400 sm:h-[52px] sm:w-[52px]">
+                <span className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-gold-500/40 bg-card text-sm font-bold text-gold-700 transition-colors group-hover:border-gold-700 group-hover:bg-gold-700 group-hover:text-white dark:text-gold-400 dark:group-hover:border-gold-400 dark:group-hover:bg-gold-400 dark:group-hover:text-stone-950 sm:h-[52px] sm:w-[52px]">
                   <Icon className="h-5 w-5" />
                 </span>
 

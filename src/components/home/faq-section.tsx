@@ -37,7 +37,7 @@ export function FaqSection({ items }: FaqSectionProps) {
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 text-right select-none sm:px-5 sm:py-5 [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-3 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gold-500/10 text-gold-700 transition-colors group-open:bg-gold-500 group-open:text-white dark:text-gold-400">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gold-500/10 text-gold-700 transition-colors group-open:bg-gold-700 group-open:text-white dark:text-gold-400 dark:group-open:bg-gold-400 dark:group-open:text-stone-950">
                   <HelpCircle className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1 text-sm font-bold leading-snug text-foreground sm:text-base">

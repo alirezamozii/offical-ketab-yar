@@ -1558,7 +1558,7 @@ function DictionaryBody({
           className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
           style={
             activeTab === 'lookup'
-              ? { background: s.accent, color: '#fff' }
+              ? { background: s.accent, color: s.accentFg }
               : { background: s.accent + '12', color: s.text }
           }
         >
@@ -1571,7 +1571,7 @@ function DictionaryBody({
           className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
           style={
             activeTab === 'vocab'
-              ? { background: s.accent, color: '#fff' }
+              ? { background: s.accent, color: s.accentFg }
               : { background: s.accent + '12', color: s.text }
           }
         >
@@ -1979,7 +1979,7 @@ function DictionaryBody({
               style={
                 isSaved
                   ? { background: '#15803d', color: '#fff' }
-                  : { background: s.accent, color: '#fff' }
+                  : { background: s.accent, color: s.accentFg }
               }
               title={
                 isSaved ? 'برای حذف این واژه از لیست کتاب کلیک کنید' : 'افزودن به واژگان این کتاب'

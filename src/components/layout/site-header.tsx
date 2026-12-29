@@ -28,6 +28,13 @@ function NavLink({ item }: { item: SiteNavItem }) {
         className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover/navlink:scale-110 group-data-[active=true]/navlink:text-gold-500 dark:group-data-[active=true]/navlink:text-gold-400"
       />
       <span className="relative z-10">{item.label}</span>
+      {item.href === '/dashboard' && (
+        <span
+          data-dashboard-badge
+          hidden
+          className="absolute -top-0.5 start-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background"
+        />
+      )}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-2 -bottom-px h-[2.5px] origin-center scale-x-0 overflow-hidden rounded-t-full bg-gradient-to-l from-gold-400 via-gold-500 to-gold-700 transition-transform duration-300 ease-[var(--ease-out-expo)] group-hover/navlink:scale-x-100 group-data-[active=true]/navlink:scale-x-100"

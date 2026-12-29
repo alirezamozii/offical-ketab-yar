@@ -57,7 +57,7 @@ export const BookCard = memo(function BookCard({ book, progress, href, cached }:
 
           {/* Offline-ready badge */}
           {cached && (
-            <span className="absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-full bg-gold-500/95 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm z-20">
+            <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-full bg-gold-800/95 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">
               <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
               آفلاین
             </span>

@@ -409,7 +409,10 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
                   size="sm"
                   disabled={!validation?.valid || busy}
                   onClick={handleApplyToForm}
-                  className="h-8 rounded-lg bg-card px-3 text-xs font-semibold"
+                  className={cn(
+                    'h-8 rounded-lg px-3 text-xs font-semibold',
+                    onDirectImport && 'bg-card',
+                  )}
                 >
                   {applyLabel}
                 </Button>

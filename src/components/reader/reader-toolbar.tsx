@@ -24,6 +24,7 @@ import {
   LayoutDashboard,
   List as ListIcon,
   Maximize2,
+  Minimize2,
   PencilLine,
   Quote,
   Redo2,
@@ -251,7 +252,7 @@ export function ReaderToolbar() {
                   )}
                   style={
                     admin.mode === 'read'
-                      ? { background: themeStyle.accent, color: '#fdfaf3' }
+                      ? { background: themeStyle.accent, color: themeStyle.accentFg }
                       : { color: themeStyle.text }
                   }
                 >
@@ -269,7 +270,7 @@ export function ReaderToolbar() {
                   )}
                   style={
                     admin.mode === 'edit'
-                      ? { background: themeStyle.accent, color: '#fdfaf3' }
+                      ? { background: themeStyle.accent, color: themeStyle.accentFg }
                       : { color: themeStyle.text }
                   }
                 >
@@ -350,7 +351,7 @@ export function ReaderToolbar() {
                       onClick={() => admin.addPageAfter(admin.pages.length - 1)}
                       title="افزودن صفحه جدید"
                       aria-label="افزودن صفحه جدید"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-black/5"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                       style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -365,7 +366,7 @@ export function ReaderToolbar() {
                   onClick={() => void admin.saveNow()}
                   disabled={admin.isSaving || !admin.isDirty}
                   className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-opacity disabled:opacity-45 sm:inline-flex"
-                  style={{ background: themeStyle.accent, color: '#fdfaf3' }}
+                  style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>
@@ -374,18 +375,21 @@ export function ReaderToolbar() {
                 </button>
               )}
 
-              {admin.openFullscreenHref && (
-                <a
-                  href={admin.openFullscreenHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="باز کردن تمام‌صفحه در کتاب‌خوان"
-                  aria-label="باز کردن تمام‌صفحه در کتاب‌خوان"
-                  className="hidden h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 sm:inline-flex"
+              {admin.embedded && (
+                <button
+                  type="button"
+                  onClick={admin.toggleFullscreen}
+                  title={admin.isFullscreen ? 'خروج از تمام‌صفحه (Esc)' : 'تمام‌صفحه در همین پنجره'}
+                  aria-label={admin.isFullscreen ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه در همین پنجره'}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                   style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                 >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </a>
+                  {admin.isFullscreen ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
               )}
 
               {!admin.embedded && admin.backHref && (
@@ -393,7 +397,7 @@ export function ReaderToolbar() {
                   href={admin.backHref}
                   title={admin.backLabel}
                   aria-label={admin.backLabel}
-                  className="hidden h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 lg:inline-flex"
+                  className="hidden h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10 lg:inline-flex"
                   style={{ borderColor: themeStyle.border, color: themeStyle.text }}
                 >
                   <LayoutDashboard className="h-3.5 w-3.5" />
@@ -455,8 +459,8 @@ export function ReaderToolbar() {
                 <Highlighter className="h-4 w-4" />
                 {highlights.length > 0 && (
                   <span
-                    className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white shadow-sm"
-                    style={{ background: themeStyle.accent }}
+                    className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold shadow-sm"
+                    style={{ background: themeStyle.accent, color: themeStyle.accentFg }}
                   >
                     {toPersianDigits(highlights.length)}
                   </span>
@@ -767,6 +771,7 @@ export function ReaderToolbar() {
                     })
                   }
                   accent={themeStyle.accent}
+                  accentFg={themeStyle.accentFg}
                 />
                 <MoreToolButton
                   icon={<BookOpen className="h-5 w-5" />}
@@ -858,12 +863,14 @@ function MoreToolButton({
   label,
   onClick,
   accent,
+  accentFg,
   badge,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
   accent?: string;
+  accentFg?: string;
   badge?: string;
 }) {
   return (
@@ -882,8 +889,8 @@ function MoreToolButton({
       <span className="text-xs font-medium leading-tight">{label}</span>
       {badge && (
         <span
-          className="absolute end-2 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white shadow-xs"
-          style={accent ? { background: accent } : undefined}
+          className="absolute end-2 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold shadow-xs"
+          style={accent ? { background: accent, color: accentFg || '#fff' } : undefined}
         >
           {badge}
         </span>

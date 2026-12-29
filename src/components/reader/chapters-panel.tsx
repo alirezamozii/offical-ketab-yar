@@ -113,13 +113,14 @@ export function ChaptersPanel({
             className={cn(
               'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors duration-150',
               !active &&
-                'group-hover/row:bg-[var(--toc-badge-hover-bg)] group-hover/row:text-white group-focus-within/row:bg-[var(--toc-badge-hover-bg)] group-focus-within/row:text-white',
+                'group-hover/row:bg-[var(--toc-badge-hover-bg)] group-hover/row:text-[var(--toc-badge-hover-fg)] group-focus-within/row:bg-[var(--toc-badge-hover-bg)] group-focus-within/row:text-[var(--toc-badge-hover-fg)]',
             )}
             style={
               {
                 background: active ? s.accent : s.accent + '1a',
-                color: active ? '#fff' : s.accent,
+                color: active ? s.accentFg : s.accent,
                 '--toc-badge-hover-bg': s.accent,
+                '--toc-badge-hover-fg': s.accentFg,
               } as React.CSSProperties
             }
           >
@@ -308,13 +309,14 @@ export function ChaptersPanel({
                           className={cn(
                             'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors duration-150',
                             !chapterActive &&
-                              'group-hover/ch:bg-[var(--toc-badge-hover-bg)] group-hover/ch:text-white',
+                              'group-hover/ch:bg-[var(--toc-badge-hover-bg)] group-hover/ch:text-[var(--toc-badge-hover-fg)]',
                           )}
                           style={
                             {
                               background: chapterActive ? s.accent : s.accent + '1a',
-                              color: chapterActive ? '#fff' : s.accent,
+                              color: chapterActive ? s.accentFg : s.accent,
                               '--toc-badge-hover-bg': s.accent,
+                              '--toc-badge-hover-fg': s.accentFg,
                             } as React.CSSProperties
                           }
                         >

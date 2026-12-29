@@ -381,7 +381,7 @@ export function HighlightsPanel({
                       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold"
                       style={{
                         background: group.isCurrentChapter ? s.accent : s.accent + '20',
-                        color: group.isCurrentChapter ? '#fff' : s.accent,
+                        color: group.isCurrentChapter ? s.accentFg : s.accent,
                       }}
                     >
                       {group.number !== undefined ? toPersianDigits(group.number) : '•'}
@@ -605,7 +605,7 @@ export function HighlightsPanel({
                                         className="h-9 px-3 text-xs"
                                         style={{
                                           background: s.accent,
-                                          color: '#fff',
+                                          color: s.accentFg,
                                         }}
                                         onClick={() => {
                                           onSaveNote(h.id, draftNote);

@@ -804,6 +804,12 @@ function FigureBlock({
   const creditPrimary = isFaPrimary
     ? block.creditFa || block.creditEn
     : block.creditEn || block.creditFa;
+  const creditSecondary =
+    prefs.showSubtitles && block.creditEn && block.creditFa
+      ? isFaPrimary
+        ? block.creditEn
+        : block.creditFa
+      : undefined;
 
   // Side-by-side comparison labels (e.g. BEFORE | AFTER)
   const hasSideLabels = Boolean(block.sideLabelsEn && block.sideLabelsEn.length >= 2);
@@ -1083,7 +1089,14 @@ function FigureBlock({
           </div>
         )}
         {aiError && (
-          <p className="mt-1.5 w-full text-right text-[11px]" dir="rtl" style={{ color: '#b4432a' }}>
+          <p
+            className="mt-1.5 w-full text-right text-[11px]"
+            dir="rtl"
+            style={{
+              color:
+                prefs.theme === 'dark' || prefs.theme === 'high-contrast' ? '#fca5a5' : '#b4432a',
+            }}
+          >
             {aiError}
           </p>
         )}
@@ -1122,9 +1135,14 @@ function FigureBlock({
               </div>
             )}
             {creditPrimary && (
-              <p className="text-[0.72em] opacity-60" dir={primaryDir} style={{ color: s.muted }}>
-                {creditPrimary}
-              </p>
+              <div className="space-y-0.5 text-[0.72em] opacity-70" style={{ color: s.muted }}>
+                <p dir={primaryDir}>{creditPrimary}</p>
+                {creditSecondary && (
+                  <p dir={secondaryDir} className="opacity-80">
+                    {creditSecondary}
+                  </p>
+                )}
+              </div>
             )}
 
             {/* Collapsible legend for text baked inside raster diagrams */}
@@ -1602,7 +1620,14 @@ function TableBlockView({
             </div>
           )}
           {aiError && (
-            <p className="text-right text-[11px]" dir="rtl" style={{ color: '#b4432a' }}>
+            <p
+              className="text-right text-[11px]"
+              dir="rtl"
+              style={{
+                color:
+                  prefs.theme === 'dark' || prefs.theme === 'high-contrast' ? '#fca5a5' : '#b4432a',
+              }}
+            >
               {aiError}
             </p>
           )}

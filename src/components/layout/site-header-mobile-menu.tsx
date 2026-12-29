@@ -87,6 +87,13 @@ export function SiteHeaderMobileMenu() {
                       className="h-4.5 w-4.5 shrink-0 transition-transform duration-200 group-hover/navlink:scale-110 group-data-[active=true]/navlink:text-gold-500 dark:group-data-[active=true]/navlink:text-gold-400"
                     />
                     <span className="flex-1">{item.label}</span>
+                    {item.href === '/dashboard' && (
+                      <span
+                        data-dashboard-badge
+                        hidden
+                        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold leading-none text-white"
+                      />
+                    )}
                     {active && (
                       <span
                         aria-hidden="true"

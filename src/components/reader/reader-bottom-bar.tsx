@@ -680,7 +680,7 @@ export function ReaderBottomBar() {
                         style={{
                           borderColor: themeStyle.accent,
                           background: themeStyle.accent,
-                          color: '#fff',
+                          color: themeStyle.accentFg,
                         }}
                         title="بازگشت به کلمه در حال پخش و فعال‌سازی همراهی خودکار"
                       >
@@ -747,7 +747,7 @@ export function ReaderBottomBar() {
                       className="size-11 shrink-0 rounded-full shadow-md transition-transform hover:scale-105 active:scale-95"
                       style={{
                         background: themeStyle.accent,
-                        color: '#ffffff',
+                        color: themeStyle.accentFg,
                       }}
                       onClick={replayCurrentAudioUnit}
                       aria-label={tts.isPlaying ? 'توقف موقت پخش' : 'پخش / ادامه پخش'}
@@ -755,7 +755,7 @@ export function ReaderBottomBar() {
                     >
                       {tts.isLoading ? (
                         <span
-                          className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
+                          className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
                           aria-hidden="true"
                         />
                       ) : tts.isPlaying ? (

@@ -107,7 +107,7 @@ export function BookToc({
                   className={cn(
                     'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-bold tabular-nums transition-colors',
                     'border-gold-500/30 bg-gold-500/10 text-gold-700 dark:text-gold-400',
-                    'group-hover:border-gold-500 group-hover:bg-gold-500 group-hover:text-white',
+                    'group-hover:border-gold-700 group-hover:bg-gold-700 group-hover:text-white dark:group-hover:border-gold-400 dark:group-hover:bg-gold-400 dark:group-hover:text-stone-950',
                   )}
                   aria-hidden="true"
                 >

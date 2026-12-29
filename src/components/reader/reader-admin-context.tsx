@@ -59,7 +59,8 @@ export interface ReaderAdminContextValue {
   canRedo: boolean
   undo: () => void
   redo: () => void
-  openFullscreenHref?: string
+  isFullscreen: boolean
+  toggleFullscreen: () => void
 }
 
 const ReaderAdminContext = createContext<ReaderAdminContextValue | null>(null)

@@ -400,8 +400,14 @@ const serwist = new Serwist({
     entries: [
       {
         url: '/',
-        matcher: ({ url, request }: { url: URL; request: Request }) =>
-          request.mode === 'navigate' && !isBypassedPath(url.pathname),
+        matcher: ({ request }) => {
+          if (request.mode !== 'navigate') return false;
+          try {
+            return !isBypassedPath(new URL(request.url).pathname);
+          } catch {
+            return true;
+          }
+        },
       },
     ],
   },

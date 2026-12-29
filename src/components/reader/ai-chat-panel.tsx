@@ -415,6 +415,7 @@ export function AIChatPanel({
             key={i}
             message={m}
             accent={s.accent}
+            accentFg={s.accentFg}
             border={s.border}
             typing={typingIndex === i}
           />
@@ -432,7 +433,10 @@ export function AIChatPanel({
       </div>
 
       {/* Quick actions */}
-      <div className="flex shrink-0 flex-wrap gap-1.5 border-t px-3 pt-2.5 pb-1">
+      <div
+        className="flex shrink-0 flex-wrap gap-1.5 border-t px-3 pt-2.5 pb-1"
+        style={{ borderColor: s.border }}
+      >
         {QUICK_ACTIONS.map((qa) => {
           const Icon = qa.icon
           return (
@@ -497,11 +501,13 @@ export function AIChatPanel({
 function ChatBubble({
   message,
   accent,
+  accentFg,
   border,
   typing,
 }: {
   message: ChatMessage
   accent: string
+  accentFg: string
   border: string
   typing: boolean
 }) {
@@ -511,11 +517,11 @@ function ChatBubble({
       <div
         className={cn(
           'max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm',
-          isUser ? 'rounded-ee-sm text-white' : 'rounded-ss-sm',
+          isUser ? 'rounded-ee-sm font-medium' : 'rounded-ss-sm',
         )}
         style={
           isUser
-            ? { background: accent }
+            ? { background: accent, color: accentFg }
             : { background: accent + '14', border: `1px solid ${border}` }
         }
         dir="auto"

@@ -642,7 +642,7 @@ export function VocabularyClient() {
                       'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold',
                       tab === t.id
                         ? 'bg-primary-foreground/20 text-primary-foreground'
-                        : 'bg-gold-500 text-white',
+                        : 'bg-gold-700 text-white dark:bg-gold-400 dark:text-stone-950',
                     )}
                   >
                     {toPersianDigits(dueCount)}

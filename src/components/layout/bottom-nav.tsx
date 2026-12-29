@@ -21,7 +21,7 @@ function Item({ item }: { item: (typeof ITEMS)[number] }) {
           <span className="relative flex h-7 w-10 items-center justify-center sm:h-8">
             <span aria-hidden="true" className="absolute inset-0 scale-90 rounded-xl bg-primary/0 transition-all duration-300 group-data-[active=true]:scale-100 group-data-[active=true]:bg-primary/15 motion-reduce:transition-none" />
             <Icon aria-hidden="true" className="relative h-[18px] w-[18px] sm:h-5 sm:w-5" />
-            {item.badge && <span id="bottom-nav-due-badge" hidden className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background" />}
+            {item.badge && <span id="bottom-nav-due-badge" data-dashboard-badge hidden className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background" />}
           </span>
           <span className="relative leading-none">{item.label}</span>
         </Link>

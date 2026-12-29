@@ -178,7 +178,7 @@ export function SignupPrompt() {
         <button
           type="button"
           onClick={handleLater}
-          className="absolute top-4 left-4 flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5 text-gold-700 dark:text-gold-300"
+          className="absolute top-4 left-4 flex h-9 w-9 items-center justify-center rounded-full text-gold-700 transition-colors hover:bg-black/5 dark:text-gold-300 dark:hover:bg-white/10"
           aria-label="بستن"
         >
           <X className="h-4 w-4" />

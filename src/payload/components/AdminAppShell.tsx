@@ -63,21 +63,33 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
     }
   }, [])
 
-  // Keep Payload's data-theme attribute strictly aligned with Tailwind's .dark class.
+  // Keep Payload's data-theme attribute and Tailwind's .dark class aligned bidirectionally.
   useEffect(() => {
-    const syncPayloadTheme = () => {
-      const isDark = document.documentElement.classList.contains('dark')
-      const next = isDark ? 'dark' : 'light'
-      if (document.documentElement.getAttribute('data-theme') !== next) {
-        document.documentElement.setAttribute('data-theme', next)
-      }
+    const el = document.documentElement
+    const initialDark = el.classList.contains('dark')
+    if (el.getAttribute('data-theme') !== (initialDark ? 'dark' : 'light')) {
+      el.setAttribute('data-theme', initialDark ? 'dark' : 'light')
     }
 
-    syncPayloadTheme()
-    const observer = new MutationObserver(syncPayloadTheme)
-    observer.observe(document.documentElement, {
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.attributeName === 'class') {
+          const isDark = el.classList.contains('dark')
+          const next = isDark ? 'dark' : 'light'
+          if (el.getAttribute('data-theme') !== next) {
+            el.setAttribute('data-theme', next)
+          }
+        } else if (m.attributeName === 'data-theme') {
+          const isDark = el.getAttribute('data-theme') === 'dark'
+          if (el.classList.contains('dark') !== isDark) {
+            el.classList.toggle('dark', isDark)
+          }
+        }
+      }
+    })
+    observer.observe(el, {
       attributes: true,
-      attributeFilter: ['class'],
+      attributeFilter: ['class', 'data-theme'],
     })
     return () => observer.disconnect()
   }, [])
@@ -109,6 +121,10 @@ export const AdminAppShell: React.FC<AdminAppShellProps> = ({
               <img src="/icons/icon-192.png?v=2" alt="" className="h-full w-full object-cover" />
             </span>
             <span className="text-lg font-extrabold tracking-tight text-foreground">بوکزی</span>
+            <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
+            <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
+              مدیریت
+            </span>
           </button>
 
           {/* Zone 2: Clean single-line native section tabs flush with header border */}

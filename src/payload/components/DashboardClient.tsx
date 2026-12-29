@@ -157,7 +157,7 @@ function AdminKpiCard({
       <div className="flex items-center justify-between gap-2">
         <div
           className={cn(
-            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md',
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-gold-50 shadow-md',
             gradient,
           )}
           aria-hidden="true"
@@ -457,7 +457,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 label="کاربران کل"
                 value={formatFaNumber(stats.totalUsers)}
                 sub={`${formatFaNumber(stats.activeUsers)} فعال`}
-                gradient="from-gold-400 to-gold-600"
+                gradient="from-gold-700 to-gold-900"
                 delay={0}
               />
               <AdminKpiCard
@@ -465,7 +465,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 label="صفحات خوانده‌شده"
                 value={formatFaNumber(stats.totalPagesRead)}
                 sub={`میانگین ${formatFaNumber(stats.averagePagesPerUser)}`}
-                gradient="from-amber-500 to-orange-600"
+                gradient="from-amber-700 to-orange-800"
                 delay={0.05}
               />
               <AdminKpiCard
@@ -473,7 +473,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 label="زمان مطالعه"
                 value={formatReadingDurationFa(stats.totalMinutesRead)}
                 sub={`${formatFaNumber(stats.totalReadingSessions)} جلسه`}
-                gradient="from-teal-500 to-emerald-600"
+                gradient="from-teal-700 to-emerald-800"
                 delay={0.1}
               />
               <AdminKpiCard
@@ -481,7 +481,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                 label="کتاب‌های کتابخانه"
                 value={formatFaNumber(books.length)}
                 sub={`${formatFaNumber(publishedBooksCount)} منتشر شده`}
-                gradient="from-gold-500 to-amber-700"
+                gradient="from-gold-800 to-amber-900"
                 delay={0.15}
               />
             </div>
@@ -636,7 +636,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   title: 'ورود کتاب جدید',
                   desc: 'ثبت کتاب با نویسنده موجود یا جدید، پرامپت اطلاعات کتاب و پکیج کامل.',
                   icon: BookOpen,
-                  gradient: 'from-gold-400 to-gold-600',
+                  gradient: 'from-gold-700 to-gold-900',
                 },
                 {
                   key: 'authors',
@@ -644,7 +644,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   title: 'مدیریت نویسندگان',
                   desc: `${formatFaNumber(authors.length)} نویسنده با پرامپت و تکمیل خودکار بیوگرافی.`,
                   icon: PenTool,
-                  gradient: 'from-amber-500 to-orange-600',
+                  gradient: 'from-amber-700 to-orange-800',
                 },
                 {
                   key: 'quotes',
@@ -652,7 +652,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   title: 'مدیریت نقل‌قول‌ها',
                   desc: `${formatFaNumber(quotes.length)} نقل‌قول با پرامپت استخراج و ورود دسته‌ای.`,
                   icon: Quote,
-                  gradient: 'from-teal-500 to-emerald-600',
+                  gradient: 'from-teal-700 to-emerald-800',
                 },
                 {
                   key: 'blog',
@@ -660,7 +660,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   title: 'مقالات وبلاگ',
                   desc: `${formatFaNumber(blogPosts.length)} مقاله با پرامپت نگارش و انتشار مستقیم.`,
                   icon: FileText,
-                  gradient: 'from-gold-500 to-amber-700',
+                  gradient: 'from-gold-800 to-amber-900',
                 },
               ].map((action) => {
                 const Icon = action.icon
@@ -673,7 +673,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                   >
                     <span
                       className={cn(
-                        'flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm',
+                        'flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br text-gold-50 shadow-sm',
                         action.gradient,
                       )}
                     >
@@ -814,7 +814,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
                         >
                           <td className="px-5 py-3.5">
                             <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-xs font-bold text-white shadow-sm">
+                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-700 to-gold-900 text-xs font-bold text-gold-50 shadow-sm">
                                 {getInitials(user.name, user.email)}
                               </span>
                               <div className="min-w-0">
@@ -956,7 +956,7 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3 text-base font-bold">
               {selectedUser && (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 to-gold-600 text-xs font-bold text-white">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-700 to-gold-900 text-xs font-bold text-gold-50">
                   {getInitials(selectedUser.name, selectedUser.email)}
                 </span>
               )}

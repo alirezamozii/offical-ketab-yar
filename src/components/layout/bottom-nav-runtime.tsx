@@ -1,13 +1,11 @@
 'use client'
 
 import { useEffect } from 'react'
-import { STORAGE_KEYS } from '@/lib/storage-keys'
-import { toPersianDigits } from '@/lib/typography'
+import { DASHBOARD_BADGE_EVENT, syncDashboardBadgesInDom } from '@/lib/dashboard-badge'
 
 export function BottomNavRuntime() {
   useEffect(() => {
     const nav = document.querySelector<HTMLElement>('[data-bottom-nav]')
-    const badge = document.getElementById('bottom-nav-due-badge')
     const backToTop = document.getElementById('back-to-top')
     const backProgress = document.getElementById('back-to-top-progress')
     let lastY = scrollY
@@ -40,17 +38,11 @@ export function BottomNavRuntime() {
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(update) }
     addEventListener('scroll', onScroll, { passive: true })
 
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.srs)
-      const values = raw ? Object.values(JSON.parse(raw) as Record<string, { nextReview?: number }>) : []
-      const due = values.filter((value) => typeof value?.nextReview === 'number' && value.nextReview <= Date.now()).length
-      if (badge && due > 0) {
-        badge.hidden = false
-        badge.textContent = toPersianDigits(Math.min(99, due))
-        const link = badge.closest('a')
-        link?.setAttribute('aria-label', `داشبورد، ${toPersianDigits(due)} مرور سررسید`)
-      }
-    } catch {}
+    const refreshBadges = () => syncDashboardBadgesInDom()
+    refreshBadges()
+    addEventListener('storage', refreshBadges)
+    addEventListener('ky_srs:change', refreshBadges)
+    addEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
 
     const onClick = () => {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'vibrate' in navigator) navigator.vibrate(8)
@@ -61,6 +53,9 @@ export function BottomNavRuntime() {
     return () => {
       if (frame) cancelAnimationFrame(frame)
       removeEventListener('scroll', onScroll)
+      removeEventListener('storage', refreshBadges)
+      removeEventListener('ky_srs:change', refreshBadges)
+      removeEventListener(DASHBOARD_BADGE_EVENT, refreshBadges)
       nav?.removeEventListener('click', onClick)
       backToTop?.removeEventListener('click', onBackToTop)
     }
