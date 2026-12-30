@@ -606,24 +606,36 @@ export function useReaderSelection({
     const raw = selectedText.trim();
     const clean = raw.replace(/^['"“«(]+|[.,!?;:)'"»]+$/g, '');
     if (clean) {
-      let exactContext = '';
-      const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
-      const page = book.pages[pageIdx];
-      if (page && selectedLocation?.itemIndex !== undefined) {
-        const item = page.items[selectedLocation.itemIndex];
-        exactContext = item?.english || item?.farsi || '';
-      }
       const asEl = (n: Node | null): HTMLElement | null =>
         n ? (n.nodeType === Node.ELEMENT_NODE ? (n as HTMLElement) : n.parentElement) : null;
-      if (!exactContext && draftSelection?.enText) {
-        const startEl = asEl(selectedRange?.startContainer ?? null);
-        const paraEl = startEl?.closest<HTMLElement>('[data-pid][data-lang="en"]');
-        exactContext = paraEl?.textContent?.trim() || '';
-      }
-      if (!exactContext && selectedRange) {
+
+      // Always read the EXACT clicked paragraph straight from the live DOM first
+      // (never trust `itemIndex` / `currentParagraph` alone — prevents showing page 1
+      // when clicking a word like `hummed` in paragraph 6!).
+      let exactContext = '';
+      if (selectedRange) {
         const startEl = asEl(selectedRange.startContainer);
-        const paraEl = startEl?.closest<HTMLElement>('[data-pid], p, [data-pair-id]');
-        exactContext = paraEl?.textContent?.trim() || '';
+        const enParaEl = startEl?.closest<HTMLElement>('[data-pid][data-lang="en"]');
+        const anyParaEl = startEl?.closest<HTMLElement>('[data-pid], p, [data-pair-id]');
+        exactContext = enParaEl?.textContent?.trim() || anyParaEl?.textContent?.trim() || '';
+      }
+      if (!exactContext && draftSelection?.pIds?.length) {
+        const firstPid = draftSelection.pIds[0];
+        const escaped =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(firstPid)
+            : firstPid.replace(/["\\]/g, '\\$&');
+        exactContext =
+          document.querySelector(`[data-pid="${escaped}"][data-lang="en"]`)?.textContent?.trim() ||
+          '';
+      }
+      if (!exactContext) {
+        const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+        const page = book.pages[pageIdx];
+        if (page && selectedLocation?.itemIndex !== undefined) {
+          const item = page.items[selectedLocation.itemIndex];
+          exactContext = item?.english || item?.farsi || '';
+        }
       }
       if (exactContext) {
         exactContext = exactContext.replace(/\s+/g, ' ').trim();

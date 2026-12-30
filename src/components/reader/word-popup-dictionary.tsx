@@ -1324,11 +1324,28 @@ function renderHighlightedContext(
   accent: string,
 ): React.ReactNode {
   if (!sentence) return null;
-  const cleaned = candidates
+  const baseCleaned = candidates
     .flatMap((c) => c.split(/[،,;؛/]+/))
     .map((c) => c.trim())
-    .filter((c) => c.length >= 2)
-    .sort((a, b) => b.length - a.length);
+    .filter((c) => c.length >= 2);
+
+  // Also include the main content stem of Persian compound verbs
+  // (e.g. "کشف کنید" -> "کشف", "زمزمه کرد" -> "زمزمه") so inflected forms
+  // like "کشف کند" inside the Google sentence always highlight cleanly!
+  const expanded: string[] = [...baseCleaned];
+  if (lang === 'fa') {
+    const lightVerbTail =
+      /\s+(?:ن?می[\u200c]?|ن|ب)?(?:کن|کرد|شو|شد|زن|زد|ده|داد|گیر|گرفت|دار|داشت|رو|رفت|آی|آمد|انداز|انداخت|کش|کشید|آور|آورد|بر|برد|خور|خورد|ساز|ساخت|باش|بود|است|هست)[\u0600-\u06FF]*$/u;
+    for (const phrase of baseCleaned) {
+      if (/\s/.test(phrase)) {
+        const stem = phrase.replace(lightVerbTail, '').trim();
+        if (stem.length >= 2 && !expanded.includes(stem)) {
+          expanded.push(stem);
+        }
+      }
+    }
+  }
+  const cleaned = expanded.sort((a, b) => b.length - a.length);
 
   if (cleaned.length === 0) return sentence;
 

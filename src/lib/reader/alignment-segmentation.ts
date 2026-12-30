@@ -62,7 +62,11 @@ function contentLength(text: string): number {
 
 export function extractConsonantSkeleton(raw: string, lang: AlignLang): string {
   if (lang === 'en') {
-    const s = raw.toLowerCase().replace(/[^a-z]/g, '');
+    const s = raw
+      .toLowerCase()
+      .replace(/[’']s$/, '')
+      .replace(/[^a-z]/g, '')
+      .replace(/(?<=.{3})s$/, ''); // strip plural trailing `s` (e.g. Dursleys -> Dursley)
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);

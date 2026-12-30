@@ -367,7 +367,12 @@ export function BookSearchDialog({
       seg.match ? (
         <mark
           key={idx}
-          className="rounded px-1 font-bold text-amber-950 dark:text-amber-100 bg-amber-400/35 dark:bg-amber-400/30 ring-1 ring-amber-500/30"
+          className="rounded px-1 font-bold"
+          style={{
+            background: `${s.accent}40`,
+            color: s.text,
+            boxShadow: `inset 0 0 0 1px ${s.accent}66`,
+          }}
         >
           {seg.text}
         </mark>
@@ -651,7 +656,10 @@ export function BookSearchDialog({
                         صفحه {toPersianDigits(hit.pageNumber)}
                       </span>
                       {(hit.chapterTitleFa || hit.chapterTitle) && (
-                        <span className="text-[11px] text-muted-foreground font-medium truncate max-w-[180px] sm:max-w-xs">
+                        <span
+                          className="text-[11px] font-medium truncate max-w-[180px] sm:max-w-xs"
+                          style={{ color: s.muted }}
+                        >
                           {hit.chapterTitleFa || hit.chapterTitle}
                         </span>
                       )}
@@ -687,14 +695,18 @@ export function BookSearchDialog({
                   {/* Snippets View */}
                   <div className="space-y-1.5 text-xs sm:text-sm">
                     {/* English excerpt */}
-                    <p className="font-serif leading-relaxed text-foreground/90" dir="ltr">
+                    <p
+                      className="font-serif leading-relaxed"
+                      style={{ color: s.text }}
+                      dir="ltr"
+                    >
                       {renderSegments(hit.englishSegments)}
                     </p>
 
                     {/* Farsi counterpart */}
                     <p
-                      className="text-[11px] sm:text-xs leading-relaxed text-muted-foreground font-sans pt-1 border-t border-dashed"
-                      style={{ borderColor: `${s.border}88` }}
+                      className="text-[11px] sm:text-xs leading-relaxed font-sans pt-1 border-t border-dashed"
+                      style={{ borderColor: `${s.border}88`, color: s.muted }}
                       dir="rtl"
                     >
                       {renderSegments(hit.farsiSegments)}
