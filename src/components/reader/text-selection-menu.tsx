@@ -157,14 +157,20 @@ export function TextSelectionMenu({
     >
       {previewText && (
         <div
-          dir={previewDir}
           className={cn(
-            'mx-1.5 mb-1.5 line-clamp-2 border-b pb-1.5 text-[11px] leading-snug opacity-80',
-            previewDir === 'rtl' ? 'text-right' : 'text-left',
+            'mx-1.5 mb-1.5 border-b pb-1.5',
             dark ? 'border-gold-500/20' : 'border-gold-500/15',
           )}
         >
-          {previewText}
+          <p
+            dir={previewDir}
+            className={cn(
+              'line-clamp-2 overflow-hidden text-[11px] leading-relaxed opacity-80',
+              previewDir === 'rtl' ? 'text-right' : 'text-left',
+            )}
+          >
+            {previewText}
+          </p>
         </div>
       )}
       {/* Row 1: 6 highlight swatches — perfectly centered & evenly spaced across full width */}

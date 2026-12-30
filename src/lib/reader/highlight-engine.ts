@@ -132,14 +132,75 @@ export function snapToWordBoundaries(
  *   matching spaces/punctuation/short Persian linkers (`و`, `به`, `در`, `از`,
  *   `را`, `که`, `با`, `تا`). Distant split-verb parts remain separate spans!
  */
+function splitSentenceRanges(text: string): RangeTuple[] {
+  const ranges: RangeTuple[] = [];
+  const regex = /[^.!?؟]+[.!?؟]*/g;
+  for (const match of text.matchAll(regex)) {
+    const raw = match[0];
+    const start = match.index ?? 0;
+    const trimmedStart = start + (raw.length - raw.trimStart().length);
+    const trimmedEnd = start + raw.trimEnd().length;
+    if (trimmedEnd > trimmedStart) {
+      ranges.push([trimmedStart, trimmedEnd]);
+    }
+  }
+  return ranges.length > 0 ? ranges : [[0, text.length]];
+}
+
+function smartProportionalTargetRange(
+  sourceRange: RangeTuple,
+  sourceLang: 'en' | 'fa',
+  sourceText: string,
+  targetText: string,
+): RangeTuple[] {
+  const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
+  const srcLen = sourceText.length;
+  if (srcLen === 0) return [[0, targetText.length]];
+
+  // Stage 1: Narrow to matching sentence whenever possible so highlighting one
+  // word never floods the entire multi-sentence paragraph.
+  const srcSentences = splitSentenceRanges(sourceText);
+  const dstSentences = splitSentenceRanges(targetText);
+  const srcCenter = (sourceRange[0] + sourceRange[1]) / 2;
+
+  let srcSentIdx = srcSentences.findIndex(([s, e]) => srcCenter >= s && srcCenter <= e);
+  if (srcSentIdx === -1) srcSentIdx = 0;
+
+  const srcSent = srcSentences[srcSentIdx];
+  const dstSentIdx =
+    srcSentences.length === dstSentences.length
+      ? srcSentIdx
+      : Math.min(
+          dstSentences.length - 1,
+          Math.floor((srcSentIdx / Math.max(srcSentences.length, 1)) * dstSentences.length),
+        );
+  const dstSent = dstSentences[dstSentIdx];
+
+  // Stage 2: Project selection ratio inside the sentence onto the target sentence
+  // and snap cleanly to whole-word boundaries (protecting Persian ZWNJ).
+  const srcSentLen = Math.max(1, srcSent[1] - srcSent[0]);
+  const dstSentLen = Math.max(1, dstSent[1] - dstSent[0]);
+  const relStart = Math.max(0, Math.min(1, (sourceRange[0] - srcSent[0]) / srcSentLen));
+  const relEnd = Math.max(relStart, Math.min(1, (sourceRange[1] - srcSent[0]) / srcSentLen));
+
+  const rawStart = dstSent[0] + Math.floor(relStart * dstSentLen);
+  const rawEnd = dstSent[0] + Math.max(Math.ceil(relEnd * dstSentLen), rawStart - dstSent[0] + 1);
+  const snapped = snapToWordBoundaries(targetText, [rawStart, Math.min(dstSent[1], rawEnd)], targetLang);
+  return snapped[1] > snapped[0] ? [snapped] : [dstSent];
+}
+
 export function mapSelectionToTarget(
   sourceRange: RangeTuple,
   sourceLang: 'en' | 'fa',
   alignment: AlignmentPair[] | undefined,
   targetText: string,
+  sourceText?: string,
 ): RangeTuple[] {
   if (!targetText) return [];
   if (!alignment || alignment.length === 0) {
+    if (sourceText && sourceText.length > 0) {
+      return smartProportionalTargetRange(sourceRange, sourceLang, sourceText, targetText);
+    }
     return [[0, targetText.length]];
   }
 
@@ -355,7 +416,7 @@ export function buildDraftQuoteFromSelections(
     const snapped = snapToWordBoundaries(srcText, slice.range, sourceLang);
     if (snapped[1] <= snapped[0]) continue;
 
-    const mapped = mapSelectionToTarget(snapped, sourceLang, data.a, dstText);
+    const mapped = mapSelectionToTarget(snapped, sourceLang, data.a, dstText, srcText);
     pIds.push(slice.pId);
 
     if (sourceLang === 'en') {
