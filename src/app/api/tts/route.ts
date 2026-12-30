@@ -278,7 +278,7 @@ const BodySchema = z.object({
 
 // ── Voice mapping (strict allowlist) ───────────────────────────────────────
 const VOICE_MAP: Record<string, string> = {
-  en: 'en-US-AvaMultilingualNeural',
+  en: 'en-US-AndrewMultilingualNeural',
   'en-female': 'en-US-AvaMultilingualNeural',
   'en-male': 'en-US-AndrewMultilingualNeural',
   'en-US-AvaMultilingualNeural': 'en-US-AvaMultilingualNeural',

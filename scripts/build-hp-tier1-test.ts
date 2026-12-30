@@ -177,9 +177,12 @@ async function main() {
       }
 
       const curated = CURATED_PAIRS.find((c) => en.includes(c.match));
-      const phrasePairs = curated ? curated.pairs : buildAutoFinePairs(en, fa);
-      const a: AlignmentPair[] = buildAlignmentFromPhrasePairs(en, fa, phrasePairs);
-      const ok = validateAlignmentData(a, en.length, fa.length);
+      // Do NOT write naive proportional word-index chunks into `data.a`:
+      // bad `data.a` overrides our smarter Tier-2 / Tier-3 / Dialogue engine!
+      const phrasePairs = curated ? curated.pairs : [];
+      const a: AlignmentPair[] =
+        phrasePairs.length > 0 ? buildAlignmentFromPhrasePairs(en, fa, phrasePairs) : [];
+      const ok = phrasePairs.length > 0 && validateAlignmentData(a, en.length, fa.length);
       if (ok) {
         validBlocks++;
         totalPairs += a.length;

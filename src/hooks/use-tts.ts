@@ -114,7 +114,7 @@ function resolveVoiceForLang(lang: TTSLang): string {
   if (lang === 'fa') {
     return faVoiceId || (voiceId.startsWith('fa') ? voiceId : 'fa-IR-DilaraNeural');
   }
-  return enVoiceId || (voiceId.startsWith('en') ? voiceId : 'en-US-AvaMultilingualNeural');
+  return enVoiceId || (voiceId.startsWith('en') ? voiceId : 'en-US-AndrewMultilingualNeural');
 }
 
 interface CachedAudio {

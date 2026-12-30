@@ -527,13 +527,31 @@ function ChatBubble({
         dir="auto"
       >
         {isUser || !typing ? (
-          message.content
+          <RichChatText text={message.content} />
         ) : (
           <TypingText text={message.content} accent={accent} />
         )}
       </div>
     </div>
   )
+}
+
+/** Renders `**bold**` and `*italic*` cleanly instead of literal asterisks. */
+function RichChatText({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+          <strong key={idx} className="font-bold">
+            {part.slice(2, -2)}
+          </strong>
+        ) : (
+          <span key={idx}>{part}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 /** Character-by-character reveal for the latest assistant message. */
@@ -555,7 +573,7 @@ function TypingText({ text, accent }: { text: string; accent: string }) {
   const done = revealed >= text.length
   return (
     <>
-      {text.slice(0, revealed)}
+      <RichChatText text={text.slice(0, revealed)} />
       {!done && (
         <span
           className="ms-0.5 inline-block w-1.5 animate-pulse"

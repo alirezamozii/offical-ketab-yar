@@ -78,7 +78,7 @@ const DEFAULTS = {
   showSubtitles: true,
   pageMode: 'scroll' as ReaderPageMode,
   voiceId: 'fa-IR-DilaraNeural',
-  enVoiceId: 'en-US-AvaMultilingualNeural',
+  enVoiceId: 'en-US-AndrewMultilingualNeural',
   faVoiceId: 'fa-IR-DilaraNeural',
   audioSpeed: 1.0,
 };

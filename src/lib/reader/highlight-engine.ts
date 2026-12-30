@@ -365,7 +365,7 @@ export function resolveTargetWithConfidence(
         const dstRanges = sourceLang === 'en' ? faRanges : [enRange];
         const totalSrcLen = srcRanges.reduce((sum, r) => sum + Math.max(0, r[1] - r[0]), 0) || 1;
         const totalOverlap = srcRanges.reduce((sum, r) => sum + overlapLen(sourceRange, r), 0);
-        return { ratio: totalOverlap / totalSrcLen, overlap: totalOverlap, dstRanges };
+        return { ratio: totalOverlap / totalSrcLen, overlap: totalOverlap, srcRanges, dstRanges };
       })
       .filter((h) => h.overlap > 0);
 
@@ -393,6 +393,45 @@ export function resolveTargetWithConfidence(
         merged.push([r[0], r[1]]);
       }
     }
+
+    // Sub-chunk drill-down: when a single Tier-1 phrase chunk is much larger than
+    // the user's selection (e.g. selecting "Dursley" or "Mr" inside "Mr and Mrs Dursley,"),
+    // narrow down INSIDE that verified chunk using Tier-2 / Tier-3 / Tier-4 instead of
+    // highlighting all 4 words!
+    if (
+      sourceText &&
+      activeHits.length === 1 &&
+      activeHits[0].srcRanges.length === 1 &&
+      merged.length === 1 &&
+      activeHits[0].ratio < 0.68
+    ) {
+      const [cSrcS, cSrcE] = activeHits[0].srcRanges[0];
+      const [cDstS, cDstE] = merged[0];
+      const subSrc = sourceText.slice(cSrcS, cSrcE);
+      const subDst = targetText.slice(cDstS, cDstE);
+      const relSel: RangeTuple = [
+        Math.max(0, sourceRange[0] - cSrcS),
+        Math.min(subSrc.length, sourceRange[1] - cSrcS),
+      ];
+      const dstWordCount = subDst.split(/\s+/).filter(Boolean).length;
+      if (dstWordCount >= 2 && relSel[1] > relSel[0]) {
+        const inner = resolveTargetWithConfidence(
+          relSel,
+          sourceLang,
+          undefined,
+          subDst,
+          subSrc,
+          candidateTranslations,
+        );
+        if (inner.ranges.length > 0) {
+          return {
+            ranges: inner.ranges.map(([s, e]) => [cDstS + s, cDstS + e] as RangeTuple),
+            confidence: inner.confidence === 'approx' ? 'exact' : inner.confidence,
+          };
+        }
+      }
+    }
+
     return { ranges: merged, confidence: 'exact' };
   }
 
@@ -581,7 +620,10 @@ export function resolveTargetWithConfidence(
       ),
     );
 
-    const searchAnchorInBounds = (bounds: RangeTuple): { range: RangeTuple; score: number } | null => {
+    const searchAnchorInBounds = (
+      bounds: RangeTuple,
+      maxRelDist = 1,
+    ): { range: RangeTuple; score: number } | null => {
       const tokens = tokenizeWordsInRange(targetText, bounds, targetLang);
       if (tokens.length === 0) return null;
       const bLen = Math.max(1, bounds[1] - bounds[0]);
@@ -625,6 +667,7 @@ export function resolveTargetWithConfidence(
           const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
           const tokRel = (tokCenter - bounds[0]) / bLen;
           const dist = Math.abs(tokRel - localRel);
+          if (dist > maxRelDist) continue;
 
           if (score > bestScore || (score === bestScore && dist < bestDist)) {
             bestScore = score;
@@ -645,7 +688,10 @@ export function resolveTargetWithConfidence(
       };
     }
 
-    const fullHit = searchAnchorInBounds([0, targetText.length]);
+    // Only allow widening outside DP sentence scope within a tight distance window
+    // (<= 16% of paragraph length) so common verbs never leap across 3 sentences
+    // (e.g. "می‌پوشیدند" -> "wearing" 420 chars away!).
+    const fullHit = searchAnchorInBounds([0, targetText.length], 0.16);
     if (fullHit) {
       return {
         ranges: [sanitizeTargetRange(targetText, fullHit.range, [0, targetText.length])],
