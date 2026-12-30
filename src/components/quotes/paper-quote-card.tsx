@@ -13,7 +13,7 @@ import {
 import { isPersianText, resolveBookTitle } from '@/lib/reader/bilingual-pair';
 import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
-import { BookOpen, Quote as QuoteIcon, Sparkles } from 'lucide-react';
+import { BookOpen, Check, Pencil, Quote as QuoteIcon, Sparkles, X } from 'lucide-react';
 
 export interface PaperQuoteCardProps {
   quote: {
@@ -22,6 +22,7 @@ export interface PaperQuoteCardProps {
     textFa?: string;
     bookTitle?: string;
     bookAuthor?: string;
+    chapter?: string;
     pageNumber?: number;
     bookSlug?: string;
   };
@@ -32,6 +33,14 @@ export interface PaperQuoteCardProps {
   languageMode?: 'bilingual' | 'en' | 'fa';
   fontSizeScale?: number;
   showWatermark?: boolean;
+  /** Enables inline pencil Quick Edit controls on EN/FA quote text. */
+  editable?: boolean;
+  /** Callback when the user finishes editing the English text inline. */
+  onEditEn?: (value: string) => void;
+  /** Callback when the user finishes editing the Persian text inline. */
+  onEditFa?: (value: string) => void;
+  /** When true, hides all editor chrome so exported images stay clean. */
+  isExporting?: boolean;
   className?: string;
 }
 
@@ -99,10 +108,53 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
       languageMode = 'bilingual',
       fontSizeScale = 1,
       showWatermark = true,
+      editable = false,
+      onEditEn,
+      onEditFa,
+      isExporting = false,
       className,
     },
     ref,
   ) => {
+    const [editingField, setEditingField] = React.useState<'en' | 'fa' | null>(null);
+    const [draftValue, setDraftValue] = React.useState('');
+    const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+    React.useEffect(() => {
+      if (editingField && textareaRef.current) {
+        const el = textareaRef.current;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+      }
+    }, [editingField]);
+
+    React.useEffect(() => {
+      if (isExporting && editingField) {
+        setEditingField(null);
+      }
+    }, [isExporting, editingField]);
+
+    const startEditing = (field: 'en' | 'fa', currentValue: string) => {
+      setDraftValue(currentValue);
+      setEditingField(field);
+    };
+
+    const commitEdit = () => {
+      if (!editingField) return;
+      const trimmed = draftValue.trim();
+      if (editingField === 'en') onEditEn?.(trimmed);
+      else onEditFa?.(trimmed);
+      setEditingField(null);
+    };
+
+    const cancelEdit = () => {
+      setEditingField(null);
+      setDraftValue('');
+    };
+
+    const showEditControls = editable && !isExporting;
     const config = PAPER_STYLES[paperStyle] || PAPER_STYLES['kraft-torn'];
     const marker = HIGHLIGHT_MARKERS.find((m) => m.id === highlightMarker) || HIGHLIGHT_MARKERS[0];
 
@@ -269,41 +321,195 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
             {/* Main Quote Text Body */}
             <div className="relative z-10 space-y-2.5 my-2">
               {hasEn && (
-                <blockquote
-                  dir="ltr"
-                  className="font-serif font-medium leading-relaxed tracking-normal transition-all text-left"
-                  style={{
-                    fontSize: `${1.22 * effectiveScale}rem`,
-                    lineHeight: 1.55,
-                    color: config.textColor,
-                    textAlign: 'left',
-                  }}
-                >
-                  <span
-                    className="rounded-md px-1.5 py-0.5 box-decoration-clone"
-                    style={{
-                      backgroundColor: marker.bg,
-                      boxShadow: marker.id !== 'none' ? `0 0 0 2.5px ${marker.bg}` : undefined,
-                    }}
-                  >
-                    “{enText}”
-                  </span>
-                </blockquote>
+                <div className="group/en relative">
+                  {editingField === 'en' && showEditControls ? (
+                    <div data-export-ignore="true" className="space-y-1.5">
+                      <textarea
+                        ref={textareaRef}
+                        dir="ltr"
+                        aria-label="ویرایش مستقیم متن انگلیسی"
+                        value={draftValue}
+                        onChange={(e) => {
+                          setDraftValue(e.target.value);
+                          e.currentTarget.style.height = 'auto';
+                          e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelEdit();
+                          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                            e.preventDefault();
+                            commitEdit();
+                          }
+                        }}
+                        onBlur={commitEdit}
+                        rows={2}
+                        className="w-full resize-none rounded-lg border border-gold-500/70 bg-black/5 p-2 font-serif font-medium text-left outline-none focus:ring-2 focus:ring-gold-500/40"
+                        style={{
+                          fontSize: `${1.12 * effectiveScale}rem`,
+                          lineHeight: 1.5,
+                          color: config.textColor,
+                        }}
+                      />
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            cancelEdit();
+                          }}
+                          aria-label="انصراف از ویرایش"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-black/10 text-current hover:bg-rose-500/20"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            commitEdit();
+                          }}
+                          aria-label="ثبت ویرایش انگلیسی"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-gold-500 text-white hover:bg-gold-600"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative flex items-start gap-1.5">
+                      <blockquote
+                        dir="ltr"
+                        className="flex-1 font-serif font-medium leading-relaxed tracking-normal transition-all text-left"
+                        style={{
+                          fontSize: `${1.22 * effectiveScale}rem`,
+                          lineHeight: 1.55,
+                          color: config.textColor,
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span
+                          className="rounded-[3px] px-1 py-[1px] box-decoration-clone"
+                          style={{
+                            backgroundColor: marker.bg,
+                            boxShadow: marker.id !== 'none' ? `0 0 0 2.5px ${marker.bg}` : undefined,
+                          }}
+                        >
+                          “{enText}”
+                        </span>
+                      </blockquote>
+                      {showEditControls && onEditEn && (
+                        <button
+                          type="button"
+                          data-export-ignore="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEditing('en', enText);
+                          }}
+                          title="ویرایش متن انگلیسی"
+                          aria-label="ویرایش متن انگلیسی"
+                          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-black/10 bg-black/5 opacity-60 transition-opacity hover:opacity-100 focus:opacity-100 dark:border-white/15 dark:bg-white/10"
+                          style={{ color: config.textColor }}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {hasFa && (
-                <p
-                  dir="rtl"
-                  className="leading-relaxed font-semibold transition-all text-right"
-                  style={{
-                    fontSize: `${1.04 * effectiveScale}rem`,
-                    lineHeight: 1.6,
-                    color: hasEn ? config.subTextColor : config.textColor,
-                    textAlign: 'right',
-                  }}
-                >
-                  {faText}
-                </p>
+                <div className="group/fa relative">
+                  {editingField === 'fa' && showEditControls ? (
+                    <div data-export-ignore="true" className="space-y-1.5">
+                      <textarea
+                        ref={textareaRef}
+                        dir="rtl"
+                        aria-label="ویرایش مستقیم متن فارسی"
+                        value={draftValue}
+                        onChange={(e) => {
+                          setDraftValue(e.target.value);
+                          e.currentTarget.style.height = 'auto';
+                          e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelEdit();
+                          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                            e.preventDefault();
+                            commitEdit();
+                          }
+                        }}
+                        onBlur={commitEdit}
+                        rows={2}
+                        className="w-full resize-none rounded-lg border border-gold-500/70 bg-black/5 p-2 font-semibold text-right outline-none focus:ring-2 focus:ring-gold-500/40"
+                        style={{
+                          fontSize: `${0.98 * effectiveScale}rem`,
+                          lineHeight: 1.55,
+                          color: hasEn ? config.subTextColor : config.textColor,
+                        }}
+                      />
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            cancelEdit();
+                          }}
+                          aria-label="انصراف از ویرایش"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-black/10 text-current hover:bg-rose-500/20"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            commitEdit();
+                          }}
+                          aria-label="ثبت ویرایش فارسی"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-gold-500 text-white hover:bg-gold-600"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative flex items-start gap-1.5">
+                      <p
+                        dir="rtl"
+                        className="flex-1 leading-relaxed font-semibold transition-all text-right"
+                        style={{
+                          fontSize: `${1.04 * effectiveScale}rem`,
+                          lineHeight: 1.6,
+                          color: hasEn ? config.subTextColor : config.textColor,
+                          textAlign: 'right',
+                        }}
+                      >
+                        {faText}
+                      </p>
+                      {showEditControls && onEditFa && (
+                        <button
+                          type="button"
+                          data-export-ignore="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEditing('fa', faText);
+                          }}
+                          title="ویرایش متن فارسی"
+                          aria-label="ویرایش متن فارسی"
+                          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-black/10 bg-black/5 opacity-60 transition-opacity hover:opacity-100 focus:opacity-100 dark:border-white/15 dark:bg-white/10"
+                          style={{ color: config.textColor }}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -351,6 +557,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
                     style={{ color: config.subTextColor }}
                   >
                     {resolvedBookAuthor}
+                    {quote.chapter ? ` · ${quote.chapter}` : ''}
                   </p>
                 </div>
               </div>
