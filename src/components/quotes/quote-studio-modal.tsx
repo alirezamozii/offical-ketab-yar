@@ -38,9 +38,13 @@ import {
   HIGHLIGHT_MARKERS,
 } from '@/lib/quotes';
 import { resolveBookTitle } from '@/lib/reader/bilingual-pair';
+import { resolveDefaultQuoteScope, type QuoteScope } from '@/lib/reader/quote-draft';
 import { toPersianDigits } from '@/lib/typography';
+import type { QuoteDraftPayload } from '@/types/alignment';
 import { cn } from '@/lib/utils';
 import { PaperQuoteCard } from './paper-quote-card';
+
+export type { QuoteDraftPayload };
 
 export interface QuoteStudioModalProps {
   open: boolean;
@@ -53,9 +57,27 @@ export interface QuoteStudioModalProps {
     bookSlug?: string;
     bookTitle?: string;
     bookAuthor?: string;
+    chapter?: string;
     highlightColor?: string;
   } | null;
+  draftPayload?: QuoteDraftPayload | null;
   book?: BookListItem;
+}
+
+const SCOPE_OPTIONS: { id: QuoteScope; label: string }[] = [
+  { id: 'phrase', label: 'بخش انتخابی' },
+  { id: 'sentence', label: 'جمله کامل' },
+  { id: 'paragraph', label: 'کل پاراگراف' },
+];
+
+const LANGUAGE_OPTIONS: { id: 'bilingual' | 'fa' | 'en'; label: string }[] = [
+  { id: 'bilingual', label: 'دوزبانه' },
+  { id: 'fa', label: 'فقط فارسی' },
+  { id: 'en', label: 'فقط انگلیسی' },
+];
+
+function exportNodeFilter(node: HTMLElement): boolean {
+  return node?.dataset?.exportIgnore !== 'true';
 }
 
 const AVAILABLE_PAPERS: PaperStyle[] = [
@@ -67,7 +89,13 @@ const AVAILABLE_PAPERS: PaperStyle[] = [
   'minimal',
 ];
 
-export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudioModalProps) {
+export function QuoteStudioModal({
+  open,
+  onOpenChange,
+  quote,
+  draftPayload,
+  book,
+}: QuoteStudioModalProps) {
   // Determine initial highlight marker from quote metadata if available
   const initialMarker: HighlightMarker = React.useMemo(() => {
     if (!quote?.highlightColor) return 'amber';
@@ -84,6 +112,12 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
   const [highlightMarker, setHighlightMarker] = React.useState<HighlightMarker>(initialMarker);
   const [languageMode, setLanguageMode] = React.useState<'bilingual' | 'en' | 'fa'>('bilingual');
   const [fontSizeScale, setFontSizeScale] = React.useState<number>(1);
+  const [scope, setScope] = React.useState<QuoteScope>(() =>
+    draftPayload ? resolveDefaultQuoteScope(draftPayload) : 'phrase',
+  );
+  const [editedByScope, setEditedByScope] = React.useState<
+    Partial<Record<QuoteScope | 'default', { en?: string; fa?: string }>>
+  >({});
   const showWatermark = true;
   const [isExporting, setIsExporting] = React.useState<boolean>(false);
   const [copied, setCopied] = React.useState<boolean>(false);
@@ -139,14 +173,52 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
 
   const previewScale = Math.min(3.5, availableW / targetWidth, availableH / targetHeight);
 
-  // Sync initial marker when quote changes
+  // Sync initial marker, smart default scope, and reset inline edits when quote/payload changes
   React.useEffect(() => {
     if (quote?.highlightColor) {
       setHighlightMarker(initialMarker);
     }
-  }, [quote, initialMarker]);
+    setEditedByScope({});
+    if (draftPayload) {
+      setScope(resolveDefaultQuoteScope(draftPayload));
+    } else {
+      setScope('phrase');
+    }
+  }, [quote?.id, quote?.highlightColor, initialMarker, draftPayload, open]);
 
   if (!quote) return null;
+
+  const activeScopeKey: QuoteScope | 'default' = draftPayload ? scope : 'default';
+  const scopeBaseText = draftPayload
+    ? draftPayload[scope]
+    : { en: quote.text || '', fa: quote.textFa || '' };
+  const currentOverride = editedByScope[activeScopeKey];
+
+  const activeEn = currentOverride?.en !== undefined ? currentOverride.en : scopeBaseText.en;
+  const activeFa = currentOverride?.fa !== undefined ? currentOverride.fa : scopeBaseText.fa;
+
+  const effectiveQuote = {
+    ...quote,
+    text: activeEn,
+    textFa: activeFa || undefined,
+    bookTitle: draftPayload?.meta.bookTitle || quote.bookTitle,
+    bookAuthor: draftPayload?.meta.author || quote.bookAuthor,
+    chapter: draftPayload?.meta.chapter || quote.chapter,
+  };
+
+  const handleEditEn = (value: string) => {
+    setEditedByScope((prev) => ({
+      ...prev,
+      [activeScopeKey]: { ...prev[activeScopeKey], en: value },
+    }));
+  };
+
+  const handleEditFa = (value: string) => {
+    setEditedByScope((prev) => ({
+      ...prev,
+      [activeScopeKey]: { ...prev[activeScopeKey], fa: value },
+    }));
+  };
 
   // ---------------------------------------------------------------------------
   // Export Handlers
@@ -173,6 +245,7 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
         cacheBust: true,
         pixelRatio: 2.5,
         quality: 0.98,
+        filter: exportNodeFilter,
       });
 
       const link = document.createElement('a');
@@ -202,6 +275,7 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
       const blob = await toBlob(cardRef.current, {
         cacheBust: true,
         pixelRatio: 2.5,
+        filter: exportNodeFilter,
       });
 
       if (blob && typeof ClipboardItem !== 'undefined') {
@@ -228,9 +302,11 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
   };
 
   const buildShareText = () => {
-    const resolvedTitle = resolveBookTitle(quote.bookTitle, quote.bookSlug, book);
-    const resolvedAuthor = quote.bookAuthor || book?.author || '';
-    return `${quote.text ? `“${quote.text}”\n\n` : ''}${quote.textFa ? `${quote.textFa}\n\n` : ''}📚 ${resolvedTitle}${resolvedAuthor ? ` — ${resolvedAuthor}` : ''}\n\n📖 مطالعه در بوکزی (Bookzi)`;
+    const resolvedTitle = resolveBookTitle(effectiveQuote.bookTitle, effectiveQuote.bookSlug, book);
+    const resolvedAuthor = effectiveQuote.bookAuthor || book?.author || '';
+    const showEn = languageMode !== 'fa' && Boolean(effectiveQuote.text?.trim());
+    const showFa = languageMode !== 'en' && Boolean(effectiveQuote.textFa?.trim());
+    return `${showEn ? `“${effectiveQuote.text}”\n\n` : ''}${showFa ? `${effectiveQuote.textFa}\n\n` : ''}📚 ${resolvedTitle}${resolvedAuthor ? ` — ${resolvedAuthor}` : ''}\n\n📖 مطالعه در بوکزی (Bookzi)`;
   };
 
   const handleShare = async () => {
@@ -249,6 +325,7 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
         const blob = await toBlob(cardRef.current, {
           cacheBust: true,
           pixelRatio: 2,
+          filter: exportNodeFilter,
         });
         if (blob) {
           const file = new File([blob], getExportFilename(), { type: 'image/png' });
@@ -303,6 +380,7 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        overlayClassName="z-[100039] bg-black/80"
         style={{
           top: 0,
           left: 0,
@@ -316,7 +394,7 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
           margin: 0,
           borderRadius: 0,
         }}
-        className="!fixed !inset-0 !top-0 !left-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !transform-none !w-screen !max-w-none !h-screen !max-h-none !rounded-none !border-0 !p-0 !m-0 !gap-0 !overflow-hidden flex flex-col bg-background !z-[10002]"
+        className="!fixed !inset-0 !top-0 !left-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !transform-none !w-screen !max-w-none !h-screen !max-h-none !rounded-none !border-0 !p-0 !m-0 !gap-0 !overflow-hidden flex flex-col bg-background !z-[100040] pointer-events-auto"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>استودیوی طراحی کارت کوت</DialogTitle>
@@ -354,44 +432,116 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
 
         {/* Main Content Grid */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_400px] xl:grid-cols-[1fr_440px] overflow-hidden bg-background">
-          {/* Left/Center Stage: Preview Canvas (Responsive & non-scrolling on mobile) */}
-          <div
-            ref={stageRef}
-            className="relative h-[42vh] sm:h-[48vh] lg:h-full w-full overflow-hidden bg-stone-950 flex items-center justify-center p-3 border-b lg:border-b-0 lg:border-l border-border/60 select-none shrink-0"
-          >
-            {/* Subtle Luxury Dot Grid Background */}
+          {/* Left/Center Stage: Quick Controls Bar + Preview Canvas */}
+          <div className="relative h-[46vh] sm:h-[52vh] lg:h-full w-full overflow-hidden bg-stone-950 flex flex-col border-b lg:border-b-0 lg:border-l border-border/60 shrink-0">
+            {/* Compact Top Controls Bar above Card Preview (Scope + Language Switch) */}
             <div
-              aria-hidden="true"
-              className="absolute inset-0 pointer-events-none opacity-25"
-              style={{
-                backgroundImage:
-                  'radial-gradient(circle at 2px 2px, rgba(255,255,255,0.2) 1.2px, transparent 0)',
-                backgroundSize: '24px 24px',
-              }}
-            />
-
-            {/* Live Rendered Card Preview Scaled to Fit */}
-            <div
-              style={{
-                width: targetWidth,
-                height: targetHeight,
-                transform: `scale(${previewScale})`,
-                transformOrigin: 'center center',
-                flexShrink: 0,
-              }}
-              className="relative flex items-center justify-center z-10 transition-transform duration-150"
+              dir="rtl"
+              className="relative z-20 flex flex-wrap items-center justify-center gap-2 px-3 py-2 border-b border-white/10 bg-stone-900/90 backdrop-blur-sm shrink-0"
             >
-              <PaperQuoteCard
-                ref={cardRef}
-                quote={quote}
-                book={book}
-                paperStyle={paperStyle}
-                aspectRatio={aspectRatio}
-                highlightMarker={highlightMarker}
-                languageMode={languageMode}
-                fontSizeScale={fontSizeScale}
-                showWatermark={showWatermark}
+              {draftPayload && (
+                <div
+                  role="radiogroup"
+                  aria-label="محدوده نقل‌قول"
+                  className="inline-flex items-center rounded-xl bg-white/5 p-0.5 border border-white/10"
+                >
+                  {SCOPE_OPTIONS.map((opt) => {
+                    const level = draftPayload[opt.id];
+                    const hasContent = Boolean(level.en.trim() || level.fa.trim());
+                    const active = scope === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={!hasContent}
+                        onClick={() => setScope(opt.id)}
+                        className={cn(
+                          'px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed',
+                          active
+                            ? 'bg-gold-500 text-stone-950 shadow-xs'
+                            : 'text-stone-300 hover:text-white hover:bg-white/10',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div
+                role="radiogroup"
+                aria-label="حالت نمایش زبان"
+                className="inline-flex items-center rounded-xl bg-white/5 p-0.5 border border-white/10"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => {
+                  const active = languageMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setLanguageMode(opt.id)}
+                      className={cn(
+                        'px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap',
+                        active
+                          ? 'bg-white text-stone-950 shadow-xs'
+                          : 'text-stone-300 hover:text-white hover:bg-white/10',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Preview Canvas */}
+            <div
+              ref={stageRef}
+              className="relative flex-1 w-full overflow-hidden flex items-center justify-center p-3 select-none"
+            >
+              {/* Subtle Luxury Dot Grid Background */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none opacity-25"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle at 2px 2px, rgba(255,255,255,0.2) 1.2px, transparent 0)',
+                  backgroundSize: '24px 24px',
+                }}
               />
+
+              {/* Live Rendered Card Preview Scaled to Fit */}
+              <div
+                style={{
+                  width: targetWidth,
+                  height: targetHeight,
+                  transform: `scale(${previewScale})`,
+                  transformOrigin: 'center center',
+                  flexShrink: 0,
+                }}
+                className="relative flex items-center justify-center z-10 transition-transform duration-150"
+              >
+                <PaperQuoteCard
+                  ref={cardRef}
+                  quote={effectiveQuote}
+                  book={book}
+                  paperStyle={paperStyle}
+                  aspectRatio={aspectRatio}
+                  highlightMarker={highlightMarker}
+                  languageMode={languageMode}
+                  fontSizeScale={fontSizeScale}
+                  showWatermark={showWatermark}
+                  editable
+                  isExporting={isExporting}
+                  onEditEn={handleEditEn}
+                  onEditFa={handleEditFa}
+                />
+              </div>
             </div>
           </div>
 

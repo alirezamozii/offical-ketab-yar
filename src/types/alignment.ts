@@ -53,6 +53,8 @@ export interface UserQuote {
   createdAt?: string;
 }
 
+export type AlignmentConfidenceLevel = 'exact' | 'anchor' | 'phonetic' | 'sentence' | 'approx';
+
 /** A transient pre-save selection preview mapped across EN <-> FA. */
 export interface DraftSelectionPreview {
   sourceLang: 'en' | 'fa';
@@ -61,4 +63,17 @@ export interface DraftSelectionPreview {
   enText: string;
   faText: string;
   pIds: string[];
+  confidence?: AlignmentConfidenceLevel;
+  confidenceScore?: number;
+}
+
+/**
+ * Multi-level quote draft passed from the Reader to Quote Studio so the user
+ * can switch scope (phrase / sentence / paragraph) without closing the modal.
+ */
+export interface QuoteDraftPayload {
+  phrase: { en: string; fa: string; confidence: number };
+  sentence: { en: string; fa: string };
+  paragraph: { en: string; fa: string };
+  meta: { bookTitle: string; author: string; chapter: string };
 }

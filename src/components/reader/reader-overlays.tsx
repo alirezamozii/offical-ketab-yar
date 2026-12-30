@@ -10,11 +10,9 @@ import {
 import { useReader } from '@/components/reader/reader-context';
 import type { QuoteStudioModalProps } from '@/components/quotes/quote-studio-modal';
 import { useTTSActions } from '@/hooks/tts-provider';
-import {
-  normalizeBilingualQuote,
-  readerBookToListItem,
-  resolveBilingualCounterpart,
-} from '@/lib/reader/bilingual-pair';
+import { readerBookToListItem } from '@/lib/reader/bilingual-pair';
+import { buildQuoteDraftPayload } from '@/lib/reader/quote-draft';
+import type { QuoteDraftPayload } from '@/types/alignment';
 import { THEME_STYLES, type ReaderTheme } from '@/lib/reader/types';
 import { BookOpen, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -78,6 +76,7 @@ export function ReaderOverlays() {
   const [selectionQuoteOpen, setSelectionQuoteOpen] = useState(false);
   const [selectionQuoteData, setSelectionQuoteData] =
     useState<QuoteStudioModalProps['quote']>(null);
+  const [selectionQuoteDraft, setSelectionQuoteDraft] = useState<QuoteDraftPayload | null>(null);
 
   useEffect(() => {
     return () => {
@@ -176,26 +175,27 @@ export function ReaderOverlays() {
     if (!trimmed) return;
     const rawPageIdx = selectedLocation?.pageIndex ?? currentParagraph;
     const pageIndex = Math.max(0, Math.min(Math.max(0, book.pages.length - 1), rawPageIdx));
-    const counterpart = resolveBilingualCounterpart({
+    const draftPayload = buildQuoteDraftPayload({
       book,
       pageIndex,
       selectedText: trimmed,
       primaryLang: prefs.language,
+      draftSelection,
       itemIndex: selectedLocation?.itemIndex,
       pairIds: selectedLocation?.pairIds,
-    });
-    const { text, textFa } = normalizeBilingualQuote({
-      text: trimmed,
-      mirrorText: counterpart,
-    });
-    const pageNumber = book.pages[pageIndex]?.pageNumber ?? pageIndex + 1;
-    setSelectionQuoteData({
-      id: `sel_${Date.now()}`,
-      text,
-      textFa,
-      bookSlug: book.slug,
       bookTitle: book.title,
       bookAuthor: book.author,
+    });
+    const pageNumber = book.pages[pageIndex]?.pageNumber ?? pageIndex + 1;
+    setSelectionQuoteDraft(draftPayload);
+    setSelectionQuoteData({
+      id: `sel_${Date.now()}`,
+      text: draftPayload.phrase.en,
+      textFa: draftPayload.phrase.fa || undefined,
+      bookSlug: book.slug,
+      bookTitle: draftPayload.meta.bookTitle,
+      bookAuthor: draftPayload.meta.author,
+      chapter: draftPayload.meta.chapter,
       pageNumber,
     });
     setSelectionQuoteOpen(true);
@@ -254,27 +254,36 @@ export function ReaderOverlays() {
                 pIds
                   .map(
                     (id) =>
-                      document.querySelector(`[data-pid="${id}"][data-lang="en"]`)?.textContent?.trim() ||
-                      '',
+                      document
+                        .querySelector(`[data-pid="${id}"][data-lang="en"]`)
+                        ?.textContent?.trim() || '',
                   )
                   .filter(Boolean)
                   .join('\n\n') ||
-                (page?.items ?? []).map((it) => it.english).filter(Boolean).join('\n\n');
+                (page?.items ?? [])
+                  .map((it) => it.english)
+                  .filter(Boolean)
+                  .join('\n\n');
               const faFull =
                 pIds
                   .map(
                     (id) =>
-                      document.querySelector(`[data-pid="${id}"][data-lang="fa"]`)?.textContent?.trim() ||
-                      '',
+                      document
+                        .querySelector(`[data-pid="${id}"][data-lang="fa"]`)
+                        ?.textContent?.trim() || '',
                   )
                   .filter(Boolean)
                   .join('\n\n') ||
-                (page?.items ?? []).map((it) => it.farsi).filter(Boolean).join('\n\n');
+                (page?.items ?? [])
+                  .map((it) => it.farsi)
+                  .filter(Boolean)
+                  .join('\n\n');
               const report = {
                 bookSlug: book.slug,
                 pageIndex: pageIdx,
                 sourceLang:
-                  draftSelection?.sourceLang ?? (/[\u0600-\u06FF]/.test(selectedText) ? 'fa' : 'en'),
+                  draftSelection?.sourceLang ??
+                  (/[\u0600-\u06FF]/.test(selectedText) ? 'fa' : 'en'),
                 selectedText: selectedText.trim(),
                 mappedEn: draftSelection?.enText ?? '',
                 mappedFa: draftSelection?.faText ?? '',
@@ -336,6 +345,7 @@ export function ReaderOverlays() {
               open={selectionQuoteOpen}
               onOpenChange={setSelectionQuoteOpen}
               quote={selectionQuoteData}
+              draftPayload={selectionQuoteDraft}
               book={quoteBookItem}
             />
           </Suspense>
@@ -523,7 +533,10 @@ export function ReaderOverlays() {
                           }
                         }
                         if (ranges.length > 0) {
-                          cssAny.CSS.highlights.set('bookzi-search-hit', new cssAny.Highlight(...ranges));
+                          cssAny.CSS.highlights.set(
+                            'bookzi-search-hit',
+                            new cssAny.Highlight(...ranges),
+                          );
                           setTimeout(() => {
                             cssAny.CSS?.highlights?.delete('bookzi-search-hit');
                           }, 3500);

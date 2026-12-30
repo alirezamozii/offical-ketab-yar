@@ -119,12 +119,20 @@ export function snapToWordBoundaries(
     // boundary stopped right at a ZWNJ, keep extending across the compound word
     // when the adjacent character is a letter (e.g., `غبار\u200cگرفته`, `می\u200cگفتند`).
     if (lang === 'fa') {
-      while (snappedStart > 1 && text[snappedStart - 1] === '\u200c' && /\p{L}/u.test(text[snappedStart - 2])) {
+      while (
+        snappedStart > 1 &&
+        text[snappedStart - 1] === '\u200c' &&
+        /\p{L}/u.test(text[snappedStart - 2])
+      ) {
         let wordBegin = snappedStart - 2;
         while (wordBegin > 0 && /[\p{L}\u200c]/u.test(text[wordBegin - 1])) wordBegin--;
         snappedStart = wordBegin;
       }
-      while (snappedEnd + 1 < len && text[snappedEnd] === '\u200c' && /\p{L}/u.test(text[snappedEnd + 1])) {
+      while (
+        snappedEnd + 1 < len &&
+        text[snappedEnd] === '\u200c' &&
+        /\p{L}/u.test(text[snappedEnd + 1])
+      ) {
         let wordFinish = snappedEnd + 1;
         while (wordFinish < len && /[\p{L}\u200c]/u.test(text[wordFinish])) wordFinish++;
         snappedEnd = wordFinish;
@@ -154,9 +162,9 @@ export function snapToWordBoundaries(
  *   matching spaces/punctuation/short Persian linkers (`و`, `به`, `در`, `از`,
  *   `را`, `که`, `با`, `تا`). Distant split-verb parts remain separate spans!
  */
-const ABBREV_END_RE =
-  /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Vs|vs|etc|e\.g|i\.e|[A-Z])\.$/;
+const ABBREV_END_RE = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Vs|vs|etc|e\.g|i\.e|[A-Z])\.$/;
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function splitSentenceRanges(text: string): RangeTuple[] {
   const ranges: RangeTuple[] = [];
   let sentStart = 0;
@@ -205,10 +213,26 @@ function splitSentenceRanges(text: string): RangeTuple[] {
 }
 
 const PERSIAN_DIGIT_MAP: Record<string, string> = {
-  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
-  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
-  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
-  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
 };
 
 function normalizeFaForMatch(input: string): string {
@@ -225,23 +249,60 @@ function normalizeFaForMatch(input: string): string {
 }
 
 function normalizeEnForMatch(input: string): string {
-  return input.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9'\s-]/g, '').trim();
+  return input
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/[^a-z0-9'\s-]/g, '')
+    .trim();
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function toPhoneticSkeleton(raw: string, lang: 'en' | 'fa'): string {
   if (lang === 'en') {
     const s = raw.toLowerCase().replace(/[^a-z]/g, '');
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
-      if (two === 'sh') { out += 'ʃ'; i++; continue; }
-      if (two === 'ch') { out += 'C'; i++; continue; }
-      if (two === 'ph') { out += 'f'; i++; continue; }
-      if (two === 'th') { out += 't'; i++; continue; }
-      if (two === 'kh') { out += 'x'; i++; continue; }
-      if (two === 'gh') { out += 'G'; i++; continue; }
-      if (two === 'qu') { out += 'k'; i++; continue; }
-      if (two === 'ck') { out += 'k'; i++; continue; }
+      if (two === 'sh') {
+        out += 'ʃ';
+        i++;
+        continue;
+      }
+      if (two === 'ch') {
+        out += 'C';
+        i++;
+        continue;
+      }
+      if (two === 'ph') {
+        out += 'f';
+        i++;
+        continue;
+      }
+      if (two === 'th') {
+        out += 't';
+        i++;
+        continue;
+      }
+      if (two === 'kh') {
+        out += 'x';
+        i++;
+        continue;
+      }
+      if (two === 'gh') {
+        out += 'G';
+        i++;
+        continue;
+      }
+      if (two === 'qu') {
+        out += 'k';
+        i++;
+        continue;
+      }
+      if (two === 'ck') {
+        out += 'k';
+        i++;
+        continue;
+      }
       const ch = s[i];
       if ('aeiouy'.includes(ch)) continue;
       if (ch === 'c') out += 'k';
@@ -256,10 +317,34 @@ function toPhoneticSkeleton(raw: string, lang: 'en' | 'fa'): string {
   // Persian -> shared consonant skeleton
   const s = normalizeFaForMatch(raw);
   const map: Record<string, string> = {
-    ب: 'b', پ: 'p', ت: 't', ط: 't', ث: 's', س: 's', ص: 's',
-    ج: 'g', گ: 'g', چ: 'C', ح: 'h', ه: 'h', خ: 'x', د: 'd',
-    ذ: 'z', ز: 'z', ض: 'z', ظ: 'z', ر: 'r', ژ: 'z', ش: 'ʃ',
-    غ: 'G', ق: 'k', ف: 'f', ک: 'k', ل: 'l', م: 'm', ن: 'n',
+    ب: 'b',
+    پ: 'p',
+    ت: 't',
+    ط: 't',
+    ث: 's',
+    س: 's',
+    ص: 's',
+    ج: 'g',
+    گ: 'g',
+    چ: 'C',
+    ح: 'h',
+    ه: 'h',
+    خ: 'x',
+    د: 'd',
+    ذ: 'z',
+    ز: 'z',
+    ض: 'z',
+    ظ: 'z',
+    ر: 'r',
+    ژ: 'z',
+    ش: 'ʃ',
+    غ: 'G',
+    ق: 'k',
+    ف: 'f',
+    ک: 'k',
+    ل: 'l',
+    م: 'm',
+    ن: 'n',
     و: 'v',
   };
   let out = '';
@@ -318,10 +403,25 @@ function tokenizeWordsInRange(text: string, range: RangeTuple, lang: 'en' | 'fa'
 function stripCommonFaSuffix(norm: string): string {
   return norm
     .replace(/^(?:ن?می)(?=[\u0600-\u06FF]{2,})/, '')
-    .replace(/(?:هایشان|هایمان|هایتان|هایش|هایم|هایت|هایی|های|ها|ترین|تر|اند|یم|ید|ند|شان|مان|تان|ات|ام|اش|ای|ان|ی)$/, '');
+    .replace(
+      /(?:هایشان|هایمان|هایتان|هایش|هایم|هایت|هایی|های|ها|ترین|تر|اند|یم|ید|ند|شان|مان|تان|ات|ام|اش|ای|ان|ی)$/,
+      '',
+    );
 }
 
 export type AlignmentConfidence = 'exact' | 'anchor' | 'phonetic' | 'sentence' | 'approx';
+
+const CONFIDENCE_SCORES: Record<AlignmentConfidence, number> = {
+  exact: 0.98,
+  anchor: 0.85,
+  phonetic: 0.78,
+  sentence: 0.55,
+  approx: 0.35,
+};
+
+export function alignmentConfidenceToScore(confidence: AlignmentConfidence): number {
+  return CONFIDENCE_SCORES[confidence] ?? 0.35;
+}
 
 export interface TargetAlignmentResult {
   ranges: RangeTuple[];
@@ -445,7 +545,7 @@ export function resolveTargetWithConfidence(
   const srcLen = sourceText.length;
   const selLen = Math.max(1, cleanSrcRange[1] - cleanSrcRange[0]);
   const selectedSource = sourceText.slice(cleanSrcRange[0], cleanSrcRange[1]).trim();
-  const srcGlobalRel = ((cleanSrcRange[0] + cleanSrcRange[1]) / 2) / Math.max(1, srcLen);
+  const srcGlobalRel = (cleanSrcRange[0] + cleanSrcRange[1]) / 2 / Math.max(1, srcLen);
 
   // Full-paragraph shortcut (>= 85% selected)
   if (selLen / Math.max(1, srcLen) >= 0.85) {
@@ -465,7 +565,9 @@ export function resolveTargetWithConfidence(
 
     const hitPairs = pairs.filter((p) => {
       const sIdxs = sourceLang === 'en' ? p.enIndices : p.faIndices;
-      return sIdxs.some((idx) => overlapLen(cleanSrcRange, [srcUnits[idx].start, srcUnits[idx].end]) > 0);
+      return sIdxs.some(
+        (idx) => overlapLen(cleanSrcRange, [srcUnits[idx].start, srcUnits[idx].end]) > 0,
+      );
     });
     if (hitPairs.length === 0) return null;
 
@@ -506,8 +608,18 @@ export function resolveTargetWithConfidence(
   }
 
   // Layer B: Dialogue- & ellipsis-aware sentence DP inside the matched sub-paragraph
-  const srcSentences = splitDialogueAwareSentences(sourceText, srcScope[0], srcScope[1], sourceLang);
-  const dstSentences = splitDialogueAwareSentences(targetText, dstScope[0], dstScope[1], targetLang);
+  const srcSentences = splitDialogueAwareSentences(
+    sourceText,
+    srcScope[0],
+    srcScope[1],
+    sourceLang,
+  );
+  const dstSentences = splitDialogueAwareSentences(
+    targetText,
+    dstScope[0],
+    dstScope[1],
+    targetLang,
+  );
 
   let srcBounds: RangeTuple = srcScope;
   let dstBounds: RangeTuple = dstScope;
@@ -627,7 +739,10 @@ export function resolveTargetWithConfidence(
       const tokens = tokenizeWordsInRange(targetText, bounds, targetLang);
       if (tokens.length === 0) return null;
       const bLen = Math.max(1, bounds[1] - bounds[0]);
-      const localRel = Math.max(0, Math.min(1, ((cleanSrcRange[0] + cleanSrcRange[1]) / 2) / Math.max(1, srcLen)));
+      const localRel = Math.max(
+        0,
+        Math.min(1, (cleanSrcRange[0] + cleanSrcRange[1]) / 2 / Math.max(1, srcLen)),
+      );
 
       let bestRange: RangeTuple | null = null;
       let bestScore = 0;
@@ -647,11 +762,7 @@ export function resolveTargetWithConfidence(
 
           if (spanNorm === cand) {
             score = 1.0;
-          } else if (
-            targetLang === 'fa' &&
-            candStem.length >= 2 &&
-            spanStem === candStem
-          ) {
+          } else if (targetLang === 'fa' && candStem.length >= 2 && spanStem === candStem) {
             score = 0.92;
           } else if (
             targetLang === 'fa' &&
@@ -659,7 +770,11 @@ export function resolveTargetWithConfidence(
             (spanNorm.startsWith(cand) || (spanStem.length >= 3 && cand.startsWith(spanStem)))
           ) {
             score = 0.85;
-          } else if (spanNorm.length >= 4 && cand.length >= 4 && (spanNorm.includes(cand) || cand.includes(spanNorm))) {
+          } else if (
+            spanNorm.length >= 4 &&
+            cand.length >= 4 &&
+            (spanNorm.includes(cand) || cand.includes(spanNorm))
+          ) {
             score = 0.8;
           }
 
@@ -824,13 +939,10 @@ export function resolveTargetWithConfidence(
           if (sandwichRange) {
             const san = sanitizeTargetRange(targetText, sandwichRange, dstBounds);
             if (san[1] - san[0] >= selLen * 0.4) {
-              const guardedSandwich = enforceLengthRatioGuard(
-                selLen,
-                targetText,
-                san,
-                dstBounds,
-                [relStart, relEnd],
-              );
+              const guardedSandwich = enforceLengthRatioGuard(selLen, targetText, san, dstBounds, [
+                relStart,
+                relEnd,
+              ]);
               return {
                 ranges: [guardedSandwich],
                 confidence: 'approx',
@@ -906,7 +1018,8 @@ export function resolveTargetWithConfidence(
 
   // P7b: Tier 4 — Clamped proportional projection for multi-word selections
   const rawStart = dstBounds[0] + Math.floor(relStart * finalDstLen);
-  const rawEnd = dstBounds[0] + Math.max(Math.ceil(relEnd * finalDstLen), rawStart - dstBounds[0] + 1);
+  const rawEnd =
+    dstBounds[0] + Math.max(Math.ceil(relEnd * finalDstLen), rawStart - dstBounds[0] + 1);
   const guarded = enforceLengthRatioGuard(
     selLen,
     targetText,
@@ -1098,6 +1211,8 @@ export function buildDraftQuoteFromSelections(
   const enSpans: QuoteSpan[] = [];
   const faSpans: QuoteSpan[] = [];
   const pIds: string[] = [];
+  let minConfidence: AlignmentConfidence = 'exact';
+  let minScore = 1;
 
   for (const slice of slices) {
     const data = paragraphMap.get(slice.pId);
@@ -1109,7 +1224,13 @@ export function buildDraftQuoteFromSelections(
     const snapped = snapToWordBoundaries(srcText, slice.range, sourceLang);
     if (snapped[1] <= snapped[0]) continue;
 
-    const mapped = mapSelectionToTarget(snapped, sourceLang, data.a, dstText, srcText);
+    const resolved = resolveTargetWithConfidence(snapped, sourceLang, data.a, dstText, srcText);
+    const mapped = resolved.ranges;
+    const score = alignmentConfidenceToScore(resolved.confidence);
+    if (score < minScore) {
+      minScore = score;
+      minConfidence = resolved.confidence;
+    }
     pIds.push(slice.pId);
 
     if (sourceLang === 'en') {
@@ -1137,5 +1258,7 @@ export function buildDraftQuoteFromSelections(
     enText: formatQuoteSpansText(enSpans, getEn),
     faText: formatQuoteSpansText(faSpans, getFa),
     pIds,
+    confidence: minConfidence,
+    confidenceScore: minScore,
   };
 }
