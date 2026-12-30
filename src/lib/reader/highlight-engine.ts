@@ -796,7 +796,69 @@ export function resolveTargetWithConfidence(
     }
   }
 
-  // P7: Tier 4 — Clamped proportional projection + mandatory boundary & ratio guardrails
+  // P7: Tier 4 — Single-word center-projection (prevents grazing 2 words / crossing `.`)
+  // with claimed proper-noun exclusion so common words (`کرد`, `the`, `افسردگی`)
+  // never steal a neighboring word's phonetic proper-noun anchor (`Dursley`, `Potters`, `Dumbledore`).
+  if (srcWordTokens.length === 1 && dstTokens.length >= 1) {
+    const claimedDst = new Set<number>();
+    const clauseSrcTokens = tokenizeWordsInRange(sourceText, srcBounds, sourceLang);
+    if (clauseSrcTokens.length <= 36 && dstTokens.length <= 40) {
+      const selSkel = extractConsonantSkeleton(srcWordTokens[0].text, sourceLang);
+      for (let i = 0; i < clauseSrcTokens.length; i++) {
+        const st = clauseSrcTokens[i];
+        // Skip the selected word itself
+        if (st.start < cleanSrcRange[1] && st.end > cleanSrcRange[0]) continue;
+        const sk = extractConsonantSkeleton(st.text, sourceLang);
+        if (sk.length < 4 || sk === selSkel) continue;
+        let bestJ = -1;
+        let bestSim = 0;
+        for (let j = 0; j < dstTokens.length; j++) {
+          const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
+          if (dk.length < 4) continue;
+          const sim = levenshteinSimilarity(sk, dk);
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestJ = j;
+          }
+        }
+        if (bestJ !== -1 && bestSim >= 0.85) {
+          claimedDst.add(bestJ);
+        }
+      }
+    }
+
+    const targetCenter = dstBounds[0] + relCenter * finalDstLen;
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let j = 0; j < dstTokens.length; j++) {
+      if (claimedDst.has(j)) continue;
+      const tok = dstTokens[j];
+      const d = Math.abs((tok.start + tok.end) / 2 - targetCenter);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx === -1) {
+      for (let j = 0; j < dstTokens.length; j++) {
+        const tok = dstTokens[j];
+        const d = Math.abs((tok.start + tok.end) / 2 - targetCenter);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = j;
+        }
+      }
+    }
+    if (bestIdx !== -1) {
+      const picked = dstTokens[bestIdx];
+      return {
+        ranges: [sanitizeTargetRange(targetText, [picked.start, picked.end], dstBounds)],
+        confidence: 'approx',
+      };
+    }
+  }
+
+  // P7b: Tier 4 — Clamped proportional projection for multi-word selections
   const rawStart = dstBounds[0] + Math.floor(relStart * finalDstLen);
   const rawEnd = dstBounds[0] + Math.max(Math.ceil(relEnd * finalDstLen), rawStart - dstBounds[0] + 1);
   const guarded = enforceLengthRatioGuard(
