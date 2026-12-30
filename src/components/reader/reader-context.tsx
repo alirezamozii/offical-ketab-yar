@@ -142,7 +142,7 @@ export type ReaderChatSlice = Pick<ReaderState, 'showChat' | 'setShowChat'>;
 
 export type ReaderDictionarySlice = Pick<
   ReaderState,
-  'showDictionary' | 'setShowDictionary' | 'dictionaryWord'
+  'showDictionary' | 'setShowDictionary' | 'dictionaryWord' | 'dictionaryContext'
 >;
 
 export type ReaderCoreSlice = Pick<
@@ -370,8 +370,9 @@ export function ReaderProvider({
       showDictionary: value.showDictionary,
       setShowDictionary: value.setShowDictionary,
       dictionaryWord: value.dictionaryWord,
+      dictionaryContext: value.dictionaryContext,
     }),
-    [value.showDictionary, value.setShowDictionary, value.dictionaryWord],
+    [value.showDictionary, value.setShowDictionary, value.dictionaryWord, value.dictionaryContext],
   );
 
   const coreSlice = useMemo<ReaderCoreSlice>(

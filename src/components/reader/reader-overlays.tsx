@@ -132,6 +132,7 @@ export function ReaderOverlays() {
     showDictionary,
     setShowDictionary,
     dictionaryWord,
+    dictionaryContext,
     currentParagraphPlainText,
     // settings
     showSettings,
@@ -306,7 +307,7 @@ export function ReaderOverlays() {
             <WordPopupDictionary
               open={showDictionary}
               word={dictionaryWord}
-              context={currentParagraphPlainText().slice(0, 200)}
+              context={dictionaryContext || currentParagraphPlainText()}
               theme={prefs.theme}
               bookSlug={book.slug}
               onClose={() => setShowDictionary(false)}

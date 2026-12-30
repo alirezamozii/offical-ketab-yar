@@ -370,10 +370,43 @@ export function resolveTargetWithConfidence(
   const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
   const srcSentences = splitSentenceRanges(sourceText);
   const dstSentences = splitSentenceRanges(targetText);
-  const srcCenter = (sourceRange[0] + sourceRange[1]) / 2;
+  const srcLen = sourceText.length;
+  const selLen = Math.max(1, sourceRange[1] - sourceRange[0]);
 
+  // If the user selected almost the entire paragraph (>= 85%), highlight the full target paragraph.
+  if (selLen / Math.max(1, srcLen) >= 0.85) {
+    return { ranges: [[0, targetText.length]], confidence: 'sentence' };
+  }
+
+  // Find ALL sentences overlapped by the selection (fixes INCOMPLETE_FULL_PARA & multi-sentence selections)
+  const overlappedIdxs: number[] = [];
+  for (let i = 0; i < srcSentences.length; i++) {
+    if (overlapLen(sourceRange, srcSentences[i]) > 0) overlappedIdxs.push(i);
+  }
+
+  if (overlappedIdxs.length > 1) {
+    const firstIdx = overlappedIdxs[0];
+    const lastIdx = overlappedIdxs[overlappedIdxs.length - 1];
+    const coveredLen = srcSentences[lastIdx][1] - srcSentences[firstIdx][0];
+    const mapIdx = (idx: number) =>
+      srcSentences.length === dstSentences.length
+        ? idx
+        : Math.min(
+            dstSentences.length - 1,
+            Math.floor((idx / Math.max(srcSentences.length, 1)) * dstSentences.length),
+          );
+
+    // If selection covers >= 65% of the spanned multi-sentence range, return the full spanned target sentences.
+    if (selLen / Math.max(1, coveredLen) >= 0.65) {
+      const dstFirst = dstSentences[mapIdx(firstIdx)][0];
+      const dstLast = dstSentences[mapIdx(lastIdx)][1];
+      return { ranges: [[dstFirst, dstLast]], confidence: 'sentence' };
+    }
+  }
+
+  const srcCenter = (sourceRange[0] + sourceRange[1]) / 2;
   let srcSentIdx = srcSentences.findIndex(([s, e]) => srcCenter >= s && srcCenter <= e);
-  if (srcSentIdx === -1) srcSentIdx = 0;
+  if (srcSentIdx === -1) srcSentIdx = overlappedIdxs[0] ?? 0;
 
   const srcSent = srcSentences[srcSentIdx];
   const dstSentIdx =
@@ -387,11 +420,11 @@ export function resolveTargetWithConfidence(
 
   const srcSentLen = Math.max(1, srcSent[1] - srcSent[0]);
   const dstSentLen = Math.max(1, dstSent[1] - dstSent[0]);
-  const selLen = Math.max(1, sourceRange[1] - sourceRange[0]);
   const relCenter = Math.max(0, Math.min(1, (srcCenter - srcSent[0]) / srcSentLen));
 
-  // If the user selected almost the entire sentence (>= 70%), highlight the full target sentence.
-  if (selLen / srcSentLen >= 0.7) {
+  // If the selection is contained within a single sentence and covers >= 70% of it,
+  // highlight that entire target sentence.
+  if (overlappedIdxs.length <= 1 && selLen / srcSentLen >= 0.7) {
     return { ranges: [dstSent], confidence: 'sentence' };
   }
 

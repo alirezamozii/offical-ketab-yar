@@ -79,7 +79,7 @@ export function useReaderState(book: ReaderBook) {
     book,
     currentParagraph: scroll.currentParagraph,
     currentLanguage,
-    onShowDictionary: (word) => dictionary.openWithWord(word),
+    onShowDictionary: (word, context) => dictionary.openWithWord(word, context),
     emit,
   });
 
@@ -312,6 +312,7 @@ export function useReaderState(book: ReaderBook) {
     setShowTextMenu: selection.setShowTextMenu,
     menuPosition: selection.menuPosition,
     dictionaryWord: dictionary.dictionaryWord,
+    dictionaryContext: dictionary.dictionaryContext,
     handleTextSelection: selection.handleTextSelection,
     handleShowDictionary: selection.handleShowDictionary,
     handleAddToVocab: selection.handleAddToVocab,

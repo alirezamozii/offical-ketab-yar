@@ -17,12 +17,14 @@ import { useCallback, useState } from 'react'
 export function useReaderDictionary() {
   const [showDictionary, setShowDictionary] = useState(false)
   const [dictionaryWord, setDictionaryWord] = useState('')
+  const [dictionaryContext, setDictionaryContext] = useState('')
 
-  const openWithWord = useCallback((word?: string) => {
+  const openWithWord = useCallback((word?: string, context?: string) => {
     const clean = (word || '')
       .trim()
       .replace(/[.,/#!$%^&*;:{}=\-_`~()""'']/g, '')
     setDictionaryWord(clean)
+    setDictionaryContext((context || '').trim())
     setShowDictionary(true)
   }, [])
 
@@ -35,6 +37,7 @@ export function useReaderDictionary() {
     setShowDictionary,
     dictionaryWord,
     setDictionaryWord,
+    dictionaryContext,
     openWithWord,
     closeDictionary,
   }

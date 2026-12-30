@@ -46,7 +46,7 @@ interface UseReaderSelectionOptions {
   currentParagraph: number;
   currentLanguage: ReaderLanguage;
   /** Open the dictionary popup with a cleaned word. */
-  onShowDictionary: (word: string) => void;
+  onShowDictionary: (word: string, context?: string) => void;
   emit: ReaderEmit;
 }
 
@@ -484,10 +484,32 @@ export function useReaderSelection({
     const raw = selectedText.trim();
     const clean = raw.replace(/^['"“«(]+|[.,!?;:)'"»]+$/g, '');
     if (clean) {
-      onShowDictionary(clean);
+      let exactContext = '';
+      const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+      const page = book.pages[pageIdx];
+      if (page && selectedLocation?.itemIndex !== undefined) {
+        const item = page.items[selectedLocation.itemIndex];
+        exactContext = item?.english || item?.farsi || '';
+      }
+      const asEl = (n: Node | null): HTMLElement | null =>
+        n ? (n.nodeType === Node.ELEMENT_NODE ? (n as HTMLElement) : n.parentElement) : null;
+      if (!exactContext && draftSelection?.enText) {
+        const startEl = asEl(selectedRange?.startContainer ?? null);
+        const paraEl = startEl?.closest<HTMLElement>('[data-pid][data-lang="en"]');
+        exactContext = paraEl?.textContent?.trim() || '';
+      }
+      if (!exactContext && selectedRange) {
+        const startEl = asEl(selectedRange.startContainer);
+        const paraEl = startEl?.closest<HTMLElement>('[data-pid], p, [data-pair-id]');
+        exactContext = paraEl?.textContent?.trim() || '';
+      }
+      if (exactContext) {
+        exactContext = exactContext.replace(/\s+/g, ' ').trim();
+      }
+      onShowDictionary(clean, exactContext);
       setShowTextMenu(false);
     }
-  }, [selectedText, onShowDictionary]);
+  }, [selectedText, selectedLocation, selectedRange, currentParagraph, book.pages, draftSelection, onShowDictionary]);
 
   // ---- Add to vocabulary (with AbortController) ----
   const handleAddToVocab = useCallback(() => {

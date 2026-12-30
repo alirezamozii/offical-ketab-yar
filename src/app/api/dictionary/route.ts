@@ -489,9 +489,53 @@ function buildMergedPayload(input: MergedSourcesInput): {
     fallbackTranslation = '',
   } = input;
 
-  // Priority: Offline SQLite v3.1 (164k human-grade literary dict) → Google Translate → legacy DB → MyMemory
+  const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
+
+  // Smart contextual sense promotion: if Google's sentence translation actually
+  // contains one of the word's POS dictionary meanings (e.g. "شرکت" for "firm"
+  // inside "مدیر شرکتی به نام گرانینگز"), promote that meaning to #1 instead of
+  // an out-of-context word translation like "محکم".
+  const normFaSense = (t: string) =>
+    t
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/ي/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/ة/g, 'ه')
+      .replace(/أ|إ|آ/g, 'ا')
+      .replace(/\u200c/g, '')
+      .trim();
+
+  const pickContextualSense = (): string => {
+    if (!contextTranslation || !google) return '';
+    const normCtx = normFaSense(contextTranslation);
+    if (!normCtx) return '';
+
+    const candidates: string[] = [];
+    if (google.primaryTranslation?.trim()) candidates.push(google.primaryTranslation.trim());
+    for (const grp of google.persianMeaningsByPos || []) {
+      for (const tr of grp.translations || []) {
+        const p = tr.persian?.trim();
+        if (p && !candidates.includes(p)) candidates.push(p);
+      }
+    }
+
+    // Prefer longest exact match appearing in the translated sentence (excluding 1-char noise)
+    let best = '';
+    for (const cand of candidates) {
+      const n = normFaSense(cand);
+      if (n.length < 2) continue;
+      if (normCtx.includes(n)) {
+        if (cand.length > best.length) best = cand;
+      }
+    }
+    return best;
+  };
+
+  // Priority: Offline SQLite v3.1 (164k human-grade literary dict) → contextual Google sense → Google primary → legacy DB → MyMemory
   const isOfflineV3 = local?.source === 'offline-fa-v3.1' && Boolean(local.persian?.trim());
+  const contextualGoogleSense = pickContextualSense();
   const googleText =
+    contextualGoogleSense ||
     google?.primaryTranslation?.trim() ||
     google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian?.trim() ||
     '';
@@ -510,8 +554,6 @@ function buildMergedPayload(input: MergedSourcesInput): {
         : fallbackTranslation.trim()
           ? 'mymemory'
           : '';
-
-  const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
 
   const meanings = deduplicateMeanings(
     deduplicateMeanings(freeApi?.meanings, offlineEn?.meanings),
