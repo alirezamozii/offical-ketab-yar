@@ -563,11 +563,13 @@ export function LibraryClient({
   initialGenres,
   totalCount,
   trending = [],
+  header,
 }: {
   initial: BookListItem[];
   initialGenres?: GenreInfo[];
   totalCount?: number;
   trending?: BookListItem[];
+  header?: React.ReactNode;
 }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const catalogRef = useRef<HTMLDivElement>(null);
@@ -635,6 +637,16 @@ export function LibraryClient({
 
   return (
     <div className="min-w-0">
+      {/* ─── Top Trending above the Library header ─── */}
+      {showTrending && (
+        <div className="mb-8">
+          <TopTrending books={trending} onViewAll={handleViewPopular} />
+        </div>
+      )}
+
+      {/* ─── Library editorial header ─── */}
+      {header}
+
       {/* ─── Open-Canvas Controls (zero outer card box, strict uniform h-11 row) ─── */}
       <div className="space-y-4">
         {/* Row 1: Search + Aligned Select Controls + View Toggle */}
@@ -867,9 +879,6 @@ export function LibraryClient({
           </div>
         )}
       </div>
-
-      {/* ─── Contextual Top Trending (open canvas, zero outer box) ─── */}
-      {showTrending && <TopTrending books={trending} onViewAll={handleViewPopular} />}
 
       {/* ─── Catalog Header / Result Summary (Home-consistent solid gold icon chip) ─── */}
       <div

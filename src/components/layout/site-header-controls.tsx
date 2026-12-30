@@ -54,9 +54,9 @@ export function SiteHeaderControls() {
         onClick={() => setSearchOpen(true)}
         aria-label="جستجو (/)"
         title="جستجو (/)"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-background/55 text-foreground/80 transition-colors hover:border-gold-500/45 hover:bg-gold-500/10 hover:text-foreground sm:h-10 sm:w-10"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-foreground/85 transition-colors hover:text-gold-600 dark:hover:text-gold-400 sm:h-10 sm:w-10"
       >
-        <Search aria-hidden="true" strokeWidth={2.2} className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+        <Search aria-hidden="true" strokeWidth={2.2} className="h-5 w-5 sm:h-6 sm:w-6" />
       </button>
       <button
         id="theme-toggle"
@@ -65,17 +65,17 @@ export function SiteHeaderControls() {
         aria-pressed={resolvedTheme === 'dark'}
         aria-label="تغییر تم روشن/تاریک"
         title="تغییر تم روشن/تاریک"
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-background/55 text-foreground/80 transition-colors hover:border-gold-500/45 hover:bg-gold-500/10 hover:text-foreground sm:h-10 sm:w-10"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-foreground/85 transition-colors hover:text-gold-600 dark:hover:text-gold-400 sm:h-10 sm:w-10"
       >
         <Sun
           aria-hidden="true"
           strokeWidth={2.2}
-          className="h-4.5 w-4.5 rotate-0 scale-100 transition-transform duration-150 dark:-rotate-90 dark:scale-0 sm:h-5 sm:w-5"
+          className="h-5 w-5 rotate-0 scale-100 transition-transform duration-150 dark:-rotate-90 dark:scale-0 sm:h-6 sm:w-6"
         />
         <Moon
           aria-hidden="true"
           strokeWidth={2.2}
-          className="absolute h-4.5 w-4.5 rotate-90 scale-0 transition-transform duration-150 dark:rotate-0 dark:scale-100 sm:h-5 sm:w-5"
+          className="absolute h-5 w-5 rotate-90 scale-0 transition-transform duration-150 dark:rotate-0 dark:scale-100 sm:h-6 sm:w-6"
         />
       </button>
       <SiteHeaderAuth />

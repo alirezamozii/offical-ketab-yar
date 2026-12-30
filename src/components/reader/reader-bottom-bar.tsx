@@ -907,44 +907,18 @@ export function ReaderBottomBar() {
                     {isRtl ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
                   </Button>
                   <div className="min-w-0 flex-1" dir={readingDir}>
-                    {showDots ? (
-                      <div
-                        className="flex h-10 items-center justify-between gap-1.5 px-1"
-                        role="tablist"
-                        aria-label="انتخاب صفحه"
-                      >
-                        {Array.from({ length: totalPages }, (_, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            role="tab"
-                            aria-selected={i === currentParagraph}
-                            aria-label={`صفحه ${toPersianDigits(pageAt(i))}`}
-                            onClick={() => scrollToParagraph(i, 'auto')}
-                            className="group relative flex-1 py-2"
-                            title={`صفحه ${toPersianDigits(pageAt(i))}`}
-                          >
-                            <span
-                              className="block h-2 w-full rounded-full transition-all duration-200 group-hover:h-2.5"
-                              style={dotFill(i)}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <Slider
-                        dir={readingDir}
-                        value={[effectiveIdx]}
-                        max={Math.max(totalPages - 1, 1)}
-                        step={1}
-                        onValueChange={(v) => setDragPage(v[0])}
-                        onValueCommit={(v) => {
-                          setDragPage(null);
-                          scrollToParagraph(v[0], 'auto');
-                        }}
-                        aria-label="جابه‌جایی بین صفحه‌ها"
-                      />
-                    )}
+                    <Slider
+                      dir={readingDir}
+                      value={[effectiveIdx]}
+                      max={Math.max(totalPages - 1, 1)}
+                      step={1}
+                      onValueChange={(v) => setDragPage(v[0])}
+                      onValueCommit={(v) => {
+                        setDragPage(null);
+                        scrollToParagraph(v[0], 'auto');
+                      }}
+                      aria-label="جابه‌جایی بین صفحه‌ها"
+                    />
                   </div>
                   {isLastPage && dragPage === null ? (
                     <Button

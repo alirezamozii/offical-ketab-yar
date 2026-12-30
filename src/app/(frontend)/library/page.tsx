@@ -69,41 +69,43 @@ export default async function LibraryPage() {
     getPublishedGenres('count'),
   ]);
 
-  return (
-    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 pb-16 pt-7 sm:px-6 sm:pt-10">
-      {/* Open-canvas editorial header with Home-consistent solid gold icon chip */}
-      <header className="mb-7 flex flex-col gap-3 border-b border-border/60 pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-center gap-3 sm:gap-3.5">
-          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12">
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 opacity-30 blur-md"
-            />
-            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-500 via-gold-600 to-gold-700 text-white shadow-md sm:h-12 sm:w-12">
-              <Library className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-              کتابخانه
-            </h1>
-            <p className="max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-              کتاب‌های انگلیسی همراه با ترجمه فارسی — آماده جستجو، فیلتر و مطالعه دوزبانه.
-            </p>
+  const libraryHeader = (
+    <header className="mb-7 flex flex-col gap-3 border-b border-border/60 pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex items-center gap-3 sm:gap-3.5">
+        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12">
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 opacity-30 blur-md"
+          />
+          <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-500 via-gold-600 to-gold-700 text-white shadow-md sm:h-12 sm:w-12">
+            <Library className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
           </div>
         </div>
-        <p className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums sm:text-sm">
-          <span className="font-extrabold text-foreground">{total.toLocaleString('fa-IR')}</span>{' '}
-          کتاب منتشرشده
-        </p>
-      </header>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+            کتابخانه
+          </h1>
+          <p className="max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            کتاب‌های انگلیسی همراه با ترجمه فارسی — آماده جستجو، فیلتر و مطالعه دوزبانه.
+          </p>
+        </div>
+      </div>
+      <p className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums sm:text-sm">
+        <span className="font-extrabold text-foreground">{total.toLocaleString('fa-IR')}</span>{' '}
+        کتاب منتشرشده
+      </p>
+    </header>
+  );
 
+  return (
+    <div className="mx-auto max-w-7xl min-w-0 overflow-x-clip px-4 pb-16 pt-7 sm:px-6 sm:pt-10">
       <Suspense fallback={<LibrarySkeleton count={12} />}>
         <LibraryClient
           initial={initialBooks}
           initialGenres={initialGenres}
           totalCount={total}
           trending={trending}
+          header={libraryHeader}
         />
       </Suspense>
     </div>
