@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 3a5KwGhhUy1ad7wrP4DHkMYSyWShLG7BYoYzhYz1v3PgYf7GShTADX4OqAnE9fL
+\restrict RXGbgVC2COb29aDwytBRuS9xbNm0khFIYF56DD71V9ALtFa10DBitxCygkgp7on
 
 -- Dumped from database version 16.16
 -- Dumped by pg_dump version 16.16
@@ -1037,10 +1037,10 @@ COPY public."BlogPost" (id, slug, title, excerpt, content, "coverUrl", "coverBlu
 --
 
 COPY public."Book" (id, slug, title, "authorId", description, "coverFrom", "coverTo", "coverAccent", "coverImage", "coverImageUrl", "coverBlurhash", genres, level, language, rating, "reviewCount", "viewCount", "pageCount", "isPremium", "isPublished", "publishedYear", "allowDownload", "createdAt", "updatedAt") FROM stdin;
-cmy3ogte00002vqvk91jvpvpb	harry-potter-and-the-philosophers-stone-brit-ed	Harry Potter and the Philosopher’s Stone (Brit. ed.)	cmy3ogtds0000vqvkvcp7un4v	Harry Potter has never even heard of Hogwarts when the letters start dropping on the doormat at number four, Privet Drive. Addressed in green ink on yellowish parchment with a purple seal, they are swiftly confiscated by his grisly aunt and uncle. Then, on Harry’s eleventh birthday, a great beetle-eyed giant of a man called Rubeus Hagrid bursts in with some astonishing news: Harry Potter is a wizard, and he has a place at Hogwarts School of Witchcraft and Wizardry. An incredible adventure is about to begin!	#6b050b	#430206	#942314	\N			["Novela","Fantástico","Juvenil"]	B2	en	0	0	0	278	f	f	1997	t	2026-12-26 00:25:03.432	2026-12-29 10:58:50.063
-cmy83dja00002vq5cx79g8p0e	of-mice-and-men	Of Mice and Men	cmy83dj9t0000vq5cn53nwd4p	A poignant novella about two migrant workers, George and Lennie, who drift through Depression-era California in search of a small farm of their own. Their fragile dream is threatened by loneliness, prejudice, and the tragic gap between intention and consequence.	#f3f3ec	#43424b	#e59416	\N	/api/media/file/images.jpg		["Classic Literature","Fiction","Tragedy"]	B2	en	4.8	0	29	107	f	f	1937	t	2026-12-29 02:33:29.305	2026-12-29 10:58:51.476
-cmy3kp6670002vq9k759igit1	atomic-habits	Atomic Habits	cmy3kp65u0000vq9ku79zffus	The #1 New York Times bestseller. \nOver 20 million copies sold!\nTranslated into 60+ languages!\nTiny Changes, Remarkable Results\nNo matter your goals, Atomic Habits offers a proven framework for improving—every day. James Clear, one of the world's leading experts on habit formation, reveals practical strategies that will teach you exactly how to form good habits, break bad ones, and master the tiny behaviors that lead to remarkable results.\nIf you're having trouble changing your habits, the problem isn't you. The problem is your system. Bad habits repeat themselves again and again not because you don't want to change, but because you have the wrong system for change. You do not rise to the level of your goals. You fall to the level of your systems. Here, you'll get a proven system that can take you to new heights.\nClear is known for his ability to distill complex topics into simple behaviors that can be easily applied to daily life and...	#f6f5eb	#e9d6b4	#dcbc8c	\N	/api/media/file/atomic-habits.webp	data:image/webp;base64,UklGRmoAAABXRUJQVlA4IF4AAADwAwCdASoNABQAPt1apkyopSOiMAgBEBuJZQC7ACICpOiiILWUFU2AAP7wQezL/mHjIcW8uhIYLdgK0o7Ht/idkLKT643hpaSUXXfRz8Orbm0yMBbf5wB8rpJd8vAA	["Self-Help","Business"]	B2	en	4.9	0	74	249	f	f	2018	t	2026-12-25 22:39:34.783	2026-12-29 10:58:51.841
-cmy8gyqou000svqpc9ppybehe	harry-potter-and-the-philosophers-stone	Harry Potter and the Philosopher's Stone	cmy3ogtds0000vqvkvcp7un4v	[[FA]]\nهری پاتر هرگز حتی نام هاگوارتز را نشنیده بود که نامه‌ها شروع کردند روی پادری خانهٔ شماره چهار، خیابان پرایوت درایو، بیفتند. نامه‌ها با جوهر سبز روی پوست‌نوشتهٔ زردفام و با مهر بنفش نوشته شده بودند و خاله و شوهرخالهٔ بداخلاقش به‌سرعت آن‌ها را ضبط می‌کردند. بعد، در یازده‌سالگی هری، مردی غول‌پیکر با چشمانی چون سوسک به نام روبیوس هاگرید سر و کله‌اش پیدا می‌شود و خبر شگفت‌انگیزی می‌آورد: هری پاتر یک جادوگر است و جایگاهی در مدرسهٔ جادوگری و جادوبازی هاگوارتز دارد. ماجراجویی باورنکردنی‌ای در شرف آغاز است.\n\n[[EN]]\nHarry Potter has never even heard of Hogwarts when the letters start dropping on the doormat at number four, Privet Drive. Addressed in green ink on yellowish parchment with a purple seal, they are swiftly confiscated by his grisly aunt and uncle. Then, on Harry's eleventh birthday, a great beetle-eyed giant of a man called Rubeus Hagrid bursts in with some astonishing news: Harry Potter is a wizard, and he has a place at Hogwarts School of Witchcraft and Wizardry. An incredible adventure is about to begin.	#64030a	#430207	#851b13	\N			["Fantasy","Young Adult","Adventure","Fiction"]	B2	en	0	0	9	278	f	t	1997	t	2026-12-29 08:53:53.695	2026-12-29 12:48:18.866
+cmy3ogte00002vqvk91jvpvpb	harry-potter-and-the-philosophers-stone-brit-ed	Harry Potter and the Philosopher’s Stone (Brit. ed.)	cmy3ogtds0000vqvkvcp7un4v	Harry Potter has never even heard of Hogwarts when the letters start dropping on the doormat at number four, Privet Drive. Addressed in green ink on yellowish parchment with a purple seal, they are swiftly confiscated by his grisly aunt and uncle. Then, on Harry’s eleventh birthday, a great beetle-eyed giant of a man called Rubeus Hagrid bursts in with some astonishing news: Harry Potter is a wizard, and he has a place at Hogwarts School of Witchcraft and Wizardry. An incredible adventure is about to begin!	#6b050b	#430206	#942314	\N	/covers/harry-potter-and-the-philosophers-stone-brit-ed.webp		["Novela","Fantástico","Juvenil"]	B2	en	0	0	0	278	f	f	1997	t	2026-12-26 00:25:03.432	2026-12-29 10:58:50.063
+cmy83dja00002vq5cx79g8p0e	of-mice-and-men	Of Mice and Men	cmy83dj9t0000vq5cn53nwd4p	A poignant novella about two migrant workers, George and Lennie, who drift through Depression-era California in search of a small farm of their own. Their fragile dream is threatened by loneliness, prejudice, and the tragic gap between intention and consequence.	#f3f3ec	#43424b	#e59416	\N	/covers/of-mice-and-men.jpg		["Classic Literature","Fiction","Tragedy"]	B2	en	4.8	0	29	107	f	f	1937	t	2026-12-29 02:33:29.305	2026-12-29 10:58:51.476
+cmy3kp6670002vq9k759igit1	atomic-habits	Atomic Habits	cmy3kp65u0000vq9ku79zffus	The #1 New York Times bestseller. \nOver 20 million copies sold!\nTranslated into 60+ languages!\nTiny Changes, Remarkable Results\nNo matter your goals, Atomic Habits offers a proven framework for improving—every day. James Clear, one of the world's leading experts on habit formation, reveals practical strategies that will teach you exactly how to form good habits, break bad ones, and master the tiny behaviors that lead to remarkable results.\nIf you're having trouble changing your habits, the problem isn't you. The problem is your system. Bad habits repeat themselves again and again not because you don't want to change, but because you have the wrong system for change. You do not rise to the level of your goals. You fall to the level of your systems. Here, you'll get a proven system that can take you to new heights.\nClear is known for his ability to distill complex topics into simple behaviors that can be easily applied to daily life and...	#f6f5eb	#e9d6b4	#dcbc8c	\N	/covers/atomic-habits.webp	data:image/webp;base64,UklGRmoAAABXRUJQVlA4IF4AAADwAwCdASoNABQAPt1apkyopSOiMAgBEBuJZQC7ACICpOiiILWUFU2AAP7wQezL/mHjIcW8uhIYLdgK0o7Ht/idkLKT643hpaSUXXfRz8Orbm0yMBbf5wB8rpJd8vAA	["Self-Help","Business"]	B2	en	4.9	0	74	249	f	f	2018	t	2026-12-25 22:39:34.783	2026-12-29 10:58:51.841
+cmy8gyqou000svqpc9ppybehe	harry-potter-and-the-philosophers-stone	Harry Potter and the Philosopher's Stone	cmy3ogtds0000vqvkvcp7un4v	[[FA]]\nهری پاتر هرگز حتی نام هاگوارتز را نشنیده بود که نامه‌ها شروع کردند روی پادری خانهٔ شماره چهار، خیابان پرایوت درایو، بیفتند. نامه‌ها با جوهر سبز روی پوست‌نوشتهٔ زردفام و با مهر بنفش نوشته شده بودند و خاله و شوهرخالهٔ بداخلاقش به‌سرعت آن‌ها را ضبط می‌کردند. بعد، در یازده‌سالگی هری، مردی غول‌پیکر با چشمانی چون سوسک به نام روبیوس هاگرید سر و کله‌اش پیدا می‌شود و خبر شگفت‌انگیزی می‌آورد: هری پاتر یک جادوگر است و جایگاهی در مدرسهٔ جادوگری و جادوبازی هاگوارتز دارد. ماجراجویی باورنکردنی‌ای در شرف آغاز است.\n\n[[EN]]\nHarry Potter has never even heard of Hogwarts when the letters start dropping on the doormat at number four, Privet Drive. Addressed in green ink on yellowish parchment with a purple seal, they are swiftly confiscated by his grisly aunt and uncle. Then, on Harry's eleventh birthday, a great beetle-eyed giant of a man called Rubeus Hagrid bursts in with some astonishing news: Harry Potter is a wizard, and he has a place at Hogwarts School of Witchcraft and Wizardry. An incredible adventure is about to begin.	#64030a	#430207	#851b13	\N	/covers/harry-potter-and-the-philosophers-stone.webp		["Fantasy","Young Adult","Adventure","Fiction"]	B2	en	0	0	23	278	f	t	1997	t	2026-12-29 08:53:53.695	2026-12-30 07:02:28.188
 \.
 
 
@@ -2102,6 +2102,12 @@ cmy8avokp000jvqc8l39t5wts	Gabilan	gabilan	گابیلان	noun		2026-12-29 06:03:
 cmy8avxc3000mvqc8nwm5icpf	even	even	حتی	adverb	/ˈēvən/	2026-12-29 06:03:44.643
 cmy8magzd01vlvq5k1wjx6zw3	jot	jot	نقطه	noun	/dʒɒt/	2026-12-29 11:22:59.066
 cmy8mbc9b01vovq5knbmh95g7	hint	hint	اشاره	noun	/hɪnt/	2026-12-29 11:23:39.6
+cmy9rune0000avqt03rtfezqd	motorbike	motorbike	موتور سیکلت	noun	/ˈmōdərˌbīk/	2026-12-30 06:46:24.744
+cmy9rv2qk000bvqt0h61w4ah5	‘Borrowed	‘borrowed	'قرض گرفته شده	adjective		2026-12-30 06:46:44.636
+cmy9rvfo1000dvqt0z4xyg1gl	Dumbledore	dumbledore	دامبلدور	noun		2026-12-30 06:47:01.394
+cmy9rxkw2000kvqt00hezln90	ten years had	ten years had	ده سال داشت			2026-12-30 06:48:41.475
+cmy9rxs7y000ovqt098r0eciv	passed	passed	گذشت	adjective	/pɑːst/	2026-12-30 06:48:50.975
+cmy9s1ndz0013vqt0oq5fq9ne	At half past eight	at half past eight	ساعت هشت و نیم			2026-12-30 06:51:51.336
 \.
 
 
@@ -2156,11 +2162,12 @@ cmy5sjb6l001cvqlg7ahlkjf1	some-things-shared	There are some things you can't sha
 --
 
 COPY public."ReadingHistoryDayRow" (id, "userId", "guestId", date, pages, seconds, "byHour", "createdAt", "updatedAt") FROM stdin;
-cmy85fnop01xlvqzwr6lmco28	\N	g_my2sf0vy3e5ca57c	2026-12-29	248	1440	[0,0,0,0,0,0,0,75,75,390,45,0,495,90,270,0,0,0,0,0,0,0,0,0]	2026-12-29 03:31:07.562	2026-12-29 11:00:22.628
-cmy85fno301xdvqzwcjmydabz	\N	g_my2sf0vy3e5ca57c	2026-12-25	55	135	[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,30,105]	2026-12-29 03:31:07.54	2026-12-29 11:00:22.599
-cmy85fnob01xfvqzwmgn0m639	\N	g_my2sf0vy3e5ca57c	2026-12-26	925	3825	[0,0,1155,1635,870,165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]	2026-12-29 03:31:07.548	2026-12-29 11:00:22.603
-cmy85fnog01xhvqzw9r7k9xdk	\N	g_my2sf0vy3e5ca57c	2026-12-27	1	105	[0,0,0,0,0,0,0,0,0,0,15,0,0,0,0,0,0,0,0,15,75,0,0,0]	2026-12-29 03:31:07.553	2026-12-29 11:00:22.607
-cmy85fnol01xjvqzwt2zgyp61	\N	g_my2sf0vy3e5ca57c	2026-12-28	3	360	[105,195,0,0,0,0,0,0,0,0,0,15,45,0,0,0,0,0,0,0,0,0,0,0]	2026-12-29 03:31:07.557	2026-12-29 11:00:22.615
+cmy9sf8t7000lvq1c73t5d642	\N	g_my2sf0vy3e5ca57c	2026-12-30	7	960	[0,0,0,0,0,0,0,0,0,0,960,0,0,0,0,0,0,0,0,0,0,0,0,0]	2026-12-30 07:02:25.627	2026-12-30 07:02:25.627
+cmy85fno301xdvqzwcjmydabz	\N	g_my2sf0vy3e5ca57c	2026-12-25	55	135	[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,30,105]	2026-12-29 03:31:07.54	2026-12-30 07:02:25.604
+cmy85fnob01xfvqzwmgn0m639	\N	g_my2sf0vy3e5ca57c	2026-12-26	925	3825	[0,0,1155,1635,870,165,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]	2026-12-29 03:31:07.548	2026-12-30 07:02:25.61
+cmy85fnog01xhvqzw9r7k9xdk	\N	g_my2sf0vy3e5ca57c	2026-12-27	1	105	[0,0,0,0,0,0,0,0,0,0,15,0,0,0,0,0,0,0,0,15,75,0,0,0]	2026-12-29 03:31:07.553	2026-12-30 07:02:25.615
+cmy85fnol01xjvqzwt2zgyp61	\N	g_my2sf0vy3e5ca57c	2026-12-28	3	360	[105,195,0,0,0,0,0,0,0,0,0,15,45,0,0,0,0,0,0,0,0,0,0,0]	2026-12-29 03:31:07.557	2026-12-30 07:02:25.619
+cmy85fnop01xlvqzwr6lmco28	\N	g_my2sf0vy3e5ca57c	2026-12-29	363	2550	[0,0,0,0,0,0,0,75,75,390,45,0,495,90,1200,15,165,0,0,0,0,0,0,0]	2026-12-29 03:31:07.562	2026-12-30 07:02:25.623
 \.
 
 
@@ -2169,8 +2176,9 @@ cmy85fnol01xjvqzwt2zgyp61	\N	g_my2sf0vy3e5ca57c	2026-12-28	3	360	[105,195,0,0,0,
 --
 
 COPY public."ReadingProgress" (id, "userId", "guestId", "bookSlug", "currentPage", percent, "lastReadAt") FROM stdin;
+cmy9sefof000hvq1c7ztu0anv	\N	g_my9sef3d1cbfec6a	harry-potter-and-the-philosophers-stone	0	0	2026-12-30 07:01:47.866
 cmy85e4x501qpvqzwh92bs7jq	\N	g_my2sf0vy3e5ca57c	of-mice-and-men	0	0	2026-12-29 10:49:09.116
-cmy8h47nr01e5vqpcviuyyn4j	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone	230	83	2026-12-29 12:48:23.764
+cmy8h47nr01e5vqpcviuyyn4j	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone	15	5	2026-12-30 07:05:27.663
 cmy5t4j94001ovq4ce3b0w8zu	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone-brit-ed	277	100	2026-12-29 10:59:28.193
 cmy5tzz9j001qvq4csg3eu28d	\N	g_my5tzz9d5f8b4642	atomic-habits	0	0	2026-12-27 12:35:27.937
 cmy6ek2g60000vqu4ev6o6627	\N	g_my6ek2fyf0db34ff	harry-potter-and-the-philosophers-stone-brit-ed	0	0	2026-12-27 22:10:57.504
@@ -2202,6 +2210,7 @@ cmy60hwxu0008vqzsey5ciibp	\N	g_my60hv8l63bee291	atomic-habits	14	0	2026-12-27 15
 cmy6cy7nr000ivqgopz32308v	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone-brit-ed	11	0	2026-12-27 21:25:58.208	2026-12-28 08:32:39.777
 cmy83pq1w01qovqzwbhzsdk77	\N	g_my2sf0vy3e5ca57c	atomic-habits	36	0	2026-12-29 02:42:57.939	2026-12-29 02:42:57.939
 cmy8h4g4k01e9vqpcliu3et7s	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone	3600	0	2026-12-29 08:58:19.928	2026-12-29 12:47:37.652
+cmy9rtkyn0004vqt0jccu2bdg	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone	40	0	2026-12-30 06:45:34.93	2026-12-30 07:05:27.663
 cmy5t4j9d001pvq4c90giskob	\N	g_my2sf0vy3e5ca57c	harry-potter-and-the-philosophers-stone-brit-ed	18	0	2026-12-27 12:11:00.845	2026-12-27 16:33:37.162
 cmy6i9x670002vqck6veshz2b	\N	g_my6i9t0b78d616b8	harry-potter-and-the-philosophers-stone-brit-ed	93	0	2026-12-27 23:55:02.567	2026-12-27 23:55:35.832
 cmy85e4xa01qqvqzwqhod2ow8	\N	g_my2sf0vy3e5ca57c	of-mice-and-men	157	0	2026-12-29 03:29:56.579	2026-12-29 06:04:14.62
@@ -2270,7 +2279,9 @@ COPY public."UserGoal" (id, "userId", "guestId", period, target, unit, "createdA
 COPY public."UserStats" (id, "userId", "guestId", name, "totalXP", level, "pagesRead", "booksCompleted", "streakDays", "isMock", "lastReadAt", "createdAt", "updatedAt") FROM stdin;
 cmy88srz80001vqnogozdtgp8	\N	g_my88srz6576217c2		0	1	0	0	0	f	\N	2026-12-29 05:05:18.501	2026-12-29 05:05:18.501
 cmy8abs4x0001vqc80rj986ck	\N	g_my8abs4w7dc3ad99		0	1	0	0	0	f	\N	2026-12-29 05:48:04.786	2026-12-29 05:48:04.786
+cmy9sefot000jvq1clz0tr5a6	\N	g_my9sef3d1cbfec6a		0	1	0	0	0	f	\N	2026-12-30 07:01:47.886	2026-12-30 07:01:47.886
 cmy5tzzao001svq4caztbf5eb	\N	g_my5tzz9d5f8b4642		0	1	0	0	0	f	\N	2026-12-27 12:35:27.985	2026-12-27 12:35:27.985
+cmy62hqgm000ivqzspij0lmcn	\N	g_my2sf0vy3e5ca57c		518	4	36	0	4	f	2026-12-30 07:05:27.685	2026-12-27 16:33:13.269	2026-12-30 07:05:27.689
 cmy8b9k6r0009vqqctizfho41	\N	g_my8b9k6qfb0ae7e1		0	1	0	0	0	f	\N	2026-12-29 06:14:20.787	2026-12-29 06:14:20.787
 cmy60hvb90006vqzs5e661ciz	\N	g_my60hv8l63bee291		0	1	0	0	0	f	\N	2026-12-27 15:37:20.325	2026-12-27 15:37:20.325
 cmy61f1dy000bvqzsubv8p2pk	\N	g_my61f1cm8afab707		0	1	0	0	0	f	\N	2026-12-27 16:03:07.847	2026-12-27 16:03:07.847
@@ -2293,7 +2304,6 @@ cmy8dgbcp0000vqas67zy8rco	\N	g_my8dgbco02f2d51c		0	1	0	0	0	f	\N	2026-12-29 07:15
 cmy8flvi1000hvqpc6197zrz0	\N	g_my8flvi0b611b197		0	1	0	0	0	f	\N	2026-12-29 08:15:53.785	2026-12-29 08:15:53.785
 cmy8kjnzs03bavqpcgn4dc8vv	\N	g_my8kjnz6d5c1e912		0	1	0	0	0	f	\N	2026-12-29 10:34:08.825	2026-12-29 10:34:08.825
 cmy8lnfxx0001vq5klazg5j9a	\N	g_my8lnfxw9061d2d9		0	1	0	0	0	f	\N	2026-12-29 11:05:04.629	2026-12-29 11:05:04.629
-cmy62hqgm000ivqzspij0lmcn	\N	g_my2sf0vy3e5ca57c		364	3	22	0	3	f	2026-12-29 12:47:35.404	2026-12-27 16:33:13.269	2026-12-29 12:47:35.408
 \.
 
 
@@ -2314,6 +2324,7 @@ cmy62ieo7000mvqzsojk7xarb	\N	g_my2sf0vy3e5ca57c	and		و حرف ربط، و، ض�
 cmy6478070003vq7oynyo1uma	\N	g_my647274008c273a	amount		vi: سرزدن، بالغ شدن، رسیدن، n: مبلغ، مقدارمیزان	a·tom·ic\n\nəˈtämik\n\n1. an extremely small amount of a thing; the single irreducible unit of a larger system.\n2. the source of immense energy or power.\n\nhab·it\n\nˈhabət\n\n1. a routine or practice performe	atomic-habits	2026-12-27 17:21:02.024
 cmy6czezo000nvqgocq301wsi	\N	g_my2sf0vy3e5ca57c	performer	One who performs for, or entertains, an audience.	مجری	But on the edge of town, drills were driven out of his mind by something else. As he sat in the usual morning traffic jam, he couldn’t help noticing that there seemed to be a lot of strangely dressed	harry-potter-and-the-philosophers-stone-brit-ed	2026-12-27 21:26:54.372
 cmy8avbjs000gvqc8qtxamm2r	\N	g_my2sf0vy3e5ca57c	before		قبل از	A FEW MILES south of Soledad, the Salinas River drops in close to the hillside bank and runs deep and green. The water is warm too, for it has slipped twinkling over the yellow sands in the sunlight before reaching the narrow pool. On one side of the river the golden foothill slopes curve up to the strong and rocky Gabilan mountains, but on the valley side the water is lined with trees - willows fresh and green with every spring, carrying in their lower leaf junctures the debris of the winter's flooding; and sycamores with mottled, white, recumbent limbs and branches that arch over the pool. On the sandy bank under the trees the leaves lie deep and so crisp that a lizard makes a great skittering if he runs among them. Rabbits come out of the brush to sit on the sand in the evening, and the damp flats are covered with the night tracks of 'coons, and with the spread pads of dogs from the ranches, and with the split-wedge tracks of deer that come to drink in the dark.\n\nThere is a path through the willows and among the sycamores, a path beaten hard by boys coming down from the ranches to swim in the deep pool, and beaten hard by tramps who come wearily down from the highway in the evening to jungle-up near water. In front of the low horizontal limb of a giant sycamore there is an ash pile made by many fires; the limb is worn smooth by men who have sat on it.\n\nEvening of a hot day started the little wind to moving among the leaves. The shade climbed up the hills toward the top. On the sand banks the rabbits sat as quietly as little gray, sculptured stones. And then from the direction of the state highway came the sound of footsteps on crisp sycamore leaves. The rabbits hurried noiselessly for cover. A stilted heron labored up into the air and pounded down river. For a moment the place was lifeless, and then two men emerged from the path and came into the opening by the green pool.	of-mice-and-men	2026-12-29 06:03:16.408
+cmy9rxkw4000lvqt0ers5ru3w	\N	g_my2sf0vy3e5ca57c	ten years had		ده سال داشت		harry-potter-and-the-philosophers-stone	2026-12-30 06:48:41.475
 cmy63491m000tvqzsziiy1ut7	\N	g_my6343d35aa0d896	amount		مقدار	a·tom·ic\n\nəˈtämik\n\n1. an extremely small amount of a thing; the single irreducible unit of a larger system.\n2. the source of immense energy or power.\n\nhab·it\n\nˈhabət\n\n1. a routine or practice performe	atomic-habits	2026-12-27 16:50:43.786
 cmy64uj3o000fvq7obacslasa	\N	g_my64u54l781950f1	mysterious		مرموز	HARRY POTTER\n\nand the Philosopher’s Stone\n\nJ. K. ROWLING	harry-potter-and-the-philosophers-stone-brit-ed	2026-12-27 17:39:09.492
 cmy6ekj2e0003vqu41e6k6y9a	\N	g_my6ek2fyf0db34ff	mysterious	Of unknown origin.	مرموز	HARRY POTTER\n\nand the Philosopher’s Stone\n\nJ. K. ROWLING	harry-potter-and-the-philosophers-stone-brit-ed	2026-12-27 22:11:19.046
@@ -2470,5 +2481,5 @@ SELECT pg_catalog.setval('payload.users_id_seq', 1, true);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 3a5KwGhhUy1ad7wrP4DHkMYSyWShLG7BYoYzhYz1v3PgYf7GShTADX4OqAnE9fL
+\unrestrict RXGbgVC2COb29aDwytBRuS9xbNm0khFIYF56DD71V9ALtFa10DBitxCygkgp7on
 

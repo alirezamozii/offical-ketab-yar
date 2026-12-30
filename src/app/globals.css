@@ -1497,6 +1497,19 @@ html[data-theme-wave]::view-transition-group(root) {
   color: inherit;
 }
 
+/* Guarantee Radix Sheet panels & overlays always paint solidly when open
+   (prevents invisible/stuck open sheets on low-end GPUs or reduced-motion). */
+[data-slot="sheet-content"][data-state="open"] {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translate3d(0, 0, 0) !important;
+  pointer-events: auto !important;
+}
+[data-slot="sheet-overlay"][data-state="open"] {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
 /* ---------- Live Text OCR overlay over book diagrams/charts ----------
    Works identically on iOS Safari, Android Chrome, Desktop, Firefox, and PWA.
    Selection & saved highlights glow softly right over the drawn chart pixels
