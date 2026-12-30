@@ -1906,6 +1906,23 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
           }
 
           case 'paragraph': {
+            // Render bare scene-break markers (`*`, `* * *`, `***`) as a clean
+            // ornamental divider instead of showing a literal asterisk in the text.
+            if (/^(?:\*\s*){1,5}$/.test(block.english.trim())) {
+              return (
+                <div
+                  key={block.id}
+                  aria-hidden="true"
+                  className="clear-both my-8 flex items-center justify-center gap-3 opacity-45"
+                  style={{ color: accent }}
+                >
+                  <span className="h-1 w-1 rounded-full" style={{ background: accent }} />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: accent }} />
+                  <span className="h-1 w-1 rounded-full" style={{ background: accent }} />
+                </div>
+              );
+            }
+
             // Keep Bookzi's sentence-aligned bilingual ParagraphBlock whenever
             // Persian translation exists OR there are no rich inline runs.
             const hasSpecialRuns =
