@@ -433,85 +433,82 @@ export function useReaderSelection({
           computedDraft = buildDraftQuoteFromSelections(slices, sourceLangAttr, paraMap);
         }
 
-        // Live Tier-2 Dictionary Refinement (for 1-2 word EN selections without precomputed data.a):
-        // Show instant local estimate at 0ms, then refine in background with real dictionary
-        // meanings so e.g. `wife` -> `همسرش`, `owl` -> `جغدهایی`, `door` -> `در`, `corner` -> `نبش`!
+        // Live Tier-2 Dictionary Refinement (bidirectional EN <-> FA for 1-3 word selections without data.a):
+        // Uses fast `?fast=1` endpoint so exact word matches snap cleanly on first paint!
         alignRefineAbortRef.current?.abort();
         alignRefineAbortRef.current = null;
         if (
           computedDraft &&
-          sourceLangAttr === 'en' &&
           slices.length === 1
         ) {
           const singleSlice = slices[0];
           const pData = paraMap.get(singleSlice.pId);
-          const cleanWord = computedDraft.enText
+          const srcLang: 'en' | 'fa' = sourceLangAttr;
+          const srcText = srcLang === 'en' ? pData?.en ?? '' : pData?.fa ?? '';
+          const dstText = srcLang === 'en' ? pData?.fa ?? '' : pData?.en ?? '';
+          const rawSelected = srcLang === 'en' ? computedDraft.enText : computedDraft.faText;
+          const cleanWord = rawSelected
             .replace(/^['"“«(]+|[.,!?;:)'"»’]+$/g, '')
             .replace(/’s$/i, '')
             .trim();
           const wordCount = cleanWord.split(/\s+/).filter(Boolean).length;
 
-          if (pData && !pData.a?.length && cleanWord.length >= 2 && wordCount >= 1 && wordCount <= 2) {
-            const cacheKey = cleanWord.toLowerCase();
-            const applyCandidates = (candidates: string[]) => {
-              if (!candidates.length || !pData.fa) return;
+          if (pData && !pData.a?.length && cleanWord.length >= 2 && wordCount >= 1 && wordCount <= 3 && dstText) {
+            const cacheKey = `${srcLang}:${cleanWord.toLowerCase()}`;
+            // Center the context window around the selected word so words past char 350 are never truncated!
+            const halfWin = 160;
+            const cStart = Math.max(0, singleSlice.range[0] - halfWin);
+            const cEnd = Math.min(srcText.length, singleSlice.range[1] + halfWin);
+            const centeredContext = srcText.slice(cStart, cEnd).trim();
+
+            const applyRefinedDraft = (base: DraftSelectionPreview, candidates: string[]): DraftSelectionPreview | null => {
+              if (!candidates.length || !dstText) return null;
               const refined = resolveTargetWithConfidence(
                 singleSlice.range,
-                'en',
+                srcLang,
                 undefined,
-                pData.fa,
-                pData.en,
+                dstText,
+                srcText,
                 candidates,
               );
               if (refined.confidence === 'anchor' && refined.ranges.length > 0) {
-                const faSpans = refined.ranges.map(([start, end]) => ({
+                const targetSpans = refined.ranges.map(([start, end]) => ({
                   pId: singleSlice.pId,
                   start,
                   end,
                 }));
-                const faText = refined.ranges
-                  .map(([s, e]) => pData.fa.slice(s, e).trim())
+                const targetText = refined.ranges
+                  .map(([s, e]) => dstText.slice(s, e).trim())
                   .filter(Boolean)
                   .join(' ... ');
-                if (faText) {
-                  setDraftSelection((prev) =>
-                    prev && prev.pIds[0] === singleSlice.pId && prev.enText === computedDraft?.enText
-                      ? { ...prev, faSpans, faText }
-                      : prev,
-                  );
+                if (targetText) {
+                  return srcLang === 'en'
+                    ? { ...base, faSpans: targetSpans, faText: targetText }
+                    : { ...base, enSpans: targetSpans, enText: targetText };
                 }
               }
+              return null;
+            };
+
+            const applyCandidates = (candidates: string[]) => {
+              const updated = applyRefinedDraft(computedDraft!, candidates);
+              if (!updated) return;
+              setDraftSelection((prev) =>
+                prev &&
+                prev.pIds[0] === singleSlice.pId &&
+                (srcLang === 'en' ? prev.enText === computedDraft?.enText : prev.faText === computedDraft?.faText)
+                  ? updated
+                  : prev,
+              );
             };
 
             const cached = dictCandidatesCache.get(cacheKey);
             if (cached) {
-              // Instant 0ms Tier-2 anchor match!
-              const refinedNow = resolveTargetWithConfidence(
-                singleSlice.range,
-                'en',
-                undefined,
-                pData.fa,
-                pData.en,
-                cached,
-              );
-              if (refinedNow.confidence === 'anchor' && refinedNow.ranges.length > 0) {
-                const faSpans = refinedNow.ranges.map(([start, end]) => ({
-                  pId: singleSlice.pId,
-                  start,
-                  end,
-                }));
-                const faText = refinedNow.ranges
-                  .map(([s, e]) => pData.fa.slice(s, e).trim())
-                  .filter(Boolean)
-                  .join(' ... ');
-                if (faText) {
-                  computedDraft = { ...computedDraft, faSpans, faText };
-                }
-              }
+              const updatedNow = applyRefinedDraft(computedDraft, cached);
+              if (updatedNow) computedDraft = updatedNow;
             } else {
-              // Avoid visual "jump": wait briefly (max 350ms) for the Tier-2 dictionary
-              // lookup BEFORE painting the initial highlight preview so the user sees the
-              // exact word on the very first paint whenever the API responds quickly!
+              // Avoid visual "jump": wait briefly (max 500ms) for the fast Tier-2 lookup
+              // BEFORE painting the initial highlight preview!
               const ctrl = new AbortController();
               alignRefineAbortRef.current = ctrl;
               const initialDraft = computedDraft;
@@ -522,15 +519,17 @@ export function useReaderSelection({
                   settled = true;
                   setDraftSelection(initialDraft);
                 }
-              }, 350);
+              }, 500);
 
-              void fetch('/api/dictionary', {
+              void fetch('/api/dictionary?fast=1', {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
                   word: cleanWord,
-                  context: pData.en.slice(0, 350),
+                  context: centeredContext,
+                  sourceLang: srcLang,
                   stream: false,
+                  fast: true,
                 }),
                 signal: ctrl.signal,
               })
@@ -556,32 +555,8 @@ export function useReaderSelection({
                   }
                   if (!settled) {
                     settled = true;
-                    if (cands.length > 0) {
-                      const refinedNow = resolveTargetWithConfidence(
-                        singleSlice.range,
-                        'en',
-                        undefined,
-                        pData.fa,
-                        pData.en,
-                        cands,
-                      );
-                      if (refinedNow.confidence === 'anchor' && refinedNow.ranges.length > 0) {
-                        const faSpans = refinedNow.ranges.map(([start, end]) => ({
-                          pId: singleSlice.pId,
-                          start,
-                          end,
-                        }));
-                        const faText = refinedNow.ranges
-                          .map(([s, e]) => pData.fa.slice(s, e).trim())
-                          .filter(Boolean)
-                          .join(' ... ');
-                        if (faText) {
-                          setDraftSelection({ ...initialDraft, faSpans, faText });
-                          return;
-                        }
-                      }
-                    }
-                    setDraftSelection(initialDraft);
+                    const updatedNow = cands.length > 0 ? applyRefinedDraft(initialDraft, cands) : null;
+                    setDraftSelection(updatedNow ?? initialDraft);
                   } else if (cands.length > 0) {
                     applyCandidates(cands);
                   }

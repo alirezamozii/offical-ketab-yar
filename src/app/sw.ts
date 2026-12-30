@@ -98,7 +98,9 @@ const BOOK_CONTENT_MATCHER = ({ url }: { url: URL }) =>
   /^\/api\/books\/[^/]+\/pages/.test(url.pathname);
 
 const DICTIONARY_MATCHER = ({ url }: { url: URL }) =>
-  url.pathname === '/api/dictionary' && url.searchParams.get('stream') !== '1';
+  url.pathname === '/api/dictionary' &&
+  url.searchParams.get('stream') !== '1' &&
+  url.searchParams.get('fast') !== '1';
 
 const TTS_AUDIO_MATCHER = ({ url, request }: { url: URL; request: Request }) =>
   url.origin === self.location.origin && url.pathname === '/api/tts' && request.method === 'GET';
@@ -158,31 +160,69 @@ const PUBLIC_API_MATCHER = ({ url }: { url: URL }) => {
 };
 
 /**
- * Dictionary POST cache-key plugin.
- *
- * `/api/dictionary` is a POST endpoint whose body is `{ word: "xyz" }`. The
- * URL is identical for every lookup, so naive URL-based caching would
- * return the wrong definition for any word after the first. This plugin
- * rewrites the cache key to `/api/dictionary?w=<word>` so each word gets
- * its own cache entry. The original request is unchanged — only the cache
- * key is affected.
+ * Build a synthetic GET cache key for POST /api/dictionary BEFORE `fetch()`
+ * consumes the request body (avoids `Request body is already used` errors
+ * during Workbox/Serwist `cachePut` cloning).
  */
-const dictionaryCacheKeyPlugin = {
-  cacheKeyWillBeUsed: async ({ request }: { request: Request }): Promise<string | Request> => {
-    if (request.method !== 'POST') return request;
-    try {
-      const cloned = request.clone();
-      const body = (await cloned.json().catch(() => null)) as {
-        word?: unknown;
-        context?: unknown;
-      } | null;
-      const word = body && typeof body.word === 'string' && body.word.length > 0 ? body.word : '';
-      return `/api/dictionary?w=${encodeURIComponent(word)}&context=${encodeURIComponent(typeof body?.context === 'string' ? body.context : '')}`;
-    } catch {
-      return request;
-    }
-  },
-};
+async function buildDictionaryCacheRequest(request: Request): Promise<Request | null> {
+  if (request.method !== 'POST') return null;
+  try {
+    const cloned = request.clone();
+    const body = (await cloned.json().catch(() => null)) as {
+      word?: unknown;
+      context?: unknown;
+    } | null;
+    const word = body && typeof body.word === 'string' ? body.word.trim().toLowerCase() : '';
+    if (!word) return null;
+    const ctx =
+      body && typeof body.context === 'string'
+        ? body.context.replace(/\s+/g, ' ').trim().slice(0, 280).toLowerCase()
+        : '';
+    const keyUrl = `/api/dictionary?w=${encodeURIComponent(word)}&c=${encodeURIComponent(ctx)}`;
+    return new Request(keyUrl, { method: 'GET' });
+  } catch {
+    return null;
+  }
+}
+
+async function handleDictionaryPost(
+  request: Request,
+  event: ExtendableEvent,
+): Promise<Response> {
+  // Clone & derive cache key BEFORE fetching so the POST body is never reused.
+  const cacheKeyReq = await buildDictionaryCacheRequest(request);
+  const fetchReq = request.clone();
+
+  if (!cacheKeyReq) {
+    return fetch(fetchReq);
+  }
+
+  const cache = await caches.open('bookzi-dictionary-v2');
+  const cached = await cache.match(cacheKeyReq);
+
+  const networkPromise = fetch(fetchReq)
+    .then(async (res) => {
+      if (res.ok && res.status === 200) {
+        try {
+          await cache.put(cacheKeyReq, res.clone());
+        } catch {
+          // Best-effort offline cache write
+        }
+      }
+      return res;
+    })
+    .catch((err) => {
+      if (cached) return cached;
+      throw err;
+    });
+
+  if (cached) {
+    event.waitUntil(networkPromise.then(() => undefined).catch(() => undefined));
+    return cached;
+  }
+
+  return networkPromise;
+}
 
 // Retire the background-sync queue (mutations are never replayed) and delete
 // caches from retired strategies: pre-stable-name caches and the per-build
@@ -193,7 +233,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const queue = new BackgroundSyncQueueStore('bookzi-sync-queue');
       for (const entry of await queue.getAll()) await queue.deleteEntry(entry.id);
-      const legacyExact = ['bookzi-pages', 'bookzi-fresh-api', 'bookzi-api', 'ketab-pages'];
+      const legacyExact = ['bookzi-pages', 'bookzi-fresh-api', 'bookzi-api', 'ketab-pages', 'bookzi-dictionary'];
       const names = await caches.keys();
       await Promise.all(
         names
@@ -285,20 +325,11 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // ─── StaleWhileRevalidate: dictionary (POST + body-aware cache key) ─
+    // ─── StaleWhileRevalidate: dictionary (POST with pre-fetch GET key) ─
     {
       matcher: DICTIONARY_MATCHER,
       method: 'POST',
-      handler: new StaleWhileRevalidate({
-        cacheName: 'bookzi-dictionary',
-        plugins: [
-          dictionaryCacheKeyPlugin,
-          new ExpirationPlugin({
-            maxEntries: 2000,
-            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
-          }),
-        ],
-      }),
+      handler: ({ request, event }) => handleDictionaryPost(request, event),
     },
     // ─── CacheFirst: offline TTS audio clips & word pronunciations ─────
     {

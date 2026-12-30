@@ -1,4 +1,5 @@
 import { BookCover } from '@/components/books/book-cover';
+import { BookViewTracker } from '@/components/books/book-view-tracker';
 import { safeJsonLd } from '@/lib/json-ld';
 import { CefrLevelIndicator } from '@/components/books/cefr-level-indicator';
 import { ReadingInsights } from '@/components/books/reading-insights';
@@ -326,6 +327,7 @@ export default async function BookDetailPage({ params }: PageProps) {
 
   return (
     <>
+      <BookViewTracker slug={book.slug} />
       <script
         id="book-detail-ld"
         type="application/ld+json"

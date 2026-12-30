@@ -253,13 +253,55 @@ function mergeUniqueMeanings(
   return list;
 }
 
-const CACHE_KEY = 'bz-dict-cache-v2';
+const CACHE_KEY = 'bz-dict-cache-v3';
 const CACHE_MAX = 400;
 const FRESH_MS = 1000 * 60 * 60 * 24; // 1 day — older entries refresh in background
 
 interface CacheRecord {
   at: number;
+  contextKey?: string;
   payload: DictPayload;
+}
+
+function makeContextKey(word: string, context?: string): string {
+  const cleanCtx = (context || '').replace(/\s+/g, ' ').trim();
+  if (!cleanCtx || cleanCtx.toLowerCase() === word.toLowerCase().trim()) return '';
+  return cleanCtx.slice(0, 180).toLowerCase();
+}
+
+function pickClientContextualSense(
+  contextTranslation: string,
+  groups?: PersianMeaningGroup[],
+  currentPrimary?: string,
+): string {
+  if (!contextTranslation) return '';
+  const norm = (t: string) =>
+    t
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/ي/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/ة/g, 'ه')
+      .replace(/أ|إ|آ/g, 'ا')
+      .replace(/\u200c/g, '')
+      .trim();
+  const normCtx = norm(contextTranslation);
+  if (!normCtx) return '';
+
+  const candidates: string[] = [];
+  if (currentPrimary?.trim()) candidates.push(currentPrimary.trim());
+  for (const grp of groups || []) {
+    for (const tr of grp.translations || []) {
+      const p = tr.persian?.trim();
+      if (p && !candidates.includes(p)) candidates.push(p);
+    }
+  }
+  let best = '';
+  for (const cand of candidates) {
+    const n = norm(cand);
+    if (n.length < 2) continue;
+    if (normCtx.includes(n) && cand.length > best.length) best = cand;
+  }
+  return best;
 }
 
 function readCache(): Record<string, CacheRecord> {
@@ -274,10 +316,10 @@ function cacheGet(word: string): CacheRecord | null {
   return readCache()[word.toLowerCase().trim()] || null;
 }
 
-function cacheSet(word: string, payload: DictPayload) {
+function cacheSet(word: string, payload: DictPayload, contextKey?: string) {
   try {
     const cache = readCache();
-    cache[word.toLowerCase().trim()] = { at: Date.now(), payload };
+    cache[word.toLowerCase().trim()] = { at: Date.now(), contextKey, payload };
     const keys = Object.keys(cache);
     if (keys.length > CACHE_MAX) {
       keys.sort((a, b) => cache[a].at - cache[b].at);
@@ -379,26 +421,32 @@ export function useWordPopupState(
     const ctrl = new AbortController();
     const lowerWord = clean.toLowerCase();
     const cleanCtx = (context || '').trim();
-    const distinctCtx = Boolean(cleanCtx && cleanCtx.toLowerCase() !== lowerWord);
+    const ctxKey = makeContextKey(clean, cleanCtx);
+    const distinctCtx = Boolean(ctxKey);
     const instantForm = analyzeWordForm(clean);
     const ttsUrl = `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
 
-    // Instant paint from the client cache…
+    // Instant paint from the client cache — NEVER reuse a stale contextTranslation
+    // from a different sentence!
     const cached = cacheGet(clean);
+    const cachedCtxMatches = Boolean(cached && cached.contextKey === ctxKey && cached.payload.contextTranslation);
+    const needsContextRefresh = distinctCtx && !cachedCtxMatches;
+
     if (cached) {
       setResult({
         ...cached.payload,
+        contextTranslation: distinctCtx
+          ? cachedCtxMatches
+            ? cached.payload.contextTranslation
+            : ''
+          : cached.payload.contextTranslation,
         wordForm: cached.payload.wordForm ?? instantForm,
         audioUrl: cached.payload.audioUrl || ttsUrl,
       });
       setError(null);
       setLoading(false);
       setIsUpgradingTranslation(false);
-      setPending(
-        distinctCtx && !cached.payload.contextTranslation
-          ? { ...ALL_DONE, context: true }
-          : ALL_DONE,
-      );
+      setPending(needsContextRefresh ? { ...ALL_DONE, context: true } : ALL_DONE);
     } else {
       // 0ms immediate skeleton shell with word-form & playable TTS URL ready right away
       setResult({
@@ -431,16 +479,22 @@ export function useWordPopupState(
       setError(null);
     }
 
-    const needsContextRefresh = distinctCtx && !cached?.payload.contextTranslation;
-
-    // …then stream each source progressively (skipped while the cache entry is fresh).
+    // …then stream each source progressively (skipped while the cache entry is fresh AND context matches).
     if (!cached || Date.now() - cached.at > FRESH_MS || needsContextRefresh) {
       const isFreshBackground = Boolean(cached);
       let receivedContent = Boolean(cached);
 
       // Mutable draft scoped to this lookup request so out-of-order events merge reliably
       const draft: DictPayload = cached
-        ? { ...cached.payload, wordForm: cached.payload.wordForm ?? instantForm }
+        ? {
+            ...cached.payload,
+            contextTranslation: distinctCtx
+              ? cachedCtxMatches
+                ? cached.payload.contextTranslation
+                : ''
+              : cached.payload.contextTranslation,
+            wordForm: cached.payload.wordForm ?? instantForm,
+          }
         : {
             word: clean,
             wordForm: instantForm,
@@ -697,6 +751,18 @@ export function useWordPopupState(
             typeof ev.contextTranslation === 'string' ? ev.contextTranslation.trim() : '';
           if (ctxText) {
             draft.contextTranslation = ctxText;
+            // Promote the matching POS dictionary sense as soon as sentence translation arrives
+            if (localSource !== 'offline-fa-v3.1') {
+              const promoted = pickClientContextualSense(
+                ctxText,
+                draft.persianMeaningsByPos,
+                googleTranslation || draft.translation,
+              );
+              if (promoted) {
+                draft.translation = promoted;
+                draft.persian = promoted;
+              }
+            }
             receivedContent = true;
             setPending((p) => ({ ...p, context: false }));
             flushDraft();
@@ -861,7 +927,7 @@ export function useWordPopupState(
             audioUrl: finalData.audioUrl || draft.audioUrl || ttsUrl,
           };
           if (merged.source && /offline-fa-v3\.1|google|ai/.test(merged.source)) {
-            cacheSet(clean, merged);
+            cacheSet(clean, merged, ctxKey);
           }
           setResult(merged);
           setPending(ALL_DONE);
@@ -903,7 +969,7 @@ export function useWordPopupState(
             if (!active || id !== requestId.current) return;
             if (data.error) throw new Error(data.error);
             if (data.source && /offline-fa-v3\.1|google|ai/.test(data.source)) {
-              cacheSet(clean, data);
+              cacheSet(clean, data, ctxKey);
             }
             setResult({
               ...data,
@@ -1976,9 +2042,23 @@ function DictionaryBody({
                                     g.translations.slice(0, 3).map((t) => t.persian),
                                   ),
                                 ].filter((x): x is string => Boolean(x));
+                                const lightVerbTail =
+                                  /\s+(?:ن?می[\u200c]?|ن|ب)?(?:کن|کرد|شو|شد|زن|زد|ده|داد|گیر|گرفت|دار|داشت|رو|رفت|آی|آمد|انداز|انداخت|کش|کشید|آور|آورد|بر|برد|خور|خورد|ساز|ساخت|باش|بود|است|هست)[\u0600-\u06FF]*$/u;
+                                const expandedTerms = terms.flatMap((t) => {
+                                  const out = [t];
+                                  if (/\s/.test(t)) {
+                                    const stem = t.replace(lightVerbTail, '').trim();
+                                    if (stem.length >= 2) out.push(stem);
+                                  }
+                                  return out;
+                                });
                                 return (
                                   faSents.find((sent) =>
-                                    terms.some((t) => t.length >= 2 && normalizeFaToken(sent).includes(normalizeFaToken(t))),
+                                    expandedTerms.some(
+                                      (t) =>
+                                        t.length >= 2 &&
+                                        normalizeFaToken(sent).includes(normalizeFaToken(t)),
+                                    ),
                                   ) || faSents[0]
                                 );
                               })()

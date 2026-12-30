@@ -89,6 +89,8 @@ const DictionarySchema = z.object({
     .optional()
     .or(z.literal('')),
   stream: z.boolean().optional(),
+  fast: z.boolean().optional(),
+  sourceLang: z.enum(['en', 'fa']).optional(),
 });
 
 // ── Tier 3: Free Dictionary API (dictionaryapi.dev) ────────────────────────
@@ -704,9 +706,12 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBody(req, DictionarySchema);
   if (!parsed.ok) return parsed.response;
 
-  const { word, context, stream: streamBodyFlag } = parsed.data;
+  const { word, context, stream: streamBodyFlag, fast: fastBodyFlag, sourceLang: bodySourceLang } = parsed.data;
   const reqUrl = new URL(req.url);
   const wantStream = Boolean(streamBodyFlag) || reqUrl.searchParams.get('stream') === '1';
+  const wantFast = Boolean(fastBodyFlag) || reqUrl.searchParams.get('fast') === '1';
+  const fastSrcLang: 'en' | 'fa' = bodySourceLang ?? (/[\u0600-\u06FF]/.test(word) ? 'fa' : 'en');
+  const fastDstLang: 'en' | 'fa' = fastSrcLang === 'fa' ? 'en' : 'fa';
 
 function extractSentenceForContext(
   context: string,
@@ -759,6 +764,48 @@ function extractSentenceForContext(
   const wordForm = analyzeWordForm(cleanWord);
   const ttsAudioUrl = `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`;
   const cacheKey = `${cleanWord.toLowerCase()}::${hasDistinctContext ? cleanContext.toLowerCase() : ''}`;
+
+  // Fast alignment-only path (?fast=1): returns Persian candidates in < 5ms
+  // from local SQLite dictionary (or single Google dict call if offline DB is absent)
+  // without waiting on FreeDict/Datamuse/Wiktionary/sentence translation!
+  if (wantFast && !wantStream) {
+    const fastKey = `fast::${fastSrcLang}::${cleanWord.toLowerCase()}`;
+    const fastCached = memGet(fastKey);
+    if (fastCached) {
+      return NextResponse.json(fastCached, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
+    }
+    if (fastSrcLang === 'en') {
+      const localFast = await lookupLocalDict(cleanWord);
+      if (localFast && (localFast.persian || localFast.persianMeaningsByPos?.length)) {
+        const fastPayload = {
+          word: cleanWord,
+          translation: localFast.persian || '',
+          persianMeaningsByPos: localFast.persianMeaningsByPos || [],
+          source: localFast.source || 'local',
+        };
+        memSet(fastKey, fastPayload);
+        return NextResponse.json(fastPayload, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
+      }
+    }
+    const gFast = await lookupGoogleTranslate(cleanWord, fastSrcLang, fastDstLang);
+    if (gFast && (gFast.primaryTranslation || gFast.persianMeaningsByPos?.length)) {
+      const fastPayload = {
+        word: cleanWord,
+        translation:
+          gFast.primaryTranslation ||
+          gFast.persianMeaningsByPos?.[0]?.translations?.[0]?.persian ||
+          '',
+        persianMeaningsByPos: gFast.persianMeaningsByPos || [],
+        source: gFast.persianMeaningsByPos?.length ? 'google-dict' : 'google-translate',
+      };
+      memSet(fastKey, fastPayload);
+      return NextResponse.json(fastPayload, { headers: { 'Cache-Control': DICT_CACHE_CONTROL } });
+    }
+    return NextResponse.json(
+      { word: cleanWord, translation: '', persianMeaningsByPos: [], source: 'miss' },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   // Tier 0: hot in-memory cache
   const cached = memGet(cacheKey);

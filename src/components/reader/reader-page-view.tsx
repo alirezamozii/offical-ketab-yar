@@ -377,10 +377,10 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   const primaryLangAttr: 'en' | 'fa' = primaryLang === 'english' ? 'en' : 'fa';
   const secondaryLangAttr: 'en' | 'fa' = secondaryLang === 'english' ? 'en' : 'fa';
 
-  const handleClickQuote = (id: string) => {
-    if (!highlightBridge) return;
-    highlightBridge.setEditingHighlightId(id);
-    highlightBridge.setShowHighlights(true);
+  const handleClickQuote = (_id: string) => {
+    // Clicking an existing highlight keeps normal text selection behavior
+    // instead of popping open the Highlights panel unexpectedly.
+    void _id;
   };
 
   const renderFormattedText = (raw: string) => {

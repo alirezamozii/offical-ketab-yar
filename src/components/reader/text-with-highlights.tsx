@@ -69,7 +69,6 @@ export function TextWithHighlights({
             data-linked-hover={isLinkedHover ? 'true' : undefined}
             className={cn(
               'rounded-[3px] px-[1px] text-inherit transition-[background-color,box-shadow,filter,opacity] duration-150',
-              !seg.isPreview && 'cursor-pointer',
               seg.isPreview && 'opacity-85',
             )}
             style={{
@@ -92,13 +91,9 @@ export function TextWithHighlights({
             onMouseLeave={() => {
               if (!seg.isPreview) onHoverQuote(null);
             }}
-            onClick={(e) => {
-              if (seg.isPreview || !primaryId) return;
-              // Do not hijack clicks while user is actively dragging a new selection
-              const sel = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
-              if (sel && sel.trim().length > 0) return;
-              e.stopPropagation();
-              onClickQuote(primaryId);
+            onClick={() => {
+              // Keep normal click / text-selection behavior on highlighted text
+              void onClickQuote;
             }}
           >
             {seg.text}
