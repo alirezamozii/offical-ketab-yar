@@ -27,7 +27,7 @@ export interface BookSearchDialogProps {
   isMobile: boolean;
   open: boolean;
   onClose: () => void;
-  onJumpToPage: (pageIndex: number) => void;
+  onJumpToPage: (pageIndex: number, matchedQuery?: string) => void;
   initialQuery?: string;
 }
 
@@ -316,7 +316,7 @@ export function BookSearchDialog({
   const handleSelectHit = useCallback(
     (hit: BookSearchHit) => {
       saveRecentSearch(query);
-      onJumpToPage(hit.pageIndex);
+      onJumpToPage(hit.pageIndex, query.trim());
       onClose();
     },
     [onJumpToPage, onClose, query, saveRecentSearch],

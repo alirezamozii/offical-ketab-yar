@@ -483,18 +483,61 @@ export function ReaderOverlays() {
               open={showSearch}
               initialQuery={searchInitialQuery}
               onClose={() => setShowSearch(false)}
-              onJumpToPage={(p) => {
+              onJumpToPage={(p, matchedQuery) => {
+                const cleanQ = (matchedQuery || searchInitialQuery || '').trim();
                 scrollToParagraph(p);
                 setShowSearch(false);
                 if (searchFlashTimerRef.current) clearTimeout(searchFlashTimerRef.current);
                 searchFlashTimerRef.current = setTimeout(() => {
                   const el = paragraphRefs.current[p];
-                  if (el) {
-                    el.classList.remove('reader-search-hit-flash');
-                    void el.offsetWidth;
-                    el.classList.add('reader-search-hit-flash');
+                  if (!el) return;
+                  let targetEl: HTMLElement = el;
+                  if (cleanQ.length >= 2) {
+                    const lowerQ = cleanQ.toLowerCase();
+                    const candidates = Array.from(
+                      el.querySelectorAll<HTMLElement>('[data-pid], p, [data-pair-id]'),
+                    );
+                    const exact = candidates.find((c) =>
+                      (c.textContent || '').toLowerCase().includes(lowerQ),
+                    );
+                    if (exact) targetEl = exact;
+
+                    // Temporarily highlight exact searched text via CSS Custom Highlight API
+                    try {
+                      const cssAny = globalThis as unknown as {
+                        CSS?: { highlights?: Map<string, unknown> };
+                        Highlight?: new (...ranges: Range[]) => unknown;
+                      };
+                      if (cssAny.CSS?.highlights && cssAny.Highlight) {
+                        const walker = document.createTreeWalker(targetEl, NodeFilter.SHOW_TEXT);
+                        const ranges: Range[] = [];
+                        let node: Node | null;
+                        while ((node = walker.nextNode())) {
+                          const val = node.nodeValue || '';
+                          const idx = val.toLowerCase().indexOf(lowerQ);
+                          if (idx !== -1) {
+                            const r = document.createRange();
+                            r.setStart(node, idx);
+                            r.setEnd(node, idx + cleanQ.length);
+                            ranges.push(r);
+                          }
+                        }
+                        if (ranges.length > 0) {
+                          cssAny.CSS.highlights.set('bookzi-search-hit', new cssAny.Highlight(...ranges));
+                          setTimeout(() => {
+                            cssAny.CSS?.highlights?.delete('bookzi-search-hit');
+                          }, 3500);
+                        }
+                      }
+                    } catch {
+                      /* non-blocking */
+                    }
                   }
-                }, 300);
+                  targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  targetEl.classList.remove('reader-search-hit-flash');
+                  void targetEl.offsetWidth;
+                  targetEl.classList.add('reader-search-hit-flash');
+                }, 320);
               }}
             />
           </Suspense>

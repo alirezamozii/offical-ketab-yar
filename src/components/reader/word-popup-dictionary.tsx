@@ -14,6 +14,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { DictionaryResult, PersianMeaningGroup } from '@/lib/ai';
 import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
+import { splitDialogueAwareSentences } from '@/lib/reader/alignment-segmentation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeftRight,
@@ -1948,8 +1949,33 @@ function DictionaryBody({
                       >
                         {renderHighlightedContext(
                           contextLang === 'fa'
-                            ? result?.contextTranslation || ''
-                            : contextText || '',
+                            ? (() => {
+                                const faRaw = (result?.contextTranslation || '').replace(/\s+/g, ' ').trim();
+                                const faSents = splitDialogueAwareSentences(faRaw, 0, faRaw.length, 'fa').map((u) => u.text);
+                                if (faSents.length <= 1) return faRaw;
+                                const terms = [
+                                  displayTranslation,
+                                  ...(result?.persianMeaningsByPos ?? []).flatMap((g) =>
+                                    g.translations.slice(0, 3).map((t) => t.persian),
+                                  ),
+                                ].filter((x): x is string => Boolean(x));
+                                return (
+                                  faSents.find((sent) =>
+                                    terms.some((t) => t.length >= 2 && normalizeFaToken(sent).includes(normalizeFaToken(t))),
+                                  ) || faSents[0]
+                                );
+                              })()
+                            : (() => {
+                                const enRaw = (contextText || '').replace(/\s+/g, ' ').trim();
+                                const enSents = splitDialogueAwareSentences(enRaw, 0, enRaw.length, 'en').map((u) => u.text);
+                                if (enSents.length <= 1) return enRaw;
+                                const wEsc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                                return (
+                                  enSents.find((sent) => new RegExp(`\\b${wEsc}\\b`, 'i').test(sent)) ||
+                                  enSents.find((sent) => sent.toLowerCase().includes(word.toLowerCase())) ||
+                                  enSents[0]
+                                );
+                              })(),
                           contextLang === 'fa'
                             ? [
                                 displayTranslation,

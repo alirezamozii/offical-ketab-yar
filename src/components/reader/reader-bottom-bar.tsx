@@ -59,7 +59,6 @@ export function ReaderBottomBar() {
   // e.g. 3..84) — never display the array index for these.
   const realPage = book.pages[currentParagraph]?.pageNumber ?? currentParagraph + 1;
   const lastRealPage = book.pages[book.pages.length - 1]?.pageNumber ?? totalPages;
-  const pageAt = (i: number) => book.pages[i]?.pageNumber ?? i + 1;
 
   const tts = useTTSContext();
   const audioSpeed = useReaderSettingsStore((state) => state.audioSpeed);
@@ -545,28 +544,6 @@ export function ReaderBottomBar() {
     const currentIndex = SPEEDS.findIndex((s) => Math.abs(s - audioSpeed) < 0.05);
     const nextIndex = (currentIndex + 1) % SPEEDS.length;
     setAudioSpeed(SPEEDS[nextIndex]);
-  };
-
-  // Unified Chapter Segments — up to 16 chapters; when there are more we fall back to slider
-  const showDots = totalPages <= 16;
-  const dotFill = (i: number): React.CSSProperties => {
-    if (i === currentParagraph) {
-      return {
-        background: themeStyle.accent,
-        boxShadow: `0 0 10px ${themeStyle.accent}77`,
-        transform: 'scaleY(1.4)',
-      };
-    }
-    if (i < currentParagraph) {
-      return {
-        background: themeStyle.accent + 'aa',
-        transform: 'scaleY(1)',
-      };
-    }
-    return {
-      background: themeStyle.border,
-      transform: 'scaleY(1)',
-    };
   };
 
   return (

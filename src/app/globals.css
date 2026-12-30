@@ -1492,6 +1492,11 @@ html[data-theme-wave]::view-transition-group(root) {
   animation: searchHitFlash 2.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+::highlight(bookzi-search-hit) {
+  background-color: rgba(217, 119, 6, 0.38);
+  color: inherit;
+}
+
 /* ---------- Live Text OCR overlay over book diagrams/charts ----------
    Works identically on iOS Safari, Android Chrome, Desktop, Firefox, and PWA.
    Selection & saved highlights glow softly right over the drawn chart pixels

@@ -13,7 +13,7 @@ const vazirmatn = localFont({
   variable: '--font-vazirmatn',
   display: 'swap',
   weight: '100 900',
-  preload: true,
+  preload: false,
   fallback: ['system-ui', 'Segoe UI', 'Roboto', 'Arial', 'sans-serif'],
   adjustFontFallback: 'Arial',
 });

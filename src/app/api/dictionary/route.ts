@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { aiDictionary, type DifficultyLevel, type FrequencyBand } from '@/lib/ai';
+import { splitDialogueAwareSentences } from '@/lib/reader/alignment-segmentation';
 import { aiRateLimit } from '@/lib/rate-limit';
 import { parseBody } from '@/lib/api-validate';
 import {
@@ -710,41 +711,45 @@ export async function POST(req: NextRequest) {
 function extractSentenceForContext(
   context: string,
   targetWord: string,
-  maxLen = 600,
+  maxLen = 280,
 ): string {
   const normalized = context.replace(/\s+/g, ' ').trim();
-  if (!normalized || normalized.length <= maxLen) return normalized;
+  if (!normalized) return '';
 
   const lowerTarget = targetWord.toLowerCase();
-  const sentences = normalized.match(/[^.!?؟]+[.!?؟]*/g) ?? [normalized];
-  const containing = sentences.find((s) => s.toLowerCase().includes(lowerTarget));
-  if (containing && containing.trim().length > 0 && containing.trim().length <= maxLen) {
-    return containing.trim();
-  }
+  const lang = /[\u0600-\u06FF]/.test(normalized) ? 'fa' : 'en';
+  const sentences = splitDialogueAwareSentences(normalized, 0, normalized.length, lang).map((u) =>
+    u.text.trim(),
+  );
 
-  const base = containing ? containing.trim() : normalized;
-  if (base.length <= maxLen) return base;
+  // ALWAYS extract ONLY the single sentence containing the clicked word
+  const wEsc = lowerTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const containing =
+    sentences.find((s) => new RegExp(`\\b${wEsc}\\b`, 'i').test(s)) ||
+    sentences.find((s) => s.toLowerCase().includes(lowerTarget)) ||
+    sentences[0] ||
+    normalized;
 
-  const idx = base.toLowerCase().indexOf(lowerTarget);
+  if (containing.length <= maxLen) return containing;
+
+  const idx = containing.toLowerCase().indexOf(lowerTarget);
   if (idx === -1) {
-    const cut = base.lastIndexOf(' ', maxLen);
-    return (cut > 0 ? base.slice(0, cut) : base.slice(0, maxLen)).trim();
+    const cut = containing.lastIndexOf(' ', maxLen);
+    return (cut > 0 ? containing.slice(0, cut) : containing.slice(0, maxLen)).trim();
   }
-
   const half = Math.floor((maxLen - targetWord.length) / 2);
   let start = Math.max(0, idx - half);
-  let end = Math.min(base.length, start + maxLen);
+  let end = Math.min(containing.length, start + maxLen);
   if (end - start < maxLen) start = Math.max(0, end - maxLen);
-
   if (start > 0) {
-    const nextSpace = base.indexOf(' ', start);
+    const nextSpace = containing.indexOf(' ', start);
     if (nextSpace !== -1 && nextSpace < idx) start = nextSpace + 1;
   }
-  if (end < base.length) {
-    const prevSpace = base.lastIndexOf(' ', end);
+  if (end < containing.length) {
+    const prevSpace = containing.lastIndexOf(' ', end);
     if (prevSpace > idx + targetWord.length) end = prevSpace;
   }
-  return base.slice(start, end).trim();
+  return containing.slice(start, end).trim();
 }
 
   const cleanWord = normalizeLookupWord(word) || word.trim();
