@@ -315,7 +315,9 @@ function tokenizeWordsInRange(text: string, range: RangeTuple, lang: 'en' | 'fa'
 }
 
 function stripCommonFaSuffix(norm: string): string {
-  return norm.replace(/(?:های|ها|تر|ترین|اند|یم|ید|ند|ای|ان)$/, '');
+  return norm
+    .replace(/^(?:ن?می)(?=[\u0600-\u06FF]{2,})/, '')
+    .replace(/(?:هایشان|هایمان|هایتان|هایش|هایم|هایت|هایی|های|ها|ترین|تر|اند|یم|ید|ند|شان|مان|تان|ات|ام|اش|ای|ان|ی)$/, '');
 }
 
 export type AlignmentConfidence = 'exact' | 'anchor' | 'phonetic' | 'sentence' | 'approx';
@@ -547,54 +549,89 @@ export function resolveTargetWithConfidence(
   void genreMode;
 
   // P2: Tier 2 — Lexical anchor match (with dialect/colloquial normalization)
-  if (candidateTranslations && candidateTranslations.length > 0 && dstTokens.length > 0) {
-    let bestRange: RangeTuple | null = null;
-    let bestScore = 0;
-    let bestDist = Infinity;
+  // Searches the DP-scoped sentence first; if no hit, widens to the entire
+  // paragraph so a 1-sentence DP shift never hides the exact real word!
+  if (candidateTranslations && candidateTranslations.length > 0 && targetText.length > 0) {
+    const normalizedCandidates = Array.from(
+      new Set(
+        candidateTranslations
+          .flatMap((c) => c.split(/[،,;؛/]+/))
+          .map((c) => {
+            const base = targetLang === 'fa' ? normalizeFaForMatch(c) : normalizeEnForMatch(c);
+            return normalizeDialectToken(base, targetLang);
+          })
+          .filter((c) => c.length >= 2),
+      ),
+    );
 
-    const normalizedCandidates = candidateTranslations
-      .map((c) => {
-        const base = targetLang === 'fa' ? normalizeFaForMatch(c) : normalizeEnForMatch(c);
-        return normalizeDialectToken(base, targetLang);
-      })
-      .filter((c) => c.length >= 2);
+    const searchAnchorInBounds = (bounds: RangeTuple): { range: RangeTuple; score: number } | null => {
+      const tokens = tokenizeWordsInRange(targetText, bounds, targetLang);
+      if (tokens.length === 0) return null;
+      const bLen = Math.max(1, bounds[1] - bounds[0]);
+      const localRel = Math.max(0, Math.min(1, ((cleanSrcRange[0] + cleanSrcRange[1]) / 2) / Math.max(1, srcLen)));
 
-    for (const cand of normalizedCandidates) {
-      const candWords = cand.split(/\s+/).filter(Boolean);
-      const winSize = Math.min(candWords.length, dstTokens.length);
-      if (winSize === 0) continue;
+      let bestRange: RangeTuple | null = null;
+      let bestScore = 0;
+      let bestDist = Infinity;
 
-      for (let i = 0; i <= dstTokens.length - winSize; i++) {
-        const spanTokens = dstTokens.slice(i, i + winSize);
-        const spanNorm = spanTokens.map((t) => t.norm).join(' ');
-        let score = 0;
-        if (spanNorm === cand) score = 1.0;
-        else if (
-          targetLang === 'fa' &&
-          stripCommonFaSuffix(spanNorm) === stripCommonFaSuffix(cand) &&
-          stripCommonFaSuffix(cand).length >= 2
-        ) {
-          score = 0.88;
-        } else if (spanNorm.length >= 3 && (spanNorm.includes(cand) || cand.includes(spanNorm))) {
-          score = 0.8;
-        }
+      for (const cand of normalizedCandidates) {
+        const candWords = cand.split(/\s+/).filter(Boolean);
+        const winSize = Math.min(candWords.length, tokens.length);
+        if (winSize === 0) continue;
+        const candStem = targetLang === 'fa' ? stripCommonFaSuffix(cand) : cand;
 
-        if (score <= 0) continue;
-        const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
-        const tokRel = (tokCenter - dstBounds[0]) / finalDstLen;
-        const dist = Math.abs(tokRel - relCenter);
+        for (let i = 0; i <= tokens.length - winSize; i++) {
+          const spanTokens = tokens.slice(i, i + winSize);
+          const spanNorm = spanTokens.map((t) => t.norm).join(' ');
+          const spanStem = targetLang === 'fa' ? stripCommonFaSuffix(spanNorm) : spanNorm;
+          let score = 0;
 
-        if (score > bestScore || (score === bestScore && dist < bestDist)) {
-          bestScore = score;
-          bestDist = dist;
-          bestRange = [spanTokens[0].start, spanTokens[winSize - 1].end];
+          if (spanNorm === cand) {
+            score = 1.0;
+          } else if (
+            targetLang === 'fa' &&
+            candStem.length >= 2 &&
+            spanStem === candStem
+          ) {
+            score = 0.92;
+          } else if (
+            targetLang === 'fa' &&
+            cand.length >= 3 &&
+            (spanNorm.startsWith(cand) || (spanStem.length >= 3 && cand.startsWith(spanStem)))
+          ) {
+            score = 0.85;
+          } else if (spanNorm.length >= 4 && cand.length >= 4 && (spanNorm.includes(cand) || cand.includes(spanNorm))) {
+            score = 0.8;
+          }
+
+          if (score <= 0) continue;
+          const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
+          const tokRel = (tokCenter - bounds[0]) / bLen;
+          const dist = Math.abs(tokRel - localRel);
+
+          if (score > bestScore || (score === bestScore && dist < bestDist)) {
+            bestScore = score;
+            bestDist = dist;
+            bestRange = [spanTokens[0].start, spanTokens[winSize - 1].end];
+          }
         }
       }
+
+      return bestRange && bestScore >= 0.8 ? { range: bestRange, score: bestScore } : null;
+    };
+
+    const scopedHit = searchAnchorInBounds(dstBounds);
+    if (scopedHit) {
+      return {
+        ranges: [sanitizeTargetRange(targetText, scopedHit.range, dstBounds)],
+        confidence: 'anchor',
+      };
     }
 
-    if (bestRange && bestScore >= 0.8) {
+    const fullHit = searchAnchorInBounds([0, targetText.length]);
+    if (fullHit) {
       return {
-        ranges: [sanitizeTargetRange(targetText, bestRange, dstBounds)],
+        ranges: [sanitizeTargetRange(targetText, fullHit.range, [0, targetText.length])],
         confidence: 'anchor',
       };
     }

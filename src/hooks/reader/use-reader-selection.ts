@@ -35,8 +35,13 @@ import type { ReaderEmit } from '@/hooks/reader/use-reader-events';
 import {
   buildDraftQuoteFromSelections,
   getSelectionOffsetsInParagraph,
+  resolveTargetWithConfidence,
   type ParagraphSelectionSlice,
 } from '@/lib/reader/highlight-engine';
+
+// Hot in-memory cache of dictionary Persian meanings per normalized EN word
+// so re-selecting a word snaps onto the exact Persian match in 0ms!
+const dictCandidatesCache = new Map<string, string[]>();
 import type { ReaderBook, ReaderLanguage } from '@/lib/reader/types';
 import type { AlignmentPair, BilingualParagraphData, DraftSelectionPreview } from '@/types/alignment';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -129,6 +134,7 @@ export function useReaderSelection({
 
   // AbortController for the in-flight /api/vocabulary POST + snap timer cleanup.
   const vocabAbortRef = useRef<AbortController | null>(null);
+  const alignRefineAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     return () => {
       vocabAbortRef.current?.abort();
@@ -425,6 +431,122 @@ export function useReaderSelection({
 
         if (slices.length > 0) {
           computedDraft = buildDraftQuoteFromSelections(slices, sourceLangAttr, paraMap);
+        }
+
+        // Live Tier-2 Dictionary Refinement (for 1-2 word EN selections without precomputed data.a):
+        // Show instant local estimate at 0ms, then refine in background with real dictionary
+        // meanings so e.g. `wife` -> `همسرش`, `owl` -> `جغدهایی`, `door` -> `در`, `corner` -> `نبش`!
+        alignRefineAbortRef.current?.abort();
+        alignRefineAbortRef.current = null;
+        if (
+          computedDraft &&
+          sourceLangAttr === 'en' &&
+          slices.length === 1
+        ) {
+          const singleSlice = slices[0];
+          const pData = paraMap.get(singleSlice.pId);
+          const cleanWord = computedDraft.enText
+            .replace(/^['"“«(]+|[.,!?;:)'"»’]+$/g, '')
+            .replace(/’s$/i, '')
+            .trim();
+          const wordCount = cleanWord.split(/\s+/).filter(Boolean).length;
+
+          if (pData && !pData.a?.length && cleanWord.length >= 2 && wordCount >= 1 && wordCount <= 2) {
+            const cacheKey = cleanWord.toLowerCase();
+            const applyCandidates = (candidates: string[]) => {
+              if (!candidates.length || !pData.fa) return;
+              const refined = resolveTargetWithConfidence(
+                singleSlice.range,
+                'en',
+                undefined,
+                pData.fa,
+                pData.en,
+                candidates,
+              );
+              if (refined.confidence === 'anchor' && refined.ranges.length > 0) {
+                const faSpans = refined.ranges.map(([start, end]) => ({
+                  pId: singleSlice.pId,
+                  start,
+                  end,
+                }));
+                const faText = refined.ranges
+                  .map(([s, e]) => pData.fa.slice(s, e).trim())
+                  .filter(Boolean)
+                  .join(' ... ');
+                if (faText) {
+                  setDraftSelection((prev) =>
+                    prev && prev.pIds[0] === singleSlice.pId && prev.enText === computedDraft?.enText
+                      ? { ...prev, faSpans, faText }
+                      : prev,
+                  );
+                }
+              }
+            };
+
+            const cached = dictCandidatesCache.get(cacheKey);
+            if (cached) {
+              // Instant 0ms Tier-2 anchor match!
+              const refinedNow = resolveTargetWithConfidence(
+                singleSlice.range,
+                'en',
+                undefined,
+                pData.fa,
+                pData.en,
+                cached,
+              );
+              if (refinedNow.confidence === 'anchor' && refinedNow.ranges.length > 0) {
+                const faSpans = refinedNow.ranges.map(([start, end]) => ({
+                  pId: singleSlice.pId,
+                  start,
+                  end,
+                }));
+                const faText = refinedNow.ranges
+                  .map(([s, e]) => pData.fa.slice(s, e).trim())
+                  .filter(Boolean)
+                  .join(' ... ');
+                if (faText) {
+                  computedDraft = { ...computedDraft, faSpans, faText };
+                }
+              }
+            } else {
+              const ctrl = new AbortController();
+              alignRefineAbortRef.current = ctrl;
+              void fetch('/api/dictionary', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  word: cleanWord,
+                  context: pData.en.slice(0, 350),
+                  stream: false,
+                }),
+                signal: ctrl.signal,
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((data) => {
+                  if (!data || ctrl.signal.aborted) return;
+                  const cands: string[] = [];
+                  if (typeof data.translation === 'string' && data.translation.trim()) {
+                    cands.push(data.translation.trim());
+                  }
+                  if (Array.isArray(data.persianMeaningsByPos)) {
+                    for (const grp of data.persianMeaningsByPos) {
+                      for (const tr of grp?.translations || []) {
+                        if (typeof tr?.persian === 'string' && tr.persian.trim()) {
+                          cands.push(tr.persian.trim());
+                        }
+                      }
+                    }
+                  }
+                  if (cands.length > 0) {
+                    dictCandidatesCache.set(cacheKey, cands);
+                    applyCandidates(cands);
+                  }
+                })
+                .catch(() => {
+                  /* non-blocking offline/abort */
+                });
+            }
+          }
         }
       }
       setDraftSelection(computedDraft);
