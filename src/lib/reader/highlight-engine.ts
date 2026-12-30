@@ -132,33 +132,242 @@ export function snapToWordBoundaries(
  *   matching spaces/punctuation/short Persian linkers (`و`, `به`, `در`, `از`,
  *   `را`, `که`, `با`, `تا`). Distant split-verb parts remain separate spans!
  */
+const ABBREV_END_RE =
+  /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Vs|vs|etc|e\.g|i\.e|[A-Z])\.$/;
+
 function splitSentenceRanges(text: string): RangeTuple[] {
   const ranges: RangeTuple[] = [];
-  const regex = /[^.!?؟]+[.!?؟]*/g;
-  for (const match of text.matchAll(regex)) {
-    const raw = match[0];
-    const start = match.index ?? 0;
-    const trimmedStart = start + (raw.length - raw.trimStart().length);
-    const trimmedEnd = start + raw.trimEnd().length;
+  let sentStart = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== '.' && ch !== '!' && ch !== '?' && ch !== '؟') continue;
+
+    // Avoid splitting on decimal numbers (e.g. 3.14) or ellipses (...)
+    const next = text[i + 1];
+    if (ch === '.' && (next === '.' || (next && /\d/.test(next)))) continue;
+
+    // Avoid splitting on common English abbreviations like "Mr." / "Mrs." / "J.K."
+    if (ch === '.') {
+      const prefix = text.slice(Math.max(0, i - 10), i + 1);
+      if (ABBREV_END_RE.test(prefix)) continue;
+    }
+
+    // Consume trailing closing quotes/brackets or repeated punctuation
+    let end = i + 1;
+    while (end < text.length && /[.!?؟"'”’)\]]/.test(text[end])) end++;
+
+    // Only treat as boundary if followed by whitespace or end of text
+    if (end < text.length && !/\s/.test(text[end])) continue;
+
+    const raw = text.slice(sentStart, end);
+    const trimmedStart = sentStart + (raw.length - raw.trimStart().length);
+    const trimmedEnd = sentStart + raw.trimEnd().length;
+    if (trimmedEnd > trimmedStart) {
+      ranges.push([trimmedStart, trimmedEnd]);
+    }
+    sentStart = end;
+    i = end - 1;
+  }
+
+  if (sentStart < text.length) {
+    const raw = text.slice(sentStart);
+    const trimmedStart = sentStart + (raw.length - raw.trimStart().length);
+    const trimmedEnd = sentStart + raw.trimEnd().length;
     if (trimmedEnd > trimmedStart) {
       ranges.push([trimmedStart, trimmedEnd]);
     }
   }
+
   return ranges.length > 0 ? ranges : [[0, text.length]];
 }
 
-function smartProportionalTargetRange(
+const PERSIAN_DIGIT_MAP: Record<string, string> = {
+  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
+  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+};
+
+function normalizeFaForMatch(input: string): string {
+  return input
+    .replace(/[\u064B-\u065F\u0670]/g, '') // strip Arabic diacritics
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/أ|إ|آ/g, 'ا')
+    .replace(/\u200c/g, '') // strip ZWNJ for fuzzy compare
+    .replace(/[۰-۹٠-٩]/g, (d) => PERSIAN_DIGIT_MAP[d] ?? d)
+    .toLowerCase()
+    .trim();
+}
+
+function normalizeEnForMatch(input: string): string {
+  return input.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9'\s-]/g, '').trim();
+}
+
+function toPhoneticSkeleton(raw: string, lang: 'en' | 'fa'): string {
+  if (lang === 'en') {
+    const s = raw.toLowerCase().replace(/[^a-z]/g, '');
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const two = s.slice(i, i + 2);
+      if (two === 'sh') { out += 'ʃ'; i++; continue; }
+      if (two === 'ch') { out += 'C'; i++; continue; }
+      if (two === 'ph') { out += 'f'; i++; continue; }
+      if (two === 'th') { out += 't'; i++; continue; }
+      if (two === 'kh') { out += 'x'; i++; continue; }
+      if (two === 'gh') { out += 'G'; i++; continue; }
+      if (two === 'qu') { out += 'k'; i++; continue; }
+      if (two === 'ck') { out += 'k'; i++; continue; }
+      const ch = s[i];
+      if ('aeiouy'.includes(ch)) continue;
+      if (ch === 'c') out += 'k';
+      else if (ch === 'j') out += 'g';
+      else if (ch === 'w') out += 'v';
+      else if (ch === 'x') out += 'ks';
+      else out += ch;
+    }
+    return out.replace(/(.)\1+/g, '$1');
+  }
+
+  // Persian -> shared consonant skeleton
+  const s = normalizeFaForMatch(raw);
+  const map: Record<string, string> = {
+    ب: 'b', پ: 'p', ت: 't', ط: 't', ث: 's', س: 's', ص: 's',
+    ج: 'g', گ: 'g', چ: 'C', ح: 'h', ه: 'h', خ: 'x', د: 'd',
+    ذ: 'z', ز: 'z', ض: 'z', ظ: 'z', ر: 'r', ژ: 'z', ش: 'ʃ',
+    غ: 'G', ق: 'k', ف: 'f', ک: 'k', ل: 'l', م: 'm', ن: 'n',
+    و: 'v',
+  };
+  let out = '';
+  for (const ch of s) {
+    const mapped = map[ch];
+    if (mapped) out += mapped;
+  }
+  return out.replace(/(.)\1+/g, '$1');
+}
+
+function levenshteinSimilarity(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const m = a.length;
+  const n = b.length;
+  const dp = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) dp[j] = j;
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = tmp;
+    }
+  }
+  return 1 - dp[n] / Math.max(m, n);
+}
+
+interface WordToken {
+  start: number;
+  end: number;
+  text: string;
+  norm: string;
+}
+
+function tokenizeWordsInRange(text: string, range: RangeTuple, lang: 'en' | 'fa'): WordToken[] {
+  const slice = text.slice(range[0], range[1]);
+  const tokens: WordToken[] = [];
+  const regex = lang === 'fa' ? /[\p{L}\p{N}\u200c]+/gu : /[A-Za-z0-9’']+/g;
+  for (const match of slice.matchAll(regex)) {
+    const word = match[0];
+    const start = range[0] + (match.index ?? 0);
+    const end = start + word.length;
+    tokens.push({
+      start,
+      end,
+      text: word,
+      norm: lang === 'fa' ? normalizeFaForMatch(word) : normalizeEnForMatch(word),
+    });
+  }
+  return tokens;
+}
+
+function stripCommonFaSuffix(norm: string): string {
+  return norm.replace(/(?:های|ها|تر|ترین|اند|یم|ید|ند|ای|ان)$/, '');
+}
+
+export type AlignmentConfidence = 'exact' | 'anchor' | 'phonetic' | 'sentence' | 'approx';
+
+export interface TargetAlignmentResult {
+  ranges: RangeTuple[];
+  confidence: AlignmentConfidence;
+}
+
+/**
+ * 4-Tier Hybrid EN <-> FA alignment engine:
+ *  - Tier 1 (`exact`): Precomputed phrase-level `alignment` pairs (`data.a`)
+ *  - Tier 2 (`anchor`): Exact / stemmed lexical match from `candidateTranslations`
+ *  - Tier 3 (`phonetic`): Shared consonant-skeleton match for proper nouns & loanwords
+ *    (e.g. `Dursley` <-> `دورسلی`, `Privet` <-> `پرایوت` with zero dictionary lookup)
+ *  - Tier 4 (`sentence` / `approx`): Abbreviation-aware sentence scoping + whole-word
+ *    proportional projection (never floods an entire multi-sentence paragraph).
+ */
+export function resolveTargetWithConfidence(
   sourceRange: RangeTuple,
   sourceLang: 'en' | 'fa',
-  sourceText: string,
+  alignment: AlignmentPair[] | undefined,
   targetText: string,
-): RangeTuple[] {
-  const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
-  const srcLen = sourceText.length;
-  if (srcLen === 0) return [[0, targetText.length]];
+  sourceText?: string,
+  candidateTranslations?: string[],
+): TargetAlignmentResult {
+  if (!targetText) return { ranges: [], confidence: 'approx' };
 
-  // Stage 1: Narrow to matching sentence whenever possible so highlighting one
-  // word never floods the entire multi-sentence paragraph.
+  // Tier 1: Exact precomputed phrase-level alignment
+  if (alignment && alignment.length > 0) {
+    const hits = alignment
+      .map(([enRange, faRanges]) => {
+        const srcRanges = sourceLang === 'en' ? [enRange] : faRanges;
+        const dstRanges = sourceLang === 'en' ? faRanges : [enRange];
+        const totalSrcLen = srcRanges.reduce((sum, r) => sum + Math.max(0, r[1] - r[0]), 0) || 1;
+        const totalOverlap = srcRanges.reduce((sum, r) => sum + overlapLen(sourceRange, r), 0);
+        return { ratio: totalOverlap / totalSrcLen, overlap: totalOverlap, dstRanges };
+      })
+      .filter((h) => h.overlap > 0);
+
+    if (hits.length === 0) return { ranges: [], confidence: 'exact' };
+
+    const filtered = hits.length > 1 ? hits.filter((h) => h.ratio >= 0.2) : hits;
+    const activeHits = filtered.length > 0 ? filtered : hits;
+    const rawRanges = activeHits
+      .flatMap((h) => h.dstRanges)
+      .map(([s, e]) => [Math.max(0, s), Math.min(targetText.length, e)] as RangeTuple)
+      .filter(([s, e]) => e > s)
+      .sort((a, b) => a[0] - b[0]);
+
+    const merged: RangeTuple[] = [];
+    for (const r of rawRanges) {
+      const prev = merged[merged.length - 1];
+      if (!prev) {
+        merged.push([r[0], r[1]]);
+        continue;
+      }
+      const gapText = targetText.slice(prev[1], r[0]);
+      if (r[0] <= prev[1] || (gapText.length <= 5 && SHORT_BRIDGE_REGEX.test(gapText))) {
+        prev[1] = Math.max(prev[1], r[1]);
+      } else {
+        merged.push([r[0], r[1]]);
+      }
+    }
+    return { ranges: merged, confidence: 'exact' };
+  }
+
+  // Legacy callers without sourceText keep backwards-compatible full range
+  if (!sourceText || sourceText.length === 0) {
+    return { ranges: [[0, targetText.length]], confidence: 'approx' };
+  }
+
+  const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
   const srcSentences = splitSentenceRanges(sourceText);
   const dstSentences = splitSentenceRanges(targetText);
   const srcCenter = (sourceRange[0] + sourceRange[1]) / 2;
@@ -176,17 +385,130 @@ function smartProportionalTargetRange(
         );
   const dstSent = dstSentences[dstSentIdx];
 
-  // Stage 2: Project selection ratio inside the sentence onto the target sentence
-  // and snap cleanly to whole-word boundaries (protecting Persian ZWNJ).
   const srcSentLen = Math.max(1, srcSent[1] - srcSent[0]);
   const dstSentLen = Math.max(1, dstSent[1] - dstSent[0]);
+  const selLen = Math.max(1, sourceRange[1] - sourceRange[0]);
+  const relCenter = Math.max(0, Math.min(1, (srcCenter - srcSent[0]) / srcSentLen));
+
+  // If the user selected almost the entire sentence (>= 70%), highlight the full target sentence.
+  if (selLen / srcSentLen >= 0.7) {
+    return { ranges: [dstSent], confidence: 'sentence' };
+  }
+
+  const selectedSource = sourceText.slice(sourceRange[0], sourceRange[1]).trim();
+  const srcWordTokens = tokenizeWordsInRange(sourceText, sourceRange, sourceLang);
+  const dstTokens = tokenizeWordsInRange(targetText, dstSent, targetLang);
+
+  // Tier 2: Lexical anchor match using provided dictionary/translation candidates
+  if (candidateTranslations && candidateTranslations.length > 0 && dstTokens.length > 0) {
+    let bestRange: RangeTuple | null = null;
+    let bestScore = 0;
+    let bestDist = Infinity;
+
+    const normalizedCandidates = candidateTranslations
+      .map((c) => (targetLang === 'fa' ? normalizeFaForMatch(c) : normalizeEnForMatch(c)))
+      .filter((c) => c.length >= 2);
+
+    for (const cand of normalizedCandidates) {
+      const candWords = cand.split(/\s+/).filter(Boolean);
+      const winSize = Math.min(candWords.length, dstTokens.length);
+      if (winSize === 0) continue;
+
+      for (let i = 0; i <= dstTokens.length - winSize; i++) {
+        const spanTokens = dstTokens.slice(i, i + winSize);
+        const spanNorm = spanTokens.map((t) => t.norm).join(' ');
+        let score = 0;
+        if (spanNorm === cand) score = 1.0;
+        else if (
+          targetLang === 'fa' &&
+          stripCommonFaSuffix(spanNorm) === stripCommonFaSuffix(cand) &&
+          stripCommonFaSuffix(cand).length >= 2
+        ) {
+          score = 0.88;
+        } else if (spanNorm.length >= 3 && (spanNorm.includes(cand) || cand.includes(spanNorm))) {
+          score = 0.8;
+        }
+
+        if (score <= 0) continue;
+        const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
+        const tokRel = (tokCenter - dstSent[0]) / dstSentLen;
+        const dist = Math.abs(tokRel - relCenter);
+
+        if (score > bestScore || (score === bestScore && dist < bestDist)) {
+          bestScore = score;
+          bestDist = dist;
+          bestRange = [spanTokens[0].start, spanTokens[winSize - 1].end];
+        }
+      }
+    }
+
+    if (bestRange && bestScore >= 0.8) {
+      const snapped = snapToWordBoundaries(targetText, bestRange, targetLang);
+      if (snapped[1] > snapped[0]) {
+        return { ranges: [snapped], confidence: 'anchor' };
+      }
+    }
+  }
+
+  // Tier 3: Phonetic consonant-skeleton match for proper nouns & loanwords (1-3 words)
+  if (srcWordTokens.length > 0 && srcWordTokens.length <= 3 && dstTokens.length > 0) {
+    const matchedRanges: RangeTuple[] = [];
+    for (const srcTok of srcWordTokens) {
+      const srcSkel = toPhoneticSkeleton(srcTok.text, sourceLang);
+      if (srcSkel.length < 3) continue;
+
+      let bestTok: WordToken | null = null;
+      let bestSim = 0;
+      let bestDist = Infinity;
+
+      for (const dstTok of dstTokens) {
+        const dstSkel = toPhoneticSkeleton(dstTok.text, targetLang);
+        if (dstSkel.length < 3) continue;
+        const sim = levenshteinSimilarity(srcSkel, dstSkel);
+        const tokRel = ((dstTok.start + dstTok.end) / 2 - dstSent[0]) / dstSentLen;
+        const dist = Math.abs(tokRel - relCenter);
+
+        if (sim > bestSim || (sim === bestSim && dist < bestDist)) {
+          bestSim = sim;
+          bestDist = dist;
+          bestTok = dstTok;
+        }
+      }
+
+      if (bestTok && bestSim >= 0.75) {
+        matchedRanges.push([bestTok.start, bestTok.end]);
+      }
+    }
+
+    if (matchedRanges.length > 0) {
+      matchedRanges.sort((a, b) => a[0] - b[0]);
+      const merged: RangeTuple[] = [];
+      for (const r of matchedRanges) {
+        const prev = merged[merged.length - 1];
+        if (prev && r[0] - prev[1] <= 5) {
+          prev[1] = Math.max(prev[1], r[1]);
+        } else {
+          merged.push([r[0], r[1]]);
+        }
+      }
+      return { ranges: merged, confidence: 'phonetic' };
+    }
+  }
+
+  // Tier 4: Tight proportional whole-word projection within the matching sentence
   const relStart = Math.max(0, Math.min(1, (sourceRange[0] - srcSent[0]) / srcSentLen));
   const relEnd = Math.max(relStart, Math.min(1, (sourceRange[1] - srcSent[0]) / srcSentLen));
+
+  // Suppress unused variable warning for selectedSource
+  void selectedSource;
 
   const rawStart = dstSent[0] + Math.floor(relStart * dstSentLen);
   const rawEnd = dstSent[0] + Math.max(Math.ceil(relEnd * dstSentLen), rawStart - dstSent[0] + 1);
   const snapped = snapToWordBoundaries(targetText, [rawStart, Math.min(dstSent[1], rawEnd)], targetLang);
-  return snapped[1] > snapped[0] ? [snapped] : [dstSent];
+  return {
+    ranges: snapped[1] > snapped[0] ? [snapped] : [dstSent],
+    confidence: 'approx',
+  };
 }
 
 export function mapSelectionToTarget(
@@ -195,54 +517,16 @@ export function mapSelectionToTarget(
   alignment: AlignmentPair[] | undefined,
   targetText: string,
   sourceText?: string,
+  candidateTranslations?: string[],
 ): RangeTuple[] {
-  if (!targetText) return [];
-  if (!alignment || alignment.length === 0) {
-    if (sourceText && sourceText.length > 0) {
-      return smartProportionalTargetRange(sourceRange, sourceLang, sourceText, targetText);
-    }
-    return [[0, targetText.length]];
-  }
-
-  const hits = alignment
-    .map(([enRange, faRanges]) => {
-      const srcRanges = sourceLang === 'en' ? [enRange] : faRanges;
-      const dstRanges = sourceLang === 'en' ? faRanges : [enRange];
-
-      const totalSrcLen = srcRanges.reduce((sum, r) => sum + Math.max(0, r[1] - r[0]), 0) || 1;
-      const totalOverlap = srcRanges.reduce((sum, r) => sum + overlapLen(sourceRange, r), 0);
-      return { ratio: totalOverlap / totalSrcLen, overlap: totalOverlap, dstRanges };
-    })
-    .filter((h) => h.overlap > 0);
-
-  if (hits.length === 0) return [];
-
-  // Anti-Bleed: drop grazed edge chunks below 20% coverage when multiple chunks are hit
-  const filtered = hits.length > 1 ? hits.filter((h) => h.ratio >= 0.2) : hits;
-  const activeHits = filtered.length > 0 ? filtered : hits;
-
-  const rawRanges = activeHits
-    .flatMap((h) => h.dstRanges)
-    .map(([s, e]) => [Math.max(0, s), Math.min(targetText.length, e)] as RangeTuple)
-    .filter(([s, e]) => e > s)
-    .sort((a, b) => a[0] - b[0]);
-
-  const merged: RangeTuple[] = [];
-  for (const r of rawRanges) {
-    const prev = merged[merged.length - 1];
-    if (!prev) {
-      merged.push([r[0], r[1]]);
-      continue;
-    }
-    const gapText = targetText.slice(prev[1], r[0]);
-    if (r[0] <= prev[1] || (gapText.length <= 5 && SHORT_BRIDGE_REGEX.test(gapText))) {
-      prev[1] = Math.max(prev[1], r[1]);
-    } else {
-      merged.push([r[0], r[1]]);
-    }
-  }
-
-  return merged;
+  return resolveTargetWithConfidence(
+    sourceRange,
+    sourceLang,
+    alignment,
+    targetText,
+    sourceText,
+    candidateTranslations,
+  ).ranges;
 }
 
 export interface HighlightOverlayItem {
