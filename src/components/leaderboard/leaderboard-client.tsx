@@ -1,43 +1,50 @@
-'use client'
+'use client';
 
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
+import { getRankColor, getRankEmoji, toPersianNumber } from '@/lib/gamification';
+import { ArrowDown, ArrowUp, BookOpen, Crown, Minus, TrendingUp, Trophy, Zap } from 'lucide-react';
 import {
-  cn,
-} from '@/lib/utils'
-import { getRankColor, getRankEmoji, toPersianNumber } from '@/lib/gamification'
-import { ArrowDown, ArrowUp, BookOpen, Crown, Minus, TrendingUp, Trophy, Zap } from 'lucide-react'
-import { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from 'framer-motion'
-import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { queryKeys, fetchLeaderboard } from '@/lib/api/queries'
+  AnimatePresence,
+  LayoutGroup,
+  MotionConfig,
+  motion,
+  useReducedMotion,
+} from 'framer-motion';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { queryKeys, fetchLeaderboard } from '@/lib/api/queries';
 
-type Period = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'alltime'
+type Period = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'alltime';
 
 interface LeaderboardEntry {
-  rank: number
-  ownerId: string
-  name: string
-  avatar: string
-  xpGained: number
-  pagesRead: number
-  totalXP: number
-  level: number
-  levelTitle: string
-  isCurrentUser: boolean
-  rankChange: number
+  rank: number;
+  ownerId: string;
+  name: string;
+  avatar: string;
+  avatarImage?: string;
+  image?: string;
+  ringColor?: string;
+  xpGained: number;
+  pagesRead: number;
+  totalXP: number;
+  level: number;
+  levelTitle: string;
+  isCurrentUser: boolean;
+  rankChange: number;
 }
 
 interface LeaderboardResponse {
-  period: Period
-  entries: LeaderboardEntry[]
-  currentUserRank: number | null
-  currentUserRankChange: number
-  totalUsers: number
+  period: Period;
+  entries: LeaderboardEntry[];
+  currentUserRank: number | null;
+  currentUserRankChange: number;
+  totalUsers: number;
 }
 
 const PERIODS: Array<{ value: Period; label: string }> = [
@@ -46,79 +53,91 @@ const PERIODS: Array<{ value: Period; label: string }> = [
   { value: 'monthly', label: 'ماه' },
   { value: 'yearly', label: 'سال' },
   { value: 'alltime', label: 'همیشه' },
-]
+];
 
 const TOP3_GRADIENTS: Record<number, string> = {
   1: 'from-yellow-500/15 via-amber-400/5 to-transparent',
   2: 'from-gray-400/15 via-slate-300/5 to-transparent',
   3: 'from-orange-600/15 via-orange-400/5 to-transparent',
-}
+};
 
 const TOP3_RING: Record<number, string> = {
   1: 'ring-yellow-500',
   2: 'ring-gray-400',
   3: 'ring-orange-600',
-}
+};
 
 const RANK_SPRING = {
   type: 'spring' as const,
   stiffness: 260,
   damping: 28,
   mass: 0.9,
-}
+};
+
+/** Crisp, velocity-preserving spring for rank swap `layout="position"` animations. */
+const RANK_SWAP_SPRING = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 34,
+  mass: 0.85,
+};
 
 /** Lightweight GPU/rAF eased counter that rolls smoothly from the previous value to the next. */
 function AnimatedPersianNumber({ value, duration = 520 }: { value: number; duration?: number }) {
-  const prefersReduced = useReducedMotion()
-  const [display, setDisplay] = useState(value)
-  const fromRef = useRef(value)
+  const prefersReduced = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  const fromRef = useRef(value);
 
   useEffect(() => {
     if (prefersReduced || fromRef.current === value) {
-      fromRef.current = value
-      setDisplay(value)
-      return
+      fromRef.current = value;
+      setDisplay(value);
+      return;
     }
-    const startVal = fromRef.current
-    const diff = value - startVal
-    let rafId = 0
-    const startTime = performance.now()
+    const startVal = fromRef.current;
+    const diff = value - startVal;
+    let rafId = 0;
+    const startTime = performance.now();
 
     const tick = (now: number) => {
-      const t = Math.min(1, (now - startTime) / duration)
-      const eased = 1 - Math.pow(1 - t, 3)
-      const next = startVal + diff * eased
-      fromRef.current = next
-      setDisplay(next)
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = startVal + diff * eased;
+      fromRef.current = next;
+      setDisplay(next);
       if (t < 1) {
-        rafId = requestAnimationFrame(tick)
+        rafId = requestAnimationFrame(tick);
       } else {
-        fromRef.current = value
-        setDisplay(value)
+        fromRef.current = value;
+        setDisplay(value);
       }
-    }
+    };
 
-    rafId = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafId)
-  }, [value, duration, prefersReduced])
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, duration, prefersReduced]);
 
-  return <>{toPersianNumber(Math.round(display))}</>
+  return <>{toPersianNumber(Math.round(display))}</>;
 }
 
 interface LeaderboardClientProps {
-  initialPeriod?: Period
-  initialData?: LeaderboardResponse | null
+  initialPeriod?: Period;
+  initialData?: LeaderboardResponse | null;
 }
 
 export function LeaderboardClient({
   initialPeriod = 'weekly',
   initialData = null,
 }: LeaderboardClientProps) {
-  const [activeTab, setActiveTab] = useState<Period>(initialPeriod)
+  const [activeTab, setActiveTab] = useState<Period>(initialPeriod);
 
   // Phase 3 R-FE.2: TanStack Query with caching, keepPreviousData, instant tab switches,
   // and gentle background-aware polling so live rank swaps animate smoothly when tab is visible.
-  const { data: queryData, isLoading: loading, refetch } = useQuery({
+  const {
+    data: queryData,
+    isLoading: loading,
+    refetch,
+  } = useQuery({
     queryKey: queryKeys.leaderboard(activeTab),
     queryFn: () => fetchLeaderboard(activeTab) as Promise<LeaderboardResponse>,
     initialData: activeTab === initialPeriod ? (initialData ?? undefined) : undefined,
@@ -126,64 +145,67 @@ export function LeaderboardClient({
     staleTime: 60_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
-  })
+  });
 
   useEffect(() => {
     const onRefresh = () => {
-      void refetch()
-    }
-    window.addEventListener('bookzi:lb-refresh', onRefresh)
-    return () => window.removeEventListener('bookzi:lb-refresh', onRefresh)
-  }, [refetch])
+      void refetch();
+    };
+    window.addEventListener('bookzi:lb-refresh', onRefresh);
+    return () => window.removeEventListener('bookzi:lb-refresh', onRefresh);
+  }, [refetch]);
 
-  const data = queryData ?? null
+  const data = queryData ?? null;
 
-  // Track rank shifts between updates (tab switches or live refreshes) so climbed rows pulse once.
-  const prevRanksRef = useRef<Map<string, number>>(new Map())
-  const [liveClimbs, setLiveClimbs] = useState<Record<string, number>>({})
-  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Track rank shifts between updates (tab switches or live refreshes) so climbing rows lift/pulse
+  // and displaced rows settle smoothly.
+  const prevRanksRef = useRef<Map<string, number>>(new Map());
+  const [liveShifts, setLiveShifts] = useState<Record<string, { delta: number; seq: number }>>({});
+  const shiftSeqRef = useRef(0);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const entries = data?.entries
-    if (!entries || entries.length === 0) return
+    const entries = data?.entries;
+    if (!entries || entries.length === 0) return;
 
-    const prev = prevRanksRef.current
-    const climbed: Record<string, number> = {}
+    const prev = prevRanksRef.current;
+    const shifts: Record<string, { delta: number; seq: number }> = {};
+    let hasShift = false;
 
     if (prev.size > 0) {
+      const nextSeq = shiftSeqRef.current + 1;
       for (const entry of entries) {
-        const oldRank = prev.get(entry.ownerId)
-        if (oldRank !== undefined && oldRank > entry.rank) {
-          climbed[entry.ownerId] = oldRank - entry.rank
+        const oldRank = prev.get(entry.ownerId);
+        if (oldRank !== undefined && oldRank !== entry.rank) {
+          shifts[entry.ownerId] = { delta: oldRank - entry.rank, seq: nextSeq };
+          hasShift = true;
         }
       }
+      if (hasShift) shiftSeqRef.current = nextSeq;
     }
 
-    const nextMap = new Map<string, number>()
+    const nextMap = new Map<string, number>();
     for (const entry of entries) {
-      nextMap.set(entry.ownerId, entry.rank)
+      nextMap.set(entry.ownerId, entry.rank);
     }
-    prevRanksRef.current = nextMap
+    prevRanksRef.current = nextMap;
 
-    if (Object.keys(climbed).length > 0) {
-      setLiveClimbs(climbed)
-      if (clearTimerRef.current) clearTimeout(clearTimerRef.current)
+    if (hasShift) {
+      setLiveShifts(shifts);
+      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
       clearTimerRef.current = setTimeout(() => {
-        setLiveClimbs({})
-      }, 1400)
+        setLiveShifts({});
+      }, 950);
     }
-  }, [data])
+  }, [data]);
 
   useEffect(() => {
     return () => {
-      if (clearTimerRef.current) clearTimeout(clearTimerRef.current)
-    }
-  }, [])
+      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+    };
+  }, []);
 
-  const currentUser = useMemo(
-    () => data?.entries.find((e) => e.isCurrentUser) ?? null,
-    [data],
-  )
+  const currentUser = useMemo(() => data?.entries.find((e) => e.isCurrentUser) ?? null, [data]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -273,7 +295,8 @@ export function LeaderboardClient({
                         <Skeleton key={i} className="h-20 w-full rounded-xl" />
                       ))}
                     </div>
-                  ) : !data || data.entries.length === 0 ||
+                  ) : !data ||
+                    data.entries.length === 0 ||
                     // Also show empty state when the only entry is the current
                     // user with zero activity — the board is effectively empty.
                     (data.entries.length === 1 &&
@@ -303,10 +326,7 @@ export function LeaderboardClient({
                       </Link>
                     </div>
                   ) : (
-                    <PodiumLeaderboardLayout
-                      entries={data.entries}
-                      liveClimbs={liveClimbs}
-                    />
+                    <PodiumLeaderboardLayout entries={data.entries} liveShifts={liveShifts} />
                   )}
                 </TabsContent>
               ))}
@@ -315,25 +335,25 @@ export function LeaderboardClient({
         </Card>
       </div>
     </MotionConfig>
-  )
+  );
 }
 
 /** Top-3 podium + compact rows for the rest. Always renders the vertical 2-1-3 podium even for 1–2 users. */
 function PodiumLeaderboardLayout({
   entries,
-  liveClimbs,
+  liveShifts,
 }: {
-  entries: LeaderboardEntry[]
-  liveClimbs: Record<string, number>
+  entries: LeaderboardEntry[];
+  liveShifts: Record<string, { delta: number; seq: number }>;
 }) {
-  const top3 = entries.slice(0, 3)
-  const rest = entries.slice(3)
+  const top3 = entries.slice(0, 3);
+  const rest = entries.slice(3);
   // Podium order is 2 - 1 - 3 (1st in the center, tallest)
   const podiumSlots: Array<{ rank: 1 | 2 | 3; entry?: LeaderboardEntry }> = [
     { rank: 2, entry: top3[1] },
     { rank: 1, entry: top3[0] },
     { rank: 3, entry: top3[2] },
-  ]
+  ];
 
   return (
     <LayoutGroup>
@@ -341,7 +361,7 @@ function PodiumLeaderboardLayout({
         <div className="grid grid-cols-3 items-end gap-1.5 sm:gap-4">
           {podiumSlots.map(({ rank, entry }) => {
             if (!entry) {
-              const h = rank === 1 ? 'h-32 sm:h-40' : rank === 2 ? 'h-24 sm:h-32' : 'h-20 sm:h-28'
+              const h = rank === 1 ? 'h-32 sm:h-40' : rank === 2 ? 'h-24 sm:h-32' : 'h-20 sm:h-28';
               return (
                 <div key={`empty-${rank}`} className="flex flex-col items-center opacity-45">
                   <div className="mb-1 h-6" />
@@ -362,52 +382,60 @@ function PodiumLeaderboardLayout({
                     </span>
                   </div>
                 </div>
-              )
+              );
             }
+            const shift = liveShifts[entry.ownerId];
             return (
               <PodiumColumn
                 key={entry.ownerId}
                 entry={entry}
-                liveClimb={liveClimbs[entry.ownerId] ?? 0}
+                liveClimb={shift && shift.delta > 0 ? shift.delta : 0}
+                shiftSeq={shift?.seq ?? 0}
               />
-            )
+            );
           })}
         </div>
         {rest.length > 0 ? (
           <div className="scroll-brand max-h-[640px] space-y-2 overflow-y-auto pe-1">
             <AnimatePresence initial={false} mode="popLayout">
-              {rest.map((entry, idx) => (
-                <LeaderboardRow
-                  key={entry.ownerId || `r-${idx}`}
-                  entry={entry}
-                  index={idx}
-                  liveClimb={liveClimbs[entry.ownerId] ?? 0}
-                />
-              ))}
+              {rest.map((entry, idx) => {
+                const shift = liveShifts[entry.ownerId];
+                return (
+                  <LeaderboardRow
+                    key={entry.ownerId || `r-${idx}`}
+                    entry={entry}
+                    index={idx}
+                    liveDelta={shift?.delta ?? 0}
+                    shiftSeq={shift?.seq ?? 0}
+                  />
+                );
+              })}
             </AnimatePresence>
           </div>
         ) : null}
       </div>
     </LayoutGroup>
-  )
+  );
 }
 
 function PodiumColumn({
   entry,
   liveClimb,
+  shiftSeq,
 }: {
-  entry: LeaderboardEntry
-  liveClimb: number
+  entry: LeaderboardEntry;
+  liveClimb: number;
+  shiftSeq: number;
 }) {
-  const isFirst = entry.rank === 1
-  const isSecond = entry.rank === 2
-  const isThird = entry.rank === 3
-  const enterDelay = isThird ? 0.04 : isSecond ? 0.1 : 0.18
+  const isFirst = entry.rank === 1;
+  const isSecond = entry.rank === 2;
+  const isThird = entry.rank === 3;
+  const enterDelay = isThird ? 0.04 : isSecond ? 0.1 : 0.18;
 
   return (
     <motion.div
       layout="position"
-      transition={RANK_SPRING}
+      transition={{ layout: RANK_SWAP_SPRING, ...RANK_SPRING }}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       className="relative flex flex-col items-center"
@@ -430,7 +458,7 @@ function PodiumColumn({
       <div className="relative">
         {liveClimb > 0 ? (
           <motion.span
-            key={`glow-${entry.rank}-${liveClimb}`}
+            key={`glow-${entry.rank}-${shiftSeq}`}
             aria-hidden="true"
             initial={{ opacity: 0.85, scale: 0.92 }}
             animate={{ opacity: 0, scale: 1.45 }}
@@ -447,6 +475,13 @@ function PodiumColumn({
             isThird && 'ring-orange-600',
           )}
         >
+          {entry.avatarImage || entry.image ? (
+            <AvatarImage
+              src={entry.avatarImage || entry.image}
+              alt={entry.name}
+              className="h-full w-full object-cover"
+            />
+          ) : null}
           <AvatarFallback
             className={cn(
               'bg-gradient-to-br font-bold text-white',
@@ -517,7 +552,7 @@ function PodiumColumn({
         </div>
       </motion.div>
     </motion.div>
-  )
+  );
 }
 
 function RankChangeChip({ delta }: { delta: number }) {
@@ -527,7 +562,7 @@ function RankChangeChip({ delta }: { delta: number }) {
         <Minus className="h-3 w-3" />
         بدون تغییر
       </span>
-    )
+    );
   }
   if (delta > 0) {
     return (
@@ -541,7 +576,7 @@ function RankChangeChip({ delta }: { delta: number }) {
         <ArrowUp className="h-3 w-3" />
         صعود {toPersianNumber(delta)} رتبه
       </motion.span>
-    )
+    );
   }
   return (
     <motion.span
@@ -554,55 +589,47 @@ function RankChangeChip({ delta }: { delta: number }) {
       <ArrowDown className="h-3 w-3" />
       سقوط {toPersianNumber(Math.abs(delta))} رتبه
     </motion.span>
-  )
+  );
 }
 
 function LeaderboardRow({
   entry,
   index,
-  liveClimb,
+  liveDelta,
 }: {
-  entry: LeaderboardEntry
-  index: number
-  liveClimb: number
+  entry: LeaderboardEntry;
+  index: number;
+  liveDelta: number;
+  shiftSeq: number;
 }) {
-  const isTopThree = entry.rank <= 3
-  const cappedDelay = Math.min(index * 0.035, 0.28)
-  const shouldPulse = liveClimb > 0
+  const isTopThree = entry.rank <= 3;
+  const cappedDelay = Math.min(index * 0.035, 0.28);
+  const isClimbing = liveDelta > 0;
+  const isDropping = liveDelta < 0;
+  const liveClimb = isClimbing ? liveDelta : 0;
 
   return (
     <motion.div
       layout="position"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -10, scale: 0.98 }}
       transition={{
-        layout: RANK_SPRING,
-        opacity: { duration: 0.25, delay: cappedDelay },
-        y: { duration: 0.3, delay: cappedDelay, ease: [0.16, 1, 0.3, 1] },
+        layout: RANK_SWAP_SPRING,
+        opacity: { duration: 0.24, delay: cappedDelay },
+        y: { duration: 0.28, delay: cappedDelay, ease: [0.22, 1, 0.36, 1] },
+        scale: { duration: 0.2 },
+      }}
+      style={{
+        zIndex: isClimbing ? 10 : isDropping ? 1 : 0,
       }}
       className={cn(
         'relative overflow-hidden rounded-xl border p-4 transition-[colors,border-color,background-color,box-shadow] hover:shadow-md',
-        entry.isCurrentUser
-          ? 'border-gold-500 bg-gold-500/5'
-          : 'border-border',
-        shouldPulse && 'border-emerald-500/70',
+        entry.isCurrentUser ? 'border-gold-500 bg-gold-500/5' : 'border-border',
         isTopThree && 'bg-gradient-to-l',
         isTopThree && TOP3_GRADIENTS[entry.rank],
       )}
     >
-      {/* One-shot emerald glow pulse when row climbs live */}
-      {shouldPulse ? (
-        <motion.div
-          key={`pulse-${entry.rank}-${liveClimb}`}
-          aria-hidden="true"
-          initial={{ opacity: 0.55 }}
-          animate={{ opacity: 0 }}
-          transition={{ duration: 1.15, ease: 'easeOut' }}
-          className="pointer-events-none absolute inset-0 bg-gradient-to-l from-emerald-500/20 via-gold-400/10 to-transparent"
-        />
-      ) : null}
-
       {isTopThree ? (
         <div className="pointer-events-none absolute inset-0">
           <div
@@ -650,6 +677,13 @@ function LeaderboardRow({
             isTopThree && TOP3_RING[entry.rank],
           )}
         >
+          {entry.avatarImage || entry.image ? (
+            <AvatarImage
+              src={entry.avatarImage || entry.image}
+              alt={entry.name}
+              className="h-full w-full object-cover"
+            />
+          ) : null}
           <AvatarFallback className="bg-gradient-to-br from-gold-500 to-gold-700 text-xs font-bold text-white sm:text-sm">
             {entry.avatar}
           </AvatarFallback>
@@ -659,22 +693,18 @@ function LeaderboardRow({
           <div className="flex flex-wrap items-center gap-2">
             <p className="truncate font-semibold">{entry.name}</p>
             {entry.isCurrentUser ? (
-              <Badge
-                variant="outline"
-                className="border-gold-500 text-gold-600 dark:text-gold-400"
-              >
+              <Badge variant="outline" className="border-gold-500 text-gold-600 dark:text-gold-400">
                 شما
               </Badge>
             ) : null}
-            {shouldPulse ? (
+            {isClimbing ? (
               <motion.span
                 initial={{ opacity: 0, y: 4, scale: 0.85 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={RANK_SPRING}
                 className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400"
               >
-                <ArrowUp className="h-2.5 w-2.5" />
-                +{toPersianNumber(liveClimb)}
+                <ArrowUp className="h-2.5 w-2.5" />+{toPersianNumber(liveClimb)}
               </motion.span>
             ) : !entry.isCurrentUser && entry.rankChange !== 0 ? (
               <span
@@ -713,5 +743,5 @@ function LeaderboardRow({
         </div>
       </div>
     </motion.div>
-  )
+  );
 }

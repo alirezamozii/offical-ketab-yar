@@ -16,10 +16,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchHeadlessChrome } from './recorder.mjs';
 import { masterAndMux } from './audio.mjs';
+import {
+  createMasterVideoPipe,
+  extractFramesLossless,
+  getOutputExtension,
+  getCodecLabel,
+  exportPreviewMp4,
+} from './media-codec.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = path.resolve(__dirname, '..');
@@ -29,21 +35,7 @@ function toDataUri(filePath) {
   return `data:image/png;base64,${fs.readFileSync(filePath).toString('base64')}`;
 }
 
-function extractJourneyFrames(journeyMp4, outDir, extractFps = 60) {
-  fs.mkdirSync(outDir, { recursive: true });
-  execFileSync('ffmpeg', [
-    '-y', '-loglevel', 'error',
-    '-i', journeyMp4,
-    '-vf', `fps=${extractFps}`,
-    '-q:v', '2',
-    path.join(outDir, 'f_%05d.jpg'),
-  ], { stdio: 'inherit' });
-
-  const files = fs.readdirSync(outDir)
-    .filter((f) => f.startsWith('f_') && f.endsWith('.jpg'))
-    .sort();
-  return files.length;
-}
+// Frame extraction now handled by core/media-codec.mjs (extractFramesLossless)
 
 /**
  * Multi-Anchor Piecewise Speed-Ramp Planner:
@@ -198,11 +190,15 @@ function buildStageHTML({
   height,
   srcWidth,
   srcHeight,
+  srcPixelWidth,
+  srcPixelHeight,
   brand,
   fontDataUri,
   iconDataUri,
   cursorNormalUri,
   cursorClickUri,
+  cursorLightNormalUri,
+  cursorLightClickUri,
   storyboard,
   rampPlan,
   cursorTrack,
@@ -212,12 +208,18 @@ function buildStageHTML({
   totalFrames,
   extractFps,
   frameBaseUrl,
+  lbFrameCount = 0,
+  lbFrameBaseUrl = '',
+  lbVelocityTrack = [],
+  lbPodiumRatio = 0.78,
 }) {
   const safeData = JSON.stringify({
     width,
     height,
     srcWidth,
     srcHeight,
+    srcPixelWidth: srcPixelWidth || srcWidth,
+    srcPixelHeight: srcPixelHeight || srcHeight,
     brand,
     storyboard,
     rampPlan,
@@ -228,8 +230,14 @@ function buildStageHTML({
     totalFrames,
     extractFps,
     frameBaseUrl,
+    lbFrameCount,
+    lbFrameBaseUrl,
+    lbVelocityTrack,
+    lbPodiumRatio,
     cursorNormalUri,
     cursorClickUri,
+    cursorLightNormalUri,
+    cursorLightClickUri,
   }).replace(/<\/script/gi, '<\\/script');
 
   const fontFaceCss = fontDataUri
@@ -237,7 +245,7 @@ function buildStageHTML({
     : '';
 
   const cardsActCfg = storyboard.acts.find((a) => a.type === 'feature_cards') || {};
-  const bentoHeadlineHtml = cardsActCfg.bentoHeadlineHtml || 'یه دنیای کامل برای <span>عاشق‌های داستان</span>';
+  const bentoHeadlineHtml = cardsActCfg.bentoHeadlineHtml || 'یه دنیای کامل برای <span>عاشقان کتاب</span>';
 
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -288,10 +296,10 @@ html, body {
   transform-origin: 50% 50%;
   will-change: transform, opacity;
 }
-/* Line strictly BEHIND text (z-index: 1) and delicately faded! */
+/* Bold luxurious ribbon curve strictly BEHIND text (z-index: 1) */
 #intro-svg {
   position: absolute; inset: 0; width: ${width}px; height: ${height}px; overflow: visible;
-  z-index: 1; opacity: 0.46;
+  z-index: 1; opacity: 0.72;
 }
 #intro-words {
   position: absolute; inset: 0; width: ${width}px; height: ${height}px;
@@ -299,18 +307,27 @@ html, body {
 }
 .zig-word {
   position: absolute; transform: translate(-50%, -50%);
-  color: #1f1711;
-  font-weight: 900; letter-spacing: -0.025em; white-space: nowrap;
+  color: #160d07;
+  font-weight: 900; letter-spacing: -0.028em; white-space: nowrap;
   z-index: 8;
-  text-shadow: 0 2px 16px rgba(248,244,238,0.88);
+  text-shadow: 0 4px 22px rgba(250,245,238,0.92), 0 1px 0 rgba(255,252,247,0.85);
   will-change: transform, opacity;
 }
+.zig-word.accent-grad {
+  background: linear-gradient(110deg, #3c2b1e 0%, #6d523a 52%, #a2805b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #6d523a;
+  filter: drop-shadow(0 6px 20px rgba(109,82,58,0.20));
+  text-shadow: none;
+}
 .zig-dot {
-  position: absolute; width: 11px; height: 11px; border-radius: 999px;
-  background: #8a5d32; opacity: 0.62;
+  position: absolute; width: 15px; height: 15px; border-radius: 999px;
+  background: linear-gradient(135deg, #b8956a 0%, #6d523a 100%);
   z-index: 2;
   transform: translate(-50%, -50%) scale(0);
-  box-shadow: 0 0 0 6px rgba(138, 93, 50, 0.12);
+  box-shadow: 0 0 0 9px rgba(138, 105, 73, 0.16), 0 4px 12px rgba(60, 43, 30, 0.22);
 }
 #intro-punch-wrap {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -318,11 +335,17 @@ html, body {
   opacity: 0; will-change: transform, opacity;
 }
 #intro-punch-1 {
-  font-size: 98px; font-weight: 900; color: #1f1711;
-  letter-spacing: -0.03em; line-height: 1.12;
+  font-size: 112px; font-weight: 900; color: #140c06;
+  letter-spacing: -0.032em; line-height: 1.12;
+  text-shadow: 0 10px 34px rgba(120,74,30,0.12);
 }
 #intro-punch-2 {
-  font-size: 56px; font-weight: 800; color: #542f13;
+  font-size: 62px; font-weight: 900;
+  background: linear-gradient(105deg, #3a291c 0%, #6d523a 54%, #9e7c58 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #6d523a;
   letter-spacing: -0.02em;
 }
 
@@ -375,12 +398,20 @@ html, body {
   opacity: 0;
   transform: translate3d(-200px,-200px,0) translate(-50%,-50%) scale(0.3);
 }
-#native-cursor {
+.native-cursor-img {
   position: absolute; top: 0; left: 0; width: 52px; height: 52px;
   pointer-events: none; z-index: 35;
-  filter: drop-shadow(0 0 2px rgba(255,255,255,0.94)) drop-shadow(0 8px 16px rgba(10,8,6,0.46)) drop-shadow(0 0 8px rgba(212,179,137,0.45));
   transform-origin: 18.7px 16.2px;
-  will-change: transform;
+  transform: translate3d(960px, 540px, 0) translate(-18.7px, -16.2px);
+  will-change: transform, opacity;
+}
+#native-cursor-light {
+  filter: drop-shadow(0 0 1.2px rgba(205,184,154,0.55)) drop-shadow(0 6px 14px rgba(20,14,8,0.28));
+  opacity: 1;
+}
+#native-cursor-dark {
+  filter: drop-shadow(0 0 1.5px rgba(184,149,106,0.42)) drop-shadow(0 7px 16px rgba(10,8,6,0.55));
+  opacity: 0;
 }
 
 #beat-hit-layer {
@@ -388,7 +419,8 @@ html, body {
   display: flex; align-items: flex-end; justify-content: flex-start;
   padding: 0 64px 48px 64px;
 }
-#beat-hit-word {
+#beat-hit-word,
+#lb-climb-caption {
   font-size: 48px; font-weight: 900; letter-spacing: -0.025em; line-height: 1.15;
   color: ${brand.darkFg || '#f4ede3'};
   text-shadow: 0 8px 34px rgba(10,8,6,0.92), 0 2px 12px rgba(10,8,6,0.75);
@@ -398,8 +430,68 @@ html, body {
   border-radius: 14px 4px 4px 14px;
   opacity: 0; will-change: transform, opacity;
 }
-#beat-hit-word .accent-dot {
+#beat-hit-word .accent-dot,
+#lb-climb-caption .accent-dot {
   color: ${brand.darkAccent || '#d4b389'};
+}
+#lb-climb-caption {
+  position: fixed; right: 64px; bottom: 48px; z-index: 110;
+  pointer-events: none; direction: rtl; white-space: nowrap;
+  transform: translate3d(22px, 10px, 0);
+}
+#lb-hero-stage {
+  position: absolute; inset: 0; z-index: 48;
+  perspective: 1450px;
+  perspective-origin: 50% 60%;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: transparent;
+  will-change: opacity;
+}
+#lb-stage-backdrop {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 56%, #221b15 0%, #120f0c 72%, #0a0806 100%);
+  will-change: opacity;
+}
+#lb-camera-3d {
+  position: absolute; left: 50%; top: 50%;
+  width: ${width}px; height: ${height}px;
+  margin-left: ${-width / 2}px; margin-top: ${-height / 2}px;
+  transform-origin: 50% 58%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+#lb-frame-shell {
+  position: relative; width: ${width}px; height: ${height}px;
+  overflow: hidden;
+  border-radius: 34px;
+  border: 2.3px solid rgba(212,179,137,0.36);
+  background: #14110e;
+  box-shadow: 0 44px 120px rgba(0,0,0,0.72);
+  will-change: border-radius, border-color;
+}
+#lb-hero-canvas {
+  display: block; width: ${width}px; height: ${height}px;
+}
+#lb-blur-canvas {
+  position: absolute; inset: 0;
+  display: block; width: ${width}px; height: ${height}px;
+  filter: url(#vs-lb-motion-blur);
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask-image:
+    radial-gradient(ellipse 68% 42% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.58) 78%, rgba(0,0,0,0.96) 100%);
+  mask-image:
+    radial-gradient(ellipse 68% 42% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.58) 78%, rgba(0,0,0,0.96) 100%);
+  will-change: opacity;
+}
+#lb-speed-vignette {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background:
+    linear-gradient(to bottom, rgba(10,8,6,0.52) 0%, rgba(10,8,6,0) 20%, rgba(10,8,6,0) 80%, rgba(10,8,6,0.52) 100%),
+    radial-gradient(ellipse 74% 58% at 50% 50%, rgba(212,179,137,0) 58%, rgba(10,8,6,0.44) 100%);
+  will-change: opacity;
 }
 
 /* ===== ACT 3: ALL-FEATURES 3D SHOWCASE + PANORAMIC BENTO WALL ===== */
@@ -543,18 +635,18 @@ html, body {
   background: radial-gradient(circle, rgba(212,179,137,0.28) 0%, rgba(212,179,137,0) 68%);
   pointer-events: none;
 }
-/* Radial-masked soft-light typographic background texture (strictly behind logo & carved out in center!) */
+/* Atmospheric repeating LIKE WEEEEEE DOOOOOO background wall — clearly visible around perimeter! */
 #outro-lyric-wall {
   position: absolute; inset: -40px; z-index: 2; pointer-events: none;
   display: flex; flex-direction: column; justify-content: space-between;
-  padding: 18px 0;
+  padding: 16px 0;
   direction: ltr;
   mix-blend-mode: soft-light;
-  filter: blur(0.65px);
+  filter: blur(1.0px);
   opacity: 0;
-  -webkit-mask-image: radial-gradient(ellipse 35% 43% at 50% 50%, rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.04) 44%, rgba(0,0,0,0.58) 70%, rgba(0,0,0,1) 96%);
-  mask-image: radial-gradient(ellipse 35% 43% at 50% 50%, rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.04) 44%, rgba(0,0,0,0.58) 70%, rgba(0,0,0,1) 96%);
-  will-change: opacity, transform;
+  -webkit-mask-image: radial-gradient(ellipse 35% 43% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.68) 72%, rgba(0,0,0,1) 96%);
+  mask-image: radial-gradient(ellipse 35% 43% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.68) 72%, rgba(0,0,0,1) 96%);
+  will-change: opacity, transform, filter;
 }
 .lyric-row {
   font-family: 'Segoe UI', 'Impact', system-ui, sans-serif;
@@ -565,46 +657,49 @@ html, body {
   letter-spacing: -0.02em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: rgba(246, 224, 192, 0.92);
+  color: rgba(235, 206, 168, 0.92);
   text-align: center;
   will-change: transform;
 }
 .lyric-row.alt {
-  color: rgba(212, 179, 137, 0.78);
-  font-size: 102px;
+  color: rgba(186, 148, 104, 0.78);
+  font-size: 100px;
 }
-/* Giant oversized IT! perimeter flank texture right on the final vocal punch! */
+/* Moody, darker smoked-bronze stacked DO (above) -> IT! (below) harmonized seamlessly with the lyric wall */
 #outro-big-it-layer {
-  position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  position: absolute; inset: 0; z-index: 5; pointer-events: none;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 54px;
+  padding: 0 128px 0 58px;
   direction: ltr;
-  opacity: 0;
-  -webkit-mask-image: radial-gradient(ellipse 23% 38% at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.35) 58%, rgba(0,0,0,1) 88%);
-  mask-image: radial-gradient(ellipse 23% 38% at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.35) 58%, rgba(0,0,0,1) 88%);
+  -webkit-mask-image: radial-gradient(ellipse 31% 45% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.12) 48%, rgba(0,0,0,0.92) 78%, rgba(0,0,0,1) 100%);
+  mask-image: radial-gradient(ellipse 31% 45% at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.12) 48%, rgba(0,0,0,0.92) 78%, rgba(0,0,0,1) 100%);
 }
-.big-it-box {
-  position: relative;
-  width: 470px;
-  height: 320px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  filter: drop-shadow(0 0 32px rgba(212,179,137,0.42)) drop-shadow(0 12px 38px rgba(0,0,0,0.65));
-}
-.big-it-svg {
-  width: 100%;
-  height: 100%;
+.big-stack {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 440px; text-align: center;
+  gap: 0; line-height: 0.84;
   overflow: visible;
+}
+.big-do-word, .big-it-word {
   display: block;
+  width: 100%;
+  text-align: center;
+  font-family: 'Segoe UI', 'Impact', system-ui, sans-serif;
+  font-weight: 900; font-style: italic;
+  letter-spacing: -0.045em;
+  padding: 0 0.14em 0.04em 0.14em;
+  overflow: visible;
+  background: linear-gradient(180deg, #a68256 0%, #6b4e31 52%, #352314 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #6b4e31;
+  filter: drop-shadow(0 10px 28px rgba(10,7,4,0.82)) drop-shadow(0 0 22px rgba(166,130,86,0.16));
+  opacity: 0;
+  will-change: transform, opacity;
 }
-.big-it-svg text {
-  font-family: 'Segoe UI', 'Arial Black', 'Impact', system-ui, sans-serif;
-  font-weight: 900;
-  font-style: italic;
-  font-size: 252px;
-  letter-spacing: -0.04em;
-}
+.big-do-word { font-size: 248px; }
+.big-it-word { font-size: 296px; margin-top: -2px; }
 #outro-foreground {
   position: relative; z-index: 12;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
@@ -658,6 +753,9 @@ html, body {
     <filter id="vs-scroll-blur" x="-5%" y="-12%" width="110%" height="124%">
       <feGaussianBlur id="vs-scroll-blur-node" in="SourceGraphic" stdDeviation="0,0" />
     </filter>
+    <filter id="vs-lb-motion-blur" x="-4%" y="-10%" width="108%" height="120%">
+      <feGaussianBlur id="vs-lb-blur-node" in="SourceGraphic" stdDeviation="0,0" />
+    </filter>
   </defs>
 </svg>
 
@@ -670,12 +768,13 @@ html, body {
       <svg id="intro-svg" viewBox="0 0 ${width} ${height}">
         <defs>
           <linearGradient id="zigGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#8a5d32" stop-opacity="0.18" />
-            <stop offset="50%" stop-color="#8a5d32" stop-opacity="0.72" />
-            <stop offset="100%" stop-color="#a87642" stop-opacity="0.48" />
+            <stop offset="0%" stop-color="#5a422e" stop-opacity="0.32" />
+            <stop offset="52%" stop-color="#876647" stop-opacity="0.88" />
+            <stop offset="100%" stop-color="#b8956a" stop-opacity="0.76" />
           </linearGradient>
         </defs>
-        <path id="zig-path" fill="none" stroke="url(#zigGrad)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path id="zig-path-glow" fill="none" stroke="#a68562" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" opacity="0.16" />
+        <path id="zig-path" fill="none" stroke="url(#zigGrad)" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       <div id="intro-words"></div>
     </div>
@@ -691,11 +790,12 @@ html, body {
     <div id="cinema-glow"></div>
     <div id="camera-rig">
       <div id="browser-bezel">
-        <canvas id="one-take-canvas" width="${width}" height="${height}"></canvas>
+        <canvas id="one-take-canvas" width="${srcPixelWidth || width}" height="${srcPixelHeight || height}"></canvas>
         <div id="browser-sheen"></div>
         <div id="theme-flash"></div>
         <div id="native-ripple"></div>
-        <img id="native-cursor" src="${cursorNormalUri}" alt="" />
+        <img id="native-cursor-light" class="native-cursor-img" src="${cursorLightNormalUri || cursorNormalUri}" alt="" />
+        <img id="native-cursor-dark" class="native-cursor-img" src="${cursorNormalUri}" alt="" />
       </div>
     </div>
   </div>
@@ -706,6 +806,17 @@ html, body {
     <div id="cards-ambient-glow"></div>
     <div id="bento-headline">${bentoHeadlineHtml}</div>
     <div id="cards-stage"></div>
+    <div id="lb-hero-stage">
+      <div id="lb-stage-backdrop"></div>
+      <div id="lb-camera-3d">
+        <div id="lb-frame-shell">
+          <canvas id="lb-hero-canvas" width="${srcPixelWidth || width}" height="${srcPixelHeight || height}"></canvas>
+          <canvas id="lb-blur-canvas" width="${srcPixelWidth || width}" height="${srcPixelHeight || height}"></canvas>
+          <div id="lb-speed-vignette"></div>
+        </div>
+      </div>
+    </div>
+    <div id="lb-climb-caption">برای برنده شدن بیشتر تلاش کن<span class="accent-dot">.</span></div>
     <div id="cards-bottom-scrim">
       <div id="cards-title-row">
         <div id="cards-accent-bar"></div>
@@ -731,45 +842,13 @@ html, body {
     <div id="outro-aura"></div>
     <div id="outro-lyric-wall"></div>
     <div id="outro-big-it-layer">
-      <div class="big-it-box">
-        <svg class="big-it-svg" viewBox="0 0 470 320">
-          <defs>
-            <filter id="it-bloom" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur in="SourceGraphic" stdDeviation="11" result="blurWide" />
-              <feGaussianBlur in="SourceGraphic" stdDeviation="3.4" result="blurTight" />
-              <feMerge>
-                <feMergeNode in="blurWide" />
-                <feMergeNode in="blurTight" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <linearGradient id="it-fill-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="rgba(255,244,224,0.34)" />
-              <stop offset="52%" stop-color="rgba(232,196,144,0.22)" />
-              <stop offset="100%" stop-color="rgba(180,128,72,0.14)" />
-            </linearGradient>
-            <linearGradient id="it-rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#fff0d4" stop-opacity="0.92" />
-              <stop offset="50%" stop-color="#e2b980" stop-opacity="0.82" />
-              <stop offset="100%" stop-color="#ffe7c2" stop-opacity="0.90" />
-            </linearGradient>
-            <linearGradient id="it-sweep-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#ffffff" />
-              <stop offset="45%" stop-color="#ffe1a8" />
-              <stop offset="100%" stop-color="#fff8ea" />
-            </linearGradient>
-          </defs>
-          <text x="235" y="250" text-anchor="middle" fill="url(#it-fill-grad)" stroke="url(#it-rim-grad)" stroke-width="3.2" stroke-linejoin="round">IT!</text>
-          <text class="it-stroke-halo" x="235" y="250" text-anchor="middle" fill="none" stroke="url(#it-sweep-grad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" filter="url(#it-bloom)" opacity="0">IT!</text>
-          <text class="it-stroke-core" x="235" y="250" text-anchor="middle" fill="none" stroke="#fffefb" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" opacity="0">IT!</text>
-        </svg>
+      <div class="big-stack">
+        <div class="big-do-word">DO</div>
+        <div class="big-it-word">IT!</div>
       </div>
-      <div class="big-it-box">
-        <svg class="big-it-svg" viewBox="0 0 470 320">
-          <text x="235" y="250" text-anchor="middle" fill="url(#it-fill-grad)" stroke="url(#it-rim-grad)" stroke-width="3.2" stroke-linejoin="round">IT!</text>
-          <text class="it-stroke-halo" x="235" y="250" text-anchor="middle" fill="none" stroke="url(#it-sweep-grad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" filter="url(#it-bloom)" opacity="0">IT!</text>
-          <text class="it-stroke-core" x="235" y="250" text-anchor="middle" fill="none" stroke="#fffefb" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="220 1200" stroke-dashoffset="240" opacity="0">IT!</text>
-        </svg>
+      <div class="big-stack">
+        <div class="big-do-word">DO</div>
+        <div class="big-it-word">IT!</div>
       </div>
     </div>
     <div id="outro-foreground">
@@ -807,7 +886,7 @@ const toFa = (s) => String(s).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Nu
 
 function frameUrlByIdx(idx) {
   const safe = clamp(idx, 1, CFG.totalFrames);
-  return CFG.frameBaseUrl + 'f_' + String(safe).padStart(5, '0') + '.jpg';
+  return CFG.frameBaseUrl + 'f_' + String(safe).padStart(5, '0') + '.png';
 }
 
 const imgCache = new Map();
@@ -834,10 +913,62 @@ function loadDecodedImage(idx) {
 }
 
 const canvas = document.getElementById('one-take-canvas');
+const CW = canvas.width, CH = canvas.height;
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = true;
 ctx.imageSmoothingQuality = 'high';
 const blurNode = document.getElementById('vs-scroll-blur-node');
+
+const lbCanvas = document.getElementById('lb-hero-canvas');
+const lbCtx = lbCanvas ? lbCanvas.getContext('2d', { alpha: false }) : null;
+if (lbCtx) { lbCtx.imageSmoothingEnabled = true; lbCtx.imageSmoothingQuality = 'high'; }
+const lbBlurCanvas = document.getElementById('lb-blur-canvas');
+const lbBlurCtx = lbBlurCanvas ? lbBlurCanvas.getContext('2d', { alpha: false }) : null;
+if (lbBlurCtx) { lbBlurCtx.imageSmoothingEnabled = true; lbBlurCtx.imageSmoothingQuality = 'high'; }
+const lbBlurNode = document.getElementById('vs-lb-blur-node');
+
+const lbImgCache = new Map();
+function loadLbImage(idx) {
+  if (!CFG.lbFrameCount || !CFG.lbFrameBaseUrl) return Promise.resolve(null);
+  const safe = clamp(idx, 1, CFG.lbFrameCount);
+  if (lbImgCache.has(safe)) return lbImgCache.get(safe);
+  const p = new Promise((resolve) => {
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => {
+      if (im.decode) im.decode().then(() => resolve(im)).catch(() => resolve(im));
+      else resolve(im);
+    };
+    im.onerror = () => resolve(null);
+    im.src = CFG.lbFrameBaseUrl + 'f_' + String(safe).padStart(5, '0') + '.png';
+  });
+  lbImgCache.set(safe, p);
+  if (lbImgCache.size > 24) {
+    const oldest = lbImgCache.keys().next().value;
+    lbImgCache.delete(oldest);
+  }
+  return p;
+}
+
+let lastLbDrawn = -1;
+async function drawLeaderboardFrame(lbIdx, velNorm) {
+  if (!lbCtx || !CFG.lbFrameCount) return;
+  const safe = clamp(lbIdx, 1, CFG.lbFrameCount);
+  loadLbImage(safe + 1);
+  loadLbImage(safe + 2);
+  loadLbImage(safe + 3);
+  if (safe !== lastLbDrawn) {
+    lastLbDrawn = safe;
+    const im = await loadLbImage(safe);
+    if (im) {
+      lbCtx.drawImage(im, 0, 0, lbCanvas.width, lbCanvas.height);
+      if (lbBlurCtx) lbBlurCtx.drawImage(im, 0, 0, lbBlurCanvas.width, lbBlurCanvas.height);
+    }
+  }
+  const vBlur = velNorm > 0.08 ? clamp((velNorm - 0.08) * 8.6, 0, 8.2) : 0;
+  if (lbBlurNode) lbBlurNode.setAttribute('stdDeviation', '0,' + vBlur.toFixed(2));
+  if (lbBlurCanvas) lbBlurCanvas.style.opacity = vBlur > 0.2 ? clamp(velNorm * 0.90, 0, 0.86).toFixed(3) : '0';
+}
 
 // Sample exact 120fps cursor position at source time \`srcT\`
 const curPts = (CFG.cursorTrack && CFG.cursorTrack.length) ? CFG.cursorTrack : [{ t: 0, x: SW / 2, y: SH / 2, click: 0 }];
@@ -892,37 +1023,25 @@ async function drawCinemaFrame(srcSec, speed, scrollVel) {
   loadDecodedImage(i0 + 3);
   loadDecodedImage(i0 + 4);
 
-  // Apply true vertical-only SVG Gaussian motion blur when scrolling rapidly (falling smoothly through chapter!)
-  const vBlur = scrollVel > 240 ? clamp((scrollVel - 240) / 220, 0, 11.5) : 0;
-  if (vBlur > 0.25) {
+  const vBlur = scrollVel > 220 ? clamp((scrollVel - 220) / 240, 0, 8.5) : 0;
+  if (vBlur > 0.22) {
     blurNode.setAttribute('stdDeviation', '0,' + vBlur.toFixed(2));
     canvas.style.filter = 'url(#vs-scroll-blur)';
   } else {
     canvas.style.filter = 'none';
   }
 
-  if (speed > 1.55 && i0 > 1 && i0 < CFG.totalFrames) {
+  if (speed > 1.85 && i0 > 1 && i0 < CFG.totalFrames) {
     const key = 'b_' + i0;
     if (key === lastDrawnKey) return;
     lastDrawnKey = key;
-    const [imPrev, imCur, imNext] = await Promise.all([
+    const [imPrev, imCur] = await Promise.all([
       loadDecodedImage(i0 - 1),
       loadDecodedImage(i0),
-      loadDecodedImage(i1),
     ]);
     ctx.globalAlpha = 1.0;
-    if (imPrev) ctx.drawImage(imPrev, 0, 0, W, H);
-    if (imCur) { ctx.globalAlpha = 0.62; ctx.drawImage(imCur, 0, 0, W, H); }
-    if (imNext) { ctx.globalAlpha = 0.28; ctx.drawImage(imNext, 0, 0, W, H); }
-    ctx.globalAlpha = 1.0;
-  } else if (frac > 0.03 && frac < 0.97 && i1 !== i0) {
-    const key = 'f_' + i0 + '_' + Math.round(frac * 24);
-    if (key === lastDrawnKey) return;
-    lastDrawnKey = key;
-    const [im0, im1] = await Promise.all([loadDecodedImage(i0), loadDecodedImage(i1)]);
-    ctx.globalAlpha = 1.0;
-    if (im0) ctx.drawImage(im0, 0, 0, W, H);
-    if (im1) { ctx.globalAlpha = frac; ctx.drawImage(im1, 0, 0, W, H); }
+    if (imPrev) ctx.drawImage(imPrev, 0, 0, CW, CH);
+    if (imCur) { ctx.globalAlpha = 0.78; ctx.drawImage(imCur, 0, 0, CW, CH); }
     ctx.globalAlpha = 1.0;
   } else {
     const idx = frac >= 0.5 ? i1 : i0;
@@ -930,7 +1049,7 @@ async function drawCinemaFrame(srcSec, speed, scrollVel) {
     if (key === lastDrawnKey) return;
     lastDrawnKey = key;
     const im = await loadDecodedImage(idx);
-    if (im) { ctx.globalAlpha = 1.0; ctx.drawImage(im, 0, 0, W, H); }
+    if (im) { ctx.globalAlpha = 1.0; ctx.drawImage(im, 0, 0, CW, CH); }
   }
 }
 
@@ -1064,7 +1183,7 @@ if (introAct) {
     el.style.top = py.toFixed(1) + 'px';
     el.style.fontSize = (w.size || 66) + 'px';
     // Darker rich espresso-brown for the accented line so it contrasts cleanly over the faded ink line behind it!
-    if (w.accent) el.style.color = '#4e2b10';
+    if (w.accent) el.classList.add('accent-grad');
     el.textContent = toFa(w.text);
     wrap.appendChild(el);
     zigWordEls.push({ el, t: w.t });
@@ -1077,10 +1196,16 @@ if (introAct) {
     zigDotEls.push({ el: dot, t: w.t });
   });
   const pathEl = document.getElementById('zig-path');
+  const pathGlowEl = document.getElementById('zig-path-glow');
   pathEl.setAttribute('d', dPath);
+  if (pathGlowEl) pathGlowEl.setAttribute('d', dPath);
   zigPathLen = Math.max(1, pathEl.getTotalLength());
   pathEl.style.strokeDasharray = zigPathLen;
   pathEl.style.strokeDashoffset = zigPathLen;
+  if (pathGlowEl) {
+    pathGlowEl.style.strokeDasharray = zigPathLen;
+    pathGlowEl.style.strokeDashoffset = zigPathLen;
+  }
 
   document.getElementById('intro-punch-1').textContent = toFa(introAct.punchline1 || '');
   document.getElementById('intro-punch-2').textContent = toFa(introAct.punchline2 || '');
@@ -1104,24 +1229,26 @@ if (cardsAct) {
   const stage = document.getElementById('cards-stage');
   const dotsWrap = document.getElementById('cards-dots');
   const list = CFG.cards || [];
+  // Symmetric, non-colliding alternating entries so Card 1 -> Card 2 feels identical to Cards 2 -> 3 -> 4 -> 5
   const entries = [
-    { dx: 1120, dy: -80, rotY: -22, rotZ: 4.5 },
-    { dx: -1120, dy: 90, rotY: 22, rotZ: -4.5 },
-    { dx: 0, dy: 740, rotY: 0, rotZ: 2.5 },
-    { dx: 1080, dy: 140, rotY: -20, rotZ: -3.5 },
-    { dx: -1080, dy: -120, rotY: 20, rotZ: 3.5 },
-    { dx: 0, dy: -740, rotY: 0, rotZ: -2.8 },
-    { dx: 1100, dy: -60, rotY: -18, rotZ: 4.0 },
-    { dx: -1100, dy: 80, rotY: 18, rotZ: -4.0 },
-    { dx: 0, dy: 720, rotY: 0, rotZ: 0 },
+    { dx: 1080, dy: -70, rotY: -20, rotZ: 3.5 },
+    { dx: 1080, dy: 80, rotY: -20, rotZ: -3.5 },
+    { dx: -1080, dy: 80, rotY: 20, rotZ: 3.5 },
+    { dx: 1080, dy: -80, rotY: -20, rotZ: -3.5 },
+    { dx: -1080, dy: -70, rotY: 20, rotZ: 3.5 },
+    { dx: 0, dy: 640, rotY: 0, rotZ: 0 },
+    { dx: 1080, dy: -60, rotY: -18, rotZ: 3.5 },
+    { dx: -1080, dy: 80, rotY: 18, rotZ: -3.5 },
+    { dx: 0, dy: 640, rotY: 0, rotZ: 0 },
   ];
 
   const total = list.length;
   const cols = total <= 4 ? 2 : 3;
   const rows = Math.ceil(total / cols);
-  const gridCardScale = cols === 3 ? 0.415 : 0.56;
-  const cellW = cols === 3 ? 556 : 740;
-  const cellH = rows === 3 ? 305 : 420;
+  const gridCardScale = total === 6 ? 0.445 : (cols === 3 ? 0.405 : 0.55);
+  const cellW = cols === 3 ? 592 : 740;
+  const cellH = rows === 3 ? 328 : 378;
+  const gridOffsetY = rows === 2 ? 128 : 86;
 
   list.forEach((c, i) => {
     const card = document.createElement('div');
@@ -1149,11 +1276,14 @@ if (cardsAct) {
 
     const col = i % cols;
     const row = Math.floor(i / cols);
-    const gx = (col - (cols - 1) / 2) * cellW;
-    const gy = (row - (rows - 1) / 2) * cellH + 86;
+    const itemsInRow = (row === rows - 1 && total % cols !== 0) ? (total % cols) : cols;
+    const gx = (col - (itemsInRow - 1) / 2) * cellW;
+    const gy = (row - (rows - 1) / 2) * cellH + gridOffsetY;
 
     cardItems.push({
+      id: c.id || '',
       el: card,
+      img,
       sheen,
       dim,
       miniTag,
@@ -1168,7 +1298,7 @@ if (cardsAct) {
 }
 
 window.preloadStaticAssets = async function() {
-  const imgs = Array.from(document.querySelectorAll('#act-cards img, #act-outro img, #native-cursor'));
+  const imgs = Array.from(document.querySelectorAll('#act-cards img, #act-outro img, .native-cursor-img'));
   await Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : Promise.resolve())));
   await loadDecodedImage(1);
 };
@@ -1197,9 +1327,12 @@ const elBezel = document.getElementById('browser-bezel');
 const elCinemaLightAura = document.getElementById('cinema-light-aura');
 const elCinemaGlow = document.getElementById('cinema-glow');
 const elThemeFlash = document.getElementById('theme-flash');
-const elNativeCursor = document.getElementById('native-cursor');
+const elNativeCursorLight = document.getElementById('native-cursor-light');
+const elNativeCursorDark = document.getElementById('native-cursor-dark');
 const elNativeRipple = document.getElementById('native-ripple');
 const elZigPath = document.getElementById('zig-path');
+const elZigPathGlow = document.getElementById('zig-path-glow');
+const elStudioVignette = document.getElementById('studio-vignette');
 const elPunchWrap = document.getElementById('intro-punch-wrap');
 const elPunch1 = document.getElementById('intro-punch-1');
 const elPunch2 = document.getElementById('intro-punch-2');
@@ -1212,9 +1345,8 @@ const elClimaxWord = document.getElementById('climax-word');
 const elClimaxRing = document.getElementById('climax-ring');
 const elClimaxBurst = document.getElementById('climax-burst');
 const elOutroLyricWall = document.getElementById('outro-lyric-wall');
-const elOutroBigIt = document.getElementById('outro-big-it-layer');
-const elItStrokeHalos = Array.from(document.querySelectorAll('.it-stroke-halo'));
-const elItStrokeCores = Array.from(document.querySelectorAll('.it-stroke-core'));
+const elOutroBigDoEls = Array.from(document.querySelectorAll('.big-do-word'));
+const elOutroBigItEls = Array.from(document.querySelectorAll('.big-it-word'));
 const elOutroLogoWrap = document.getElementById('outro-logo-wrap');
 const elOutroSheen = document.getElementById('outro-logo-sheen');
 const elOutroBrand = document.getElementById('outro-brand');
@@ -1233,6 +1365,7 @@ window.renderAtTime = async function(globalT) {
   elOutro.style.opacity = '0';
   elBeatWord.style.opacity = '0';
   elFadeTail.style.opacity = '0';
+  if (elStudioVignette) elStudioVignette.style.background = 'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 62%, rgba(12,9,6,0.22) 100%)';
 
   const cur = timeline.find((a) => globalT >= a.start && globalT < a.end) || timeline[timeline.length - 1];
   const localT = clamp(globalT - cur.start, 0, cur.duration);
@@ -1247,14 +1380,16 @@ window.renderAtTime = async function(globalT) {
       elIntroGroup.style.opacity = '1';
       elIntroGroup.style.transform = 'scale(' + lerp(0.985, 1.022, smootherstep(localT / snapT)).toFixed(4) + ')';
       elPunchWrap.style.opacity = '0';
-      const drawP = smootherstep(localT / (snapT * 0.86));
-      elZigPath.style.strokeDashoffset = (zigPathLen * (1 - drawP)).toFixed(1);
+      const drawP = smootherstep(localT / (snapT * 0.85));
+      const dashOff = (zigPathLen * (1 - drawP)).toFixed(1);
+      elZigPath.style.strokeDashoffset = dashOff;
+      if (elZigPathGlow) elZigPathGlow.style.strokeDashoffset = dashOff;
 
       zigWordEls.forEach((w) => {
         const dt = localT - w.t;
-        const a = easeOutCubic(dt / 0.24);
-        const s = lerp(0.84, 1.0, springPop(dt / 0.34));
-        const yOff = lerp(22, 0, smootherstep(dt / 0.30));
+        const a = easeOutCubic(dt / 0.28);
+        const s = lerp(0.86, 1.0, springPop(dt / 0.42));
+        const yOff = lerp(26, 0, smootherstep(dt / 0.38));
         w.el.style.opacity = String(a);
         w.el.style.transform = 'translate(-50%, calc(-50% + ' + yOff.toFixed(1) + 'px)) scale(' + s.toFixed(4) + ')';
       });
@@ -1265,23 +1400,28 @@ window.renderAtTime = async function(globalT) {
       });
       elIntro.style.transform = 'scale(1)';
     } else {
-      const fadeOutGroup = 1 - smootherstep((localT - snapT) / 0.24);
+      const fadeOutGroup = 1 - smootherstep((localT - snapT) / 0.18);
       elIntroGroup.style.opacity = String(fadeOutGroup);
-      elIntroGroup.style.transform = 'scale(' + lerp(1.022, 0.92, 1 - fadeOutGroup).toFixed(4) + ')';
+      elIntroGroup.style.transform = 'scale(' + lerp(1.022, 0.90, 1 - fadeOutGroup).toFixed(4) + ')';
 
-      const p1 = springPop((localT - snapT) / 0.36);
-      const p2 = springPop((localT - (snapT + 0.64)) / 0.38);
-      elPunchWrap.style.opacity = '1';
-      elPunch1.style.opacity = String(easeOutCubic((localT - snapT) / 0.16));
+      const punchStart = snapT + 0.16;
+      const p1 = springPop((localT - punchStart) / 0.44);
+      const p2 = springPop((localT - (punchStart + 0.56)) / 0.44);
+      elPunchWrap.style.opacity = localT >= punchStart ? '1' : '0';
+      elPunch1.style.opacity = String(easeOutCubic((localT - punchStart) / 0.18));
       elPunch1.style.transform = 'scale(' + lerp(0.84, 1.0, p1).toFixed(4) + ')';
-      elPunch2.style.opacity = String(easeOutCubic((localT - (snapT + 0.64)) / 0.18));
-      elPunch2.style.transform = 'translateY(' + lerp(20, 0, smootherstep((localT - (snapT + 0.64)) / 0.28)).toFixed(1) + 'px) scale(' + lerp(0.92, 1.0, p2).toFixed(4) + ')';
+      elPunch2.style.opacity = String(easeOutCubic((localT - (punchStart + 0.56)) / 0.20));
+      elPunch2.style.transform = 'translateY(' + lerp(26, 0, smootherstep((localT - (punchStart + 0.56)) / 0.38)).toFixed(1) + 'px) scale(' + lerp(0.92, 1.0, p2).toFixed(4) + ')';
 
       if (localT >= whipStart) {
         const wp = smootherstep((localT - whipStart) / (cur.duration - whipStart));
         elIntro.style.transform = 'scale(' + lerp(1.0, 2.35, wp).toFixed(4) + ')';
         elIntro.style.opacity = String(1 - wp);
         await drawCinemaFrame(0, 1.0, 0);
+        const c0 = curPts[0] || { x: SW / 2, y: SH / 2 };
+        const initCurTf = 'translate3d(' + (c0.x * W / SW).toFixed(2) + 'px,' + (c0.y * H / SH).toFixed(2) + 'px,0) translate(-18.7px,-16.2px) scale(1)';
+        if (elNativeCursorLight) { elNativeCursorLight.style.transform = initCurTf; elNativeCursorLight.style.opacity = '1'; }
+        if (elNativeCursorDark) { elNativeCursorDark.style.transform = initCurTf; elNativeCursorDark.style.opacity = '0'; }
         elCinema.style.opacity = String(wp);
         elCinema.style.background = CFG.brand.lightBg || '#f5f2ed';
         elCinemaLightAura.style.opacity = '1';
@@ -1302,16 +1442,23 @@ window.renderAtTime = async function(globalT) {
     const scrollVel = sampleScrollVelAtSrc(srcT);
     await drawCinemaFrame(srcT, speed, scrollVel);
 
-    // Render TRUE 120FPS native cursor + bronze click ripple!
+    // Render TRUE 120FPS dual-theme native cursors + bronze click ripple!
     const cp = sampleCursorAtSrc(srcT);
     const cx = cp.x * (W / SW);
     const cy = cp.y * (H / SH);
     const isClick = Boolean(cp.click);
     const curScale = isClick ? 0.84 : 1.0;
-    const targetSrc = isClick ? CFG.cursorClickUri : CFG.cursorNormalUri;
-    if (elNativeCursor.getAttribute('src') !== targetSrc) elNativeCursor.setAttribute('src', targetSrc);
-    elNativeCursor.style.transform =
-      'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) translate(-18.7px,-16.2px) scale(' + curScale.toFixed(3) + ')';
+    const curTf = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) translate(-18.7px,-16.2px) scale(' + curScale.toFixed(3) + ')';
+    const targetDarkSrc = isClick ? CFG.cursorClickUri : CFG.cursorNormalUri;
+    const targetLightSrc = isClick ? (CFG.cursorLightClickUri || CFG.cursorClickUri) : (CFG.cursorLightNormalUri || CFG.cursorNormalUri);
+    if (elNativeCursorDark) {
+      if (elNativeCursorDark.getAttribute('src') !== targetDarkSrc) elNativeCursorDark.setAttribute('src', targetDarkSrc);
+      elNativeCursorDark.style.transform = curTf;
+    }
+    if (elNativeCursorLight) {
+      if (elNativeCursorLight.getAttribute('src') !== targetLightSrc) elNativeCursorLight.setAttribute('src', targetLightSrc);
+      elNativeCursorLight.style.transform = curTf;
+    }
 
     // Active ripple within 0.36s after any click
     let ripActive = null;
@@ -1333,6 +1480,15 @@ window.renderAtTime = async function(globalT) {
 
     const cam = computeCameraAt(localT);
     const darkMix = smootherstep((localT - (themeDarkOutT - 0.20)) / 0.65);
+
+    // Crossfade user's ACTUAL light-mode (black) & dark-mode (cream) cursor PNGs in lockstep with theme switch!
+    if (elNativeCursorLight) elNativeCursorLight.style.opacity = (1 - darkMix).toFixed(3);
+    if (elNativeCursorDark) elNativeCursorDark.style.opacity = darkMix.toFixed(3);
+    const glowR = Math.round(lerp(138, 212, darkMix));
+    const glowG = Math.round(lerp(93, 179, darkMix));
+    const glowB = Math.round(lerp(50, 137, darkMix));
+    elNativeRipple.style.borderColor = 'rgba(' + glowR + ',' + glowG + ',' + glowB + ',0.95)';
+    elNativeRipple.style.background = 'rgba(' + glowR + ',' + glowG + ',' + glowB + ',0.22)';
     const bgR = Math.round(lerp(245, 20, darkMix));
     const bgG = Math.round(lerp(242, 17, darkMix));
     const bgB = Math.round(lerp(237, 14, darkMix));
@@ -1379,13 +1535,21 @@ window.renderAtTime = async function(globalT) {
       elBentoHead.style.opacity = '0';
     }
 
+    const diveAmt = clamp((scrollVel - 260) / 1400, 0, 1);
+    const diveScale = 1.0 + diveAmt * 0.056;
+    const diveRotX = diveAmt * 4.4;
+    if (elStudioVignette) {
+      elStudioVignette.style.background =
+        'radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) ' + Math.round(lerp(62, 46, diveAmt)) + '%, rgba(10,7,4,' + lerp(0.22, 0.44, diveAmt).toFixed(2) + ') 100%)';
+    }
+
     elBezel.style.borderRadius = '22px';
     elCamRig.style.transform =
       'translate3d(' + exitTx.toFixed(2) + 'px, 0px, 0px) ' +
-      'scale(' + (effectiveScale * exitScale).toFixed(5) + ') ' +
+      'scale(' + (effectiveScale * diveScale * exitScale).toFixed(5) + ') ' +
       'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, 0px) ' +
       'rotateY(' + (cam.rotY + exitRotY).toFixed(3) + 'deg) ' +
-      'rotateX(' + cam.rotX.toFixed(3) + 'deg)';
+      'rotateX(' + (cam.rotX + diveRotX).toFixed(3) + 'deg)';
 
     if (cam.activeBeat && localT <= exitStart) {
       const dt = cam.activeBeat.dt;
@@ -1410,50 +1574,156 @@ window.renderAtTime = async function(globalT) {
     const n = cardItems.length || 1;
     const bentoDur = Math.min(3.6, cur.bentoDuration || 3.13);
     const carouselDur = Math.max(2.0, cur.duration - bentoDur);
-    const step = carouselDur / n;
+
+    const lbWeight = Number(cur.leaderboardWeight || 7.45);
+    const weights = cardItems.map((c) => (c.id === 'leaderboard' ? lbWeight : 1.0));
+    const totalWeight = weights.reduce((s, w) => s + w, 0) || 1;
+    const slots = [];
+    let accT = 0;
+    for (let i = 0; i < n; i++) {
+      const dur = (weights[i] / totalWeight) * carouselDur;
+      slots.push({ start: accT, end: accT + dur, dur });
+      accT += dur;
+    }
+    const elLbCap = document.getElementById('lb-climb-caption');
+    const elLbHeroStage = document.getElementById('lb-hero-stage');
+    const elLbBackdrop = document.getElementById('lb-stage-backdrop');
+    const elLbCam3d = document.getElementById('lb-camera-3d');
+    const elLbShell = document.getElementById('lb-frame-shell');
+    const elLbSpeedVig = document.getElementById('lb-speed-vignette');
+    if (elLbHeroStage) elLbHeroStage.style.opacity = '0';
+    if (elLbBackdrop) elLbBackdrop.style.opacity = '0';
+    if (elLbCap) elLbCap.style.opacity = '0';
 
     if (localT < carouselDur) {
       elBentoHead.style.opacity = '0';
       elCardsScrim.style.opacity = '1';
 
-      const activeIdx = clamp(Math.floor(localT / step), 0, n - 1);
-      const activeDt = localT - activeIdx * step;
+      let activeIdx = n - 1;
+      for (let i = 0; i < n; i++) {
+        if (localT >= slots[i].start && localT < slots[i].end) { activeIdx = i; break; }
+      }
+      const activeSlot = slots[activeIdx];
+      const activeDt = localT - activeSlot.start;
+      const isLbActive = cardItems[activeIdx]?.id === 'leaderboard' && CFG.lbFrameCount > 0;
+
+      if (isLbActive && elLbHeroStage && elLbCam3d && elLbShell) {
+        const lbCard = cardItems[activeIdx];
+        const flyP = springPop(clamp(activeDt / 0.58, 0, 1));
+        const expandP = smootherstep(clamp((activeDt - 0.95) / 0.90, 0, 1));
+        const lbOutP = activeDt > activeSlot.dur - 0.24
+          ? smootherstep(clamp((activeDt - (activeSlot.dur - 0.24)) / 0.24, 0, 1))
+          : 0;
+
+        elLbHeroStage.style.opacity = String(clamp(activeDt / 0.14, 0, 1));
+        if (elLbBackdrop) {
+          elLbBackdrop.style.opacity = (expandP * (1 - lbOutP * 0.20)).toFixed(3);
+        }
+
+        const climbStartDt = Math.min(1.25, activeSlot.dur * 0.22);
+        // Finish the full climb slightly BEFORE the slot exit fade so the podium is never cut off.
+        const climbSpan = Math.max(0.8, activeSlot.dur - climbStartDt - 0.14);
+        const climbNorm = activeDt <= climbStartDt ? 0 : clamp((activeDt - climbStartDt) / climbSpan, 0, 1);
+        const lbP = activeDt <= climbStartDt ? 0.01 : lerp(0.045, 1.0, climbNorm);
+        const lIdx = Math.max(1, Math.min(CFG.lbFrameCount, Math.round(1 + lbP * (CFG.lbFrameCount - 1))));
+        const velArr = CFG.lbVelocityTrack || [];
+        const rawVel = (activeDt <= climbStartDt || !velArr.length)
+          ? 0
+          : Number(velArr[Math.min(velArr.length - 1, lIdx - 1)] || 0);
+
+        await drawLeaderboardFrame(lIdx, rawVel * expandP);
+
+        const cardScale = 0.646;
+        const cardEntryX = lerp(lbCard.entry.dx, 0, flyP);
+        const cardEntryY = lerp(lbCard.entry.dy - 46, -46, flyP);
+        const cardEntryScale = lerp(cardScale * 0.86, cardScale, flyP) + smootherstep(clamp(activeDt / 1.25, 0, 1)) * 0.012;
+
+        const podiumAt = clamp(Number(CFG.lbPodiumRatio || 0.78), 0.55, 0.90);
+        const flattenP = smootherstep(clamp((lbP - (podiumAt - 0.24)) / 0.24, 0, 1));
+        const fullRotX = (18.5 + rawVel * 2.5) * (1 - flattenP);
+        const fullRotY = Math.sin(climbNorm * Math.PI * 1.1) * 2.2 * (1 - flattenP);
+        const fullScale = (1.0 + (0.105 * smootherstep(clamp(climbNorm / 0.22, 0, 1)) + 0.022 * rawVel) * (1 - flattenP)) * lerp(1.0, 0.97, lbOutP);
+        const fullY = -14 * (1 - flattenP);
+
+        const curX = lerp(cardEntryX, 0, expandP);
+        const curY = lerp(cardEntryY, fullY, expandP);
+        const curZ = lerp(40, 0, expandP);
+        const curScale = lerp(cardEntryScale, fullScale, expandP);
+        const curRotX = lerp(0, fullRotX, expandP);
+        const curRotY = lerp(0, fullRotY, expandP);
+
+        elLbShell.style.borderRadius = lerp(34, 0, expandP).toFixed(1) + 'px';
+        elLbShell.style.borderColor = 'rgba(212,179,137,' + lerp(0.38, 0, expandP).toFixed(3) + ')';
+        elLbCam3d.style.transform =
+          'translate3d(' + curX.toFixed(2) + 'px, ' + curY.toFixed(2) + 'px, ' + curZ.toFixed(1) + 'px) ' +
+          'rotateX(' + curRotX.toFixed(2) + 'deg) ' +
+          'rotateY(' + curRotY.toFixed(2) + 'deg) ' +
+          'scale(' + curScale.toFixed(4) + ')';
+
+        if (elLbSpeedVig) {
+          elLbSpeedVig.style.opacity = clamp(rawVel * 0.92 * expandP, 0, 0.84).toFixed(3);
+        }
+        if (elLbCap) {
+          // Caption appears ONLY after the current user has actually reached the #3 podium, never mid-climb.
+          const capStart = podiumAt + 0.005;
+          const cp = lbP >= capStart ? smootherstep(clamp((lbP - capStart) / 0.10, 0, 1)) : 0;
+          elLbCap.style.opacity = (cp * (1 - lbOutP)).toFixed(3);
+          elLbCap.style.transform = 'translate3d(' + lerp(22, 0, cp).toFixed(1) + 'px, ' + lerp(10, 0, cp).toFixed(1) + 'px, 0)';
+        }
+      }
 
       cardItems.forEach((c, i) => {
-        const dt = localT - i * step;
+        const sl = slots[i];
+        const dt = localT - sl.start;
         if (dt < 0) {
           c.el.style.opacity = '0';
           return;
         }
         c.miniTag.style.opacity = '0';
 
+        if (isLbActive && c.id === 'leaderboard') {
+          c.el.style.opacity = '0';
+          return;
+        }
+
         if (i === activeIdx) {
-          const sp = springPop(dt / 0.42);
+          const sp = springPop(dt / 0.52);
           const x = lerp(c.entry.dx, 0, sp);
           const y = lerp(c.entry.dy, 0, sp);
           const rotY = lerp(c.entry.rotY, Math.sin(dt * 1.35) * 1.5, sp);
           const rotZ = lerp(c.entry.rotZ, 0, sp);
-          const sc = lerp(0.86, 1.0, sp) + smootherstep(clamp(dt / step, 0, 1)) * 0.022;
+          const sc = lerp(0.86, 1.0, sp) + smootherstep(clamp(dt / sl.dur, 0, 1)) * 0.022;
           c.el.style.opacity = String(clamp(dt / 0.11, 0, 1));
           c.el.style.zIndex = String(40 + i);
+          c.el.style.filter = 'none';
+          c.el.style.borderRadius = '22px';
           c.el.style.transform =
             'translate3d(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px, 40px) ' +
             'rotateY(' + rotY.toFixed(2) + 'deg) rotateZ(' + rotZ.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
+          if (c.img) { c.img.style.transform = 'none'; c.img.style.filter = 'none'; }
           c.dim.style.opacity = '0';
           const sheenP = clamp((dt - 0.10) / 0.56, 0, 1);
           c.sheen.style.transform = 'translateX(' + lerp(-120, 140, smootherstep(sheenP)).toFixed(1) + '%)';
         } else {
           const backRank = activeIdx - i;
-          const recP = smootherstep(clamp((localT - (i + 1) * step) / 0.36, 0, 1));
+          const recP = smootherstep(clamp((localT - sl.end) / 0.36, 0, 1));
           const side = i % 2 === 0 ? -1 : 1;
-          const x = side * (95 + backRank * 55) * recP;
-          const y = -28 * backRank * recP;
-          const z = -(120 + backRank * 90) * recP;
-          const rotY = side * 9 * recP;
-          const sc = Math.max(0.72, 1.0 - backRank * 0.08 * recP);
-          const op = backRank <= 2 ? lerp(1.0, backRank === 1 ? 0.52 : 0.24, recP) : 0;
-          c.el.style.opacity = op.toFixed(3);
+          const endRotY = Math.sin(sl.dur * 1.35) * 1.5;
+          const targetX = side * (95 + backRank * 55);
+          const targetY = -28 * backRank;
+          const targetZ = -(120 + backRank * 90);
+          const targetRotY = side * 9;
+          const targetSc = Math.max(0.72, 1.0 - backRank * 0.08);
+          const x = lerp(0, targetX, recP);
+          const y = lerp(0, targetY, recP);
+          const z = lerp(40, targetZ, recP);
+          const rotY = lerp(endRotY, targetRotY, recP);
+          const sc = lerp(1.022, targetSc, recP);
+          const baseOp = backRank <= 2 ? lerp(1.0, backRank === 1 ? 0.52 : 0.24, recP) : 0;
+          const lbFade = isLbActive ? (1 - smootherstep(clamp((activeDt - 0.95) / 0.70, 0, 1))) : 1;
+          c.el.style.opacity = (baseOp * lbFade).toFixed(3);
           c.el.style.zIndex = String(30 - backRank);
+          c.el.style.filter = 'none';
           c.el.style.transform =
             'translate3d(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px, ' + z.toFixed(2) + 'px) ' +
             'rotateY(' + rotY.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
@@ -1464,9 +1734,16 @@ window.renderAtTime = async function(globalT) {
 
       const actCard = cardItems[activeIdx];
       if (actCard) {
-        const lp = smootherstep(clamp(activeDt / 0.24, 0, 1));
-        elCardsTitle.textContent = toFa(actCard.title);
-        elCardsSub.textContent = toFa(actCard.subtitle);
+        const lp = smootherstep(clamp(activeDt / 0.28, 0, 1));
+        if (actCard.id === 'leaderboard') {
+          elCardsTitle.textContent = toFa('رفاقت و رقابت');
+          elCardsSub.textContent = toFa('از رتبه‌ی ۱۰۰ بالا بیا و جایگاهت رو رو سکوی برترین‌ها بگیر');
+          const scrimFade = 1 - smootherstep(clamp((activeDt - 1.15) / 0.50, 0, 1));
+          elCardsScrim.style.opacity = scrimFade.toFixed(3);
+        } else {
+          elCardsTitle.textContent = toFa(actCard.title);
+          elCardsSub.textContent = toFa(actCard.subtitle);
+        }
         elCardsTitle.style.opacity = lp.toFixed(3);
         elCardsTitle.style.transform = 'translateY(' + lerp(16, 0, lp).toFixed(1) + 'px)';
         elCardsSub.style.opacity = (lp * 0.92).toFixed(3);
@@ -1477,6 +1754,9 @@ window.renderAtTime = async function(globalT) {
         });
       }
     } else {
+      if (elLbHeroStage) elLbHeroStage.style.opacity = '0';
+      if (elLbBackdrop) elLbBackdrop.style.opacity = '0';
+      if (elLbCap) elLbCap.style.opacity = '0';
       const bt = localT - carouselDur;
       const fanP = smootherstep(clamp(bt / 0.66, 0, 1));
       const exitP = bt > bentoDur - 0.44 ? smootherstep((bt - (bentoDur - 0.44)) / 0.44) : 0;
@@ -1497,6 +1777,7 @@ window.renderAtTime = async function(globalT) {
         const cardOp = clamp(fanP * 1.4, 0, 1) * (1 - exitP);
         c.el.style.opacity = cardOp.toFixed(3);
         c.el.style.zIndex = String(20 + i);
+        c.el.style.filter = 'none';
         c.el.style.transform =
           'translate3d(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px, 0px) ' +
           'rotateX(' + wallRotX.toFixed(2) + 'deg) rotateY(' + wallRotY.toFixed(2) + 'deg) ' +
@@ -1504,6 +1785,7 @@ window.renderAtTime = async function(globalT) {
         c.dim.style.opacity = '0.08';
         c.miniTag.style.opacity = String(clamp((bt - 0.25) / 0.30, 0, 1));
         c.sheen.style.transform = 'translateX(150%)';
+        if (c.img) { c.img.style.transform = 'none'; c.img.style.filter = 'none'; }
       });
     }
     return;
@@ -1561,45 +1843,41 @@ window.renderAtTime = async function(globalT) {
     const pTag = smootherstep((localT - 0.44) / 0.38);
     const pUrl = smootherstep((localT - 0.72) / 0.40);
 
-    // Vocal texture timing (relative to Act 5 start = 55.296s):
-    // 0.65s (55.946s): "LIKE..."
-    // 0.90s (56.196s): "WEEEEEEEE..."
-    // 1.30s -> 2.15s (56.596s -> 57.446s): "DOOOOOOOOOOOOOOOOOOOOO..."
-    // 2.15s (57.446s): HUGE "IT!" slam (500ms earlier + stays luminous!)
-    const tLike = Number(cur.lyricStartLocal ?? 0.65);
-    const tWe = tLike + 0.25;
-    const tDo = tLike + 0.65;
-    const tIt = tLike + 1.50;
+    // Verified directly from rendered trailer audio (Act 5 starts at 55.296s):
+    //  tLike = 0.55s  (55.85s): "Like we..."
+    //  tWe   = 0.78s  (56.08s): "WEEEEEE..."
+    //  tDo   = 1.05s  (56.35s): "DOOOOO..." -> Stacked champagne-gold-bronze DO slams in FIRST!
+    //  tIt   = 1.88s  (57.18s): "IT!"       -> Stacked champagne-gold-bronze IT! slams in RIGHT BELOW DO!
+    const tLike = Number(cur.lyricStartLocal ?? 0.55);
+    const tWe = Number(cur.weLocal ?? 0.78);
+    const tDo = Number(cur.doLocal ?? 1.05);
+    const tIt = Number(cur.itLocal ?? 1.88);
 
-    // Ease-in-out quintic curve: slow start -> sharp crisp mid whip -> slow silky finish!
-    const easeInOutQuint = (x) => {
-      const k = clamp(x, 0, 1);
-      return k < 0.5 ? 16 * k * k * k * k * k : 1 - Math.pow(-2 * k + 2, 5) / 2;
-    };
-
-    let auraScale = lerp(0.74, 1.10, easeOutCubic(localT / cur.duration));
-    if (localT >= tIt) {
-      const itPop = Math.sin(clamp((localT - tIt) / 0.55, 0, 1) * Math.PI);
-      auraScale += itPop * 0.28;
+    let auraScale = lerp(0.74, 1.12, easeOutCubic(localT / cur.duration));
+    if (localT >= tDo && localT < tIt) {
+      auraScale += Math.sin(clamp((localT - tDo) / 0.35, 0, 1) * Math.PI) * 0.14;
+    } else if (localT >= tIt) {
+      auraScale += Math.sin(clamp((localT - tIt) / 0.44, 0, 1) * Math.PI) * 0.26;
     }
     elOutroAura.style.transform = 'scale(' + auraScale.toFixed(3) + ')';
 
-    // Kinetic Radial-Masked Background Typography — invisible until exact final vocal!
     if (localT >= tLike) {
       const dtV = localT - tLike;
-      const wallFadeIn = smootherstep(clamp(dtV / 0.28, 0, 1));
-      const wallFadeOut = localT > cur.duration - 0.85 ? 1 - smootherstep((localT - (cur.duration - 0.85)) / 0.85) : 1;
-      const baseOp = localT >= tIt ? 0.26 : 0.19;
+      const wallFadeIn = smootherstep(clamp(dtV / 0.24, 0, 1));
+      const wallFadeOut = localT > cur.duration - 1.15 ? 1 - smootherstep((localT - (cur.duration - 1.15)) / 0.95) : 1;
+      // Keep the LIKE WEEEEEE DOOOOOO background wall clearly visible & alive throughout!
+      const recedeP = localT >= tDo ? smootherstep(clamp((localT - tDo) / 0.45, 0, 1)) : 0;
+      const baseOp = lerp(0.27, 0.19, recedeP);
       elOutroLyricWall.style.opacity = (baseOp * wallFadeIn * wallFadeOut).toFixed(3);
-      elOutroLyricWall.style.transform = 'scale(' + lerp(1.04, 1.0, wallFadeIn).toFixed(4) + ')';
+      elOutroLyricWall.style.filter = 'blur(' + lerp(0.75, 1.55, recedeP).toFixed(2) + 'px)';
+      elOutroLyricWall.style.transform = 'scale(' + lerp(1.03, 1.0, wallFadeIn).toFixed(4) + ')';
 
-      // Build vocal-synced phrase string dynamically!
       let phrase = 'LIKE';
       if (localT >= tWe && localT < tDo) {
-        const eCount = 1 + Math.round(clamp((localT - tWe) / (tDo - tWe), 0, 1) * 7);
+        const eCount = 1 + Math.round(clamp((localT - tWe) / Math.max(0.08, tDo - tWe), 0, 1) * 7);
         phrase = 'LIKE W' + 'E'.repeat(eCount);
       } else if (localT >= tDo && localT < tIt) {
-        const oCount = 2 + Math.round(clamp((localT - tDo) / (tIt - tDo), 0, 1) * 14);
+        const oCount = 2 + Math.round(clamp((localT - tDo) / Math.max(0.1, tIt - tDo), 0, 1) * 14);
         phrase = 'LIKE WEEEEEE D' + 'O'.repeat(oCount);
       } else if (localT >= tIt) {
         phrase = 'LIKE WEEEEEE DOOOOOOOOOOOOO IT!';
@@ -1608,44 +1886,37 @@ window.renderAtTime = async function(globalT) {
       const repeatStr = (phrase + '   ·   ').repeat(4);
       outroLyricRows.forEach((r) => {
         if (r.el.textContent !== repeatStr) r.el.textContent = repeatStr;
-        const drift = r.dir * (dtV * 44 + (r.idx % 3) * 38);
+        const drift = r.dir * (dtV * 40 + (r.idx % 3) * 34);
         r.el.style.transform = 'translate3d(' + drift.toFixed(1) + 'px, 0px, 0px)';
       });
 
-      // Giant outer-flank "IT!" slam 500ms earlier, stays high-opacity with single luminous stroke orbit!
+      const tailOut = localT > cur.duration - 1.1 ? 1 - smootherstep((localT - (cur.duration - 1.1)) / 0.9) : 1;
+
+      if (localT >= tDo) {
+        const doDt = localT - tDo;
+        const doPop = springPop(clamp(doDt / 0.42, 0, 1));
+        elOutroBigDoEls.forEach((el) => {
+          el.style.opacity = (0.48 * clamp(doDt / 0.12, 0, 1) * tailOut).toFixed(3);
+          el.style.transform = 'translateY(' + lerp(-32, 0, doPop).toFixed(1) + 'px) scale(' + lerp(0.82, 1.0, doPop).toFixed(4) + ')';
+        });
+      } else {
+        elOutroBigDoEls.forEach((el) => { el.style.opacity = '0'; });
+      }
+
       if (localT >= tIt) {
         const itDt = localT - tIt;
-        const itIn = springPop(clamp(itDt / 0.34, 0, 1));
-        const opIn = clamp(itDt / 0.06, 0, 1);
-        elOutroBigIt.style.opacity = (0.94 * opIn).toFixed(3);
-        elOutroBigIt.style.transform = 'scale(' + lerp(0.84, 1.04, itIn).toFixed(4) + ')';
-
-        // Single slow -> fast -> slow luminous stroke sweep around IT! glyphs + glossy bloom
-        const sweepRaw = clamp((itDt - 0.03) / 1.42, 0, 1);
-        const sweepP = easeInOutQuint(sweepRaw);
-        const dashOffset = lerp(240, -1120, sweepP);
-        const sweepActive = sweepRaw > 0 && sweepRaw < 1;
-        const beamEnv = sweepActive ? Math.pow(Math.sin(sweepP * Math.PI), 0.65) : 0;
-        const haloOp = (beamEnv * 0.98).toFixed(3);
-        const coreOp = (beamEnv * 1.00).toFixed(3);
-        for (let k = 0; k < elItStrokeHalos.length; k++) {
-          elItStrokeHalos[k].setAttribute('stroke-dashoffset', dashOffset.toFixed(1));
-          elItStrokeHalos[k].setAttribute('opacity', haloOp);
-        }
-        for (let k = 0; k < elItStrokeCores.length; k++) {
-          elItStrokeCores[k].setAttribute('stroke-dashoffset', dashOffset.toFixed(1));
-          elItStrokeCores[k].setAttribute('opacity', coreOp);
-        }
+        const itPop = springPop(clamp(itDt / 0.40, 0, 1));
+        elOutroBigItEls.forEach((el) => {
+          el.style.opacity = (0.58 * clamp(itDt / 0.10, 0, 1) * tailOut).toFixed(3);
+          el.style.transform = 'translateY(' + lerp(36, 0, itPop).toFixed(1) + 'px) scale(' + lerp(0.78, 1.0, itPop).toFixed(4) + ')';
+        });
       } else {
-        elOutroBigIt.style.opacity = '0';
-        for (let k = 0; k < elItStrokeHalos.length; k++) elItStrokeHalos[k].setAttribute('opacity', '0');
-        for (let k = 0; k < elItStrokeCores.length; k++) elItStrokeCores[k].setAttribute('opacity', '0');
+        elOutroBigItEls.forEach((el) => { el.style.opacity = '0'; });
       }
     } else {
       elOutroLyricWall.style.opacity = '0';
-      elOutroBigIt.style.opacity = '0';
-      for (let k = 0; k < elItStrokeHalos.length; k++) elItStrokeHalos[k].setAttribute('opacity', '0');
-      for (let k = 0; k < elItStrokeCores.length; k++) elItStrokeCores[k].setAttribute('opacity', '0');
+      elOutroBigDoEls.forEach((el) => { el.style.opacity = '0'; });
+      elOutroBigItEls.forEach((el) => { el.style.opacity = '0'; });
     }
 
     if (elOutroLogoWrap) {
@@ -1680,29 +1951,54 @@ export async function renderStoryboard({
   fps = 120,
   width = 1920,
   height = 1080,
+  outDpr = 1.333333,
+  codec = 'mp4-master',
+  previewMp4 = false,
   outFile = null,
   useMusic = true,
   musicPath = null,
   saveQaFrames = false,
+  fastPreview = false,
+  captureScale = 0.5,
 }) {
+  const fastScale = Math.max(0.25, Math.min(1, Number(captureScale) || 0.5));
   const cacheDir = path.join(projectDir, '.cache');
-  const journeyMp4 = path.join(cacheDir, 'journey.mp4');
   const markersPath = path.join(cacheDir, 'markers.json');
+  const journeyMkv = path.join(cacheDir, 'journey.mkv');
+  const journeyMp4 = path.join(cacheDir, 'journey.mp4');
+  const journeySrc = fs.existsSync(journeyMkv) ? journeyMkv : journeyMp4;
 
-  if (!fs.existsSync(journeyMp4) || !fs.existsSync(markersPath)) {
+  if (!fs.existsSync(journeySrc) || !fs.existsSync(markersPath)) {
     throw new Error(
-      `فایل ضبط تک‌برداشت (${journeyMp4}) یا مارکرها (${markersPath}) پیدا نشد.\n` +
+      `فایل ضبط تک‌برداشت (${journeySrc}) یا مارکرها (${markersPath}) پیدا نشد.\n` +
       `ابتدا ضبط را انجام دهید:\n  node cli.mjs record`,
     );
   }
 
   const meta = JSON.parse(fs.readFileSync(markersPath, 'utf8'));
-  const extractFps = Math.min(60, Math.max(24, Number(meta.fps) || 60));
-  const framesDir = path.join(os.tmpdir(), `vs18-frames-${Date.now()}`);
+  const extractFps = Math.min(120, Math.max(24, Number(meta.fps) || 120));
+  const safeOutDpr = fastPreview ? 1 : Math.max(1, Math.min(2, Number(outDpr) || 1.333333));
+  const srcPixelWidth = Number(meta.pixelWidth) || Math.round(((meta.width || 1920) * (meta.dpr || 1)) / 2) * 2;
+  const srcPixelHeight = Number(meta.pixelHeight) || Math.round(((meta.height || 1080) * (meta.dpr || 1)) / 2) * 2;
+  const framesDir = path.join(os.tmpdir(), `vs22-frames-${Date.now()}`);
+  const fastExtractWidth = fastPreview ? Math.max(320, Math.round((width * fastScale) / 2) * 2) : 0;
 
-  console.log(`\n🎞️  استخراج فریم‌های 1080p واقعی از journey.mp4 (${meta.duration}s @ ${extractFps}fps)...`);
-  const totalExtracted = extractJourneyFrames(journeyMp4, framesDir, extractFps);
-  console.log(`   ✅ ${totalExtracted} فریم واقعی آماده شد (${meta.markers?.length || 0} مارکر · ${(meta.cursorTrack || []).length} نقطه‌ی کرسر 120fps).`);
+  console.log(`\n🎞️  استخراج ${fastPreview ? 'سریع کم‌حجم' : 'بدون افت کیفیت'} فریم‌های ${fastPreview ? fastExtractWidth : srcPixelWidth}×${fastPreview ? 'auto' : srcPixelHeight} از ${path.basename(journeySrc)} (${meta.duration}s @ ${extractFps}fps)...`);
+  const totalExtracted = extractFramesLossless(journeySrc, framesDir, { maxWidth: fastExtractWidth });
+  console.log(`   ✅ ${totalExtracted} فریم نیتیو آماده شد (${meta.markers?.length || 0} مارکر · ${(meta.cursorTrack || []).length} نقطه‌ی کرسر 120fps).`);
+
+  const lbMkv = path.join(cacheDir, 'leaderboard-climb.mkv');
+  const lbMp4 = path.join(cacheDir, 'leaderboard-climb.mp4');
+  const lbSrc = fs.existsSync(lbMkv) ? lbMkv : lbMp4;
+  let lbFrameCount = 0;
+  let lbFrameBaseUrl = '';
+  let lbFramesDir = null;
+  if (fs.existsSync(lbSrc)) {
+    lbFramesDir = path.join(os.tmpdir(), `vs22-lb-frames-${Date.now()}`);
+    lbFrameCount = extractFramesLossless(lbSrc, lbFramesDir, { maxWidth: fastExtractWidth });
+    lbFrameBaseUrl = pathToFileURL(lbFramesDir).href.replace(/\/?$/, '/');
+    console.log(`   🏆 ${lbFrameCount} فریم نیتیو ${srcPixelWidth}×${srcPixelHeight} صعود لیدربورد استخراج شد!`);
+  }
 
   const introActCfg = storyboard.acts.find((a) => a.type === 'curiosity_zigzag');
   const introDur = Number(introActCfg?.duration) || 4.17;
@@ -1732,7 +2028,7 @@ export async function renderStoryboard({
         id: m.id,
         title: m.cardLabel || m.beatWord || m.id,
         subtitle: '',
-        url: `${frameBaseUrl}f_${String(idx).padStart(5, '0')}.jpg`,
+        url: `${frameBaseUrl}f_${String(idx).padStart(5, '0')}.png`,
       };
     });
   }
@@ -1765,17 +2061,23 @@ export async function renderStoryboard({
     : '';
   const cursorNormalUri = toDataUri(path.join(STUDIO_ROOT, 'assets', 'cursor-normal.png'));
   const cursorClickUri = toDataUri(path.join(STUDIO_ROOT, 'assets', 'cursor-click.png'));
+  const cursorLightNormalUri = toDataUri(path.join(STUDIO_ROOT, 'assets', 'cursor-normal - Copy.png'));
+  const cursorLightClickUri = toDataUri(path.join(STUDIO_ROOT, 'assets', 'cursor-click - Copy.png'));
 
   const stageHtml = buildStageHTML({
     width,
     height,
     srcWidth: meta.width || 1920,
     srcHeight: meta.height || 1080,
+    srcPixelWidth,
+    srcPixelHeight,
     brand: projectConfig.brand || {},
     fontDataUri,
     iconDataUri,
     cursorNormalUri,
     cursorClickUri,
+    cursorLightNormalUri,
+    cursorLightClickUri,
     storyboard: effectiveStoryboard,
     rampPlan,
     cursorTrack: meta.cursorTrack || [],
@@ -1785,6 +2087,10 @@ export async function renderStoryboard({
     totalFrames: totalExtracted,
     extractFps,
     frameBaseUrl,
+    lbFrameCount,
+    lbFrameBaseUrl,
+    lbVelocityTrack: Array.isArray(meta.lbClimb?.velocityTrack) ? meta.lbClimb.velocityTrack : [],
+    lbPodiumRatio: Number(meta.lbClimb?.podiumReachRatio) || 0.78,
   });
   const stageHtmlPath = path.join(framesDir, 'stage.html');
   fs.writeFileSync(stageHtmlPath, stageHtml, 'utf8');
@@ -1792,15 +2098,21 @@ export async function renderStoryboard({
 
   const outDir = path.join(projectDir, 'output');
   fs.mkdirSync(outDir, { recursive: true });
-  const finalOut = outFile || path.join(outDir, `${storyboard.id || 'bookzi-trailer-v18'}.mp4`);
-  const rawOut = path.join(os.tmpdir(), `vs18-raw-${Date.now()}.mp4`);
+  const outExt = getOutputExtension(codec);
+  const outPixelW = fastPreview ? Math.round((width * fastScale) / 2) * 2 : Math.round((width * safeOutDpr) / 2) * 2;
+  const outPixelH = fastPreview ? Math.round((height * fastScale) / 2) * 2 : Math.round((height * safeOutDpr) / 2) * 2;
+  const resTag = fastPreview ? `FAST-${outPixelW}x${outPixelH}` : (outPixelW >= 3800 ? '4K' : (outPixelW >= 2500 ? '1440p-QHD' : '1080p-HQ'));
+  const finalOut = outFile || path.join(outDir, fastPreview
+    ? `${storyboard.id || 'bookzi-trailer-v22'}-FASTPREVIEW-${resTag}-${fps}fps-LOW${outExt}`
+    : `${storyboard.id || 'bookzi-trailer-v22'}-${resTag}-${fps}fps-MASTER${outExt}`);
+  const rawOut = path.join(os.tmpdir(), `vs22-master-raw-${Date.now()}${outExt}`);
   const qaDir = path.join(outDir, 'qa-frames');
   if (saveQaFrames) fs.mkdirSync(qaDir, { recursive: true });
 
   const totalDuration = acts.reduce((sum, a) => sum + a.duration, 0);
   const totalOutFrames = Math.ceil(totalDuration * fps);
 
-  const browser = await launchHeadlessChrome({ width, height, dpr: 1, profileName: `vs-comp-${projectConfig.id}` });
+  const browser = await launchHeadlessChrome({ width, height, dpr: fastPreview ? 1 : safeOutDpr, profileName: `vs-comp-${projectConfig.id}`, preferHardwareGpu: true });
   try {
     const { cdp } = browser;
     await cdp.send('Page.navigate', { url: stageUrl });
@@ -1808,19 +2120,12 @@ export async function renderStoryboard({
     await cdp.send('Runtime.evaluate', { expression: 'document.fonts ? document.fonts.ready : Promise.resolve()', awaitPromise: true });
     await cdp.send('Runtime.evaluate', { expression: 'window.preloadStaticAssets ? window.preloadStaticAssets() : Promise.resolve()', awaitPromise: true });
 
-    console.log(`\n🎬 شروع رندر سینمایی v18.0 (${totalDuration.toFixed(2)}s · ${width}×${height} @ ${fps}fps · ${totalOutFrames} فریم)...`);
-    console.log(`   🃏 تعداد کارت‌های فیچر 1080p در اکت ۳: ${resolvedCards.length} فیچر واقعی`);
+    console.log(`\n🎬 شروع رندر مستر نیتیو v22.0 (${totalDuration.toFixed(2)}s · ${outPixelW}×${outPixelH} @ ${fps}fps · ${totalOutFrames} فریم)...`);
+    console.log(`   🖥️  موتور گرافیکی رندر: ${browser.gpuRenderer}`);
+    console.log(`   🎞️ کدک خروجی: ${getCodecLabel(codec)}`);
+    console.log(`   🃏 تعداد کارت‌های فیچر نیتیو در اکت ۳: ${resolvedCards.length} فیچر واقعی`);
 
-    const ff = spawn('ffmpeg', [
-      '-y', '-loglevel', 'error',
-      '-f', 'image2pipe', '-vcodec', 'mjpeg', '-r', String(fps), '-i', '-',
-      '-c:v', 'libx264', '-preset', 'fast', '-crf', '16', '-pix_fmt', 'yuv420p',
-      '-movflags', '+faststart',
-      rawOut,
-    ], { stdio: ['pipe', 'ignore', 'pipe'] });
-
-    let ffErr = '';
-    ff.stderr.on('data', (d) => (ffErr += d.toString()));
+    const masterPipe = createMasterVideoPipe({ outPath: rawOut, fps, codec, inputFormat: fastPreview ? 'jpeg' : 'png' });
 
     const qaSampleTimes = saveQaFrames
       ? Array.from({ length: 14 }, (_, idx) => Number(((idx + 0.5) * (totalDuration / 14)).toFixed(2)))
@@ -1834,21 +2139,27 @@ export async function renderStoryboard({
         expression: `window.renderAtTime(${t.toFixed(5)})`,
         awaitPromise: true,
       });
-      const { data } = await cdp.send('Page.captureScreenshot', {
-        format: 'jpeg',
-        quality: 92,
-        optimizeForSpeed: true,
-      });
+      const { data } = await cdp.send('Page.captureScreenshot', fastPreview
+        ? {
+            format: 'jpeg',
+            quality: 55,
+            fromSurface: true,
+            optimizeForSpeed: true,
+            clip: { x: 0, y: 0, width, height, scale: fastScale },
+          }
+        : {
+            format: 'png',
+            fromSurface: true,
+            optimizeForSpeed: true,
+          });
       const buf = Buffer.from(data, 'base64');
-      if (!ff.stdin.write(buf)) {
-        await new Promise((r) => ff.stdin.once('drain', r));
-      }
+      await masterPipe.writeBuffer(buf);
 
       if (saveQaFrames) {
         for (let qIdx = 0; qIdx < qaSampleTimes.length; qIdx++) {
           if (!savedQa.has(qIdx) && Math.abs(t - qaSampleTimes[qIdx]) <= 0.6 / fps + 0.08) {
             savedQa.add(qIdx);
-            fs.writeFileSync(path.join(qaDir, `qa_${String(qIdx + 1).padStart(2, '0')}_${t.toFixed(1)}s.jpg`), buf);
+            fs.writeFileSync(path.join(qaDir, `qa_${String(qIdx + 1).padStart(2, '0')}_${t.toFixed(1)}s.png`), buf);
           }
         }
       }
@@ -1861,15 +2172,11 @@ export async function renderStoryboard({
         const etaSec = Math.max(0, Math.round((totalOutFrames - done) / Math.max(0.1, rate)));
         const etaM = Math.floor(etaSec / 60);
         const etaS = String(etaSec % 60).padStart(2, '0');
-        process.stdout.write(`\r   ⏳ رندر ${fps}fps: ${pct}% (${done}/${totalOutFrames}) · ${rate.toFixed(1)} f/s · باقی‌مانده: ${etaM}m ${etaS}s   `);
+        process.stdout.write(`\r   ⏳ رندر ${outPixelW}×${outPixelH} @ ${fps}fps: ${pct}% (${done}/${totalOutFrames}) · ${rate.toFixed(1)} f/s · باقی‌مانده: ${etaM}m ${etaS}s   `);
       }
     }
     console.log('');
-
-    ff.stdin.end();
-    await new Promise((resolve, reject) => {
-      ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`FFmpeg encode failed: ${ffErr}`))));
-    });
+    await masterPipe.finish();
 
     const sfxEvents = [];
     let actStart = 0;
@@ -1887,16 +2194,35 @@ export async function renderStoryboard({
         musicRampSec = actStart + act.duration;
       } else if (act.type === 'one_take_cinema') {
         for (const m of rampPlan.mappedMarkers) {
-          if (m.sfx) sfxEvents.push({ time: actStart + m.outT, type: m.sfx, vol: 0.90 });
+          if (!m.sfx) continue;
+          if (m.sfx === 'dive_whoosh') {
+            sfxEvents.push({ time: actStart + m.outT, type: 'dive_whoosh', dur: Math.max(1.5, Math.min(2.6, m.outHold || 2.1)), vol: 0.96 });
+          } else {
+            sfxEvents.push({ time: actStart + m.outT, type: m.sfx, vol: 0.90 });
+          }
         }
         sfxEvents.push({ time: Math.max(actStart, actStart + act.duration - 0.42), type: 'whoosh_deep', dur: 0.52, vol: 0.92 });
       } else if (act.type === 'feature_cards') {
         const n = Math.max(1, resolvedCards.length);
         const bentoDur = Math.min(3.6, act.bentoDuration || 3.13);
         const carouselDur = Math.max(2.0, act.duration - bentoDur);
-        const step = carouselDur / n;
+        const lbWeight = Number(act.leaderboardWeight || 7.45);
+        const weights = resolvedCards.map((c) => (c?.id === 'leaderboard' ? lbWeight : 1.0));
+        const totalWeight = weights.reduce((s, w) => s + w, 0) || 1;
+        const podiumRatio = Number(meta.lbClimb?.podiumReachRatio) || 0.78;
+        let accT = 0;
         for (let k = 0; k < n; k++) {
-          sfxEvents.push({ time: actStart + k * step, type: 'card_fly', vol: 0.86 });
+          const slotDur = (weights[k] / totalWeight) * carouselDur;
+          sfxEvents.push({ time: actStart + accT, type: 'card_fly', vol: 0.86 });
+          if (resolvedCards[k]?.id === 'leaderboard') {
+            const climbStartDt = Math.min(1.25, slotDur * 0.22);
+            const climbSpan = Math.max(0.8, slotDur - climbStartDt);
+            const podiumHitDt = climbStartDt + ((Math.max(0.05, podiumRatio - 0.045)) / 0.955) * climbSpan;
+            sfxEvents.push({ time: actStart + accT + 0.95, type: 'whoosh', dur: 0.45, vol: 0.65 });
+            sfxEvents.push({ time: actStart + accT + climbStartDt + 0.15, type: 'riser', dur: Math.max(0.8, climbSpan * 0.42), vol: 0.38 });
+            sfxEvents.push({ time: actStart + accT + podiumHitDt, type: 'ding', vol: 0.96 });
+          }
+          accT += slotDur;
         }
         sfxEvents.push({ time: actStart + carouselDur, type: 'bento_reveal', vol: 0.96 });
         sfxEvents.push({ time: actStart + act.duration - 0.35, type: 'whoosh', dur: 0.35, vol: 0.92 });
@@ -1910,9 +2236,10 @@ export async function renderStoryboard({
         });
       } else if (act.type === 'brand_outro') {
         sfxEvents.push({ time: actStart + 0.04, type: 'chime', vol: 0.98 });
-        // Crisp sub impact right on the giant final "IT!" slam (500ms earlier)
-        const tIt = Number(act.lyricStartLocal ?? 0.65) + 1.50;
-        sfxEvents.push({ time: actStart + tIt, type: 'impact', vol: 0.95 });
+        const tDo = Number(act.doLocal ?? 1.05);
+        const tIt = Number(act.itLocal ?? 1.88);
+        sfxEvents.push({ time: actStart + tDo, type: 'whoosh_deep', dur: 0.48, vol: 0.72 });
+        sfxEvents.push({ time: actStart + tIt, type: 'impact', vol: 1.0 });
       }
       actStart += act.duration;
     }
@@ -1944,12 +2271,18 @@ export async function renderStoryboard({
     }
 
     console.log('🔊 میکس و مستر صوتی نهایی (Foley + تلفظ + Underwater Low-Pass & Reverb Ducking)...');
+    const diveMarker = rampPlan.mappedMarkers.find((m) => m.id === 'chapter_scroll');
+    const diveWindow = diveMarker
+      ? { start: cinemaStart + diveMarker.outT, end: cinemaStart + diveMarker.outT + Math.max(1.2, Math.min(2.6, diveMarker.outHold || 2.1)) }
+      : null;
+
     await masterAndMux({
       rawVideoPath: rawOut,
       outVideoPath: finalOut,
       duration: totalDuration,
       sfxEvents,
       appAudioClips,
+      diveWindow,
       musicPath,
       useMusic,
       musicVolume: storyboard.musicVolume ?? 0.45,
@@ -1958,11 +2291,21 @@ export async function renderStoryboard({
       musicRampSec,
     });
 
-    console.log(`\n🎉 تریلر نهایی سینمایی v18 آماده شد: ${finalOut}`);
-    return { outFile: finalOut, duration: totalDuration, frames: totalOutFrames, qaDir: saveQaFrames ? qaDir : null };
+    let previewOut = null;
+    if (previewMp4 && !finalOut.toLowerCase().endsWith('.mp4')) {
+      previewOut = finalOut.replace(/\.[^.]+$/, '-PREVIEW.mp4');
+      console.log(`   📱 ساخت نسخه‌ی پیش‌نمایش سریع: ${path.basename(previewOut)} ...`);
+      await exportPreviewMp4(finalOut, previewOut, fps);
+    }
+
+    const sizeMB = fs.existsSync(finalOut) ? (fs.statSync(finalOut).size / (1024 * 1024)).toFixed(1) : '?';
+    console.log(`\n🎉 مستر نهایی نیتیو v22.0 آماده شد (${sizeMB} MB · آماده برای Adobe Premiere Pro):\n   ${finalOut}`);
+    if (previewOut) console.log(`   📱 پیش‌نمایش سریع: ${previewOut}`);
+    return { outFile: finalOut, previewOut, duration: totalDuration, frames: totalOutFrames, qaDir: saveQaFrames ? qaDir : null };
   } finally {
     browser.close();
     fs.rmSync(framesDir, { recursive: true, force: true });
+    if (lbFramesDir) fs.rmSync(lbFramesDir, { recursive: true, force: true });
     if (fs.existsSync(rawOut)) fs.rmSync(rawOut, { force: true });
   }
 }

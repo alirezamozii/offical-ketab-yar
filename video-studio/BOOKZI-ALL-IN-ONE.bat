@@ -1,9 +1,10 @@
 @echo off
 setlocal
-title Bookzi All-In-One Cinema Trailer Studio v18 - 120FPS Master
+title Bookzi Video Studio v22.0 - Zero-Lag GPU + 3x Time-Dilation 120fps Master
 
 echo ====================================================================
-echo   BOOKZI ALL-IN-ONE v18.0: 120FPS LYRIC-SYNCED CINEMA MASTER
+echo   BOOKZI VIDEO STUDIO v22.0 - ZERO-LAG GPU + 3x TIME-DILATION
+echo   Real 120fps Silky Site Animations + Smooth #100-to-#3 Leaderboard
 echo ====================================================================
 echo.
 
@@ -120,51 +121,101 @@ echo.
 
 :: 4) MODE SELECTION
 set "APP_URL=http://localhost:3000"
+set "RENDER_FPS=120"
+set "REC_FPS=120"
+set "SLOW_MO=3"
+set "LB_FPS=120"
+set "REC_DPR=1.333333"
+set "OUT_DPR=1.333333"
+set "MASTER_CODEC=mp4-master"
+set "RUN_ACTION=all"
+
 echo ====================================================================
-echo   SELECT MODE - Press ENTER for default [3] (120fps Master!)
-echo     [1] FULL BUILD + 120fps Master  : Build + Start + Warm-Up + Record + 120fps
-echo     [2] FULL BUILD +  60fps Fast    : Build + Start + Warm-Up + Record + 60fps
-echo     [3] NO BUILD   + 120fps Master  : Live localhost:3000 + 120fps (RECOMMENDED!)
-echo     [4] NO BUILD   +  60fps Fast    : Live localhost:3000 + 60fps
-echo     [5] RE-RENDER ONLY - 120fps     : Re-renders 120fps from existing recording
+echo   SELECT MODE - Press ENTER for default [1] (Zero-Lag 120fps!)
+echo     [1] LIVE SERVER + 2.5K QHD 120fps (3x Time-Dilation, DEFAULT!)
+echo     [2] LIVE SERVER + 1080p HQ 120fps (3x Time-Dilation, Ultra-Fast)
+echo     [3] FULL BUILD  + 2.5K QHD 120fps (3x Time-Dilation Master)
+echo     [4] RE-RENDER ONLY - 120fps Master from existing recording
+echo     [5] LEADERBOARD ONLY - Re-record #100-to-#3 120fps + Render
+echo     [6] LEADERBOARD EDITOR (UI) - Edit photos, names, books ^& XP
+echo     [7] FAST PREVIEW 30fps ULTRA-LOW - Edited video incl. leaderboard (existing recording, under 1 min!)
+echo     [8] LEADERBOARD FAST 30fps - Re-record leaderboard (30fps) + FAST PREVIEW render
 echo ====================================================================
 set "MODE="
-set /p "MODE=Enter choice [1-5] (default 3): "
-if "%MODE%"=="" set "MODE=3"
+set /p "MODE=Enter choice [1-8] (default 1): "
+if "%MODE%"=="" set "MODE=1"
 
-if "%MODE%"=="1" goto :MODE_BUILD_120
-if "%MODE%"=="2" goto :MODE_BUILD_60
-if "%MODE%"=="3" goto :MODE_LIVE_120
-if "%MODE%"=="4" goto :MODE_LIVE_60
-if "%MODE%"=="5" goto :MODE_RENDER_ONLY
-echo Invalid choice "%MODE%". Using default [3].
-goto :MODE_LIVE_120
+if "%MODE%"=="1" goto :MODE_LIVE_QHD
+if "%MODE%"=="2" goto :MODE_LIVE_1080
+if "%MODE%"=="3" goto :MODE_BUILD_QHD
+if "%MODE%"=="4" goto :MODE_RENDER_ONLY
+if "%MODE%"=="5" goto :MODE_LB_RERECORD
+if "%MODE%"=="6" goto :MODE_LB_EDITOR
+if "%MODE%"=="7" goto :MODE_FAST_PREVIEW
+if "%MODE%"=="8" goto :MODE_LB_FAST
+echo Invalid choice "%MODE%". Using default [1].
+goto :MODE_LIVE_QHD
 
-:MODE_BUILD_120
-set "RENDER_FPS=120"
-goto :STEP_BUILD
-
-:MODE_BUILD_60
-set "RENDER_FPS=60"
-goto :STEP_BUILD
-
-:MODE_LIVE_120
-set "RENDER_FPS=120"
+:MODE_LIVE_QHD
+set "REC_DPR=1.333333"
+set "OUT_DPR=1.333333"
+set "RUN_ACTION=all"
 goto :CHECK_LIVE_SERVER
 
-:MODE_LIVE_60
-set "RENDER_FPS=60"
+:MODE_LIVE_1080
+set "REC_DPR=1.333333"
+set "OUT_DPR=1"
+set "RUN_ACTION=all"
 goto :CHECK_LIVE_SERVER
+
+:MODE_BUILD_QHD
+set "REC_DPR=1.333333"
+set "OUT_DPR=1.333333"
+set "RUN_ACTION=all"
+goto :STEP_BUILD
 
 :MODE_RENDER_ONLY
 echo.
-echo [RENDER] Rendering 1080p @ 120fps from existing recording...
+echo [RENDER] Rendering 2.5K QHD @ 120fps Master from existing recording...
 pushd "%STUDIO_DIR%"
-node cli.mjs render --fps=120
+node cli.mjs render --fps=120 --out-dpr=1.333333 --codec=mp4-master
 set "EXIT_CODE=%errorlevel%"
 popd
 if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
 goto :FINISH_OK
+
+:MODE_LB_RERECORD
+set "OUT_DPR=1.333333"
+set "RUN_ACTION=lb_and_render"
+goto :CHECK_LIVE_SERVER
+
+:MODE_FAST_PREVIEW
+echo.
+echo [FAST PREVIEW] Rendering edited video incl. leaderboard at 30fps ULTRA-LOW from existing recording...
+pushd "%STUDIO_DIR%"
+node cli.mjs render --fast --fps=30 --out-dpr=1 --codec=preview-low
+set "EXIT_CODE=%errorlevel%"
+popd
+if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
+goto :FINISH_OK
+
+:MODE_LB_FAST
+echo.
+echo [LEADERBOARD FAST] Re-recording leaderboard at 30fps + FAST PREVIEW render...
+set "RUN_ACTION=lb_fast_and_preview"
+goto :CHECK_LIVE_SERVER
+
+:MODE_LB_EDITOR
+echo.
+echo [LEADERBOARD EDITOR] Launching visual UI (browser opens automatically)...
+if not exist "%STUDIO_DIR%\bookzi-leaderboard-editor\server.mjs" goto :ERR_LB_MISSING
+pushd "%STUDIO_DIR%\bookzi-leaderboard-editor"
+node server.mjs
+set "EXIT_CODE=%errorlevel%"
+popd
+if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
+pause
+exit /b 0
 
 :: 5) BUILD SITE + START PRODUCTION SERVER
 :STEP_BUILD
@@ -207,29 +258,73 @@ goto :STEP_BUILD
 :STEP_WARMUP
 echo.
 echo [4/4] Warming up all Bookzi routes so recording has ZERO lag...
-powershell -NoProfile -Command "$routes = @('/','/library','/books/harry-potter-and-the-philosophers-stone-brit-ed','/books/read/harry-potter-and-the-philosophers-stone-brit-ed?page=2','/vocabulary','/vocabulary/match','/quotes','/dashboard','/stats','/goals','/achievements','/collections','/leaderboard'); foreach($rt in $routes){ $sw=[Diagnostics.Stopwatch]::StartNew(); try { $r=Invoke-WebRequest -Uri ('%APP_URL%'+$rt) -UseBasicParsing -TimeoutSec 25; $sw.Stop(); Write-Host ('   [OK]   HTTP '+$r.StatusCode+'  '+$sw.ElapsedMilliseconds.ToString().PadLeft(5)+'ms  '+$rt) } catch { $sw.Stop(); Write-Host ('   [WARN] Failed '+$sw.ElapsedMilliseconds.ToString().PadLeft(5)+'ms  '+$rt) } }"
+powershell -NoProfile -Command "$routes = @('/','/library','/books/harry-potter-and-the-philosophers-stone','/books/read/harry-potter-and-the-philosophers-stone?page=1','/vocabulary','/vocabulary/match','/quotes','/dashboard','/stats','/goals','/achievements','/collections','/leaderboard'); foreach($rt in $routes){ $sw=[Diagnostics.Stopwatch]::StartNew(); try { $r=Invoke-WebRequest -Uri ('%APP_URL%'+$rt) -UseBasicParsing -TimeoutSec 25; $sw.Stop(); Write-Host ('   [OK]   HTTP '+$r.StatusCode+'  '+$sw.ElapsedMilliseconds.ToString().PadLeft(5)+'ms  '+$rt) } catch { $sw.Stop(); Write-Host ('   [WARN] Failed '+$sw.ElapsedMilliseconds.ToString().PadLeft(5)+'ms  '+$rt) } }"
 
-:: 7) RECORD + CAPTURE 9 LEVEL-99 CARDS + RENDER 120FPS MASTER TRAILER
+if "%RUN_ACTION%"=="lb_and_render" goto :RUN_LB_AND_RENDER
+if "%RUN_ACTION%"=="lb_fast_and_preview" goto :RUN_LB_FAST_AND_PREVIEW
+
+:: 7) RECORD + RENDER
 echo.
 echo ====================================================================
-echo   STARTING VIDEO STUDIO v18.0 PIPELINE  -  1080p @ %RENDER_FPS%fps
+echo   STARTING VIDEO STUDIO v22.0 - HARDWARE GPU + 3x TIME-DILATION
+echo   Journey    : 2560x1440 @ %SLOW_MO%x SlowMo -> %REC_FPS%fps TRUE SILKY UI!
+echo   Leaderboard: 2560x1440 @ %LB_FPS%fps Deterministic FLIP (#100-to-#3)
+echo   Master     : out-dpr=%OUT_DPR% @ %RENDER_FPS%fps %MASTER_CODEC% (Premiere Ready!)
 echo ====================================================================
 echo.
 pushd "%STUDIO_DIR%"
-node cli.mjs all --url=%APP_URL% --fps=%RENDER_FPS% --rec-fps=60
+node cli.mjs all --url=%APP_URL% --fps=%RENDER_FPS% --rec-fps=%REC_FPS% --slow-mo=%SLOW_MO% --lb-fps=%LB_FPS% --dpr=%REC_DPR% --out-dpr=%OUT_DPR% --codec=%MASTER_CODEC%
 set "EXIT_CODE=%errorlevel%"
 popd
 if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
+goto :FINISH_OK
+
+:RUN_LB_AND_RENDER
+echo.
+echo ====================================================================
+echo   RE-RECORDING LEADERBOARD #100-TO-#3 (2.5K 120FPS) + RENDER
+echo ====================================================================
+echo.
+pushd "%STUDIO_DIR%"
+node cli.mjs leaderboard --url=%APP_URL% --lb-fps=120 --dpr=%REC_DPR% --codec=%MASTER_CODEC%
+set "EXIT_CODE=%errorlevel%"
+if not "%EXIT_CODE%"=="0" goto :POP_AND_ERR
+node cli.mjs render --fps=120 --out-dpr=%OUT_DPR% --codec=%MASTER_CODEC%
+set "EXIT_CODE=%errorlevel%"
+popd
+if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
+goto :FINISH_OK
+
+:RUN_LB_FAST_AND_PREVIEW
+echo.
+echo ====================================================================
+echo   FAST LEADERBOARD (30FPS) + FAST 30FPS LOW-QUALITY PREVIEW RENDER
+echo ====================================================================
+echo.
+pushd "%STUDIO_DIR%"
+node cli.mjs leaderboard --url=%APP_URL% --fast --lb-fps=30 --dpr=1 --codec=preview-low
+set "EXIT_CODE=%errorlevel%"
+if not "%EXIT_CODE%"=="0" goto :POP_AND_ERR
+node cli.mjs render --fast --fps=30 --out-dpr=1 --codec=preview-low
+set "EXIT_CODE=%errorlevel%"
+popd
+if not "%EXIT_CODE%"=="0" goto :ERR_TRAILER
+goto :FINISH_OK
+
+:POP_AND_ERR
+popd
+goto :ERR_TRAILER
 
 :FINISH_OK
-set "OUT_MP4=%STUDIO_DIR%\projects\bookzi\output\bookzi-trailer-v18.mp4"
+set "OUT_DIR=%STUDIO_DIR%\projects\bookzi\output"
 echo.
 echo ====================================================================
-echo   SUCCESS! YOUR 120FPS CINEMA MASTER TRAILER IS READY:
-echo   %OUT_MP4%
+echo   SUCCESS! YOUR v22.0 ZERO-LAG 120FPS MASTER ^& RAW CLIPS ARE READY:
+echo   %OUT_DIR%
+echo   (Raw UI clips inside: %OUT_DIR%\raw)
 echo ====================================================================
 echo.
-if exist "%OUT_MP4%" explorer /select,"%OUT_MP4%"
+if exist "%OUT_DIR%" explorer "%OUT_DIR%"
 pause
 exit /b 0
 
@@ -250,6 +345,9 @@ echo [ERROR] npm run build failed. Check the build error above.
 goto :END_FAIL
 :ERR_SERVER_START
 echo [ERROR] Production server did not respond on %APP_URL% within 45s.
+goto :END_FAIL
+:ERR_LB_MISSING
+echo [ERROR] bookzi-leaderboard-editor\server.mjs not found inside %STUDIO_DIR%.
 goto :END_FAIL
 :ERR_TRAILER
 echo [ERROR] Video Studio pipeline failed with exit code %EXIT_CODE%.

@@ -111,10 +111,7 @@ function freqColor(band: string): string {
 }
 
 // ── Client-side dictionary cache (localStorage, stale-while-revalidate) ────
-type DictPayload = Omit<
-  DictionaryResult,
-  'difficultyLevel' | 'frequencyBand' | 'etymology'
-> & {
+type DictPayload = Omit<DictionaryResult, 'difficultyLevel' | 'frequencyBand' | 'etymology'> & {
   difficultyLevel?: DictionaryResult['difficultyLevel'];
   frequencyBand?: DictionaryResult['frequencyBand'];
   etymology?: string;
@@ -126,6 +123,8 @@ type DictPayload = Omit<
   source?: string;
   wordForm?: WordFormInfo | null;
   translationProvider?: string;
+  /** Out-of-context common dictionary meaning (shown as secondary when contextual sense differs). */
+  dictionaryPrimaryTranslation?: string;
 };
 
 interface PendingSections {
@@ -172,6 +171,8 @@ function providerLabelFa(provider?: string): string {
   switch (provider) {
     case 'offline-fa-v3.1':
       return 'آفلاین v3.1';
+    case 'google-context':
+      return 'معنی در جمله (گوگل ترنسلیت)';
     case 'google-dict':
       return 'دیکشنری گوگل';
     case 'google-translate':
@@ -253,7 +254,7 @@ function mergeUniqueMeanings(
   return list;
 }
 
-const CACHE_KEY = 'bz-dict-cache-v3';
+const CACHE_KEY = 'bz-dict-cache-v5';
 const CACHE_MAX = 400;
 const FRESH_MS = 1000 * 60 * 60 * 24; // 1 day — older entries refresh in background
 
@@ -269,40 +270,11 @@ function makeContextKey(word: string, context?: string): string {
   return cleanCtx.slice(0, 180).toLowerCase();
 }
 
-function pickClientContextualSense(
-  contextTranslation: string,
-  groups?: PersianMeaningGroup[],
-  currentPrimary?: string,
-): string {
-  if (!contextTranslation) return '';
-  const norm = (t: string) =>
-    t
-      .replace(/[\u064B-\u065F\u0670]/g, '')
-      .replace(/ي/g, 'ی')
-      .replace(/ك/g, 'ک')
-      .replace(/ة/g, 'ه')
-      .replace(/أ|إ|آ/g, 'ا')
-      .replace(/\u200c/g, '')
-      .trim();
-  const normCtx = norm(contextTranslation);
-  if (!normCtx) return '';
-
-  const candidates: string[] = [];
-  if (currentPrimary?.trim()) candidates.push(currentPrimary.trim());
-  for (const grp of groups || []) {
-    for (const tr of grp.translations || []) {
-      const p = tr.persian?.trim();
-      if (p && !candidates.includes(p)) candidates.push(p);
-    }
-  }
-  let best = '';
-  for (const cand of candidates) {
-    const n = norm(cand);
-    if (n.length < 2) continue;
-    if (normCtx.includes(n) && cand.length > best.length) best = cand;
-  }
-  return best;
-}
+import {
+  normFaForMatch,
+  orderPersianGroupsByContext,
+  pickContextualSense as pickClientContextualSense,
+} from '@/lib/dictionary/context-sense';
 
 function readCache(): Record<string, CacheRecord> {
   try {
@@ -429,7 +401,9 @@ export function useWordPopupState(
     // Instant paint from the client cache — NEVER reuse a stale contextTranslation
     // from a different sentence!
     const cached = cacheGet(clean);
-    const cachedCtxMatches = Boolean(cached && cached.contextKey === ctxKey && cached.payload.contextTranslation);
+    const cachedCtxMatches = Boolean(
+      cached && cached.contextKey === ctxKey && cached.payload.contextTranslation,
+    );
     const needsContextRefresh = distinctCtx && !cachedCtxMatches;
 
     if (cached) {
@@ -527,22 +501,38 @@ export function useWordPopupState(
 
       const recomputeTranslation = () => {
         const isOfflineV3 = localSource === 'offline-fa-v3.1' && Boolean(localTranslation);
-        const nextText = isOfflineV3
+        const baseText = isOfflineV3
           ? localTranslation
           : googleTranslation || localTranslation || fallbackTranslation;
+        const contextual = draft.contextTranslation
+          ? pickClientContextualSense(
+              draft.contextTranslation,
+              draft.persianMeaningsByPos,
+              googleTranslation || localTranslation || fallbackTranslation,
+            )
+          : null;
+        const nextText = contextual?.persian || baseText;
         if (!nextText) return;
-        const nextProvider = isOfflineV3
-          ? 'offline-fa-v3.1'
-          : googleTranslation
-            ? draft.persianMeaningsByPos?.length
-              ? 'google-dict'
-              : 'google-translate'
-            : localTranslation
-              ? 'local'
-              : 'mymemory';
+        const nextProvider = contextual
+          ? 'google-context'
+          : isOfflineV3
+            ? 'offline-fa-v3.1'
+            : googleTranslation
+              ? draft.persianMeaningsByPos?.length
+                ? 'google-dict'
+                : 'google-translate'
+              : localTranslation
+                ? 'local'
+                : 'mymemory';
         draft.translation = nextText;
         draft.persian = nextText;
+        draft.dictionaryPrimaryTranslation =
+          baseText && normFaForMatch(baseText) !== normFaForMatch(nextText) ? baseText : undefined;
         draft.translationProvider = nextProvider;
+        if (contextual?.partOfSpeech) {
+          draft.partOfSpeech = contextual.partOfSpeech;
+          draft.pos = contextual.partOfSpeech;
+        }
       };
 
       const flushDraft = () => {
@@ -751,18 +741,7 @@ export function useWordPopupState(
             typeof ev.contextTranslation === 'string' ? ev.contextTranslation.trim() : '';
           if (ctxText) {
             draft.contextTranslation = ctxText;
-            // Promote the matching POS dictionary sense as soon as sentence translation arrives
-            if (localSource !== 'offline-fa-v3.1') {
-              const promoted = pickClientContextualSense(
-                ctxText,
-                draft.persianMeaningsByPos,
-                googleTranslation || draft.translation,
-              );
-              if (promoted) {
-                draft.translation = promoted;
-                draft.persian = promoted;
-              }
-            }
+            recomputeTranslation();
             receivedContent = true;
             setPending((p) => ({ ...p, context: false }));
             flushDraft();
@@ -819,7 +798,8 @@ export function useWordPopupState(
           if (!isFreshBackground) {
             setPending((p) => ({
               ...p,
-              definitions: incomingMeanings.length > 0 ? false : wiktionarySettled ? false : p.definitions,
+              definitions:
+                incomingMeanings.length > 0 ? false : wiktionarySettled ? false : p.definitions,
             }));
           }
           flushDraft();
@@ -923,6 +903,9 @@ export function useWordPopupState(
           const finalData = ev.payload as DictPayload;
           const merged: DictPayload = {
             ...finalData,
+            contextTranslation: finalData.contextTranslation || draft.contextTranslation,
+            dictionaryPrimaryTranslation:
+              finalData.dictionaryPrimaryTranslation || draft.dictionaryPrimaryTranslation,
             wordForm: finalData.wordForm ?? draft.wordForm ?? instantForm,
             audioUrl: finalData.audioUrl || draft.audioUrl || ttsUrl,
           };
@@ -938,9 +921,7 @@ export function useWordPopupState(
 
         if (type === 'error') {
           const msg =
-            typeof ev.error === 'string' && ev.error.trim()
-              ? ev.error
-              : 'اطلاعات واژه یافت نشد.';
+            typeof ev.error === 'string' && ev.error.trim() ? ev.error : 'اطلاعات واژه یافت نشد.';
           if (!receivedContent && !isFreshBackground) {
             setError(msg);
           }
@@ -1020,9 +1001,7 @@ export function useWordPopupState(
           if (err instanceof DOMException && err.name === 'AbortError') return;
           if (active && id === requestId.current && !cached && !receivedContent) {
             setError(
-              err instanceof Error && err.message
-                ? err.message
-                : 'خطا در دریافت اطلاعات دیکشنری.',
+              err instanceof Error && err.message ? err.message : 'خطا در دریافت اطلاعات دیکشنری.',
             );
           }
         } finally {
@@ -1563,9 +1542,38 @@ function DictionaryBody({
     bodyRef.current?.scrollTo({ top: 0 });
   }, [word]);
 
-  const displayTranslation = result?.translation || result?.persian || '';
-  const displayPos = result?.partOfSpeech || result?.pos || '';
-  const persianGroups = result?.persianMeaningsByPos || [];
+  const rawPersianGroups = useMemo(
+    () => result?.persianMeaningsByPos || [],
+    [result?.persianMeaningsByPos],
+  );
+  const rawDisplayTranslation = result?.translation || result?.persian || '';
+  const contextTranslation = result?.contextTranslation;
+  const contextualMatch = useMemo(
+    () =>
+      contextTranslation
+        ? pickClientContextualSense(contextTranslation, rawPersianGroups, rawDisplayTranslation)
+        : null,
+    [contextTranslation, rawPersianGroups, rawDisplayTranslation],
+  );
+  const displayTranslation = contextualMatch?.persian || rawDisplayTranslation;
+  const displayPos = contextualMatch?.partOfSpeech || result?.partOfSpeech || result?.pos || '';
+  const commonDictMeaning = useMemo(() => {
+    const candidate =
+      result?.dictionaryPrimaryTranslation?.trim() ||
+      rawPersianGroups[0]?.translations?.[0]?.persian?.trim() ||
+      rawDisplayTranslation.trim();
+    if (!candidate || !displayTranslation) return '';
+    return normFaForMatch(candidate) !== normFaForMatch(displayTranslation) ? candidate : '';
+  }, [
+    result?.dictionaryPrimaryTranslation,
+    rawPersianGroups,
+    rawDisplayTranslation,
+    displayTranslation,
+  ]);
+  const persianGroups = useMemo(
+    () => orderPersianGroupsByContext(rawPersianGroups, contextualMatch),
+    [rawPersianGroups, contextualMatch],
+  );
 
   // Group English definitions by part of speech
   const defsByPos = useMemo(() => {
@@ -1598,7 +1606,9 @@ function DictionaryBody({
     (result?.relatedWords?.length ?? 0) > 0;
   const canSaveVocab = Boolean(word.trim() && (displayTranslation || result?.definition));
   const contextLabel = 'ترجمه گوگل در جمله:';
-  const transProviderLabel = providerLabelFa(result?.translationProvider);
+  const transProviderLabel = contextualMatch
+    ? 'معنی در جمله (گوگل ترنسلیت)'
+    : providerLabelFa(result?.translationProvider);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -1928,16 +1938,32 @@ function DictionaryBody({
                       }}
                       title="کپی ترجمه"
                     >
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className="text-lg font-bold leading-relaxed sm:text-xl"
-                          dir="rtl"
-                          lang="fa"
-                        >
-                          {displayTranslation}
-                        </p>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p
+                            className="text-lg font-bold leading-relaxed sm:text-xl"
+                            dir="rtl"
+                            lang="fa"
+                          >
+                            {displayTranslation}
+                          </p>
+                          {contextualMatch && (
+                            <span
+                              className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+                              style={{ background: s.accent, color: '#1c1917' }}
+                            >
+                              معنی در جمله
+                            </span>
+                          )}
+                        </div>
+                        {commonDictMeaning && (
+                          <p className="text-xs opacity-75" dir="rtl" lang="fa">
+                            <span className="opacity-70">معنی رایج دیکشنری: </span>
+                            <span className="font-semibold">{commonDictMeaning}</span>
+                          </p>
+                        )}
                         {(transProviderLabel || isUpgradingTranslation) && (
-                          <p className="mt-1 flex items-center gap-1.5 text-[10px] opacity-60">
+                          <p className="flex items-center gap-1.5 text-[10px] opacity-60">
                             {transProviderLabel && <span>منبع: {transProviderLabel}</span>}
                             {isUpgradingTranslation && (
                               <span className="animate-pulse">• در حال بررسی ترجمه دقیق‌تر…</span>
@@ -2031,48 +2057,81 @@ function DictionaryBody({
                         style={{ color: s.text }}
                       >
                         {renderHighlightedContext(
-                          contextLang === 'fa'
-                            ? (() => {
-                                const faRaw = (result?.contextTranslation || '').replace(/\s+/g, ' ').trim();
-                                const faSents = splitDialogueAwareSentences(faRaw, 0, faRaw.length, 'fa').map((u) => u.text);
-                                if (faSents.length <= 1) return faRaw;
-                                const terms = [
-                                  displayTranslation,
-                                  ...(result?.persianMeaningsByPos ?? []).flatMap((g) =>
-                                    g.translations.slice(0, 3).map((t) => t.persian),
-                                  ),
-                                ].filter((x): x is string => Boolean(x));
-                                const lightVerbTail =
-                                  /\s+(?:ن?می[\u200c]?|ن|ب)?(?:کن|کرد|شو|شد|زن|زد|ده|داد|گیر|گرفت|دار|داشت|رو|رفت|آی|آمد|انداز|انداخت|کش|کشید|آور|آورد|بر|برد|خور|خورد|ساز|ساخت|باش|بود|است|هست)[\u0600-\u06FF]*$/u;
-                                const expandedTerms = terms.flatMap((t) => {
-                                  const out = [t];
-                                  if (/\s/.test(t)) {
-                                    const stem = t.replace(lightVerbTail, '').trim();
-                                    if (stem.length >= 2) out.push(stem);
-                                  }
-                                  return out;
-                                });
-                                return (
-                                  faSents.find((sent) =>
-                                    expandedTerms.some(
-                                      (t) =>
-                                        t.length >= 2 &&
-                                        normalizeFaToken(sent).includes(normalizeFaToken(t)),
-                                    ),
-                                  ) || faSents[0]
-                                );
-                              })()
-                            : (() => {
-                                const enRaw = (contextText || '').replace(/\s+/g, ' ').trim();
-                                const enSents = splitDialogueAwareSentences(enRaw, 0, enRaw.length, 'en').map((u) => u.text);
-                                if (enSents.length <= 1) return enRaw;
-                                const wEsc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                                return (
-                                  enSents.find((sent) => new RegExp(`\\b${wEsc}\\b`, 'i').test(sent)) ||
-                                  enSents.find((sent) => sent.toLowerCase().includes(word.toLowerCase())) ||
-                                  enSents[0]
-                                );
-                              })(),
+                          (() => {
+                            const enRaw = (contextText || '').replace(/\s+/g, ' ').trim();
+                            const faRaw = (result?.contextTranslation || '')
+                              .replace(/\s+/g, ' ')
+                              .trim();
+                            const enSents = enRaw
+                              ? splitDialogueAwareSentences(enRaw, 0, enRaw.length, 'en').map(
+                                  (u) => u.text,
+                                )
+                              : [];
+                            const faSents = faRaw
+                              ? splitDialogueAwareSentences(faRaw, 0, faRaw.length, 'fa').map(
+                                  (u) => u.text,
+                                )
+                              : [];
+
+                            const wEsc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                            const enIdx =
+                              enSents.length > 1
+                                ? (() => {
+                                    const exactIdx = enSents.findIndex((sent) =>
+                                      new RegExp(`\\b${wEsc}\\b`, 'i').test(sent),
+                                    );
+                                    if (exactIdx >= 0) return exactIdx;
+                                    const subIdx = enSents.findIndex((sent) =>
+                                      sent.toLowerCase().includes(word.toLowerCase()),
+                                    );
+                                    return subIdx >= 0 ? subIdx : 0;
+                                  })()
+                                : 0;
+
+                            if (contextLang === 'en') {
+                              return enSents.length > 1 ? enSents[enIdx] : enRaw;
+                            }
+
+                            // Keep EN and FA strictly the same span:
+                            // - Single English sentence: ALWAYS show full Persian translation
+                            //   (never slice it in half if Google converted ";" into "."!).
+                            if (enSents.length <= 1) {
+                              return faRaw;
+                            }
+                            // - Same sentence count on both sides: exact 1-to-1 sentence match.
+                            if (faSents.length === enSents.length) {
+                              return faSents[enIdx];
+                            }
+                            // - Different sentence counts (e.g. Google split a semicolon):
+                            //   prefer the sentence containing the word's meaning, otherwise
+                            //   keep the full translation so the word's part is never lost.
+                            if (faSents.length <= 1) return faRaw;
+                            const terms = [
+                              displayTranslation,
+                              ...(result?.persianMeaningsByPos ?? []).flatMap((g) =>
+                                g.translations.slice(0, 3).map((t) => t.persian),
+                              ),
+                            ].filter((x): x is string => Boolean(x));
+                            const lightVerbTail =
+                              /\s+(?:ن?می[\u200c]?|ن|ب)?(?:کن|کرد|شو|شد|زن|زد|ده|داد|گیر|گرفت|دار|داشت|رو|رفت|آی|آمد|انداز|انداخت|کش|کشید|آور|آورد|بر|برد|خور|خورد|ساز|ساخت|باش|بود|است|هست)[\u0600-\u06FF]*$/u;
+                            const expandedTerms = terms.flatMap((t) => {
+                              const out = [t];
+                              if (/\s/.test(t)) {
+                                const stem = t.replace(lightVerbTail, '').trim();
+                                if (stem.length >= 2) out.push(stem);
+                              }
+                              return out;
+                            });
+                            return (
+                              faSents.find((sent) =>
+                                expandedTerms.some(
+                                  (t) =>
+                                    t.length >= 2 &&
+                                    normalizeFaToken(sent).includes(normalizeFaToken(t)),
+                                ),
+                              ) || faRaw
+                            );
+                          })(),
                           contextLang === 'fa'
                             ? [
                                 displayTranslation,
@@ -2109,6 +2168,7 @@ function DictionaryBody({
                             key={group.partOfSpeech}
                             group={group}
                             accent={s.accent}
+                            highlightedMeaning={contextualMatch?.persian}
                           />
                         ))}
                       </div>
@@ -2476,32 +2536,63 @@ function PosTag({ pos, accent }: { pos: string; accent: string }) {
   );
 }
 
-function PersianMeaningRow({ group, accent }: { group: PersianMeaningGroup; accent: string }) {
+function PersianMeaningRow({
+  group,
+  accent,
+  highlightedMeaning,
+}: {
+  group: PersianMeaningGroup;
+  accent: string;
+  highlightedMeaning?: string;
+}) {
+  const highlightedNorm = highlightedMeaning ? normFaForMatch(highlightedMeaning) : '';
   return (
     <div className="space-y-1.5">
       <PosTag pos={group.partOfSpeech} accent={accent} />
       <div className="flex flex-wrap gap-1.5" dir="rtl">
-        {group.translations.map((t, i) => (
-          <span
-            key={`${t.persian}-${i}`}
-            className="inline-flex min-w-0 flex-col items-center rounded-xl border px-3 py-1.5"
-            style={{ borderColor: accent + '40', background: accent + '0d' }}
-            title={t.backTranslations?.length ? `≈ ${t.backTranslations.join(', ')}` : undefined}
-          >
-            <span className="text-sm font-bold leading-6" dir="rtl" lang="fa">
-              {t.persian}
-            </span>
-            {t.backTranslations && t.backTranslations.length > 0 && (
+        {group.translations.map((t, i) => {
+          const isMatch = Boolean(highlightedNorm && normFaForMatch(t.persian) === highlightedNorm);
+          return (
+            <span
+              key={`${t.persian}-${i}`}
+              className={cn(
+                'inline-flex min-w-0 flex-col items-center rounded-xl border px-3 py-1.5 transition-colors',
+                isMatch && 'ring-2 shadow-xs',
+              )}
+              style={{
+                borderColor: isMatch ? accent : accent + '40',
+                background: isMatch ? accent + '26' : accent + '0d',
+                ...(isMatch ? { ['--tw-ring-color' as string]: accent + '55' } : {}),
+              }}
+              title={t.backTranslations?.length ? `≈ ${t.backTranslations.join(', ')}` : undefined}
+            >
               <span
-                className="max-w-[140px] truncate text-[10px] leading-4 opacity-55"
-                dir="ltr"
-                lang="en"
+                className="inline-flex items-center gap-1.5 text-sm font-bold leading-6"
+                dir="rtl"
+                lang="fa"
               >
-                ≈ {t.backTranslations.join(', ')}
+                {t.persian}
+                {isMatch && (
+                  <span
+                    className="rounded-full px-1.5 py-0 text-[9px] font-bold leading-4"
+                    style={{ background: accent, color: '#1c1917' }}
+                  >
+                    در جمله
+                  </span>
+                )}
               </span>
-            )}
-          </span>
-        ))}
+              {t.backTranslations && t.backTranslations.length > 0 && (
+                <span
+                  className="max-w-[140px] truncate text-[10px] leading-4 opacity-55"
+                  dir="ltr"
+                  lang="en"
+                >
+                  ≈ {t.backTranslations.join(', ')}
+                </span>
+              )}
+            </span>
+          );
+        })}
       </div>
     </div>
   );

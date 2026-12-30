@@ -36,9 +36,37 @@ export interface UnitAlignment {
 }
 
 const EN_ABBREVS = new Set([
-  'mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'jr', 'sr', 'vs', 'etc',
-  'fig', 'no', 'vol', 'ch', 'p', 'pp', 'inc', 'ltd', 'co', 'gen',
-  'col', 'lt', 'sgt', 'capt', 'o.k', 'a.m', 'p.m', 'u.s', 'u.k', 'e.g', 'i.e',
+  'mr',
+  'mrs',
+  'ms',
+  'dr',
+  'prof',
+  'st',
+  'jr',
+  'sr',
+  'vs',
+  'etc',
+  'fig',
+  'no',
+  'vol',
+  'ch',
+  'p',
+  'pp',
+  'inc',
+  'ltd',
+  'co',
+  'gen',
+  'col',
+  'lt',
+  'sgt',
+  'capt',
+  'o.k',
+  'a.m',
+  'p.m',
+  'u.s',
+  'u.k',
+  'e.g',
+  'i.e',
 ]);
 
 const EN_SPEECH_VERBS =
@@ -70,13 +98,41 @@ export function extractConsonantSkeleton(raw: string, lang: AlignLang): string {
     let out = '';
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
-      if (two === 'sh') { out += 'ʃ'; i++; continue; }
-      if (two === 'ch') { out += 'C'; i++; continue; }
-      if (two === 'ph') { out += 'f'; i++; continue; }
-      if (two === 'th') { out += 't'; i++; continue; }
-      if (two === 'kh') { out += 'x'; i++; continue; }
-      if (two === 'gh') { out += 'G'; i++; continue; }
-      if (two === 'qu' || two === 'ck') { out += 'k'; i++; continue; }
+      if (two === 'sh') {
+        out += 'ʃ';
+        i++;
+        continue;
+      }
+      if (two === 'ch') {
+        out += 'C';
+        i++;
+        continue;
+      }
+      if (two === 'ph') {
+        out += 'f';
+        i++;
+        continue;
+      }
+      if (two === 'th') {
+        out += 't';
+        i++;
+        continue;
+      }
+      if (two === 'kh') {
+        out += 'x';
+        i++;
+        continue;
+      }
+      if (two === 'gh') {
+        out += 'G';
+        i++;
+        continue;
+      }
+      if (two === 'qu' || two === 'ck') {
+        out += 'k';
+        i++;
+        continue;
+      }
       const ch = s[i];
       if ('aeiouy'.includes(ch)) continue;
       if (ch === 'c') out += 'k';
@@ -96,10 +152,34 @@ export function extractConsonantSkeleton(raw: string, lang: AlignLang): string {
     .replace(/أ|إ|آ/g, 'ا')
     .replace(/(?<=.{3})(?:های|ها)$/, ''); // strip FA plural suffix (e.g. دورسلی‌ها -> دورسلی)
   const map: Record<string, string> = {
-    ب: 'b', پ: 'p', ت: 't', ط: 't', ث: 's', س: 's', ص: 's',
-    ج: 'g', گ: 'g', چ: 'C', ح: 'h', ه: 'h', خ: 'x', د: 'd',
-    ذ: 'z', ز: 'z', ض: 'z', ظ: 'z', ر: 'r', ژ: 'z', ش: 'ʃ',
-    غ: 'G', ق: 'k', ف: 'f', ک: 'k', ل: 'l', م: 'm', ن: 'n',
+    ب: 'b',
+    پ: 'p',
+    ت: 't',
+    ط: 't',
+    ث: 's',
+    س: 's',
+    ص: 's',
+    ج: 'g',
+    گ: 'g',
+    چ: 'C',
+    ح: 'h',
+    ه: 'h',
+    خ: 'x',
+    د: 'd',
+    ذ: 'z',
+    ز: 'z',
+    ض: 'z',
+    ظ: 'z',
+    ر: 'r',
+    ژ: 'z',
+    ش: 'ʃ',
+    غ: 'G',
+    ق: 'k',
+    ف: 'f',
+    ک: 'k',
+    ل: 'l',
+    م: 'm',
+    ن: 'n',
     و: 'v',
   };
   let out = '';
@@ -108,6 +188,28 @@ export function extractConsonantSkeleton(raw: string, lang: AlignLang): string {
     if (mapped) out += mapped;
   }
   return out.replace(/(.)\1+/g, '$1');
+}
+
+/**
+ * Compares two consonant skeletons while treating `و` / `v` as optionally silent
+ * vowel (`u`/`o`/`oo`) when both stripped skeletons remain >= 3 chars.
+ * Example: EN `Dursley` (`drsl`) vs FA `دورسلی` (`dvrsl`) -> exact match `1.0`.
+ */
+export function consonantSkeletonSimilarity(
+  a: string,
+  b: string,
+  levSim: (x: string, y: string) => number,
+): number {
+  const base = levSim(a, b);
+  if (base >= 1) return base;
+  const aNoV = a.replace(/v/g, '');
+  const bNoV = b.replace(/v/g, '');
+  if (aNoV.length >= 3 && bNoV.length >= 3 && (aNoV !== a || bNoV !== b)) {
+    const noVSim = levSim(aNoV, bNoV);
+    // Slight discount so true consonant `v` matches always rank above vowel-dropped ones
+    return Math.max(base, noVSim * 0.96);
+  }
+  return base;
 }
 
 function extractProperSkeletons(text: string, lang: AlignLang): string[] {
@@ -412,7 +514,12 @@ function countSkeletonOverlap(enSkels: string[], faSkels: string[]): number {
         hits++;
         break;
       }
-      if (e.length >= 4 && f.length >= 4 && Math.abs(e.length - f.length) <= 1 && (e.startsWith(f.slice(0, 3)) || f.startsWith(e.slice(0, 3)))) {
+      if (
+        e.length >= 4 &&
+        f.length >= 4 &&
+        Math.abs(e.length - f.length) <= 1 &&
+        (e.startsWith(f.slice(0, 3)) || f.startsWith(e.slice(0, 3)))
+      ) {
         hits++;
         break;
       }
@@ -467,13 +574,16 @@ export function alignUnitsDP(enUnits: TextUnit[], faUnits: TextUnit[]): UnitAlig
         const enDigits = enGroup.flatMap((u) => u.digits);
         const faDigits = faGroup.flatMap((u) => u.digits);
         if (enDigits.length > 0 && faDigits.length > 0) {
-          bonus -= Math.min(2, countOverlap(enDigits, faDigits)) * (de === 1 && df === 1 ? 1.8 : 0.8);
+          bonus -=
+            Math.min(2, countOverlap(enDigits, faDigits)) * (de === 1 && df === 1 ? 1.8 : 0.8);
         }
 
         const enProps = enGroup.flatMap((u) => u.properSkeletons);
         const faProps = faGroup.flatMap((u) => u.properSkeletons);
         if (enProps.length > 0 && faProps.length > 0) {
-          bonus -= Math.min(2, countSkeletonOverlap(enProps, faProps)) * (de === 1 && df === 1 ? 1.1 : 0.45);
+          bonus -=
+            Math.min(2, countSkeletonOverlap(enProps, faProps)) *
+            (de === 1 && df === 1 ? 1.1 : 0.45);
         }
 
         if (de === 1 && df === 1) {

@@ -19,6 +19,7 @@ import {
   type OfflineEnEnEntry,
   type PersianMeaningGroup,
 } from '@/lib/dictionary/free-lookup';
+import { orderPersianGroupsByContext, pickContextualSense } from '@/lib/dictionary/context-sense';
 import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
 
 export type { PersianMeaningGroup, WordFormInfo };
@@ -494,69 +495,39 @@ function buildMergedPayload(input: MergedSourcesInput): {
 
   const contextTranslation = contextGoogle?.primaryTranslation?.trim() || '';
 
-  // Smart contextual sense promotion: if Google's sentence translation actually
-  // contains one of the word's POS dictionary meanings (e.g. "شرکت" for "firm"
-  // inside "مدیر شرکتی به نام گرانینگز"), promote that meaning to #1 instead of
-  // an out-of-context word translation like "محکم".
-  const normFaSense = (t: string) =>
-    t
-      .replace(/[\u064B-\u065F\u0670]/g, '')
-      .replace(/ي/g, 'ی')
-      .replace(/ك/g, 'ک')
-      .replace(/ة/g, 'ه')
-      .replace(/أ|إ|آ/g, 'ا')
-      .replace(/\u200c/g, '')
-      .trim();
-
-  const pickContextualSense = (): string => {
-    if (!contextTranslation || !google) return '';
-    const normCtx = normFaSense(contextTranslation);
-    if (!normCtx) return '';
-
-    const candidates: string[] = [];
-    if (google.primaryTranslation?.trim()) candidates.push(google.primaryTranslation.trim());
-    for (const grp of google.persianMeaningsByPos || []) {
-      for (const tr of grp.translations || []) {
-        const p = tr.persian?.trim();
-        if (p && !candidates.includes(p)) candidates.push(p);
-      }
-    }
-
-    // Prefer longest exact match appearing in the translated sentence (excluding 1-char noise)
-    let best = '';
-    for (const cand of candidates) {
-      const n = normFaSense(cand);
-      if (n.length < 2) continue;
-      if (normCtx.includes(n)) {
-        if (cand.length > best.length) best = cand;
-      }
-    }
-    return best;
-  };
-
-  // Priority: Offline SQLite v3.1 (164k human-grade literary dict) → contextual Google sense → Google primary → legacy DB → MyMemory
+  // Priority: Contextual Google sentence meaning → Offline SQLite v3.1 → Google primary → legacy DB → MyMemory
   const isOfflineV3 = local?.source === 'offline-fa-v3.1' && Boolean(local.persian?.trim());
-  const contextualGoogleSense = pickContextualSense();
-  const googleText =
-    contextualGoogleSense ||
+  const rawPersianGroups = mergePersianGroups(
+    isOfflineV3 ? local?.persianMeaningsByPos : google?.persianMeaningsByPos,
+    isOfflineV3 ? google?.persianMeaningsByPos : local?.persianMeaningsByPos,
+  );
+  const localText = local?.persian?.trim() || '';
+  const baseGoogleText =
     google?.primaryTranslation?.trim() ||
     google?.persianMeaningsByPos?.[0]?.translations?.[0]?.persian?.trim() ||
     '';
-  const localText = local?.persian?.trim() || '';
-  const translation = isOfflineV3
-    ? localText
-    : googleText || localText || fallbackTranslation.trim();
-  const translationProvider = isOfflineV3
-    ? 'offline-fa-v3.1'
-    : googleText
-      ? google?.persianMeaningsByPos?.length
-        ? 'google-dict'
-        : 'google-translate'
-      : localText
-        ? 'local'
-        : fallbackTranslation.trim()
-          ? 'mymemory'
-          : '';
+  const contextualMatch = contextTranslation
+    ? pickContextualSense(contextTranslation, rawPersianGroups, baseGoogleText || localText)
+    : null;
+  const googleText = contextualMatch?.persian || baseGoogleText;
+  const translation = contextualMatch?.persian
+    ? contextualMatch.persian
+    : isOfflineV3
+      ? localText
+      : baseGoogleText || localText || fallbackTranslation.trim();
+  const translationProvider = contextualMatch
+    ? 'google-context'
+    : isOfflineV3
+      ? 'offline-fa-v3.1'
+      : baseGoogleText
+        ? google?.persianMeaningsByPos?.length
+          ? 'google-dict'
+          : 'google-translate'
+        : localText
+          ? 'local'
+          : fallbackTranslation.trim()
+            ? 'mymemory'
+            : '';
 
   const meanings = deduplicateMeanings(
     deduplicateMeanings(freeApi?.meanings, offlineEn?.meanings),
@@ -564,11 +535,7 @@ function buildMergedPayload(input: MergedSourcesInput): {
   );
   // Prioritize modern frequency-ranked synonyms (Datamuse -> FreeDict -> offline WordNet)
   const synonyms = filterCleanSynonyms(
-    [
-      ...(datamuse?.synonyms || []),
-      ...(freeApi?.synonyms || []),
-      ...(offlineEn?.synonyms || []),
-    ],
+    [...(datamuse?.synonyms || []), ...(freeApi?.synonyms || []), ...(offlineEn?.synonyms || [])],
     cleanWord.toLowerCase(),
   );
   const antonymsSet = new Set<string>([
@@ -584,6 +551,7 @@ function buildMergedPayload(input: MergedSourcesInput): {
 
   const isNumericOnly = /^\d+$/.test(cleanWord);
   const partOfSpeech = (
+    contextualMatch?.partOfSpeech ||
     google?.persianMeaningsByPos?.[0]?.partOfSpeech ||
     local?.pos ||
     freeApi?.meanings?.[0]?.pos ||
@@ -608,12 +576,13 @@ function buildMergedPayload(input: MergedSourcesInput): {
     undefined,
     offlineRank,
   );
-  const frequencyBand = determineFrequencyBand(datamuse?.frequencyScore, difficultyLevel, offlineRank);
-
-  const persianMeaningsByPos = mergePersianGroups(
-    isOfflineV3 ? local?.persianMeaningsByPos : google?.persianMeaningsByPos,
-    isOfflineV3 ? google?.persianMeaningsByPos : local?.persianMeaningsByPos,
+  const frequencyBand = determineFrequencyBand(
+    datamuse?.frequencyScore,
+    difficultyLevel,
+    offlineRank,
   );
+
+  const persianMeaningsByPos = orderPersianGroupsByContext(rawPersianGroups, contextualMatch);
   const antonyms = Array.from(antonymsSet).slice(0, 8);
   const relatedWords = Array.from(relatedSet).slice(0, 8);
   const definition =
@@ -623,9 +592,7 @@ function buildMergedPayload(input: MergedSourcesInput): {
     datamuse?.primaryDef ||
     '';
 
-  const hasTranslator = Boolean(
-    isOfflineV3 || googleText || google?.persianMeaningsByPos?.length,
-  );
+  const hasTranslator = Boolean(isOfflineV3 || googleText || google?.persianMeaningsByPos?.length);
   const isRich =
     hasTranslator &&
     (persianMeaningsByPos.length > 0 ||
@@ -637,17 +604,25 @@ function buildMergedPayload(input: MergedSourcesInput): {
   const resolvedWordForm: WordFormInfo | null = local?.baseWord
     ? {
         kind: wordForm?.kind === 'singular' ? 'plural' : (wordForm?.kind ?? 'singular'),
-        labelFa: wordForm?.labelFa && wordForm.kind !== 'singular' ? wordForm.labelFa : 'شکل صرف‌شده',
+        labelFa:
+          wordForm?.labelFa && wordForm.kind !== 'singular' ? wordForm.labelFa : 'شکل صرف‌شده',
         baseWord: local.baseWord,
         noteFa: wordForm?.noteFa || `پایه: ${local.baseWord}`,
       }
     : wordForm;
+
+  const dictionaryPrimaryTranslation = isOfflineV3
+    ? localText
+    : baseGoogleText || localText || fallbackTranslation.trim();
 
   const payload: Record<string, unknown> = {
     word: cleanWord,
     wordForm: resolvedWordForm,
     translation,
     persian: translation, // backwards-compat alias
+    ...(dictionaryPrimaryTranslation && dictionaryPrimaryTranslation !== translation
+      ? { dictionaryPrimaryTranslation }
+      : {}),
     ...(local?.fullDefinition ? { fullDefinition: local.fullDefinition } : {}),
     ...(local?.sections?.length ? { sections: local.sections } : {}),
     ...(translationProvider ? { translationProvider } : {}),
@@ -706,56 +681,58 @@ export async function POST(req: NextRequest) {
   const parsed = await parseBody(req, DictionarySchema);
   if (!parsed.ok) return parsed.response;
 
-  const { word, context, stream: streamBodyFlag, fast: fastBodyFlag, sourceLang: bodySourceLang } = parsed.data;
+  const {
+    word,
+    context,
+    stream: streamBodyFlag,
+    fast: fastBodyFlag,
+    sourceLang: bodySourceLang,
+  } = parsed.data;
   const reqUrl = new URL(req.url);
   const wantStream = Boolean(streamBodyFlag) || reqUrl.searchParams.get('stream') === '1';
   const wantFast = Boolean(fastBodyFlag) || reqUrl.searchParams.get('fast') === '1';
   const fastSrcLang: 'en' | 'fa' = bodySourceLang ?? (/[\u0600-\u06FF]/.test(word) ? 'fa' : 'en');
   const fastDstLang: 'en' | 'fa' = fastSrcLang === 'fa' ? 'en' : 'fa';
 
-function extractSentenceForContext(
-  context: string,
-  targetWord: string,
-  maxLen = 280,
-): string {
-  const normalized = context.replace(/\s+/g, ' ').trim();
-  if (!normalized) return '';
+  function extractSentenceForContext(context: string, targetWord: string, maxLen = 280): string {
+    const normalized = context.replace(/\s+/g, ' ').trim();
+    if (!normalized) return '';
 
-  const lowerTarget = targetWord.toLowerCase();
-  const lang = /[\u0600-\u06FF]/.test(normalized) ? 'fa' : 'en';
-  const sentences = splitDialogueAwareSentences(normalized, 0, normalized.length, lang).map((u) =>
-    u.text.trim(),
-  );
+    const lowerTarget = targetWord.toLowerCase();
+    const lang = /[\u0600-\u06FF]/.test(normalized) ? 'fa' : 'en';
+    const sentences = splitDialogueAwareSentences(normalized, 0, normalized.length, lang).map((u) =>
+      u.text.trim(),
+    );
 
-  // ALWAYS extract ONLY the single sentence containing the clicked word
-  const wEsc = lowerTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const containing =
-    sentences.find((s) => new RegExp(`\\b${wEsc}\\b`, 'i').test(s)) ||
-    sentences.find((s) => s.toLowerCase().includes(lowerTarget)) ||
-    sentences[0] ||
-    normalized;
+    // ALWAYS extract ONLY the single sentence containing the clicked word
+    const wEsc = lowerTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const containing =
+      sentences.find((s) => new RegExp(`\\b${wEsc}\\b`, 'i').test(s)) ||
+      sentences.find((s) => s.toLowerCase().includes(lowerTarget)) ||
+      sentences[0] ||
+      normalized;
 
-  if (containing.length <= maxLen) return containing;
+    if (containing.length <= maxLen) return containing;
 
-  const idx = containing.toLowerCase().indexOf(lowerTarget);
-  if (idx === -1) {
-    const cut = containing.lastIndexOf(' ', maxLen);
-    return (cut > 0 ? containing.slice(0, cut) : containing.slice(0, maxLen)).trim();
+    const idx = containing.toLowerCase().indexOf(lowerTarget);
+    if (idx === -1) {
+      const cut = containing.lastIndexOf(' ', maxLen);
+      return (cut > 0 ? containing.slice(0, cut) : containing.slice(0, maxLen)).trim();
+    }
+    const half = Math.floor((maxLen - targetWord.length) / 2);
+    let start = Math.max(0, idx - half);
+    let end = Math.min(containing.length, start + maxLen);
+    if (end - start < maxLen) start = Math.max(0, end - maxLen);
+    if (start > 0) {
+      const nextSpace = containing.indexOf(' ', start);
+      if (nextSpace !== -1 && nextSpace < idx) start = nextSpace + 1;
+    }
+    if (end < containing.length) {
+      const prevSpace = containing.lastIndexOf(' ', end);
+      if (prevSpace > idx + targetWord.length) end = prevSpace;
+    }
+    return containing.slice(start, end).trim();
   }
-  const half = Math.floor((maxLen - targetWord.length) / 2);
-  let start = Math.max(0, idx - half);
-  let end = Math.min(containing.length, start + maxLen);
-  if (end - start < maxLen) start = Math.max(0, end - maxLen);
-  if (start > 0) {
-    const nextSpace = containing.indexOf(' ', start);
-    if (nextSpace !== -1 && nextSpace < idx) start = nextSpace + 1;
-  }
-  if (end < containing.length) {
-    const prevSpace = containing.lastIndexOf(' ', end);
-    if (prevSpace > idx + targetWord.length) end = prevSpace;
-  }
-  return containing.slice(start, end).trim();
-}
 
   const cleanWord = normalizeLookupWord(word) || word.trim();
   const cleanContext = extractSentenceForContext(context || '', cleanWord);
@@ -819,7 +796,9 @@ function extractSentenceForContext(
               `${JSON.stringify({ type: 'init', word: cleanWord, wordForm, audioUrl: cached.audioUrl || ttsAudioUrl })}\n`,
             ),
           );
-          controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'done', payload: cached })}\n`));
+          controller.enqueue(
+            encoder.encode(`${JSON.stringify({ type: 'done', payload: cached })}\n`),
+          );
           controller.close();
         },
       });
@@ -870,8 +849,13 @@ function extractSentenceForContext(
           offlineEn = lookupOfflineEnglish(cleanWord);
           const initIpa = lookupOfflineIpa(cleanWord);
           const initRank = lookupOfflineFreqRank(cleanWord);
-          const initDiff = initRank ? determineDifficultyLevel(cleanWord, undefined, undefined, initRank) : undefined;
-          const initFreq = initRank && initDiff ? determineFrequencyBand(undefined, initDiff, initRank) : undefined;
+          const initDiff = initRank
+            ? determineDifficultyLevel(cleanWord, undefined, undefined, initRank)
+            : undefined;
+          const initFreq =
+            initRank && initDiff
+              ? determineFrequencyBand(undefined, initDiff, initRank)
+              : undefined;
           if (offlineEn || initIpa || initDiff) {
             emit({
               type: 'offlineEn',
@@ -953,7 +937,12 @@ function extractSentenceForContext(
             .then((res) => {
               datamuse = res;
               const offlineRank = lookupOfflineFreqRank(cleanWord);
-              const diff = determineDifficultyLevel(cleanWord, res?.frequencyScore, undefined, offlineRank);
+              const diff = determineDifficultyLevel(
+                cleanWord,
+                res?.frequencyScore,
+                undefined,
+                offlineRank,
+              );
               const freq = determineFrequencyBand(res?.frequencyScore, diff, offlineRank);
               emit({
                 type: 'datamuse',
@@ -973,7 +962,10 @@ function extractSentenceForContext(
                 antonyms: [],
                 relatedWords: [],
                 difficultyLevel: determineDifficultyLevel(cleanWord),
-                frequencyBand: determineFrequencyBand(undefined, determineDifficultyLevel(cleanWord)),
+                frequencyBand: determineFrequencyBand(
+                  undefined,
+                  determineDifficultyLevel(cleanWord),
+                ),
                 primaryDef: '',
                 primaryPos: '',
               }),
@@ -1119,9 +1111,7 @@ function extractSentenceForContext(
       lookupFreeDictionaryApi(cleanWord),
       lookupDatamuse(cleanWord),
       lookupWiktionary(cleanWord),
-      hasDistinctContext
-        ? lookupGoogleTranslate(cleanContext, 'en', 'fa')
-        : Promise.resolve(null),
+      hasDistinctContext ? lookupGoogleTranslate(cleanContext, 'en', 'fa') : Promise.resolve(null),
     ]);
 
   const local = localRes.status === 'fulfilled' ? localRes.value : null;

@@ -1,18 +1,13 @@
 #!/usr/bin/env node
 /**
- * Video Studio v18.0 — True 120fps Beat-Locked Cinema Trailer CLI
- *
- * Commands:
- *   node cli.mjs all    [--project=bookzi] [--url=http://localhost:3000] [--fps=120] [--rec-fps=60] [--qa]
- *   node cli.mjs record [--project=bookzi] [--url=http://localhost:3000] [--rec-fps=60]
- *   node cli.mjs render [--project=bookzi] [--fps=120] [--qa] [--no-music] [--music=path.mp3]
- *   node cli.mjs music  [--url=https://youtu.be/SgmuplXU2iY]
+ * Video Studio v22.0 — Hardware GPU + 3x Time-Dilation Zero-Lag 120fps Master CLI
  */
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { recordOneTakeJourney } from './core/recorder.mjs';
+import { recordOneTakeJourney, recordLeaderboardOnly } from './core/recorder.mjs';
 import { renderStoryboard } from './core/compositor.mjs';
 import { downloadMusic, DEFAULT_MUSIC_URL } from './core/audio.mjs';
+import { syncLeaderboardCustomToProject } from './core/leaderboard-sync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -40,21 +35,26 @@ async function loadProject(projectId) {
 async function main() {
   const { cmd, flags } = parseArgs(process.argv);
   const projectId = String(flags.project || 'bookzi');
+  try {
+    const syncRes = await syncLeaderboardCustomToProject(path.join(__dirname, 'projects', projectId));
+    if (syncRes.synced) {
+      console.log(`✅ همگام‌سازی لیدربورد از فایل ادیتور: ${syncRes.entries} نفر (${syncRes.withPhotos} عکس پروفایل)`);
+    }
+  } catch (e) {
+    console.warn('⚠️ همگام‌سازی لیدربورد انجام نشد:', e?.message || e);
+  }
 
   if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
     console.log(`
-🎬 Video Studio v18.0 — موتور تریلر سینمایی 120fps (قفل چندنقطه‌ای روی لیریک و ضرب موزیک)
+🎬 Video Studio v22.0 — ضبط بدون لگ GPU + Time-Dilation 3x (انیمیشن‌های واقعی 120fps!)
 
 دستورها:
-  node cli.mjs all    [--url=http://localhost:3000] [--fps=120]  ضبط کامل + ۹ کارت + رندر 120fps
-  node cli.mjs record [--url=http://localhost:3000]              ضبط تک‌برداشت 1080p + عکاسی ۹ فیچر
-  node cli.mjs render [--fps=120] [--qa] [--no-music]            رندر سینمایی 120fps + میکس صوتی
-  node cli.mjs music  [--url=...]                                دانلود موزیک پس‌زمینه
-
-موک دیتا (جدا از پروژه اصلی):
-  projects/bookzi/mock-data.mjs   تنظیم تمام آمار، اچیومنت‌ها و لیدربرد ۹ نفره
-  apply-mock-data.bat             اجرای کروم ایزوله با موک دیتا
-  clear-mock-data.bat             پاک‌سازی کامل پروفایل و کش موک دیتا
+  node cli.mjs all         [--fps=120] [--rec-fps=120] [--slow-mo=3] [--lb-fps=120] [--dpr=1.3333] [--out-dpr=1.3333] [--codec=mp4-master]
+  node cli.mjs record      ضبط بدون لگ Journey با Time-Dilation 3x + کارت‌ها + صعود 120fps لیدربورد (#100->#3)
+  node cli.mjs leaderboard ضبط مجدد سریع فقط لیدربورد (#100->#3 نیتیو 120fps FLIP)
+  node cli.mjs cards       عکاسی 2.5K بدون افت کیفیت از کارت‌های فیچر
+  node cli.mjs render      [--fps=120] [--out-dpr=1.3333|1] [--codec=mp4-master|prores422hq|prores4444|lossless]
+  node cli.mjs music       دانلود موزیک پس‌زمینه
 `);
     return;
   }
@@ -66,12 +66,36 @@ async function main() {
   }
 
   const { projectDir, projectConfig, storyboard } = await loadProject(projectId);
-  const renderFps = Math.max(15, Math.min(120, Number(flags.fps) || 120));
-  const recFps = Math.max(30, Math.min(60, Number(flags['rec-fps']) || 60));
+  const fastPreview = Boolean(flags.fast || flags['fast-preview'] || flags.low || flags['low-quality'] || flags.preview);
+  const captureScale = Math.max(0.25, Math.min(1, Number(flags['preview-scale'] || flags.scale) || 0.5));
+  const renderFps = fastPreview ? 30 : Math.max(15, Math.min(120, Number(flags.fps) || 120));
+  const recFps = fastPreview ? 30 : Math.max(60, Math.min(120, Number(flags['rec-fps']) || 120));
+  const slowMo = fastPreview ? 1 : Math.max(1, Math.min(5, Number(flags['slow-mo']) || 3));
+  const lbFps = fastPreview ? 30 : Math.max(60, Math.min(120, Number(flags['lb-fps']) || 120));
+  const recDpr = Math.max(1, Math.min(2, Number(flags.dpr) || 1.333333));
+  const outDpr = fastPreview ? 1 : (flags['1080p'] ? 1 : Math.max(1, Math.min(2, Number(flags['out-dpr']) || 1.333333)));
+  const codec = fastPreview ? 'preview-low' : (typeof flags.codec === 'string' ? flags.codec : 'mp4-master');
+  const previewMp4 = Boolean(flags['preview-mp4']);
   const baseUrl = typeof flags.url === 'string' ? flags.url : projectConfig.defaultBaseUrl;
 
+  if (cmd === 'cards') {
+    await recordOneTakeJourney({
+      projectConfig, projectDir, baseUrl, fps: recFps, lbFps, slowMo: 1, dpr: recDpr, cardsOnly: true, rawCodec: codec,
+    });
+    return;
+  }
+
+  if (cmd === 'leaderboard') {
+    await recordLeaderboardOnly({
+      projectConfig, projectDir, baseUrl, fps: lbFps, dpr: recDpr, rawCodec: codec,
+    });
+    return;
+  }
+
   if (cmd === 'record' || cmd === 'all') {
-    await recordOneTakeJourney({ projectConfig, projectDir, baseUrl, fps: recFps });
+    await recordOneTakeJourney({
+      projectConfig, projectDir, baseUrl, fps: recFps, lbFps, slowMo, dpr: recDpr, rawCodec: codec, exportRawPremiere: true,
+    });
   }
 
   if (cmd === 'render' || cmd === 'all') {
@@ -80,9 +104,14 @@ async function main() {
       projectDir,
       storyboard,
       fps: renderFps,
+      outDpr,
+      codec,
+      previewMp4,
       useMusic: !flags['no-music'],
       musicPath: typeof flags.music === 'string' ? flags.music : null,
       saveQaFrames: Boolean(flags.qa),
+      fastPreview,
+      captureScale,
     });
   }
 }

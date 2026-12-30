@@ -1,6 +1,8 @@
 /**
- * Video Studio v18.0 — Cinema Audio Engine
- * (4-Layer Guaranteed Phrase/Word Pronunciation + Underwater Low-Pass Reverb Ducking)
+ * Video Studio v22.0 — Cinema Audio Engine (24-bit PCM / 320k Studio Master)
+ *  - Bookzi's official en-US-AvaMultilingualNeural voice first via POST/GET /api/tts -> edge-tts -> web -> Windows SAPI.
+ *  - Cinematic dive low-pass sweep (`diveWindow`) during half-chapter plunge, snapping wide open on "If you want it!".
+ *  - Smooth underwater low-pass + lush reverb ducking around the Dictionary vocal ("Like we do it.").
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +24,7 @@ export function findPythonCmd() {
   return 'python';
 }
 
-export function probeAudioDuration(filePath, fallbackSec = 1.45) {
+export function probeAudioDuration(filePath, fallbackSec = 1.40) {
   if (!filePath || !fs.existsSync(filePath)) return fallbackSec;
   try {
     const r = spawnSync(
@@ -56,13 +58,9 @@ async function tryFetchAudioToFile(url, outPath, timeoutMs = 18000, fetchInit = 
   }
 }
 
-/**
- * Resolves pronunciation using Bookzi's own /api/tts English voice (en-US-AvaMultilingualNeural) first!
- */
 export async function resolveWordPronunciation(phrase, outDir, localBaseUrl = 'http://localhost:3000') {
   fs.mkdirSync(outDir, { recursive: true });
   const slug = String(phrase || 'phrase').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  // Fresh v18 cache key so stale wrong-engine .mp3 files (e.g. Google TTS) are NEVER reused!
   const mp3Path = path.join(outDir, `${slug}_bookzi_ava.mp3`);
   const wavPath = path.join(outDir, `${slug}_bookzi_ava.wav`);
 
@@ -71,30 +69,23 @@ export async function resolveWordPronunciation(phrase, outDir, localBaseUrl = 'h
 
   const q = encodeURIComponent(phrase);
 
-  // Layer 1A: Bookzi's own POST /api/tts (exact en-US-AvaMultilingualNeural voice)
   const postOk = await tryFetchAudioToFile(`${localBaseUrl}/api/tts`, mp3Path, 20000, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text: phrase,
-      lang: 'en',
-      voice: 'en-US-AvaMultilingualNeural',
-      speed: 1.0,
-    }),
+    body: JSON.stringify({ text: phrase, lang: 'en', voice: 'en-US-AvaMultilingualNeural', speed: 1.0 }),
   });
   if (postOk) {
     console.log(`   🎙️ تلفظ [${phrase}] مستقیم با صدای رسمی بوکزی (POST /api/tts · Ava) ساخته شد.`);
     return postOk;
   }
 
-  // Layer 1B: Bookzi's own GET /api/tts?text=...&lang=en
-  const getOk = await tryFetchAudioToFile(`${localBaseUrl}/api/tts?text=${q}&lang=en`, mp3Path, 20000);
+  // Keep female English pronunciation voice (Ava) in video-studio even if main app changes default
+  const getOk = await tryFetchAudioToFile(`${localBaseUrl}/api/tts?text=${q}&lang=en&voice=en-US-AvaMultilingualNeural`, mp3Path, 20000);
   if (getOk) {
-    console.log(`   🎙️ تلفظ [${phrase}] مستقیم از GET /api/tts بوکزی گرفته شد.`);
+    console.log(`   🎙️ تلفظ [${phrase}] مستقیم از GET /api/tts بوکزی (صدای زنانه Ava) گرفته شد.`);
     return getOk;
   }
 
-  // Layer 2: Python edge-tts using Bookzi's exact English voice (en-US-AvaMultilingualNeural)
   const py = findPythonCmd();
   const rEdge = spawnSync(
     py,
@@ -106,26 +97,24 @@ export async function resolveWordPronunciation(phrase, outDir, localBaseUrl = 'h
     return mp3Path;
   }
 
-  // Layer 3: Google TTS / DictionaryAPI pronunciation fallback (last resort only)
   const webCandidates = [
     `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${q}`,
     `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-GB&q=${q}`,
   ];
   if (!phrase.trim().includes(' ')) {
     webCandidates.unshift(
-      `https://api.dictionaryapi.dev/media/pronunciations/en/${slug}-uk.mp3`,
       `https://api.dictionaryapi.dev/media/pronunciations/en/${slug}-us.mp3`,
+      `https://api.dictionaryapi.dev/media/pronunciations/en/${slug}-uk.mp3`,
     );
   }
   for (const u of webCandidates) {
     const ok = await tryFetchAudioToFile(u, mp3Path, 7000);
     if (ok) {
-      console.log(`   🎙️ تلفظ [${phrase}] با کیفیت استودیویی دانلود شد.`);
+      console.log(`   🎙️ تلفظ [${phrase}] دانلود شد.`);
       return ok;
     }
   }
 
-  // Layer 4: 100% offline Windows System.Speech synthesizer fallback (NEVER silent!)
   if (process.platform === 'win32') {
     const safePhrase = String(phrase).replace(/'/g, '');
     const safeOut = wavPath.replace(/'/g, "''");
@@ -210,6 +199,7 @@ export async function masterAndMux({
   duration,
   sfxEvents = [],
   appAudioClips = [],
+  diveWindow = null,
   musicPath = null,
   useMusic = true,
   musicVolume = 0.45,
@@ -269,34 +259,44 @@ export async function masterAndMux({
       : `${musicVolume.toFixed(3)}`;
     const delayFilter = delayMs > 0 ? `,adelay=${delayMs}|${delayMs}` : '';
 
-    if (clipInputs.length > 0) {
-      // Goosebumps cinema effect: dry full-spectrum music sweeps into muffled underwater low-pass + lush reverb
-      // right as Bookzi Dictionary speaks "Like we do it.", then opens back wide cleanly!
-      const dipWinExprs = clipInputs.map(({ clip }) => {
-        const d = Math.max(1.05, Number(clip.durationSec) || 1.35);
-        const t0 = Math.max(0.45, clip.timeSec - musicDelaySec);
-        const inS = Math.max(0, t0 - 0.38).toFixed(3);
-        const holdS = Math.max(0.05, t0 - 0.04).toFixed(3);
-        const holdE = (t0 + d + 0.16).toFixed(3);
-        const outE = (t0 + d + 0.78).toFixed(3);
-        return (
-          `if(between(t,${inS},${holdS}),(t-${inS})/0.34,` +
-          `if(between(t,${holdS},${holdE}),1.0,` +
-          `if(between(t,${holdE},${outE}),1.0-(t-${holdE})/0.62,0.0)))`
-        );
-      });
-      const duckAmt = dipWinExprs.length === 1 ? dipWinExprs[0] : `min(1.0,${dipWinExprs.join('+')})`;
+    const envExprs = [];
+    if (diveWindow && diveWindow.end > diveWindow.start + 0.3) {
+      const ds = Math.max(0, diveWindow.start - musicDelaySec).toFixed(3);
+      const dm1 = Math.max(0.05, diveWindow.start + 0.38 - musicDelaySec).toFixed(3);
+      const dm2 = Math.max(0.1, diveWindow.end - 0.30 - musicDelaySec).toFixed(3);
+      const de = Math.max(0.15, diveWindow.end - musicDelaySec).toFixed(3);
+      envExprs.push(
+        `0.64*(if(between(t,${ds},${dm1}),(t-${ds})/0.38,` +
+        `if(between(t,${dm1},${dm2}),1.0,` +
+        `if(between(t,${dm2},${de}),1.0-(t-${dm2})/0.30,0.0))))`,
+      );
+    }
+    for (const { clip } of clipInputs) {
+      const d = Math.max(1.05, Number(clip.durationSec) || 1.35);
+      const t0 = Math.max(0.45, clip.timeSec - musicDelaySec);
+      const inS = Math.max(0, t0 - 0.36).toFixed(3);
+      const holdS = Math.max(0.05, t0 - 0.04).toFixed(3);
+      const holdE = (t0 + d + 0.16).toFixed(3);
+      const outE = (t0 + d + 0.72).toFixed(3);
+      envExprs.push(
+        `if(between(t,${inS},${holdS}),(t-${inS})/0.32,` +
+        `if(between(t,${holdS},${holdE}),1.0,` +
+        `if(between(t,${holdE},${outE}),1.0-(t-${holdE})/0.56,0.0)))`,
+      );
+    }
 
+    if (envExprs.length > 0) {
+      const duckAmt = envExprs.length === 1 ? envExprs[0] : `min(1.0,${envExprs.join('+')})`;
       filters.push(
         `[${musicIdx}:a]atrim=0:${musicPlayDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
         `afade=t=in:st=0:d=0.45:curve=qsin,afade=t=out:st=${fadeOutStart}:d=1.7,asplit=2[mbase_dry][mbase_wet]`,
       );
       filters.push(
-        `[mbase_dry]volume='${baseVolExpr}*(1.0-0.94*(${duckAmt}))':eval=frame${delayFilter}[amusic_dry]`,
+        `[mbase_dry]volume='${baseVolExpr}*(1.0-0.96*(${duckAmt}))':eval=frame${delayFilter}[amusic_dry]`,
       );
       filters.push(
-        `[mbase_wet]lowpass=f=460:p=2,aecho=0.82:0.86:48|96:0.35|0.22,` +
-        `volume='${baseVolExpr}*(0.35*(${duckAmt}))':eval=frame${delayFilter}[amusic_wet]`,
+        `[mbase_wet]lowpass=f=420:p=2,aecho=0.80:0.82:44|88:0.28|0.16,` +
+        `volume='${baseVolExpr}*(0.15*(${duckAmt}))':eval=frame${delayFilter}[amusic_wet]`,
       );
       mixLabels.push('[amusic_dry]', '[amusic_wet]');
     } else {
@@ -314,26 +314,36 @@ export async function masterAndMux({
     const delayMs = Math.max(0, Math.round(clip.timeSec * 1000));
     filters.push(
       `[${cIdx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,` +
-      `highpass=f=95,equalizer=f=3100:t=q:w=1.4:g=3.4,aecho=0.85:0.62:26:0.17,` +
-      `volume=1.42,adelay=${delayMs}|${delayMs}[aapp${i}]`,
+      `highpass=f=85,equalizer=f=2800:t=q:w=1.2:g=4.2,` +
+      `acompressor=threshold=-18dB:ratio=3.5:attack=4:release=85:makeup=6dB,` +
+      `aecho=0.85:0.55:22:0.10,` +
+      `volume=2.4,alimiter=limit=0.93:attack=2:release=40,adelay=${delayMs}|${delayMs}[aapp${i}]`,
     );
     mixLabels.push(`[aapp${i}]`);
   }
 
   if (mixLabels.length > 1) {
-    filters.push(`${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]`);
+    filters.push(`${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95:attack=2:release=40[aout]`);
   } else {
-    filters.push(`[asfx]alimiter=limit=0.95[aout]`);
+    filters.push(`[asfx]alimiter=limit=0.95:attack=2:release=40[aout]`);
   }
 
+  const outExt = path.extname(outVideoPath || '').toLowerCase();
+  const isStudioMaster = outExt === '.mov' || outExt === '.mkv';
   muxArgs.push(
     '-filter_complex', filters.join(';'),
     '-map', '0:v', '-map', '[aout]',
     '-c:v', 'copy',
-    '-c:a', 'aac', '-b:a', '256k',
-    '-shortest', '-movflags', '+faststart',
-    outVideoPath,
   );
+  if (isStudioMaster) {
+    muxArgs.push('-c:a', 'pcm_s24le', '-ar', '48000');
+  } else {
+    muxArgs.push('-c:a', 'aac', '-b:a', '320k', '-ar', '48000');
+  }
+  if (outExt === '.mov' || outExt === '.mp4') {
+    muxArgs.push('-movflags', '+faststart');
+  }
+  muxArgs.push('-shortest', outVideoPath);
 
   await new Promise((resolve, reject) => {
     const ff = spawn('ffmpeg', muxArgs, { stdio: ['ignore', 'ignore', 'pipe'] });

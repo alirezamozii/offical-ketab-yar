@@ -24,6 +24,7 @@ import type {
 } from '@/types/alignment';
 import {
   alignUnitsDP,
+  consonantSkeletonSimilarity,
   extractConsonantSkeleton,
   splitDialogueAwareSentences,
   splitIntoClauses,
@@ -523,10 +524,13 @@ export function resolveTargetWithConfidence(
           subSrc,
           candidateTranslations,
         );
-        if (inner.ranges.length > 0) {
+        if (
+          inner.ranges.length > 0 &&
+          (inner.confidence === 'anchor' || inner.confidence === 'phonetic')
+        ) {
           return {
             ranges: inner.ranges.map(([s, e]) => [cDstS + s, cDstS + e] as RangeTuple),
-            confidence: inner.confidence === 'approx' ? 'exact' : inner.confidence,
+            confidence: inner.confidence,
           };
         }
       }
@@ -734,15 +738,12 @@ export function resolveTargetWithConfidence(
 
     const searchAnchorInBounds = (
       bounds: RangeTuple,
+      expectedRel: number,
       maxRelDist = 1,
     ): { range: RangeTuple; score: number } | null => {
       const tokens = tokenizeWordsInRange(targetText, bounds, targetLang);
       if (tokens.length === 0) return null;
       const bLen = Math.max(1, bounds[1] - bounds[0]);
-      const localRel = Math.max(
-        0,
-        Math.min(1, (cleanSrcRange[0] + cleanSrcRange[1]) / 2 / Math.max(1, srcLen)),
-      );
 
       let bestRange: RangeTuple | null = null;
       let bestScore = 0;
@@ -781,7 +782,7 @@ export function resolveTargetWithConfidence(
           if (score <= 0) continue;
           const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
           const tokRel = (tokCenter - bounds[0]) / bLen;
-          const dist = Math.abs(tokRel - localRel);
+          const dist = Math.abs(tokRel - expectedRel);
           if (dist > maxRelDist) continue;
 
           if (score > bestScore || (score === bestScore && dist < bestDist)) {
@@ -795,7 +796,7 @@ export function resolveTargetWithConfidence(
       return bestRange && bestScore >= 0.8 ? { range: bestRange, score: bestScore } : null;
     };
 
-    const scopedHit = searchAnchorInBounds(dstBounds);
+    const scopedHit = searchAnchorInBounds(dstBounds, relCenter);
     if (scopedHit) {
       return {
         ranges: [sanitizeTargetRange(targetText, scopedHit.range, dstBounds)],
@@ -803,10 +804,10 @@ export function resolveTargetWithConfidence(
       };
     }
 
-    // Only allow widening outside DP sentence scope within a tight distance window
-    // (<= 16% of paragraph length) so common verbs never leap across 3 sentences
-    // (e.g. "می‌پوشیدند" -> "wearing" 420 chars away!).
-    const fullHit = searchAnchorInBounds([0, targetText.length], 0.16);
+    // Only allow widening outside DP sentence scope within a reasonable distance window
+    // (<= 0.35 of paragraph length) so common verbs never leap across 3+ sentences
+    // while SVO<->SOV / length-shift variations inside nearby sentences still hit!
+    const fullHit = searchAnchorInBounds([0, targetText.length], srcGlobalRel, 0.35);
     if (fullHit) {
       return {
         ranges: [sanitizeTargetRange(targetText, fullHit.range, [0, targetText.length])],
@@ -832,7 +833,7 @@ export function resolveTargetWithConfidence(
         const dstTok = dstTokens[dj];
         const dstSkel = extractConsonantSkeleton(dstTok.text, targetLang);
         if (dstSkel.length < 3) continue;
-        const sim = levenshteinSimilarity(srcSkel, dstSkel);
+        const sim = consonantSkeletonSimilarity(srcSkel, dstSkel, levenshteinSimilarity);
         const tokRel = ((dstTok.start + dstTok.end) / 2 - dstBounds[0]) / finalDstLen;
         const dist = Math.abs(tokRel - relCenter);
 
@@ -908,7 +909,7 @@ export function resolveTargetWithConfidence(
         for (let j = 0; j < dstTokens.length; j++) {
           const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
           if (dk.length < 4) continue;
-          const sim = levenshteinSimilarity(sk, dk);
+          const sim = consonantSkeletonSimilarity(sk, dk, levenshteinSimilarity);
           if (sim > bestSim) {
             bestSim = sim;
             bestJ = j;
@@ -973,7 +974,7 @@ export function resolveTargetWithConfidence(
         for (let j = 0; j < dstTokens.length; j++) {
           const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
           if (dk.length < 4) continue;
-          const sim = levenshteinSimilarity(sk, dk);
+          const sim = consonantSkeletonSimilarity(sk, dk, levenshteinSimilarity);
           if (sim > bestSim) {
             bestSim = sim;
             bestJ = j;

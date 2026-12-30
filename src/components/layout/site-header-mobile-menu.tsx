@@ -33,7 +33,7 @@ export function SiteHeaderMobileMenu() {
           aria-controls="site-mobile-nav-drawer"
           title="منوی ناوبری"
           className={cn(
-            'inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-background/55 text-foreground/80 transition-colors hover:border-gold-500/45 hover:bg-gold-500/10 hover:text-foreground sm:h-10 sm:w-10 xl:hidden',
+            'inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground/80 transition-colors hover:text-foreground sm:h-10 sm:w-10 xl:hidden',
             FOCUS_RING,
           )}
         >

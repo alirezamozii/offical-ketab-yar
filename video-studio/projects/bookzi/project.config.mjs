@@ -13,7 +13,7 @@
  *   - PIN @ 17.15s: Word-by-word drag highlight of "If you want it, you gotta prove it." -> Pink Highlight
  *   - Continuation "Like we do it" -> Native Dictionary -> PIN @ 25.45s: Studio British pronunciation
  *     over Underwater Low-Pass Reverb Ducking -> Live Add to Vocab!
- *   - Potterhead Muggles AI Chat -> Readable Persian answer -> Drop #2 @ 37.266s -> 9 Maxed Level-99 Feature Cards!
+ *   - Potterhead Muggles AI Chat -> Readable Persian answer -> Drop #2 @ 37.266s -> 7 Maxed Level-99 Feature Cards!
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import {
   LEADERBOARD_ENTRIES,
   LYRIC_EN,
   LYRIC_FA,
+  MOCK_STATS,
   MOCK_USER,
   MUGGLE_EN,
   MUGGLE_FA,
@@ -37,6 +38,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const toFaNum = (n) => Number(n).toLocaleString('en-US').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
+// Live profile values driven by MOCK_USER / MOCK_STATS (updated from the leaderboard editor)
+const mockMeLevelTitle = `${String(MOCK_STATS.levelTitle || 'کتاب‌خوان').split('·')[0].trim() || 'کتاب‌خوان'} · سطح ${toFaNum(MOCK_STATS.level)}`;
+const mockMeLevelNumberFa = toFaNum(MOCK_STATS.level);
+const mockMeXpLine = `${toFaNum(MOCK_STATS.totalXP)} XP`;
+const mockMeStreakLine = `${toFaNum(MOCK_STATS.currentStreak)} روز استمرار`;
+const mockMeBooksLine = `${toFaNum(MOCK_STATS.booksCompleted)} کتاب تمام‌شده`;
+const mockMePagesLine = `${toFaNum(MOCK_STATS.pagesRead)} صفحه خوانده‌شده`;
+
 export default {
   id: 'bookzi',
   defaultBaseUrl: process.env.BASE_URL || 'http://localhost:3000',
@@ -50,6 +59,7 @@ export default {
     initial: MOCK_USER.initial,
     username: MOCK_USER.username,
     email: MOCK_USER.email,
+    image: MOCK_USER.image || '',
   },
 
   brand: {
@@ -79,7 +89,16 @@ export default {
       document.documentElement.style.colorScheme = 'light';
       localStorage.setItem('theme', 'light');
       localStorage.setItem('bz:offline:vocab:v1', ${JSON.stringify(JSON.stringify(INITIAL_VOCAB))});
-      localStorage.setItem('ky_hl_${HP_SLUG}', ${JSON.stringify(JSON.stringify(SEEDED_HP_HIGHLIGHTS))});
+      // Start Harry Potter 100% FRESH like a brand-new user (zero saved page / scroll / old highlights!)
+      try {
+        const prog = JSON.parse(localStorage.getItem('ky_progress') || '{}');
+        delete prog[${JSON.stringify(HP_SLUG)}];
+        localStorage.setItem('ky_progress', JSON.stringify(prog));
+      } catch {}
+      for (const k of Object.keys(localStorage)) {
+        if (k.includes(${JSON.stringify(HP_SLUG)})) localStorage.removeItem(k);
+      }
+      sessionStorage.clear();
       localStorage.setItem('ky_hl_atomic-habits', ${JSON.stringify(JSON.stringify(SEEDED_AH_HIGHLIGHTS))});
       localStorage.setItem('ky_hl_the-little-prince', ${JSON.stringify(JSON.stringify(SEEDED_LP_HIGHLIGHTS))});
       localStorage.setItem('ky_reader_prefs', JSON.stringify({
@@ -89,6 +108,18 @@ export default {
       }));
     `);
     await d.sleep(360);
+  },
+
+  afterJourneyBeforeCards: async (d) => {
+    // Re-seed Harry Potter highlights & progress AFTER Act 2 finishes so Act 3 /quotes & /dashboard cards are 100% rich!
+    await d.eval(`
+      localStorage.setItem('ky_hl_${HP_SLUG}', ${JSON.stringify(JSON.stringify(SEEDED_HP_HIGHLIGHTS))});
+      try {
+        const prog = JSON.parse(localStorage.getItem('ky_progress') || '{}');
+        prog[${JSON.stringify(HP_SLUG)}] = { currentPage: 164, totalPages: 223, percent: 74, ts: Date.now() - 1800000, lastReadAt: new Date(Date.now() - 1800000).toISOString() };
+        localStorage.setItem('ky_progress', JSON.stringify(prog));
+      } catch {}
+    `);
   },
 
   runJourney: async (d) => {
@@ -111,7 +142,7 @@ export default {
     await d.glideAndClick('#theme-toggle', { label: 'تغییر تم به دارک‌مود', durationMs: 760, curveDir: -1, hoverPauseMs: 120, pauseAfterMs: 140 });
 
     // Camera glides smoothly back to center as Dark Mode sweeps across!
-    d.mark('theme_dark', { x: 960, y: 540, beatWord: 'وایبت شبانه‌ست؟ حله.', zoom: 1.0, holdSec: 1.15, preHoldSec: 0.25, sfx: 'theme' });
+    d.mark('theme_dark', { x: 960, y: 540, beatWord: 'وایبت دارک‌موده؟ حله.', zoom: 1.0, holdSec: 1.15, preHoldSec: 0.25, sfx: 'theme' });
     await d.sleep(820);
 
     // 3) Header Search -> Type "Harry Potter" -> Click result INSIDE Search modal!
@@ -155,36 +186,55 @@ export default {
         label: 'شروع مطالعه',
         durationMs: 560,
         curveDir: 1,
-        hoverPauseMs: 130,
-        pauseAfterMs: 650,
+        hoverPauseMs: 70,
+        pauseAfterMs: 220,
         inViewportOnly: true,
       });
-      const entered = readLink ? await d.waitForUrl('/books/read/', 2400) : false;
-      if (!entered) await d.goto(`/books/read/${HP_SLUG}?page=2`, 1800);
-      else await d.sleep(1000);
+      const entered = readLink ? await d.waitForUrl('/books/read/', 2000) : false;
+      if (!entered) await d.goto(`/books/read/${HP_SLUG}?page=1`, 1200);
+      else await d.sleep(40);
     }
 
-    await d.waitForSelector('[data-paragraph-index], [role="article"]', 4500);
+    await d.waitForSelector('[data-paragraph-index], [role="article"]', 3200);
     const hasCh1 = await d.eval(`Boolean(window.__VS && window.__VS.findTextNode('Privet Drive'))`);
     if (!hasCh1) {
-      await d.goto(`/books/read/${HP_SLUG}?page=2`, 1800);
-      await d.waitForSelector('[data-paragraph-index], [role="article"]', 4500);
+      await d.goto(`/books/read/${HP_SLUG}?page=1`, 1400);
+      await d.waitForSelector('[data-paragraph-index], [role="article"]', 3200);
     }
     await d.eval(`document.documentElement.classList.add('dark');`);
+
+    // Preload the deep page window around page ~188 WITHOUT blocking the reader:
+    // kick it off in the background and inject the lyric paragraph immediately so
+    // the viewer doesn't sit waiting on the opened book page before subtitles.
+    await d.eval(`(() => {
+      window.__vsPreloadPromise = (async () => {
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 2600);
+          const slug = ${JSON.stringify(HP_SLUG)};
+          await Promise.all([
+            fetch('/api/books/' + slug + '/pages?from=169&to=180&minimal=1', { signal: ctrl.signal }),
+            fetch('/api/books/' + slug + '/pages?from=181&to=192&minimal=1', { signal: ctrl.signal }),
+            fetch('/api/books/' + slug + '/pages?from=193&to=204&minimal=1', { signal: ctrl.signal }),
+          ]);
+          clearTimeout(tid);
+        } catch {}
+      })();
+      return true;
+    })()`);
     await d.scrollToTopAll();
 
-    // Inject our seamless native-styled bilingual lyric + Muggles paragraphs deep down in Chapter 1!
-    await d.injectLyricParagraph(LYRIC_EN, LYRIC_FA, MUGGLE_EN, MUGGLE_FA);
-    await d.sleep(320);
+    // Inject our seamless native-styled bilingual lyric + Muggles paragraphs deep at page 188!
+    await d.injectLyricParagraph(LYRIC_EN, LYRIC_FA, MUGGLE_EN, MUGGLE_FA, 188);
 
-    // 5) Reader opens clean (zoom=1.00) -> Click real "زیرنویس ترجمه فارسی" -> HUGE silky half-chapter scroll WITH vertical motion blur!
+    // 5) Reader opens -> click translation subtitles almost immediately -> silky deep fall!
     d.mark('reader_open', {
       x: 960,
       y: 540,
       beatWord: 'زیرنویسِ فارسی، درست مثل فیلم!',
       zoom: 1.0,
-      holdSec: 2.2,
-      preHoldSec: 0.30,
+      holdSec: 0.16,
+      preHoldSec: 0.02,
       sfx: 'page_turn',
     });
     const subBtn = await d.findElement([
@@ -197,65 +247,70 @@ export default {
         ['button[aria-label="زیرنویس ترجمه فارسی"]', 'button[title="زیرنویس ترجمه فارسی"]', 'button[aria-label*="زیرنویس"]'],
         {
           label: 'زیرنویس ترجمه فارسی',
-          durationMs: 620,
+          durationMs: 170,
           curveDir: 1,
-          hoverPauseMs: 130,
-          pauseAfterMs: 420,
+          hoverPauseMs: 15,
+          pauseAfterMs: 20,
           inViewportOnly: true,
         },
       );
       await d.eval(`document.body.setAttribute('data-vs-subtitles', 'on')`);
+      // Real subtitles are now visible on the open pages -> copy their exact computed
+      // font / size / color / border / spacing onto the injected lyric paragraph.
+      const synced = await d.eval(`window.__VS && window.__VS.syncInjectedLyricStyles && window.__VS.syncInjectedLyricStyles()`);
+      if (!synced) console.warn('      ⚠️ استایل زیرنویس واقعی برای پاراگراف تزریقی پیدا نشد');
     } else {
       await d.eval(`document.body.setAttribute('data-vs-subtitles', 'on')`);
-      await d.sleep(450);
+      await d.eval(`window.__VS && window.__VS.syncInjectedLyricStyles && window.__VS.syncInjectedLyricStyles()`);
     }
+    // Give the background preload at most a tiny grace window, then go straight to the slider!
+    await d.eval(`Promise.race([window.__vsPreloadPromise || Promise.resolve(), new Promise((r) => setTimeout(r, 450))])`);
 
-    // HUGE silky ease-in-ease-out half-chapter drop WITH vertical directional motion blur!
-    d.mark('chapter_scroll', { x: 960, y: 540, beatWord: '', zoom: 1.0, holdSec: 2.55, preHoldSec: 0.25, sfx: 'whoosh' });
-    await d.smoothScrollToText('If you want it, you gotta prove it.', 2450, 0.40);
-    await d.sleep(220);
+    // HUGE silky ease-in-ease-out deeper fall all the way down to page ~188 WITH vertical directional motion blur!
+    d.mark('chapter_scroll', { x: 960, y: 540, beatWord: '', zoom: 1.0, holdSec: 4.7, preHoldSec: 0.16, sfx: 'dive_whoosh' });
+    await d.smoothScrollToText('If you want it, you gotta prove it.', 4200, 0.40);
+    await d.sleep(160);
 
     // =========================================================================
-    // PIN #1 @ 17.150s — WORD-BY-WORD SLOW HIGHLIGHT ON "IF YOU WANT IT! YOU GOTTA PROVE IT!"
-    // =========================================================================
+    // PIN #1 @ 17.250s — SILKY FULL-PHRASE HIGHLIGHT ("If you want it, you gotta prove it. Like we do it.")
     d.mark('lyrics_select_start', {
       x: 960,
       y: 440,
       beatWord: 'جمله‌های خفن رو قاپ بزن.',
-      zoom: 1.11,
-      holdSec: 4.5,
+      zoom: 1.10,
+      holdSec: 4.9,
       preHoldSec: 0.20,
-      pinGlobalSec: 17.15,
+      pinGlobalSec: 17.25,
       sfx: 'select_tick',
     });
-    const selLyric = await d.selectExactText('If you want it, you gotta prove it.', {
-      dragDurationMs: 3250,
-      glideDurationMs: 260,
+    const selFullLyric = await d.selectExactText('If you want it, you gotta prove it. Like we do it.', {
+      dragDurationMs: 4050,
+      glideDurationMs: 250,
     });
-    await d.sleep(380);
+    // Bookzi's selection menu deliberately waits 260ms after mouseup before it appears.
+    await d.sleep(430);
 
-    if (selLyric) {
-      // Click PINK HIGHLIGHT right as "LIKE WE DO IT!" (#1) hits (~20.9s)!
+    if (selFullLyric) {
       await d.clickPinkHighlight({
-        durationMs: 440,
+        durationMs: 420,
         curveDir: -1,
         hoverPauseMs: 110,
-        pauseAfterMs: 380,
+        pauseAfterMs: 320,
       });
     }
 
     // =========================================================================
-    // CONTINUATION (~21.9s): SELECT "Like we do it" -> OPEN DICTIONARY -> PIN #2 @ 25.45s SPEAK!
+    // RE-SELECT "Like we do it" -> OPEN DICTIONARY -> WAIT FOR STABLE MODAL -> PIN #2 @ 25.15s SPEAK -> ADD TO VOCAB!
     // =========================================================================
     const selLike = await d.selectExactText('Like we do it', {
-      dragDurationMs: 620,
-      glideDurationMs: 280,
+      dragDurationMs: 540,
+      glideDurationMs: 260,
     });
-    await d.sleep(380);
+    await d.sleep(430);
 
     if (selLike) {
       await d.clickSelectionAction('دیکشنری', {
-        durationMs: 440,
+        durationMs: 420,
         curveDir: -1,
         hoverPauseMs: 110,
         pauseAfterMs: 420,
@@ -263,198 +318,172 @@ export default {
 
       const dlgOpen = await d.waitForSelector('[role="dialog"]', 4500);
       if (dlgOpen) {
+        // Immediately install live observer guard before async fetches even finish so ZERO red error / Google literal text flashes!
+        await d.eval('window.__VS && window.__VS.polishLikeWeDoItDialog()');
         await d.waitForNoText('در حال دریافت', 4500);
-        // Guarantee crisp native-looking Dictionary content for the phrase "Like we do it" even if API schema differs!
-        await d.eval(`(() => {
-          const dlg = document.querySelector('[role="dialog"]');
-          if (!dlg) return;
-          const txt = dlg.innerText || '';
-          if (txt.includes('پیدا نشد') || txt.includes('یافت نشد') || txt.includes('خطا') || txt.length < 110) {
-            const titleEl = dlg.querySelector('h2, h3');
-            if (titleEl) titleEl.textContent = 'Like we do it';
-            const area = Array.from(dlg.querySelectorAll('div')).find((el) =>
-              (el.innerText || '').includes('پیدا نشد') || (el.innerText || '').includes('یافت نشد') || (el.innerText || '').includes('خطا')
-            );
-            if (area) {
-              area.innerHTML =
-                '<div dir="rtl" style="padding:14px 18px;border-radius:14px;background:rgba(212,179,137,0.09);border:1px solid rgba(212,179,137,0.28);text-align:right;">' +
-                  '<div style="font-size:24px;font-weight:900;color:#f4ede3;margin-bottom:6px;">به سبکِ خودمون</div>' +
-                  '<div style="font-size:14px;color:#d4b389;margin-bottom:12px;">اون‌جوری که ما انجامش می‌دیم — با استایل و کیفیتِ بی‌رقیب</div>' +
-                  '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">' +
-                    '<span style="padding:4px 12px;border-radius:999px;background:rgba(212,179,137,0.16);color:#f4ede3;font-size:12px;">به روش خودمون</span>' +
-                    '<span style="padding:4px 12px;border-radius:999px;background:rgba(212,179,137,0.16);color:#f4ede3;font-size:12px;">حرفه‌ای و بی‌نقص</span>' +
-                    '<span style="padding:4px 12px;border-radius:999px;background:rgba(212,179,137,0.16);color:#f4ede3;font-size:12px;">با استایل خاص</span>' +
-                  '</div>' +
-                  '<div dir="ltr" style="font-size:13px;color:#c9bfb2;border-top:1px solid rgba(212,179,137,0.16);padding-top:10px;text-align:left;">' +
-                    '“If you want it, you gotta prove it — <b>like we do it</b>.”' +
-                  '</div>' +
-                '</div>';
-            }
-          }
-        })()`);
+        await d.waitForStableBox('[role="dialog"]', 900);
+        await d.eval('window.__VS && window.__VS.polishLikeWeDoItDialog()');
       }
 
-      const dialogBox = await d.measureBox('[role="dialog"]');
-      const dlgX = dialogBox?.x || 960;
-      const dlgY = dialogBox?.y || 540;
+      const stableDlg = (await d.waitForStableBox('[role="dialog"]', 600)) || (await d.measureBox('[role="dialog"]'));
+      const dlgX = stableDlg?.x || 960;
+      const dlgY = stableDlg?.y || 540;
 
-      // Move cursor calmly onto the Speaker button BEFORE the exact 25.45s vocal pocket!
-      const spkPos = await d.findElement(
-        ['[role="dialog"] button[aria-label="پخش تلفظ صوتی"]', '[role="dialog"] button[aria-label*="تلفظ"]', 'button[aria-label="پخش تلفظ صوتی"]'],
-        null,
-        { inViewportOnly: true },
-      );
-      if (spkPos) {
-        await d.glideOnly(spkPos.x, spkPos.y, { durationMs: 650, curveDir: 1 });
-        await d.sleep(160);
+      // 1) Glide cursor FIRST onto the exact Speaker button and hover calmly BEFORE pinning the click!
+      const spkTarget = await d.eval(`window.__VS.findInDialog(['button[aria-label="پخش تلفظ صوتی"]', 'button[title="پخش تلفظ با صدای طبیعی"]', 'button[aria-label*="تلفظ"]'])`);
+      if (spkTarget) {
+        await d.glideOnly(spkTarget.x, spkTarget.y, { durationMs: 520, curveDir: 1 });
+        await d.sleep(130);
       }
 
-      // PIN #2 @ 25.450s — RIGHT IN THE CLEAN VOCAL POCKET AFTER "LIKE WE DOOOOO IT!"
+      // 2) PIN #2 @ 25.050s AT THE EXACT INSTANT OF CLICK -> Audio starts +130ms AFTER click (25.180s)!
       d.mark('lyrics_speak', {
         x: dlgX,
         y: dlgY,
         beatWord: 'معنی، تلفظ، ذخیره — بی‌دردسر.',
-        zoom: 1.10,
+        zoom: 1.09,
         holdSec: 3.6,
-        preHoldSec: 0.35,
-        pinGlobalSec: 25.45,
+        preHoldSec: 0.45,
+        pinGlobalSec: 25.05,
         sfx: 'pop',
       });
-      if (spkPos) {
-        await d.clickAt(spkPos.x, spkPos.y, { durationMs: 80, hoverPauseMs: 0, pauseAfterMs: 160, label: 'تلفظ صوتی Like we do it' });
-        await d.capturePlayedAudio('like_we_do_it', 'Like we do it.', d.nowSec(), 25.45);
-      } else {
-        await d.capturePlayedAudio('like_we_do_it', 'Like we do it.', d.nowSec(), 25.45);
+
+      if (spkTarget) {
+        await d.clickAt(spkTarget.x, spkTarget.y, {
+          durationMs: 40,
+          hoverPauseMs: 0,
+          pauseAfterMs: 130,
+          label: 'پخش تلفظ صوتی (Like we do it)',
+          useDomClickFallback: true,
+        });
       }
-      await d.sleep(1550);
+      // Audio strictly fires +130ms AFTER the click ripple (25.18s) — NEVER before the click!
+      await d.capturePlayedAudio('like_we_do_it', 'Like we do it.', d.nowSec(), 25.18);
+      await d.sleep(1450);
 
-      // Calmly click "افزودن به واژگان" (genuinely unsaved -> flips live to "اضافه شد ✓"!)
-      await d.glideAndClick(['[role="dialog"] button', 'button'], {
-        textIncludes: 'افزودن به واژگان',
-        label: 'افزودن به واژگان',
-        durationMs: 680,
-        curveDir: -1,
-        hoverPauseMs: 200,
-        pauseAfterMs: 950,
-        inViewportOnly: true,
-      });
+      // 3) Exact Add-to-Vocab button selector strictly inside [role="dialog"] + guaranteed error-free saved state!
+      await d.clickDialogButton(
+        [
+          'button[title="افزودن به واژگان این کتاب"]',
+          'button[title*="افزودن به واژگان"]',
+          'button',
+        ],
+        {
+          textIncludes: 'افزودن به واژگان',
+          durationMs: 540,
+          curveDir: -1,
+          hoverPauseMs: 150,
+          pauseAfterMs: 140,
+          label: 'افزودن به واژگان این کتاب',
+        },
+      );
+      await d.eval('window.__VS && window.__VS.ensureVocabAddedCleanly()');
+      await d.sleep(780);
 
-      const closed = await d.glideAndClick(['[role="dialog"] button[aria-label="بستن پنجره"]', '[role="dialog"] button[aria-label*="بستن"]'], {
-        label: 'بستن دیکشنری',
-        durationMs: 380,
-        hoverPauseMs: 70,
-        pauseAfterMs: 260,
-        inViewportOnly: true,
-      });
+      // Cleanly close Dictionary dialog
+      const closed = await d.clickDialogButton(
+        ['button[aria-label="بستن پنجره"]', 'button[aria-label*="بستن"]', 'button[title*="بستن"]', 'button[aria-label="Close"]', 'button:has(svg.lucide-x)'],
+        {
+          durationMs: 360,
+          hoverPauseMs: 70,
+          pauseAfterMs: 240,
+          label: 'بستن دیکشنری',
+        },
+      );
       if (!closed) {
         await d.pressKey('Escape');
-        await d.sleep(300);
+        await d.sleep(260);
       }
     }
 
     // =========================================================================
-    // POTTERHEAD MUGGLES AI QUESTION -> MEDIUM PERSIAN REPLY -> DROP #2 @ 37.266s!
+    // OPEN AI ASSISTANT DIRECTLY (ZERO TEXT SELECTION ON MUGGLES!) -> POTTERHEAD QUESTION -> DROP #2 @ 37.266s!
     // =========================================================================
-    const selMuggle = await d.selectExactText('ordinary Muggles', {
-      dragDurationMs: 420,
-      glideDurationMs: 360,
+    await d.openReaderAiDirectly({ durationMs: 520, curveDir: 1, hoverPauseMs: 120, pauseAfterMs: 420 });
+    // Wait up to 3.2s for the lazy-mounted AiChatPanel input to actually render in DOM
+    for (let aiWait = 0; aiWait < 16; aiWait++) {
+      const hasInput = await d.eval(`Boolean(document.querySelector('input[data-reader-input="true"], input[placeholder*="سوال"], textarea'))`);
+      if (hasInput) break;
+      await d.sleep(200);
+    }
+    const inp = await d.glideAndClick(['input[data-reader-input="true"]', 'input[placeholder*="سوال"]', 'textarea'], {
+      label: 'ورودی AI',
+      durationMs: 440,
+      hoverPauseMs: 80,
+      pauseAfterMs: 160,
+      inViewportOnly: true,
     });
-    await d.sleep(320);
-    if (selMuggle) {
-      await d.clickSelectionAction('پرسش از AI', {
-        durationMs: 480,
-        curveDir: 1,
-        hoverPauseMs: 140,
-        pauseAfterMs: 520,
+    if (inp) {
+      const aiPanelBox = await d.measureBox(['aside', '[role="dialog"]', '[data-ai-panel]']);
+      const aiX = aiPanelBox?.x || 1620;
+      const aiY = aiPanelBox ? Math.max(300, aiPanelBox.y) : 500;
+
+      d.mark('ai_typing', {
+        x: aiX,
+        y: aiY,
+        beatWord: '',
+        zoom: 1.07,
+        holdSec: 2.5,
+        preHoldSec: 0.25,
+        sfx: 'swish',
       });
 
-      const inp = await d.glideAndClick(['input[data-reader-input="true"]', 'input[placeholder*="سوال"]', 'textarea'], {
-        label: 'ورودی AI',
-        durationMs: 440,
+      const aiQuestion = 'توی کتاب اول هری پاتر، ماگل دقیقاً به کیا می‌گن و چرا دورسلی‌ها از جادو فراری‌اند؟';
+      await d.eval(`(() => {
+        const el = document.querySelector('input[data-reader-input="true"], input[placeholder*="سوال"], textarea');
+        if (el) { el.focus(); el.select && el.select(); }
+      })()`);
+      await d.typeText(aiQuestion, 24);
+      await d.sleep(180);
+      // Guarantee the ENTIRE question is present in the controlled input before sending
+      // (never submit a half-typed question if React dropped a fast insertText batch).
+      const aiFilled = await d.eval(`(() => {
+        const el = document.querySelector('input[data-reader-input="true"], input[placeholder*="سوال"], textarea');
+        if (!el) return false;
+        const want = ${JSON.stringify(aiQuestion)};
+        if ((el.value || '').trim() === want) return true;
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        if (setter) setter.call(el, want); else el.value = want;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return (el.value || '').trim() === want;
+      })()`);
+      if (!aiFilled) console.warn('      ⚠️ متن سوال AI کامل در ورودی قرار نگرفت');
+      await d.sleep(120);
+
+      const sent = await d.glideAndClick(['form button[type="submit"]', 'button[type="submit"]'], {
+        label: 'ارسال سوال پاترهد به AI',
+        durationMs: 360,
         hoverPauseMs: 90,
-        pauseAfterMs: 180,
+        pauseAfterMs: 160,
         inViewportOnly: true,
       });
-      if (inp) {
-        const aiPanelBox = await d.measureBox(['aside', '[role="dialog"]', '[data-ai-panel]']);
-        const aiX = aiPanelBox?.x || 1620;
-        const aiY = aiPanelBox ? Math.max(300, aiPanelBox.y) : 500;
-
-        d.mark('ai_typing', {
-          x: aiX,
-          y: aiY,
-          beatWord: '',
-          zoom: 1.08,
-          holdSec: 2.6,
-          preHoldSec: 0.30,
-          sfx: 'swish',
-        });
-
-        await d.typeText('توی کتاب اول هری پاتر، ماگل دقیقاً به کیا می‌گن و چرا دورسلی‌ها از جادو فراری‌ان؟', 24);
-        await d.sleep(200);
-
-        const sent = await d.glideAndClick(['form button[type="submit"]', 'button[type="submit"]'], {
-          label: 'ارسال سوال پاترهد به AI',
-          durationMs: 380,
-          hoverPauseMs: 110,
-          pauseAfterMs: 180,
-          inViewportOnly: true,
-        });
-        if (!sent) {
-          await d.pressKey('Enter');
-          await d.sleep(180);
-        }
-
-        await d.waitForText('ماگل', 4500);
-        await d.sleep(240);
-
-        d.mark('ai_reply', {
-          x: aiX,
-          y: Math.max(280, aiY - 20),
-          beatWord: 'یه هم‌صحبتِ پاترهد وسط کتاب.',
-          zoom: 1.10,
-          holdSec: 3.6,
-          preHoldSec: 0.25,
-          sfx: 'ai_sparkle',
-        });
-        await d.sleep(3650);
+      if (!sent) {
+        await d.pressKey('Enter');
+        await d.sleep(160);
       }
+
+      await d.waitForText('هاگوارتز', 5000);
+      await d.sleep(240);
+
+      d.mark('ai_reply', {
+        x: aiX,
+        y: Math.max(280, aiY - 20),
+        beatWord: 'یه هم‌صحبتِ پاترهد وسط کتاب.',
+        zoom: 1.09,
+        holdSec: 3.4,
+        preHoldSec: 0.25,
+        sfx: 'ai_sparkle',
+      });
+      await d.sleep(3450);
     }
   },
 
   // =========================================================================
-  // ACT 3: ALL 9 MAXED LEVEL-99 «علیرضا کارگر» FEATURE CARDS (ZERO EMPTY DATA!)
+  // ACT 3: ALL 7 MAXED LEVEL-99 «علیرضا کارگر» FEATURE CARDS (ZERO EMPTY DATA!)
   // =========================================================================
   featureCards: [
-    {
-      id: 'vocabulary',
-      route: '/vocabulary',
-      title: 'بانکِ لغتِ اختصاصی خودت',
-      subtitle: 'هر کلمه‌ای که چشمت رو گرفت، با معنی و جمله‌ی اصلی کتاب همیشه پیشته',
-      waitMs: 1900,
-      waitForNoText: 'بارگذاری واژگان',
-      prepare: async (d) => {
-        await d.eval(`(() => {
-          const cards = Array.from(document.querySelectorAll('main div, section div'));
-          const setMetric = (labelNeedle, faVal) => {
-            for (const c of cards) {
-              const txt = (c.innerText || '').trim();
-              if (txt.length < 48 && txt.includes(labelNeedle)) {
-                const nums = Array.from(c.querySelectorAll('span, p, div, strong, h2, h3')).filter((el) => {
-                  const t = (el.textContent || '').trim();
-                  return el.children.length === 0 && /^[۰-۹0-9,٬]+$/.test(t);
-                });
-                if (nums.length) { nums[0].textContent = faVal; break; }
-              }
-            }
-          };
-          setMetric('کل واژه', '۱,۴۲۰');
-          setMetric('مرور شده', '۱,۲۸۵');
-          setMetric('تسلط کامل', '۱,۱۲۰');
-          setMetric('جدید', '۴۵');
-        })()`);
-      },
-    },
     {
       id: 'vocab_game',
       route: '/vocabulary/match',
@@ -511,9 +540,62 @@ export default {
     {
       id: 'quotes',
       route: '/quotes',
-      title: 'کوتِ کتاب، آماده‌ی استوری',
-      subtitle: 'پاراگراف‌های محبوبت رو با چند کلیک تبدیل به کارت‌های شیک کن',
-      waitMs: 1800,
+      title: 'کوتِ کتاب، آماده‌ی اشتراک‌گذاری',
+      subtitle: 'جملات محبوبت رو تو استودیوی طراحی نقل‌قول تبدیل به پست تلگرام یا استوری کن',
+      waitMs: 1400,
+      prepare: async (d) => {
+        // Seed Harry Potter highlight directly on the http://localhost:3000 origin (not about:blank!)
+        await d.eval(`(() => {
+          const hl = ${JSON.stringify(JSON.stringify(SEEDED_HP_HIGHLIGHTS))};
+          localStorage.setItem('ky_hl_${HP_SLUG}', hl);
+          window.dispatchEvent(new Event('storage'));
+        })()`);
+        await d.sleep(300);
+        // Reload directly on the 'هایلایت‌های من' tab so React reads ky_hl_${HP_SLUG} cleanly
+        await d.goto('/quotes?tab=mine', 1500);
+        await d.eval(`(() => {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+          const tabs = Array.from(document.querySelectorAll('button[role="tab"], button'));
+          const myTab = tabs.find((b) => (b.innerText || '').includes('هایلایت‌های من'));
+          if (myTab) myTab.click();
+        })()`);
+        await d.sleep(600);
+        // Click the exact Harry Potter lyric highlight card ("If you want it, you gotta prove it. Like we do it.")
+        await d.eval(`(() => {
+          const matches = Array.from(document.querySelectorAll('article, section, div')).filter((el) => {
+            const t = el.innerText || '';
+            return /prove it|ثابتش کنی/i.test(t) && el.querySelector('button[title="طراحی و ساخت کارت استوری"], button[aria-label="طراحی و دانلود کارت"]');
+          });
+          matches.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+          const btn = matches[0]?.querySelector('button[title="طراحی و ساخت کارت استوری"], button[aria-label="طراحی و دانلود کارت"]')
+            || document.querySelector('button[title="طراحی و ساخت کارت استوری"]')
+            || document.querySelector('button[aria-label="طراحی و دانلود کارت"]');
+          if (btn) btn.click();
+        })()`);
+        for (let i = 0; i < 20; i++) {
+          await d.sleep(150);
+          const ready = await d.eval(`Boolean(document.querySelector('[role="dialog"] button'))`);
+          if (ready) break;
+        }
+        await d.sleep(350);
+        // Select Telegram banner (16:9), lined notebook paper ('کاغذ خط‌دار دفتری'), AND PINK marker!
+        await d.eval(`(() => {
+          const dialog = document.querySelector('[role="dialog"]');
+          if (!dialog) return;
+          const btns = Array.from(dialog.querySelectorAll('button'));
+          const banner = btns.find((b) => /بنر افقی|۱۶:۹|16:9|کانال تلگرام/.test(b.innerText || ''));
+          if (banner) banner.click();
+          const notebook = btns.find((b) => /خط‌دار|خط دار|دفتری/.test(b.innerText || ''));
+          if (notebook) notebook.click();
+          const pinkBtn = btns.find((b) => {
+            const lbl = (b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '').toLowerCase();
+            return /صورتی|pink|rose/.test(lbl);
+          });
+          if (pinkBtn) pinkBtn.click();
+        })()`);
+        await d.sleep(900);
+      },
     },
     {
       id: 'dashboard',
@@ -534,19 +616,39 @@ export default {
           }
           const main = document.querySelector('main') || document.body;
 
+          // Show the selected profile photo (or initial) in the dashboard profile card
+          const meAvatarImg = ${JSON.stringify(MOCK_USER.image || '')};
+          const meInitial = ${JSON.stringify(MOCK_USER.initial || '')};
+          const userIcon = main.querySelector('svg.lucide-user, svg[class*="lucide-user"]');
+          if (userIcon && userIcon.parentElement) {
+            const circle = userIcon.parentElement;
+            if (meAvatarImg) {
+              const img = document.createElement('img');
+              img.src = meAvatarImg;
+              img.alt = ${JSON.stringify(MOCK_USER.name)};
+              img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:999px;display:block;';
+              circle.innerHTML = '';
+              circle.appendChild(img);
+            } else if (meInitial) {
+              circle.textContent = meInitial;
+              circle.style.fontSize = '28px';
+              circle.style.fontWeight = '900';
+            }
+          }
+
           const leafs = Array.from(main.querySelectorAll('h1, h2, h3, h4, p, span, div, strong')).filter((el) => el.children.length === 0);
           for (const el of leafs) {
             const t = (el.textContent || '').trim();
-            if (t === 'داشبورد بوکزی' || t === 'کاربر مهمان') el.textContent = 'علیرضا کارگر';
-            else if (t === 'مبتدی' || /^مبتدی\\s/.test(t)) el.textContent = 'افسانه‌ای · سطح ۹۹';
+            if (t === 'داشبورد بوکزی' || t === 'کاربر مهمان') el.textContent = ${JSON.stringify(MOCK_USER.name)};
+            else if (t === 'مبتدی' || /^مبتدی\\s/.test(t)) el.textContent = ${JSON.stringify(mockMeLevelTitle)};
             else if (/^عضو از/.test(t)) el.textContent = 'عضو از دی ۱۴۰۳ · حساب حرفه‌ای';
-            else if (t === 'سطح ۱' || t === 'سطح 1') el.textContent = 'سطح ۹۹';
-            else if (/^[۰-۹0-9]+\\s*XP$/.test(t) || /^XP\\s*[۰-۹0-9]+$/.test(t)) el.textContent = '۹۸,۴۵۰ XP';
+            else if (t === 'سطح ۱' || t === 'سطح 1') el.textContent = ${JSON.stringify(`سطح ${mockMeLevelNumberFa}`)};
+            else if (/^[۰-۹0-9]+\\s*XP$/.test(t) || /^XP\\s*[۰-۹0-9]+$/.test(t)) el.textContent = ${JSON.stringify(mockMeXpLine)};
             else if (/تا سطح بعد/.test(t)) el.textContent = 'حداکثر سطح (MAX LEVEL)';
             else if (t === '۰ / ۳ انجام شده' || t === '0 / 3 انجام شده' || t === '۰/۳ انجام شده') el.textContent = '۳ / ۳ انجام شده';
-            else if (/^[۰0]\\s*روز استمرار$/.test(t)) el.textContent = '۳۱۲ روز استمرار';
-            else if (/^[۰0]\\s*کتاب تمام/.test(t)) el.textContent = '۴۸ کتاب تمام‌شده';
-            else if (/^[۰0]\\s*صفحه خوانده/.test(t)) el.textContent = '۱۲,۴۸۰ صفحه خوانده‌شده';
+            else if (/^[۰0]\\s*روز استمرار$/.test(t)) el.textContent = ${JSON.stringify(mockMeStreakLine)};
+            else if (/^[۰0]\\s*کتاب تمام/.test(t)) el.textContent = ${JSON.stringify(mockMeBooksLine)};
+            else if (/^[۰0]\\s*صفحه خوانده/.test(t)) el.textContent = ${JSON.stringify(mockMePagesLine)};
           }
 
           const allCards = Array.from(main.querySelectorAll('div')).filter((el) => {
@@ -562,16 +664,16 @@ export default {
             });
             if (num) num.textContent = valueStr;
           };
-          setKpi('امتیاز تجربه', '۹۸,۴۵۰ XP');
-          setKpi('روز متوالی', '۳۱۲');
-          setKpi('کتاب شروع', '۴۸');
-          setKpi('صفحه خوانده', '۱۲,۴۸۰');
+          setKpi('امتیاز تجربه', ${JSON.stringify(mockMeXpLine)});
+          setKpi('روز متوالی', ${JSON.stringify(toFaNum(MOCK_STATS.currentStreak))});
+          setKpi('کتاب شروع', ${JSON.stringify(toFaNum(MOCK_STATS.booksStarted))});
+          setKpi('صفحه خوانده', ${JSON.stringify(toFaNum(MOCK_STATS.pagesRead))});
 
           for (const el of leafs) {
             const t = (el.textContent || '').trim();
             const r = el.getBoundingClientRect();
             if ((t === '۱' || t === '1') && r.width < 48 && r.height < 48 && r.top > 200 && r.top < 720) {
-              el.textContent = '۹۹';
+              el.textContent = ${JSON.stringify(mockMeLevelNumberFa)};
             }
           }
 
@@ -583,7 +685,7 @@ export default {
             }
           }
           for (const b of main.querySelectorAll('button, span, div')) {
-            if (b.children.length === 0 && (b.textContent || '').trim() === 'در حال انجام') {
+            if (b.children.length === 0 && ((b.textContent || '').trim().includes('در حال انجام') || (b.textContent || '').trim().includes('دریافت پاداش'))) {
               b.textContent = '✓ تکمیل شد';
               b.style.color = '#7fe0a4';
               b.style.borderColor = 'rgba(127,224,164,0.45)';
@@ -593,97 +695,16 @@ export default {
       },
     },
     {
-      id: 'stats',
-      route: '/stats',
-      title: 'ببین چقدر پیشرفت کردی',
-      subtitle: 'تصویرِ شفاف از مسیر مطالعه‌ت، بدون شلوغی و جدول‌های خسته‌کننده',
-      waitMs: 1800,
-      waitForNoText: 'بارگذاری آمار',
-      prepare: async (d) => {
-        await d.waitForText('خواننده شب‌کوش', 3500).catch(() => {});
-        await d.eval(`(() => {
-          const main = document.querySelector('main') || document.body;
-
-          const leafs = Array.from(main.querySelectorAll('h1, h2, h3, p, span, div, strong')).filter((el) => el.children.length === 0);
-          for (const el of leafs) {
-            const t = (el.textContent || '').trim();
-            const r = el.getBoundingClientRect();
-            if (/^[۰-۹0-9,٬]+$/.test(t) && r.height > 42 && r.top < 460) {
-              el.textContent = '۱۲,۴۸۰';
-            } else if (/^[۰-۹0-9]+\\s*کتاب$/.test(t)) {
-              el.textContent = '۴۸ کتاب';
-            } else if (/^[۰-۹0-9,٬]+\\s*صفحه$/.test(t)) {
-              el.textContent = '۱۲,۴۸۰ صفحه';
-            } else if (/^[۰-۹0-9,٬]+\\s*دقیقه$/.test(t)) {
-              el.textContent = '۴,۹۲۰ دقیقه';
-            } else if (/^[۰-۹0-9]+\\s*\\/\\s*[۰-۹0-9]+$/.test(t)) {
-              el.textContent = '۲۲ / ۲۲';
-            }
-          }
-
-          const boxes = Array.from(main.querySelectorAll('div')).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.width > 120 && r.width < 380 && r.height > 44 && r.height < 120;
-          });
-          const fillBox = (lbl, val) => {
-            const box = boxes.find((b) => (b.innerText || '').includes(lbl));
-            if (!box) return;
-            const n = Array.from(box.querySelectorAll('span, p, div, strong')).find((el) => {
-              const s = (el.textContent || '').trim();
-              return el.children.length === 0 && /^[۰-۹0-9,٬\\s/]+$/.test(s);
-            });
-            if (n) n.textContent = val;
-          };
-          fillBox('سطح', '۹۹');
-          fillBox('استریک', '۳۱۲');
-          fillBox('واژه', '۱,۴۲۰');
-          fillBox('دستاورد', '۲۲ / ۲۲');
-
-          const emptyGenre = Array.from(main.querySelectorAll('p, div, span')).find((el) =>
-            (el.innerText || '').includes('هنوز ژانری برای نمایش وجود ندارد')
-          );
-          if (emptyGenre) {
-            let panel = emptyGenre.parentElement;
-            while (panel && panel !== main && panel.getBoundingClientRect().width < 520) panel = panel.parentElement;
-            if (panel) {
-              const genres = [
-                ['فانتزی و جادویی', 42, '۲۰ کتاب', 'linear-gradient(90deg,#e2be8e,#b88346)'],
-                ['توسعه‌ی فردی و روان‌شناسی', 26, '۱۲ کتاب', 'linear-gradient(90deg,#7fe0a4,#3a9e68)'],
-                ['علمی‌تخیلی', 16, '۸ کتاب', 'linear-gradient(90deg,#7cb4f5,#3c6eb8)'],
-                ['ادبیات کلاسیک جهان', 10, '۵ کتاب', 'linear-gradient(90deg,#d894e8,#8a4da6)'],
-                ['معمایی و هیجان‌انگیز', 6, '۳ کتاب', 'linear-gradient(90deg,#f08ca8,#b54868)'],
-              ];
-              panel.innerHTML =
-                '<div dir="rtl" style="width:100%;display:flex;flex-direction:column;gap:14px;padding:12px 10px;">' +
-                genres.map(([name, pct, count, grad]) =>
-                  '<div style="display:flex;flex-direction:column;gap:6px;">' +
-                    '<div style="display:flex;justify-content:space-between;font-size:14px;">' +
-                      '<span style="color:#f4ede3;font-weight:700;">' + name + '</span>' +
-                      '<span style="color:#d4b389;font-weight:700;">' + count + ' · ' + String(pct).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) + '٪</span>' +
-                    '</div>' +
-                    '<div style="width:100%;height:10px;border-radius:999px;background:rgba(255,255,255,0.07);overflow:hidden;">' +
-                      '<div style="width:' + pct + '%;height:100%;border-radius:999px;background:' + grad + ';"></div>' +
-                    '</div>' +
-                  '</div>'
-                ).join('') +
-                '</div>';
-            }
-          }
-        })()`);
-      },
-    },
-    {
       id: 'goals',
       route: '/goals',
+      fallbackRoute: '/vocabulary/practice',
+      fallbackTitle: 'مرور هوشمند واژگان',
+      fallbackSubtitle: 'لغت‌ها رو سر وقت مرور کن تا همیشه تو ذهنت بمونن',
       title: 'روتین بساز، نذار زنجیره‌ت پاره شه',
       subtitle: 'هدفِ روزانه‌ی خودت رو بذار و کم‌کم کتاب خوندن رو عادت کن',
       waitMs: 1800,
       prepare: async (d) => {
-        await d.waitForText('هدف روزانه', 3500).catch(() => {});
         await d.eval(`(() => {
-          document.querySelectorAll('[role="alert"]').forEach((el) => {
-            if (/ناموفق|خطا|دوباره/.test(el.innerText || '')) el.remove();
-          });
           const main = document.querySelector('main') || document.body;
 
           const goalSpecs = [
@@ -779,227 +800,32 @@ export default {
       subtitle: 'نشان‌ها و دستاوردهایی که انگیزه‌ی صفحه‌ی بعدی رو زنده نگه می‌دارن',
       waitMs: 1800,
       prepare: async (d) => {
-        await d.eval(`(() => {
-          const main = document.querySelector('main') || document.body;
-
-          const leafs = Array.from(main.querySelectorAll('h1, h2, h3, p, span, div, strong')).filter((el) => el.children.length === 0);
-          for (const el of leafs) {
-            const t = (el.textContent || '').trim();
-            if (/^[۰-۹0-9]+\\s*از\\s*[۰-۹0-9]+\\s*دستاورد/.test(t)) {
-              el.textContent = '۲۲ از ۲۲ دستاورد باز شده — ۱۰۰٪ تکمیل شده';
-            } else if (/مجموع XP کسب/.test(t)) {
-              el.textContent = 'مجموع XP کسب‌شده از دستاوردها: ۱۸,۵۰۰ XP';
-            } else if (/^[۰-۹0-9]{1,2}\\s*[%٪]$/.test(t)) {
-              el.textContent = '۱۰۰٪';
-            } else if (/^[۰-۹0-9,٬]+\\s*XP$/.test(t) || /^XP\\s*[۰-۹0-9,٬]+$/.test(t)) {
-              el.textContent = '۱۸,۵۰۰ XP';
-            } else if (t === '۱' || t === '1') {
-              const r = el.getBoundingClientRect();
-              if (r.top > 220 && r.top < 410) el.textContent = '۲۲';
-            } else if (/^[۰-۹0-9]+\\s*\\/\\s*([۰-۹0-9]+)/.test(t)) {
-              const m = t.match(/\\/\\s*([۰-۹0-9,٬]+)/);
-              if (m) el.textContent = t.replace(/^[۰-۹0-9]+/, m[1]);
-            }
-          }
-
-          for (const c of main.querySelectorAll('svg circle')) {
-            const r = parseFloat(c.getAttribute('r') || '0');
-            if (r >= 22) {
-              const circ = 2 * Math.PI * r;
-              c.setAttribute('stroke-dasharray', circ.toFixed(1));
-              c.setAttribute('stroke-dashoffset', '0');
-              c.style.strokeDashoffset = '0';
-              c.style.stroke = '#e5b876';
-            }
-          }
-
-          const cards = Array.from(main.querySelectorAll('div')).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.width > 200 && r.width < 460 && r.height > 100 && r.height < 260 && r.top > 420;
-          });
-          const uniqueCards = cards.filter((el) => !cards.some((other) => other !== el && other.contains(el)));
-          uniqueCards.forEach((card) => {
-            card.style.opacity = '1';
-            card.style.filter = 'none';
-            card.style.borderColor = 'rgba(212,179,137,0.44)';
-            card.style.background = 'linear-gradient(145deg, rgba(46,36,26,0.94), rgba(26,20,15,0.96))';
-            const iconBox = Array.from(card.querySelectorAll('div')).find((d) => {
-              const r = d.getBoundingClientRect();
-              return r.width >= 30 && r.width <= 64 && r.height >= 30 && r.height <= 64 && d.querySelector('svg');
-            });
-            if (iconBox && !iconBox.dataset.vsUnlocked) {
-              iconBox.dataset.vsUnlocked = '1';
-              iconBox.style.background = 'linear-gradient(135deg,#f0c77f,#b57834)';
-              iconBox.style.color = '#1a140e';
-              iconBox.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-            }
-            for (const bar of card.querySelectorAll('[style*="width:"]')) {
-              const r = bar.getBoundingClientRect();
-              if (r.height >= 2 && r.height <= 12) {
-                bar.style.width = '100%';
-                bar.style.background = 'linear-gradient(90deg,#e5b876,#7fe0a4)';
-              }
-            }
-          });
-        })()`);
-      },
-    },
-    {
-      id: 'collections',
-      route: '/collections',
-      title: 'قفسه‌ی کتاب‌ها به سلیقه‌ی خودت',
-      subtitle: 'کتاب‌ها رو هرجور دوست داری دسته‌بندی کن؛ از حس‌وحال تا سطح زبان',
-      waitMs: 1800,
-      waitForNoText: 'در حال بارگذاری پلی‌لیست‌ها',
-      prepare: async (d) => {
-        await d.waitForText('علاقه‌مندی‌ها', 3500).catch(() => {});
-        const summary = await d.eval(`(() => {
-          const main = document.querySelector('main') || document.body;
-          // Scroll slightly if needed or ensure all cards sit cleanly in view
-          const items = Array.from(main.querySelectorAll('[role="list"] > *, main h3'));
-          const seen = new Set();
-          let dedupRemoved = 0;
-          for (const h of Array.from(main.querySelectorAll('[role="list"] h3, [role="list"] h2'))) {
-            const name = (h.textContent || '').trim();
-            if (!name) continue;
-            if (seen.has(name)) {
-              const card = h.closest('[role="listitem"]') || h.parentElement?.parentElement;
-              if (card) { card.remove(); dedupRemoved++; }
-            } else {
-              seen.add(name);
-            }
-          }
-          return { titles: Array.from(seen), dedupRemoved };
-        })()`);
-        console.log('      📚 پلی‌لیست‌های رندرشده (بدون تکرار):', JSON.stringify(summary));
+        // Let the real Bookzi Achievements UI render cleanly (zero DOM hacks or fake boxes/checkmarks!)
+        await d.sleep(600);
       },
     },
     {
       id: 'leaderboard',
       route: '/leaderboard',
-      title: 'رقابتِ رفاقتیِ کتاب‌خون‌ها',
-      subtitle: 'ببین این هفته کی بیشتر غرقِ داستان شده و رتبه‌ت رو بکش بالا',
+      title: 'برای برنده شدن بیشتر تلاش کن',
+      subtitle: 'جایگاهت رو تو جدول ببین و با مطالعه‌ی روزانه تا صدر بالا برو',
       waitMs: 1800,
       prepare: async (d) => {
-        // Click "ماه" (not SSR-cached "هفته") so TanStack Query fetches /api/leaderboard
-        // through our CDP mock and renders all 9 entries from mock-data.mjs natively!
+        // Data comes cleanly from mock-data.mjs /api/leaderboard* mock — ZERO DOM hacking!
         await d.eval(`(() => {
-          const tab = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'ماه');
-          if (tab) tab.click();
+          const wantTab = "ماه";
+          const tabs = Array.from(document.querySelectorAll('button'));
+          const hit = tabs.find((b) => (b.innerText || '').trim() === wantTab)
+            || tabs.find((b) => (b.innerText || '').trim() === 'ماه');
+          if (hit) hit.click();
         })()`);
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 20; i++) {
           await d.sleep(150);
-          const ready = await d.eval(`(document.querySelector('main')?.innerText || '').includes(${JSON.stringify(LEADERBOARD_ENTRIES[0].name)})`);
+          const ready = await d.eval(`(document.querySelector('main')?.innerText || '').includes(${JSON.stringify(LEADERBOARD_ENTRIES[0]?.name || '')})`);
           if (ready) break;
         }
-
-        // Read dynamically from LEADERBOARD_ENTRIES in ./mock-data.mjs
-        // In RTL Bookzi podium: Left = #2 Silver, Center = #1 Gold, Right = #3 Bronze
-        const me = LEADERBOARD_ENTRIES.find((u) => u.isCurrentUser) || LEADERBOARD_ENTRIES[2];
-        const podiumLeft = LEADERBOARD_ENTRIES[1];   // #2 Neda
-        const podiumCenter = LEADERBOARD_ENTRIES[0]; // #1 محمود مرادی
-        const podiumRight = LEADERBOARD_ENTRIES[2];  // #3 علیرضا کارگر
-        const rowSpecs = LEADERBOARD_ENTRIES.slice(3, 9).map((u) => ({
-          name: u.name,
-          xp: toFaNum(u.xpGained),
-          pages: `${toFaNum(u.pagesRead)} صفحه`,
-          lvl: `سطح ${toFaNum(u.level)}`,
-        }));
-        const podiumTargets = [podiumLeft, podiumCenter, podiumRight].map((u) => ({
-          name: u.name,
-          initial: u.avatar,
-          xp: toFaNum(u.xpGained),
-        }));
-        const meRankFa = toFaNum(me.rank);
-        const meXpFa = `${toFaNum(me.xpGained)} XP`;
-        const mePagesFa = `${toFaNum(me.pagesRead)} صفحه`;
-
-        const verified = await d.eval(`(() => {
-          const main = document.querySelector('main') || document.body;
-          const podiumTargets = ${JSON.stringify(podiumTargets)};
-          const rowSpecs = ${JSON.stringify(rowSpecs)};
-
-          const wTop = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
-          while (wTop.nextNode()) {
-            const n = wTop.currentNode;
-            const t = (n.nodeValue || '').trim();
-            if (t === '#۱۱' || t === '#11' || t === '۱۱#') n.nodeValue = ${JSON.stringify('#' + meRankFa)};
-            else if (/۱۱\\s*از\\s*۱۱|11\\s*از\\s*11/.test(t)) n.nodeValue = ${JSON.stringify(meRankFa + ' از ۱,۲۴۰')};
-            else if (t === '۰ XP' || t === 'XP ۰' || t === '0 XP') n.nodeValue = ${JSON.stringify(meXpFa)};
-            else if (t === '۰ صفحه' || t === '0 صفحه') n.nodeValue = ${JSON.stringify(mePagesFa)};
-            else if (t === 'بدون تغییر') n.nodeValue = '+۲ صعود';
-          }
-
-          const initialTxt = main.innerText || '';
-          const alreadyMocked = podiumTargets.every((t) => initialTxt.includes(t.name));
-
-          if (!alreadyMocked) {
-            const podiumNames = Array.from(main.querySelectorAll('span, p, div, h3, h4, strong')).filter((el) => {
-              if (el.children.length > 0) return false;
-              const t = (el.textContent || '').trim();
-              const r = el.getBoundingClientRect();
-              if (r.top < 320 || r.top > 660 || r.width < 36) return false;
-              // Match actual full names (including Neda or Persian names, excluding short badges like "شما")
-              if (!(/^[\\u0600-\\u06FF\\s\\u200c]{4,28}$/.test(t) && t.includes(' ')) && !/^[A-Za-z][A-Za-z\\s]{2,20}$/.test(t)) return false;
-              if (/هفته|ماه|سال|همیشه|امروز|لیدربرد|امتیاز|صفحه|سطح|رتبه|صعود|تغییر|شما/.test(t)) return false;
-              return true;
-            });
-
-            if (podiumNames.length >= 3) {
-              // In RTL grid-cols-3 [top3[1], top3[0], top3[2]]: rightmost = #2, center = #1, leftmost = #3
-              const top3 = podiumNames.slice(0, 3).sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left);
-              const rtlOrderTargets = [podiumTargets[0], podiumTargets[1], podiumTargets[2]];
-              top3.forEach((nameEl, idx) => {
-                const target = rtlOrderTargets[idx];
-                nameEl.textContent = target.name;
-                let col = nameEl.parentElement;
-                for (let d = 0; d < 4 && col && col !== main; d++) {
-                  const r = col.getBoundingClientRect();
-                  if (r.height > 120 && r.width < 320) break;
-                  col = col.parentElement;
-                }
-                if (col) {
-                  const colLeafs = Array.from(col.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
-                  for (const lf of colLeafs) {
-                    const s = (lf.textContent || '').trim();
-                    if (/^[آ-یA-Za-z]$/.test(s)) lf.textContent = target.initial;
-                    else if (/^[۰-۹0-9,٬]{2,7}$/.test(s) && s !== '۱' && s !== '۲' && s !== '۳') lf.textContent = target.xp;
-                  }
-                }
-              });
-            }
-
-            const rows = Array.from(main.querySelectorAll('div, li')).filter((el) => {
-              const r = el.getBoundingClientRect();
-              return r.top > 630 && r.width > 420 && r.height >= 44 && r.height <= 115;
-            });
-            const uniqueRows = rows.filter((el) => !rows.some((other) => other !== el && other.contains(el)));
-            uniqueRows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-            uniqueRows.slice(0, rowSpecs.length).forEach((row, idx) => {
-              const spec = rowSpecs[idx];
-              if (!spec) return;
-              const rLeafs = Array.from(row.querySelectorAll('span, p, div, strong')).filter((x) => x.children.length === 0);
-              for (const lf of rLeafs) {
-                const s = (lf.textContent || '').trim();
-                if (/^[۰-۹0-9,٬]{2,6}$/.test(s)) lf.textContent = spec.xp;
-                else if (/صفحه\\s*[۰-۹0-9]+|[۰-۹0-9]+\\s*صفحه/.test(s)) lf.textContent = spec.pages;
-                else if (/^سطح\\s*[۰-۹0-9]+/.test(s)) lf.textContent = spec.lvl;
-              }
-            });
-          }
-
-          const txt = main.innerText || '';
-          return {
-            first: podiumTargets[1].name,
-            second: podiumTargets[0].name,
-            third: podiumTargets[2].name,
-            alreadyMocked,
-            okFirst: txt.includes(podiumTargets[1].name),
-            okSecond: txt.includes(podiumTargets[0].name),
-            okThird: txt.includes(podiumTargets[2].name),
-          };
-        })()`);
-        console.log('      🏆 تایید سکوی لیدربرد از mock-data.mjs:', JSON.stringify(verified));
+        // Wait for AnimatedPersianNumber counters & spring layout animations to settle completely
+        await d.sleep(1400);
       },
     },
   ],

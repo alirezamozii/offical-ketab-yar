@@ -1,17 +1,14 @@
 /**
- * Bookzi (بوکزی) — v18.0 Exact Millisecond Beat-Locked Storyboard
+ * Bookzi (بوکزی) — v22.0 Exact Millisecond Beat-Locked Storyboard
  *
- * Mathematically locked to trailer-music.mp3 (exact loop duration = 33.096s):
- *   Act 1 (4.170s)   curiosity_zigzag — 00.000s -> 04.170s (Countdown -> Drop #1!)
- *   Act 2 (33.096s)  one_take_cinema  — 04.170s -> 37.266s (Pinned @ 17.15s "If you want it, you gotta prove it"
- *                                       & @ 25.45s Dictionary speaks "Like we do it." -> Drop #2 @ 37.266s!)
- *   Act 3 (13.030s)  feature_cards    — 37.266s -> 50.296s (9 Level-99 Feature Cards + 3x3 Bento Wall)
- *   Act 4 (5.000s)   kinetic_climax   — 50.296s -> 55.296s (Exact Chorus #2 hits: 50.30s / 52.05s / 54.00s!)
- *   Act 5 (5.154s)   brand_outro      — 55.296s -> 60.450s (Logo + radial-masked "LIKE WEEEEEE DOOOOOOO IT!" @ 55.946s -> 58.30s!)
+ * Act 3 timing budget (LOCKED at 13.030s so Act 4 Chorus #2 lands at EXACT 50.296s!):
+ *   - Bento Wall        : 2.080s
+ *   - 5 Feature Cards   : 0.880s each (4.400s total)
+ *   - Leaderboard Hero  : 6.550s (leaderboardWeight: 7.45 -> 1.25s readable "رفاقت و رقابت"
+ *                         + silky 0.90s zoom-to-fullscreen + slower #100->#3 climb + 1.10s Podium lock!)
  */
-
 export default {
-  id: 'bookzi-trailer-v18',
+  id: 'bookzi-trailer-v22',
   musicVolume: 0.45,
   musicStart: 0,
   act2EndTargetSec: 37.266,
@@ -20,14 +17,14 @@ export default {
     {
       type: 'curiosity_zigzag',
       duration: 4.170,
-      snapAt: 2.25,
+      snapAt: 2.18,
       words: [
-        { text: 'آخرین بار کِی', x: 0.72, y: 0.27, t: 0.14, size: 74, dotOffsetY: 72, sfx: 'bubble' },
-        { text: 'یه کتاب انگلیسی رو', x: 0.30, y: 0.48, t: 0.88, size: 68, dotOffsetY: 72, sfx: 'swish' },
-        { text: 'بدون جنگ با دیکشنری', x: 0.56, y: 0.72, t: 1.54, size: 58, dotOffsetY: 72, accent: true, sfx: 'type' },
+        { text: 'آخرین بار کِی', x: 0.72, y: 0.25, t: 0.14, size: 90, dotOffsetY: 82, sfx: 'bubble' },
+        { text: 'یه کتاب انگلیسی رو', x: 0.29, y: 0.47, t: 0.84, size: 82, dotOffsetY: 82, sfx: 'swish' },
+        { text: 'بدون جنگ با دیکشنری', x: 0.56, y: 0.72, t: 1.48, size: 70, dotOffsetY: 84, accent: true, sfx: 'type' },
       ],
       punchline1: 'تا صفحه‌ی آخر خوندی؟',
-      punchline2: 'بیا قلقش رو عوض کنیم.',
+      punchline2: 'بیا قفلش رو بشکنیم.',
     },
     {
       type: 'one_take_cinema',
@@ -36,21 +33,23 @@ export default {
     {
       type: 'feature_cards',
       duration: 13.030,
-      bentoDuration: 3.130,
-      bentoHeadlineHtml: 'یه دنیای کامل برای <span>عاشق‌های داستان</span>',
+      bentoDuration: 2.080,
+      leaderboardWeight: 7.45,
+      bentoHeadlineHtml: 'یه دنیای کامل برای <span>عاشقان کتاب</span>',
     },
     {
       type: 'kinetic_climax',
       duration: 5.000,
       beats: ['داستانت رو.', 'راحت.', 'زندگی کن.'],
-      // Exact local beat edges matching 50.296s ("If you want it"), 52.046s ("You gotta prove it"), 53.996s ("Like we do it")!
       beatTimes: [0.0, 1.75, 3.70, 5.00],
     },
     {
       type: 'brand_outro',
-      duration: 5.154,
-      // Starts at 55.296s + 0.650s = 55.946s (EXACT start of final stretched "LIKE WEEEEEEE DOOOOOOO IT!!")
-      lyricStartLocal: 0.650,
+      duration: 5.554,
+      lyricStartLocal: 0.550,
+      weLocal: 0.780,
+      doLocal: 1.050,
+      itLocal: 1.880,
     },
   ],
 };

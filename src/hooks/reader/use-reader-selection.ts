@@ -43,7 +43,11 @@ import {
 // so re-selecting a word snaps onto the exact Persian match in 0ms!
 const dictCandidatesCache = new Map<string, string[]>();
 import type { ReaderBook, ReaderLanguage } from '@/lib/reader/types';
-import type { AlignmentPair, BilingualParagraphData, DraftSelectionPreview } from '@/types/alignment';
+import type {
+  AlignmentPair,
+  BilingualParagraphData,
+  DraftSelectionPreview,
+} from '@/types/alignment';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface UseReaderSelectionOptions {
@@ -351,10 +355,8 @@ export function useReaderSelection({
       let computedDraft: DraftSelectionPreview | null = null;
       const startPidEl = startEl?.closest<HTMLElement>('[data-pid][data-lang]');
       const endPidEl = endEl?.closest<HTMLElement>('[data-pid][data-lang]');
-      const sourceLangAttr = (startPidEl?.getAttribute('data-lang') ?? endPidEl?.getAttribute('data-lang')) as
-        | 'en'
-        | 'fa'
-        | null;
+      const sourceLangAttr = (startPidEl?.getAttribute('data-lang') ??
+        endPidEl?.getAttribute('data-lang')) as 'en' | 'fa' | null;
 
       if (sourceLangAttr === 'en' || sourceLangAttr === 'fa') {
         const candidateEls: HTMLElement[] = [];
@@ -363,9 +365,11 @@ export function useReaderSelection({
           if (commonRoot.matches?.(`[data-pid][data-lang="${sourceLangAttr}"]`)) {
             candidateEls.push(commonRoot);
           } else {
-            commonRoot.querySelectorAll<HTMLElement>(`[data-pid][data-lang="${sourceLangAttr}"]`).forEach((el) => {
-              if (range.intersectsNode(el)) candidateEls.push(el);
-            });
+            commonRoot
+              .querySelectorAll<HTMLElement>(`[data-pid][data-lang="${sourceLangAttr}"]`)
+              .forEach((el) => {
+                if (range.intersectsNode(el)) candidateEls.push(el);
+              });
           }
         }
         if (candidateEls.length === 0 && startPidEl) candidateEls.push(startPidEl);
@@ -415,7 +419,8 @@ export function useReaderSelection({
           const faText = faEl?.textContent ?? '';
 
           let alignment: AlignmentPair[] | undefined;
-          const rawAlignJson = el.getAttribute('data-alignment') ?? enEl?.getAttribute('data-alignment');
+          const rawAlignJson =
+            el.getAttribute('data-alignment') ?? enEl?.getAttribute('data-alignment');
           if (rawAlignJson) {
             try {
               const parsed = JSON.parse(rawAlignJson);
@@ -437,15 +442,12 @@ export function useReaderSelection({
         // Uses fast `?fast=1` endpoint so exact word matches snap cleanly on first paint!
         alignRefineAbortRef.current?.abort();
         alignRefineAbortRef.current = null;
-        if (
-          computedDraft &&
-          slices.length === 1
-        ) {
+        if (computedDraft && slices.length === 1) {
           const singleSlice = slices[0];
           const pData = paraMap.get(singleSlice.pId);
           const srcLang: 'en' | 'fa' = sourceLangAttr;
-          const srcText = srcLang === 'en' ? pData?.en ?? '' : pData?.fa ?? '';
-          const dstText = srcLang === 'en' ? pData?.fa ?? '' : pData?.en ?? '';
+          const srcText = srcLang === 'en' ? (pData?.en ?? '') : (pData?.fa ?? '');
+          const dstText = srcLang === 'en' ? (pData?.fa ?? '') : (pData?.en ?? '');
           const rawSelected = srcLang === 'en' ? computedDraft.enText : computedDraft.faText;
           const cleanWord = rawSelected
             .replace(/^['"“«(]+|[.,!?;:)'"»’]+$/g, '')
@@ -453,7 +455,14 @@ export function useReaderSelection({
             .trim();
           const wordCount = cleanWord.split(/\s+/).filter(Boolean).length;
 
-          if (pData && !pData.a?.length && cleanWord.length >= 2 && wordCount >= 1 && wordCount <= 3 && dstText) {
+          if (
+            pData &&
+            !pData.a?.length &&
+            cleanWord.length >= 2 &&
+            wordCount >= 1 &&
+            wordCount <= 3 &&
+            dstText
+          ) {
             const cacheKey = `${srcLang}:${cleanWord.toLowerCase()}`;
             // Center the context window around the selected word so words past char 350 are never truncated!
             const halfWin = 160;
@@ -461,7 +470,10 @@ export function useReaderSelection({
             const cEnd = Math.min(srcText.length, singleSlice.range[1] + halfWin);
             const centeredContext = srcText.slice(cStart, cEnd).trim();
 
-            const applyRefinedDraft = (base: DraftSelectionPreview, candidates: string[]): DraftSelectionPreview | null => {
+            const applyRefinedDraft = (
+              base: DraftSelectionPreview,
+              candidates: string[],
+            ): DraftSelectionPreview | null => {
               if (!candidates.length || !dstText) return null;
               const refined = resolveTargetWithConfidence(
                 singleSlice.range,
@@ -497,7 +509,9 @@ export function useReaderSelection({
               setDraftSelection((prev) =>
                 prev &&
                 prev.pIds[0] === singleSlice.pId &&
-                (srcLang === 'en' ? prev.enText === baseDraft.enText : prev.faText === baseDraft.faText)
+                (srcLang === 'en'
+                  ? prev.enText === baseDraft.enText
+                  : prev.faText === baseDraft.faText)
                   ? updated
                   : prev,
               );
@@ -557,12 +571,13 @@ export function useReaderSelection({
                   }
                   if (!settled) {
                     settled = true;
-                    const updatedNow = cands.length > 0 ? applyRefinedDraft(initialDraft, cands) : null;
+                    const updatedNow =
+                      cands.length > 0 ? applyRefinedDraft(initialDraft, cands) : null;
                     setDraftSelection(updatedNow ?? initialDraft);
+                  } else if (cands.length > 0) {
+                    // Late response still upgrades the visible draft cleanly to the exact lexical match
+                    applyCandidates(cands);
                   }
-                  // If already settled (offline/slow timeout), keep the visible highlight stable
-                  // — `dictCandidatesCache` is already populated for instant 0ms hits next time!
-                  void applyCandidates;
                 })
                 .catch(() => {
                   window.clearTimeout(fallbackTimer);
@@ -673,7 +688,15 @@ export function useReaderSelection({
       onShowDictionary(clean, exactContext);
       setShowTextMenu(false);
     }
-  }, [selectedText, selectedLocation, selectedRange, currentParagraph, book.pages, draftSelection, onShowDictionary]);
+  }, [
+    selectedText,
+    selectedLocation,
+    selectedRange,
+    currentParagraph,
+    book.pages,
+    draftSelection,
+    onShowDictionary,
+  ]);
 
   // ---- Add to vocabulary (with AbortController) ----
   const handleAddToVocab = useCallback(() => {

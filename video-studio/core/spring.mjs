@@ -1,8 +1,8 @@
 /**
- * Bookzi Video Studio — Core Motion & Spring Physics Library (v5.0)
+ * Video Studio v15.0 — Core Motion, Spring Physics & Cinema Gimbal Math
  *
- * Authentic Apple/Remotion-style damped harmonic spring solver + Cubic Bézier paths + Beat Grid.
- * Shared across Node and the Chrome 3D Compositor stage.
+ * Analytical critically/under-damped spring solver + Cubic Bézier trajectories
+ * + smooth temporal filtering for zero-snap cinematic camera motion.
  */
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -17,17 +17,17 @@ export const easeInOutCubic = (t) => {
   const x = clamp01(t);
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 };
+export const easeOutQuart = (t) => 1 - Math.pow(1 - clamp01(t), 4);
+export const easeInOutQuart = (t) => {
+  const x = clamp01(t);
+  return x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) / 2;
+};
 export const easeInOutQuint = (t) => {
   const x = clamp01(t);
   return x < 0.5 ? 16 * x * x * x * x * x : 1 - Math.pow(-2 * x + 2, 5) / 2;
 };
 
-/**
- * Analytical critically/under-damped spring solver (matches Remotion/SwiftUI spring feel).
- * @param {number} tSec - Elapsed seconds since spring start (>= 0)
- * @param {{ stiffness?: number, damping?: number, mass?: number }} cfg
- */
-export function springValue(tSec, { stiffness = 180, damping = 22, mass = 1 } = {}) {
+export function springValue(tSec, { stiffness = 190, damping = 22, mass = 1 } = {}) {
   if (tSec <= 0) return 0;
   const w0 = Math.sqrt(stiffness / mass);
   const zeta = damping / (2 * Math.sqrt(stiffness * mass));
@@ -40,9 +40,6 @@ export function springValue(tSec, { stiffness = 180, damping = 22, mass = 1 } = 
   return 1 - e * (1 + w0 * tSec);
 }
 
-/**
- * Organic human-like Cubic Bézier cursor trajectory between two points.
- */
 export function bezierPoint(x0, y0, x1, y1, t, curveDir = 1) {
   const e = easeInOutQuint(clamp01(t));
   const dx = x1 - x0;
@@ -64,10 +61,7 @@ export function bezierPoint(x0, y0, x1, y1, t, curveDir = 1) {
   };
 }
 
-/**
- * Musical BPM helper so scene durations & transitions snap cleanly to beats.
- */
-export function makeBeatGrid(bpm = 120) {
+export function makeBeatGrid(bpm = 124) {
   const beatSec = 60 / bpm;
   return {
     bpm,

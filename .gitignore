@@ -89,3 +89,16 @@ public/media/
 
 # Bookzi Video Studio rendered outputs
 video-studio/output/
+
+# Bookzi Video Studio — heavy local artifacts & captures (never push)
+video-studio/output/
+video-studio/projects/*/output/
+video-studio/projects/*/.cache/
+video-studio/120fps/
+video-studio/core/__pycache__/
+video-studio/core/1.mjs
+video-studio/core/1.py
+video-studio/assets/* - Copy.png
+video-studio/assets/music/
+*.lb-bak
+video-studio/120fps
