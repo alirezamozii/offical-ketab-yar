@@ -665,13 +665,53 @@ export async function POST(req: NextRequest) {
   const reqUrl = new URL(req.url);
   const wantStream = Boolean(streamBodyFlag) || reqUrl.searchParams.get('stream') === '1';
 
+function extractSentenceForContext(
+  context: string,
+  targetWord: string,
+  maxLen = 600,
+): string {
+  const normalized = context.replace(/\s+/g, ' ').trim();
+  if (!normalized || normalized.length <= maxLen) return normalized;
+
+  const lowerTarget = targetWord.toLowerCase();
+  const sentences = normalized.match(/[^.!?؟]+[.!?؟]*/g) ?? [normalized];
+  const containing = sentences.find((s) => s.toLowerCase().includes(lowerTarget));
+  if (containing && containing.trim().length > 0 && containing.trim().length <= maxLen) {
+    return containing.trim();
+  }
+
+  const base = containing ? containing.trim() : normalized;
+  if (base.length <= maxLen) return base;
+
+  const idx = base.toLowerCase().indexOf(lowerTarget);
+  if (idx === -1) {
+    const cut = base.lastIndexOf(' ', maxLen);
+    return (cut > 0 ? base.slice(0, cut) : base.slice(0, maxLen)).trim();
+  }
+
+  const half = Math.floor((maxLen - targetWord.length) / 2);
+  let start = Math.max(0, idx - half);
+  let end = Math.min(base.length, start + maxLen);
+  if (end - start < maxLen) start = Math.max(0, end - maxLen);
+
+  if (start > 0) {
+    const nextSpace = base.indexOf(' ', start);
+    if (nextSpace !== -1 && nextSpace < idx) start = nextSpace + 1;
+  }
+  if (end < base.length) {
+    const prevSpace = base.lastIndexOf(' ', end);
+    if (prevSpace > idx + targetWord.length) end = prevSpace;
+  }
+  return base.slice(start, end).trim();
+}
+
   const cleanWord = normalizeLookupWord(word) || word.trim();
-  const cleanContext = (context || '').trim();
+  const cleanContext = extractSentenceForContext(context || '', cleanWord);
   const hasDistinctContext =
     cleanContext.length > 0 && cleanContext.toLowerCase() !== cleanWord.toLowerCase();
   const wordForm = analyzeWordForm(cleanWord);
   const ttsAudioUrl = `/api/tts?text=${encodeURIComponent(cleanWord)}&lang=en`;
-  const cacheKey = `${cleanWord.toLowerCase()}::${hasDistinctContext ? cleanContext.slice(0, 100).toLowerCase() : ''}`;
+  const cacheKey = `${cleanWord.toLowerCase()}::${hasDistinctContext ? cleanContext.toLowerCase() : ''}`;
 
   // Tier 0: hot in-memory cache
   const cached = memGet(cacheKey);
@@ -860,7 +900,7 @@ export async function POST(req: NextRequest) {
 
         if (hasDistinctContext) {
           tasks.push(
-            lookupGoogleTranslate(cleanContext.slice(0, 350), 'en', 'fa')
+            lookupGoogleTranslate(cleanContext, 'en', 'fa')
               .then((res) => {
                 contextGoogle = res;
                 if (res?.primaryTranslation) {
@@ -986,7 +1026,7 @@ export async function POST(req: NextRequest) {
       lookupDatamuse(cleanWord),
       lookupWiktionary(cleanWord),
       hasDistinctContext
-        ? lookupGoogleTranslate(cleanContext.slice(0, 350), 'en', 'fa')
+        ? lookupGoogleTranslate(cleanContext, 'en', 'fa')
         : Promise.resolve(null),
     ]);
 

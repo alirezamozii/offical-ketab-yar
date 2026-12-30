@@ -157,5 +157,15 @@
     "@lexical/rich-text": "0.50.0",
     "@lexical/table": "0.50.0",
     "@lexical/mark": "0.50.0"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "@prisma/client": true,
+    "@prisma/engines": true,
+    "@sentry/cli": true,
+    "prisma": true,
+    "sharp": true,
+    "unrs-resolver": true,
+    "tesseract.js": false
   }
 }
