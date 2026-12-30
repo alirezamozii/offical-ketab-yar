@@ -246,6 +246,56 @@ export function ReaderOverlays() {
             onShowDictionary={handleShowDictionary}
             onAddToVocabulary={handleAddToVocab}
             onCopy={handleCopy}
+            onReportMismatch={() => {
+              const pageIdx = selectedLocation?.pageIndex ?? currentParagraph;
+              const page = book.pages[pageIdx];
+              const pIds = draftSelection?.pIds ?? [];
+              const enFull =
+                pIds
+                  .map(
+                    (id) =>
+                      document.querySelector(`[data-pid="${id}"][data-lang="en"]`)?.textContent?.trim() ||
+                      '',
+                  )
+                  .filter(Boolean)
+                  .join('\n\n') ||
+                (page?.items ?? []).map((it) => it.english).filter(Boolean).join('\n\n');
+              const faFull =
+                pIds
+                  .map(
+                    (id) =>
+                      document.querySelector(`[data-pid="${id}"][data-lang="fa"]`)?.textContent?.trim() ||
+                      '',
+                  )
+                  .filter(Boolean)
+                  .join('\n\n') ||
+                (page?.items ?? []).map((it) => it.farsi).filter(Boolean).join('\n\n');
+              const report = {
+                bookSlug: book.slug,
+                pageIndex: pageIdx,
+                sourceLang:
+                  draftSelection?.sourceLang ?? (/[\u0600-\u06FF]/.test(selectedText) ? 'fa' : 'en'),
+                selectedText: selectedText.trim(),
+                mappedEn: draftSelection?.enText ?? '',
+                mappedFa: draftSelection?.faText ?? '',
+                enSpans: draftSelection?.enSpans ?? [],
+                faSpans: draftSelection?.faSpans ?? [],
+                pIds,
+                enFull,
+                faFull,
+                ts: new Date().toISOString(),
+              };
+              const text = JSON.stringify(report, null, 2);
+              navigator.clipboard?.writeText(text).then(
+                () =>
+                  import('sonner').then(({ toast }) =>
+                    toast.success('گزارش خطای هایلایت کپی شد — در چت Paste کن'),
+                  ),
+                () => {
+                  window.prompt('گزارش را کپی کن:', text);
+                },
+              );
+            }}
             onQuoteStudio={handleOpenQuoteFromSelection}
             onSpeak={() => {
               if (!selectedText) return;

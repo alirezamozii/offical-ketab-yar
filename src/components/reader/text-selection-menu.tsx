@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import {
   BookOpen,
   BookmarkPlus,
+  Bug,
   Copy,
   MessageSquare,
   Palette,
@@ -33,6 +34,7 @@ interface TextSelectionMenuProps {
   onShare?: () => void;
   onQuoteStudio?: () => void;
   onSpeak?: () => void;
+  onReportMismatch?: () => void;
   onAIChat: () => void;
   onClose: () => void;
 }
@@ -62,6 +64,7 @@ export function TextSelectionMenu({
   onShare,
   onQuoteStudio,
   onSpeak,
+  onReportMismatch,
   onAIChat,
   onClose,
 }: TextSelectionMenuProps) {
@@ -132,6 +135,7 @@ export function TextSelectionMenu({
     (onCopy ? 1 : 0) +
     (onQuoteStudio ? 1 : 0) +
     (onShare ? 1 : 0) +
+    (onReportMismatch ? 1 : 0) +
     1; // AI Chat
 
   return (
@@ -244,6 +248,11 @@ export function TextSelectionMenu({
         {onShare && (
           <IconButton onClick={onShare} label="اشتراک‌گذاری">
             <Share2 className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')} />
+          </IconButton>
+        )}
+        {onReportMismatch && (
+          <IconButton onClick={onReportMismatch} label="کپی گزارش خطای هایلایت (موقت)">
+            <Bug className={cn('h-[18px] w-[18px]', dark ? 'text-rose-400' : 'text-rose-600')} />
           </IconButton>
         )}
         <IconButton onClick={onAIChat} label="پرسش از AI">
