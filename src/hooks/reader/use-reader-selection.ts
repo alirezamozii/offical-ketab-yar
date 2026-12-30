@@ -490,13 +490,14 @@ export function useReaderSelection({
               return null;
             };
 
+            const baseDraft = computedDraft;
             const applyCandidates = (candidates: string[]) => {
-              const updated = applyRefinedDraft(computedDraft!, candidates);
+              const updated = applyRefinedDraft(baseDraft, candidates);
               if (!updated) return;
               setDraftSelection((prev) =>
                 prev &&
                 prev.pIds[0] === singleSlice.pId &&
-                (srcLang === 'en' ? prev.enText === computedDraft?.enText : prev.faText === computedDraft?.faText)
+                (srcLang === 'en' ? prev.enText === baseDraft.enText : prev.faText === baseDraft.faText)
                   ? updated
                   : prev,
               );

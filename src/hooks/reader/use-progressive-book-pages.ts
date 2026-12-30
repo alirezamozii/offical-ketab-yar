@@ -5,7 +5,9 @@ import { parsePageMeta } from '@/lib/reader/page-meta';
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-const CHUNK_SIZE = 20;
+const CHUNK_SIZE = 12;
+const PRIORITY_WINDOW_BEFORE = 1;
+const PRIORITY_WINDOW_AFTER = 3;
 
 interface ApiPageRow {
   pageNumber?: number;
@@ -132,6 +134,7 @@ export function useProgressiveBookPages(
   const inFlightRef = useRef<Set<string>>(new Set());
   const fetchedChunksRef = useRef<Set<string>>(new Set());
   const activeAbortRef = useRef<AbortController | null>(null);
+  const activePriorityRangeRef = useRef<[number, number] | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initKeyRef = useRef<string>('');
   const [version, setVersion] = useState(0);
@@ -236,15 +239,21 @@ export function useProgressiveBookPages(
 
       let ctrl: AbortController | undefined;
       if (opts?.priority) {
+        const curRange = activePriorityRangeRef.current;
+        if (curRange && clampedFrom >= curRange[0] && clampedTo <= curRange[1]) {
+          inFlightRef.current.delete(key);
+          return;
+        }
         activeAbortRef.current?.abort();
         ctrl = new AbortController();
         activeAbortRef.current = ctrl;
+        activePriorityRangeRef.current = [clampedFrom, clampedTo];
       }
 
       try {
         const res = await fetch(
-          `/api/books/${encodeURIComponent(initialBook.slug)}/pages?from=${clampedFrom}&to=${clampedTo}`,
-          { signal: ctrl?.signal },
+          `/api/books/${encodeURIComponent(initialBook.slug)}/pages?from=${clampedFrom}&to=${clampedTo}&minimal=1`,
+          { signal: ctrl?.signal, priority: opts?.priority ? 'high' : 'auto' } as RequestInit,
         );
         if (!res.ok) return;
         const data = (await res.json().catch(() => null)) as { pages?: ApiPageRow[] } | ApiPageRow[] | null;
@@ -268,6 +277,7 @@ export function useProgressiveBookPages(
         inFlightRef.current.delete(key);
         if (activeAbortRef.current === ctrl) {
           activeAbortRef.current = null;
+          activePriorityRangeRef.current = null;
         }
       }
     },
@@ -278,23 +288,36 @@ export function useProgressiveBookPages(
     (pageIndex: number) => {
       if (disabled || totalCount <= 0) return;
       const targetPage = Math.max(startPageNum, Math.min(maxPageNum, startPageNum + pageIndex));
+
+      // 1. Instant priority micro-window (5 pages) when jumping onto an uncached page
+      // so the visible page paints dramatically faster than waiting for a full chunk!
+      // Skip redundant priority fetch if an in-flight priority request already covers targetPage
+      if (!pageMapRef.current.has(targetPage)) {
+        const curPri = activePriorityRangeRef.current;
+        if (!curPri || targetPage < curPri[0] || targetPage > curPri[1]) {
+          const pFrom = Math.max(startPageNum, targetPage - PRIORITY_WINDOW_BEFORE);
+          const pTo = Math.min(maxPageNum, targetPage + PRIORITY_WINDOW_AFTER);
+          void fetchChunk(pFrom, pTo, { priority: true });
+        }
+      }
+
+      // 2. Background chunk around targetPage
       const chunkStart =
         startPageNum + Math.floor((targetPage - startPageNum) / CHUNK_SIZE) * CHUNK_SIZE;
       const chunkEnd = Math.min(maxPageNum, chunkStart + CHUNK_SIZE - 1);
-
-      void fetchChunk(chunkStart, chunkEnd, { priority: true });
+      void fetchChunk(chunkStart, chunkEnd);
 
       // Skip speculative neighbor prefetch on Data Saver / 2G connections
       if (isConstrainedConnection()) return;
 
-      // Prefetch next chunk slightly ahead for zero-wait continuous reading
-      if (chunkEnd < maxPageNum) {
+      // 3. Prefetch next chunk when user is past halfway through the current chunk
+      if (chunkEnd < maxPageNum && chunkEnd - targetPage <= 6) {
         const nextFrom = chunkEnd + 1;
         const nextTo = Math.min(maxPageNum, nextFrom + CHUNK_SIZE - 1);
         void fetchChunk(nextFrom, nextTo);
       }
-      // Prefetch previous chunk if user jumped mid-book
-      if (chunkStart > startPageNum && targetPage - chunkStart <= 6) {
+      // Prefetch previous chunk if user jumped near the start of a chunk
+      if (chunkStart > startPageNum && targetPage - chunkStart <= 3) {
         const prevTo = chunkStart - 1;
         const prevFrom = Math.max(startPageNum, prevTo - CHUNK_SIZE + 1);
         void fetchChunk(prevFrom, prevTo);

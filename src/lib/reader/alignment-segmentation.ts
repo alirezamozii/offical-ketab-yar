@@ -390,11 +390,11 @@ const FA_TO_EN_VARIANCE = 6.8;
 
 const TRANSITIONS: ReadonlyArray<[number, number, number]> = [
   [1, 1, 0.0],
-  [1, 2, 0.65],
-  [2, 1, 0.65],
-  [1, 3, 1.85],
-  [3, 1, 1.85],
-  [2, 2, 1.35],
+  [1, 2, 0.95],
+  [2, 1, 0.95],
+  [1, 3, 2.2],
+  [3, 1, 2.2],
+  [2, 2, 2.85],
 ];
 
 function countOverlap(a: string[], b: string[]): number {
@@ -467,20 +467,18 @@ export function alignUnitsDP(enUnits: TextUnit[], faUnits: TextUnit[]): UnitAlig
         const enDigits = enGroup.flatMap((u) => u.digits);
         const faDigits = faGroup.flatMap((u) => u.digits);
         if (enDigits.length > 0 && faDigits.length > 0) {
-          bonus -= countOverlap(enDigits, faDigits) * 2.5;
+          bonus -= Math.min(2, countOverlap(enDigits, faDigits)) * (de === 1 && df === 1 ? 1.8 : 0.8);
         }
 
         const enProps = enGroup.flatMap((u) => u.properSkeletons);
         const faProps = faGroup.flatMap((u) => u.properSkeletons);
         if (enProps.length > 0 && faProps.length > 0) {
-          bonus -= Math.min(3, countSkeletonOverlap(enProps, faProps)) * 1.4;
+          bonus -= Math.min(2, countSkeletonOverlap(enProps, faProps)) * (de === 1 && df === 1 ? 1.1 : 0.45);
         }
 
-        if (enGroup.some((u) => u.hasQuestion) === faGroup.some((u) => u.hasQuestion)) {
-          bonus -= 0.25;
-        }
-        if (enGroup.some((u) => u.hasDialogueQuote) === faGroup.some((u) => u.hasDialogueQuote)) {
-          bonus -= 0.2;
+        if (de === 1 && df === 1) {
+          if (enGroup[0].hasQuestion === faGroup[0].hasQuestion) bonus -= 0.25;
+          if (enGroup[0].hasDialogueQuote === faGroup[0].hasDialogueQuote) bonus -= 0.2;
         }
         if (
           de === 2 &&
@@ -489,10 +487,11 @@ export function alignUnitsDP(enUnits: TextUnit[], faUnits: TextUnit[]): UnitAlig
           enGroup[1].hasDialogueQuote &&
           faGroup[0].attributionRole === 'leading'
         ) {
-          bonus -= 0.55;
+          bonus -= 0.65;
         }
 
-        const total = curCost + Math.max(0, lenCost + prior + bonus);
+        // Preserve `prior` separation so `[2, 2]` never steals clean `[1, 1] + [1, 1]` pairs
+        const total = curCost + Math.max(0, lenCost + bonus) + prior;
         const idx = ni * cols + nj;
         if (total < dp[idx]) {
           dp[idx] = total;

@@ -24,12 +24,21 @@ const CHUNK_SIZE = 20;
 // can't blow up memory / dump the entire book via `?from=1&to=999999`.
 const MAX_CHUNK = 100;
 
+// Short-lived in-process cache for fast repeated jumps & adjacent prefetching
+const MINIMAL_CACHE_TTL_MS = 1000 * 60 * 5;
+const MINIMAL_CACHE_MAX = 200;
+const minimalChunkCache = new Map<
+  string,
+  { at: number; pages: Array<{ pageNumber: number; english: string; farsi: string; type: string; meta: ReturnType<typeof parsePageMeta> | null }> }
+>();
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params;
     const url = new URL(req.url);
     const parsedFrom = Number(url.searchParams.get('from') || '1');
     const parsedTo = Number(url.searchParams.get('to') || '0');
+    const minimal = url.searchParams.get('minimal') === '1';
     const from = Number.isFinite(parsedFrom) ? Math.max(1, Math.floor(parsedFrom)) : 1;
     const rawTo = Number.isFinite(parsedTo) && parsedTo > 0 ? Math.floor(parsedTo) : 0;
     const baseTo = rawTo > 0 ? rawTo : from + CHUNK_SIZE - 1;
@@ -37,6 +46,59 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
 
     if (isDbOffline()) {
       return getSeedPagesResponse(slug, from, to);
+    }
+
+    // Ultra-fast reader paging path (`?minimal=1`): skips author/chapters/count queries!
+    if (minimal) {
+      const mKey = `${slug}:${from}:${to}`;
+      const hit = minimalChunkCache.get(mKey);
+      if (hit && Date.now() - hit.at < MINIMAL_CACHE_TTL_MS) {
+        return NextResponse.json(
+          { ok: true, pages: hit.pages, from, to },
+          {
+            headers: {
+              'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+            },
+          },
+        );
+      }
+
+      const pages = await db.bookPage.findMany({
+        where: {
+          book: { slug, isPublished: true },
+          pageNumber: { gte: from, lte: to },
+        },
+        orderBy: { pageNumber: 'asc' },
+        select: {
+          pageNumber: true,
+          english: true,
+          farsi: true,
+          type: true,
+          meta: true,
+        },
+      });
+      const formatted = pages.map((p) => ({
+        pageNumber: p.pageNumber,
+        english: p.english,
+        farsi: p.farsi,
+        type: p.type,
+        meta: parsePageMeta(p.meta) ?? null,
+      }));
+      if (minimalChunkCache.size >= MINIMAL_CACHE_MAX) {
+        const oldest = minimalChunkCache.keys().next().value;
+        if (oldest !== undefined) minimalChunkCache.delete(oldest);
+      }
+      if (formatted.length > 0) {
+        minimalChunkCache.set(mKey, { at: Date.now(), pages: formatted });
+      }
+      return NextResponse.json(
+        { ok: true, pages: formatted, from, to },
+        {
+          headers: {
+            'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+          },
+        },
+      );
     }
 
     const book = await db.book.findUnique({
