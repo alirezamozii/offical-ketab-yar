@@ -519,18 +519,30 @@ function EmptyCollections({
         className="pointer-events-none absolute -top-24 left-1/2 -z-10 h-72 w-72 -translate-x-1/2 rounded-full bg-gold-500/15 blur-3xl"
       />
 
-      {/* Friendly bookshelf SVG illustration with gold/amber/emerald books. */}
+      {/* Clean Lucide emblem with subtle gold halo */}
       <motion.div
         initial={reduceMotion ? undefined : { scale: 0.85, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{
-          duration: 0.6,
+          duration: 0.5,
           ease: [0.16, 1, 0.3, 1],
-          delay: 0.1,
+          delay: 0.08,
         }}
-        className="relative"
+        className="relative flex items-center justify-center"
       >
-        <BookshelfIllustration />
+        <span
+          aria-hidden="true"
+          className="absolute -inset-3 rounded-3xl bg-gradient-to-br from-gold-400/25 via-primary/10 to-transparent blur-lg"
+        />
+        <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-gold-500/30 bg-gradient-to-br from-gold-500/15 via-card to-primary/5 shadow-lg shadow-gold-500/10">
+          <Library className="h-9 w-9 text-gold-700 dark:text-gold-300" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-1.5 -start-1.5 flex h-7 w-7 items-center justify-center rounded-xl border border-border/70 bg-background text-gold-600 shadow-sm dark:text-gold-400"
+          >
+            <BookMarked className="h-3.5 w-3.5" />
+          </span>
+        </div>
       </motion.div>
 
       {/* Headline + description. */}
@@ -627,159 +639,7 @@ function EmptyCollections({
   );
 }
 
-/**
- * BookshelfIllustration — inline SVG of a wooden shelf holding colorful
- * books (gold/amber/emerald/rose spines) with a small reading lamp glow
- * above. Purely decorative; aria-hidden by the caller.
- */
-function BookshelfIllustration() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 280 180"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="h-44 w-72 sm:h-48 sm:w-80"
-    >
-      <defs>
-        {/* Wood-tone gradient for the shelf plank. */}
-        <linearGradient id="shelf-wood" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#a87553" />
-          <stop offset="100%" stopColor="#6b4226" />
-        </linearGradient>
-        {/* Warm gold glow gradient for the lamp aura. */}
-        <radialGradient id="lamp-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.45" />
-          <stop offset="60%" stopColor="#f59e0b" stopOpacity="0.12" />
-          <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
-        </radialGradient>
-        {/* Book spine gradients — gold, amber, emerald, rose, teal. */}
-        <linearGradient id="spine-gold" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fcd34d" />
-          <stop offset="100%" stopColor="#b45309" />
-        </linearGradient>
-        <linearGradient id="spine-amber" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fbbf24" />
-          <stop offset="100%" stopColor="#92400e" />
-        </linearGradient>
-        <linearGradient id="spine-emerald" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#34d399" />
-          <stop offset="100%" stopColor="#065f46" />
-        </linearGradient>
-        <linearGradient id="spine-rose" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fb7185" />
-          <stop offset="100%" stopColor="#9f1239" />
-        </linearGradient>
-        <linearGradient id="spine-teal" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#5eead4" />
-          <stop offset="100%" stopColor="#115e59" />
-        </linearGradient>
-      </defs>
 
-      {/* Soft lamp glow behind the shelf. */}
-      <circle cx="60" cy="36" r="62" fill="url(#lamp-glow)" />
-
-      {/* Reading lamp — base + arm + shade. */}
-      <g>
-        {/* Lamp base. */}
-        <ellipse cx="58" cy="150" rx="14" ry="3" fill="#3f3a32" />
-        <rect x="55" y="92" width="6" height="58" rx="3" fill="#52473b" />
-        {/* Articulated arm. */}
-        <path
-          d="M58 92 L42 60 L60 50"
-          stroke="#52473b"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        {/* Lamp shade — gold gradient. */}
-        <path
-          d="M44 36 L78 36 L72 56 L50 56 Z"
-          fill="url(#spine-gold)"
-          stroke="#92400e"
-          strokeWidth="1"
-        />
-        {/* Lamp bulb glow. */}
-        <ellipse cx="61" cy="56" rx="9" ry="3" fill="#fef3c7" opacity="0.85" />
-      </g>
-
-      {/* Potted plant on the right of the shelf. */}
-      <g>
-        {/* Leaves. */}
-        <path d="M232 132 C222 110 224 96 230 88 C236 96 238 110 232 132 Z" fill="#10b981" />
-        <path d="M244 132 C252 112 250 98 244 90 C238 100 236 114 244 132 Z" fill="#34d399" />
-        <path d="M238 132 C238 116 238 104 238 96 C238 104 238 116 238 132 Z" fill="#059669" />
-        {/* Pot. */}
-        <path d="M222 132 L260 132 L256 152 L226 152 Z" fill="#a87553" />
-        <rect x="220" y="130" width="42" height="5" rx="2" fill="#6b4226" />
-      </g>
-
-      {/* Shelf plank (wooden). */}
-      <rect x="10" y="148" width="260" height="10" rx="3" fill="url(#shelf-wood)" />
-      <rect x="10" y="156" width="260" height="3" rx="1.5" fill="#3f2818" opacity="0.6" />
-
-      {/* Books — varied widths, heights, and rotations for a lived-in feel. */}
-      {/* Book 1 — tall gold. */}
-      <rect x="18" y="68" width="14" height="80" rx="2" fill="url(#spine-gold)" />
-      <rect x="20" y="76" width="10" height="2" rx="1" fill="#fff7ed" opacity="0.7" />
-      <rect x="20" y="82" width="10" height="2" rx="1" fill="#fff7ed" opacity="0.5" />
-
-      {/* Book 2 — short amber. */}
-      <rect x="36" y="88" width="12" height="60" rx="2" fill="url(#spine-amber)" />
-
-      {/* Book 3 — medium emerald, slightly tilted. */}
-      <g transform="rotate(-3 56 110)">
-        <rect x="50" y="58" width="16" height="90" rx="2" fill="url(#spine-emerald)" />
-        <rect x="53" y="70" width="10" height="2" rx="1" fill="#d1fae5" opacity="0.7" />
-        <rect x="53" y="76" width="10" height="2" rx="1" fill="#d1fae5" opacity="0.5" />
-      </g>
-
-      {/* Book 4 — tall rose. */}
-      <rect x="70" y="50" width="14" height="98" rx="2" fill="url(#spine-rose)" />
-      <rect x="72" y="60" width="10" height="2" rx="1" fill="#ffe4e6" opacity="0.7" />
-
-      {/* Book 5 — wide gold with title stripe. */}
-      <rect x="88" y="74" width="18" height="74" rx="2" fill="url(#spine-gold)" />
-      <rect x="91" y="84" width="12" height="2" rx="1" fill="#451a03" opacity="0.55" />
-      <rect x="91" y="90" width="12" height="2" rx="1" fill="#451a03" opacity="0.55" />
-      <rect x="91" y="96" width="12" height="2" rx="1" fill="#451a03" opacity="0.55" />
-
-      {/* Book 6 — short teal. */}
-      <rect x="110" y="92" width="12" height="56" rx="2" fill="url(#spine-teal)" />
-
-      {/* Book 7 — tilted amber leaning right. */}
-      <g transform="rotate(6 130 120)">
-        <rect x="124" y="64" width="14" height="84" rx="2" fill="url(#spine-amber)" />
-        <rect x="127" y="74" width="8" height="2" rx="1" fill="#fff7ed" opacity="0.7" />
-      </g>
-
-      {/* Book 8 — medium rose. */}
-      <rect x="142" y="78" width="14" height="70" rx="2" fill="url(#spine-rose)" />
-
-      {/* Book 9 — tall emerald with stripes. */}
-      <rect x="160" y="56" width="14" height="92" rx="2" fill="url(#spine-emerald)" />
-      <rect x="163" y="66" width="8" height="2" rx="1" fill="#ecfdf5" opacity="0.7" />
-      <rect x="163" y="72" width="8" height="2" rx="1" fill="#ecfdf5" opacity="0.5" />
-
-      {/* Book 10 — short gold. */}
-      <rect x="178" y="90" width="12" height="58" rx="2" fill="url(#spine-gold)" />
-
-      {/* Book 11 — wide amber with title. */}
-      <rect x="194" y="70" width="18" height="78" rx="2" fill="url(#spine-amber)" />
-      <rect x="197" y="80" width="12" height="2" rx="1" fill="#451a03" opacity="0.55" />
-      <rect x="197" y="86" width="12" height="2" rx="1" fill="#451a03" opacity="0.55" />
-
-      {/* Book 12 — medium teal, slightly tilted. */}
-      <g transform="rotate(-2 222 110)">
-        <rect x="216" y="82" width="12" height="66" rx="2" fill="url(#spine-teal)" />
-      </g>
-
-      {/* A small bookmark ribbon hanging from book 4. */}
-      <path d="M77 148 L77 162 L80 158 L83 162 L83 148 Z" fill="#dc2626" opacity="0.85" />
-    </svg>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // CollectionDetailDialog

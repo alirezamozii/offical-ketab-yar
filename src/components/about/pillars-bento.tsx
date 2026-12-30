@@ -171,7 +171,6 @@ export function PillarsBento() {
             </div>
             <Link
               href="/vocabulary"
-              prefetch={false}
               className="inline-flex items-center gap-1 text-xs font-bold text-gold-700 hover:underline dark:text-gold-300"
             >
               <span>بخش واژگان</span>

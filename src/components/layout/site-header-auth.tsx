@@ -80,15 +80,15 @@ export function SiteHeaderAuth() {
     <button
       type="button"
       onClick={() => void handleLogin()}
-      className="group relative inline-flex h-8 shrink-0 items-center gap-1.5 overflow-hidden rounded-full px-3 text-xs font-bold sm:h-9 sm:gap-2 sm:px-4 sm:text-sm md:h-10"
+      className="group relative inline-flex h-9 shrink-0 items-center gap-1.5 overflow-hidden rounded-full px-3.5 text-xs font-extrabold transition-transform duration-200 hover:scale-[1.03] active:scale-[0.97] sm:h-10 sm:gap-2 sm:px-5 sm:text-sm md:h-10"
       aria-label="ورود با گوگل"
       style={{
-        background: 'linear-gradient(135deg, #b8956a 0%, #8a6847 50%, #6d523a 100%)',
+        background: 'linear-gradient(135deg, #c6a072 0%, #9b734b 50%, #6d523a 100%)',
         color: '#fff',
-        boxShadow: '0 4px 14px rgba(138, 104, 71, 0.35)',
+        boxShadow: '0 6px 18px rgba(138, 104, 71, 0.38)',
       }}
     >
-      <LogIn aria-hidden="true" className="relative z-10 h-3.5 w-3.5" strokeWidth={2.5} />
+      <LogIn aria-hidden="true" className="relative z-10 h-4 w-4" strokeWidth={2.5} />
       <span className="relative z-10">ورود</span>
     </button>
   )

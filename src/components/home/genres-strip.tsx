@@ -27,7 +27,6 @@ export async function GenresStrip() {
           action={
             <Link
               href="/library/genres"
-              prefetch={false}
               className="group/more inline-flex items-center gap-0.5 text-xs font-semibold text-gold-700 hover:text-gold-800 dark:text-gold-400 dark:hover:text-gold-300 sm:text-sm"
               aria-label="همه ژانرها — مرور کامل موضوعات"
             >

@@ -40,7 +40,6 @@ export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
           </span>
           <Link
             href="/quotes?tab=curated"
-            prefetch={false}
             className="text-xs font-medium text-muted-foreground transition-colors hover:text-gold-700 dark:hover:text-gold-400"
           >
             همه کوت‌ها ←
@@ -52,7 +51,6 @@ export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
           <div className="hidden sm:block">
             <Link
               href={`/books/read/${quote.bookSlug}`}
-              prefetch={false}
               aria-label={`خواندن ${quote.bookTitle}`}
               className="block w-28 transition-transform hover:scale-105 lg:w-32"
             >
@@ -101,7 +99,6 @@ export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
               </div>
               <Link
                 href={`/books/read/${quote.bookSlug}`}
-                prefetch={false}
                 className="inline-flex items-center gap-1 text-sm font-semibold text-gold-700 transition-[transform,opacity,colors,border-color,background-color] hover:gap-2 dark:text-gold-400"
               >
                 خواندن کتاب

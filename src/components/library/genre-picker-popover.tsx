@@ -214,7 +214,6 @@ export function GenrePickerPopover({
         <div className="border-t border-border/60 bg-muted/20 px-3 py-2">
           <Link
             href="/library/genres"
-            prefetch={false}
             onClick={() => setOpen(false)}
             className="flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
           >

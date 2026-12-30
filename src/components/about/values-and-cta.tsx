@@ -122,7 +122,6 @@ export function ValuesAndCta() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    prefetch={false}
                     className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-gold-500/50 hover:bg-gold-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Icon
@@ -193,7 +192,7 @@ export function ValuesAndCta() {
                   size="xl"
                   className="group/cta relative w-full overflow-hidden bg-white font-bold text-gold-800 shadow-xl hover:bg-white/90 sm:w-auto"
                 >
-                  <Link href="/library" prefetch={false}>
+                  <Link href="/library">
                     <BookOpen className="h-5 w-5" aria-hidden="true" />
                     <span>شروع مطالعه رایگان</span>
                     <ArrowLeft
@@ -210,7 +209,7 @@ export function ValuesAndCta() {
                 variant="outline"
                 className="w-full border-white/70 bg-white/10 font-semibold text-white backdrop-blur-sm hover:bg-white/20 hover:text-white sm:w-auto"
               >
-                <Link href="/help" prefetch={false}>
+                <Link href="/help">
                   <HelpCircle className="h-5 w-5" aria-hidden="true" />
                   <span>راهنما و سوالات متداول</span>
                 </Link>

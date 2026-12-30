@@ -158,7 +158,7 @@ export default async function AboutPage() {
                     size="xl"
                     className="group/cta w-full rounded-2xl font-bold sm:w-auto"
                   >
-                    <Link href="/library" prefetch={false}>
+                    <Link href="/library">
                       <BookOpen className="h-5 w-5" aria-hidden="true" />
                       <span>شروع مطالعه رایگان</span>
                       <ArrowLeft
@@ -175,7 +175,7 @@ export default async function AboutPage() {
                   size="xl"
                   className="w-full rounded-2xl border-gold-400/45 bg-card/70 font-semibold backdrop-blur-sm hover:border-gold-500/70 hover:bg-gold-500/10 sm:w-auto"
                 >
-                  <Link href="/help" prefetch={false}>
+                  <Link href="/help">
                     <HelpCircle
                       className="h-5 w-5 text-gold-600 dark:text-gold-400"
                       aria-hidden="true"

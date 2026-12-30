@@ -1277,7 +1277,7 @@ export function WordPopupDictionary({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[86dvh] w-[94vw] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl md:max-w-3xl lg:max-w-4xl"
+        className="flex max-h-[82dvh] min-h-[460px] w-[92vw] max-w-[540px] flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl md:max-w-[560px] lg:max-w-[580px]"
         style={{ background: s.bg, color: s.text, borderColor: s.border }}
       >
         <DialogTitle className="sr-only">دیکشنری {state.word ? `— ${state.word}` : ''}</DialogTitle>
@@ -1563,9 +1563,9 @@ function DictionaryBody({
         )}
       </div>
 
-      {/* ── Unified search + tabs bar (stacked on mobile, single sleek landscape row on desktop) ── */}
+      {/* ── Unified search + tabs bar ── */}
       <div
-        className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5 sm:px-5 md:flex-row md:items-center md:gap-3"
+        className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-5"
         style={{ borderColor: s.border, background: s.bg }}
       >
         <form
@@ -1590,11 +1590,11 @@ function DictionaryBody({
           />
         </form>
 
-        <div className="flex shrink-0 items-center gap-1.5 md:w-72">
+        <div className="flex shrink-0 items-center gap-1.5 sm:w-auto">
           <button
             type="button"
             onClick={() => setActiveTab('lookup')}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors"
+            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors sm:flex-initial"
             style={
               activeTab === 'lookup'
                 ? { background: s.accent, color: s.accentFg }
@@ -1607,7 +1607,7 @@ function DictionaryBody({
           <button
             type="button"
             onClick={() => setActiveTab('vocab')}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap"
+            className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:flex-initial"
             style={
               activeTab === 'vocab'
                 ? { background: s.accent, color: s.accentFg }
@@ -1641,7 +1641,7 @@ function DictionaryBody({
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {bookVocab.map((entry) => (
                   <div
                     key={entry.id}
@@ -1716,10 +1716,8 @@ function DictionaryBody({
             )}
 
             {word.trim() && !(error && !loading && !displayTranslation && !result?.definition) && (
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-12 md:items-start md:gap-6">
-                {/* Primary column (RTL right): Persian hero, context, meanings & chips */}
-                <div className="space-y-4 md:col-span-5">
-                {/* 1. Primary Persian translation hero — arrives first */}
+              <div className="space-y-4">
+                {/* 1. Primary Persian translation hero + context sentence */}
                 <div className="space-y-2">
                   {displayTranslation ? (
                     <motion.button
@@ -1783,7 +1781,6 @@ function DictionaryBody({
                     </div>
                   ) : null}
 
-                  {/* Context sentence translation */}
                   {result?.contextTranslation ? (
                     <motion.div
                       initial={{ opacity: 0, y: 4 }}
@@ -1808,7 +1805,7 @@ function DictionaryBody({
                   ) : null}
                 </div>
 
-                {/* 2. Persian multi-meanings grouped by POS (Google dict) */}
+                {/* 2. Persian multi-meanings grouped by POS */}
                 {persianGroups.length > 0 ? (
                   <motion.div
                     initial={{ opacity: 0, y: 6 }}
@@ -1831,88 +1828,7 @@ function DictionaryBody({
                   <SectionSkeleton label="معانی فارسی" accent={s.accent} variant="chips" />
                 ) : null}
 
-                {/* Synonyms / Antonyms / Related words grouped right below Persian meanings on desktop */}
-                {result?.synonyms && result.synonyms.length > 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <Section
-                      label="مترادف‌ها"
-                      accent={s.accent}
-                      icon={ArrowLeftRight}
-                      hint="برای مشاهده کلیک کنید"
-                    >
-                      <WordChips
-                        words={result.synonyms}
-                        onClick={navigateToWord}
-                        accent={s.accent}
-                        border={s.border}
-                        tone="syn"
-                      />
-                    </Section>
-                  </motion.div>
-                )}
-
-                {result?.antonyms && result.antonyms.length > 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <Section
-                      label="متضادها"
-                      accent={s.accent}
-                      icon={ArrowLeftRight}
-                      hint="برای مشاهده کلیک کنید"
-                    >
-                      <WordChips
-                        words={result.antonyms}
-                        onClick={navigateToWord}
-                        accent={s.accent}
-                        border={s.border}
-                        tone="ant"
-                      />
-                    </Section>
-                  </motion.div>
-                )}
-
-                {result?.relatedWords && result.relatedWords.length > 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <Section
-                      label="واژه‌های مرتبط"
-                      accent={s.accent}
-                      icon={Network}
-                      hint="برای مشاهده کلیک کنید"
-                    >
-                      <WordChips
-                        words={result.relatedWords}
-                        onClick={navigateToWord}
-                        accent={s.accent}
-                        border={s.border}
-                        tone="rel"
-                      />
-                    </Section>
-                  </motion.div>
-                )}
-
-                {pending.chips && !hasAnyChips && (
-                  <SectionSkeleton
-                    label="مترادف‌ها و واژه‌های مرتبط"
-                    accent={s.accent}
-                    variant="chips"
-                  />
-                )}
-                </div>
-
-                {/* Secondary column (RTL left): English definitions, examples & etymology */}
-                <div className="space-y-4 md:col-span-7">
-                {/* 3. English definitions grouped by POS */}
+                {/* 3. English definitions & usage examples */}
                 {defsByPos.length > 0 ? (
                   <motion.div
                     initial={{ opacity: 0, y: 6 }}
@@ -1969,6 +1885,95 @@ function DictionaryBody({
                   />
                 ) : null}
 
+                {/* 4. Synonyms & Antonyms (paired cleanly when both exist) */}
+                {((result?.synonyms?.length ?? 0) > 0 || (result?.antonyms?.length ?? 0) > 0) && (
+                  <div
+                    className={cn(
+                      'grid grid-cols-1 gap-3.5',
+                      (result?.synonyms?.length ?? 0) > 0 &&
+                        (result?.antonyms?.length ?? 0) > 0 &&
+                        'sm:grid-cols-2',
+                    )}
+                  >
+                    {result?.synonyms && result.synonyms.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16 }}
+                      >
+                        <Section
+                          label="مترادف‌ها"
+                          accent={s.accent}
+                          icon={ArrowLeftRight}
+                          hint="برای مشاهده کلیک کنید"
+                        >
+                          <WordChips
+                            words={result.synonyms}
+                            onClick={navigateToWord}
+                            accent={s.accent}
+                            border={s.border}
+                            tone="syn"
+                          />
+                        </Section>
+                      </motion.div>
+                    )}
+
+                    {result?.antonyms && result.antonyms.length > 0 && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16 }}
+                      >
+                        <Section
+                          label="متضادها"
+                          accent={s.accent}
+                          icon={ArrowLeftRight}
+                          hint="برای مشاهده کلیک کنید"
+                        >
+                          <WordChips
+                            words={result.antonyms}
+                            onClick={navigateToWord}
+                            accent={s.accent}
+                            border={s.border}
+                            tone="ant"
+                          />
+                        </Section>
+                      </motion.div>
+                    )}
+                  </div>
+                )}
+
+                {result?.relatedWords && result.relatedWords.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Section
+                      label="واژه‌های مرتبط"
+                      accent={s.accent}
+                      icon={Network}
+                      hint="برای مشاهده کلیک کنید"
+                    >
+                      <WordChips
+                        words={result.relatedWords}
+                        onClick={navigateToWord}
+                        accent={s.accent}
+                        border={s.border}
+                        tone="rel"
+                      />
+                    </Section>
+                  </motion.div>
+                )}
+
+                {pending.chips && !hasAnyChips && (
+                  <SectionSkeleton
+                    label="مترادف‌ها و واژه‌های مرتبط"
+                    accent={s.accent}
+                    variant="chips"
+                  />
+                )}
+
                 {/* 5. Etymology */}
                 {result?.etymology && result.etymology.trim() && (
                   <motion.div
@@ -1983,7 +1988,6 @@ function DictionaryBody({
                     </Section>
                   </motion.div>
                 )}
-                </div>
               </div>
             )}
           </>

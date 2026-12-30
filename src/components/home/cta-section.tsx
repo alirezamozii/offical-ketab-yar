@@ -69,7 +69,7 @@ export function CTASection() {
                   size="xl"
                   className="group/cta relative w-full overflow-hidden bg-white text-gold-800 shadow-xl hover:bg-white/90 sm:w-auto"
                 >
-                  <Link href="/library" prefetch={false} aria-label="ورود به کتابخانه">
+                  <Link href="/library" aria-label="ورود به کتابخانه">
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
@@ -88,7 +88,7 @@ export function CTASection() {
                 variant="outline"
                 className="w-full border-white/70 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white sm:w-auto"
               >
-                <Link href="/vocabulary/game" prefetch={false} aria-label="بازی واژگان">
+                <Link href="/vocabulary/game" aria-label="بازی واژگان">
                   <Gamepad2 className="h-5 w-5" />
                   بازی واژگان
                 </Link>
@@ -99,7 +99,7 @@ export function CTASection() {
                 variant="outline"
                 className="w-full border-white/50 bg-black/10 text-white backdrop-blur-sm hover:bg-white/20 hover:text-white sm:w-auto"
               >
-                <Link href="/pro" prefetch={false} aria-label="آشنایی با بوکزی پرو">
+                <Link href="/pro" aria-label="آشنایی با بوکزی پرو">
                   <Crown className="h-5 w-5" />
                   بوکزی پرو
                 </Link>

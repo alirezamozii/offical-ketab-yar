@@ -33,11 +33,11 @@ export function SiteHeaderMobileMenu() {
           aria-controls="site-mobile-nav-drawer"
           title="منوی ناوبری"
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground sm:h-9 sm:w-9 xl:hidden',
+            'inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-background/55 text-foreground/80 transition-colors hover:border-gold-500/45 hover:bg-gold-500/10 hover:text-foreground sm:h-10 sm:w-10 xl:hidden',
             FOCUS_RING,
           )}
         >
-          <Menu aria-hidden="true" className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+          <Menu aria-hidden="true" strokeWidth={2.2} className="h-5 w-5" />
         </button>
       </SheetTrigger>
 
@@ -72,7 +72,6 @@ export function SiteHeaderMobileMenu() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    prefetch={false}
                     data-nav-href={item.href}
                     data-active={String(active)}
                     aria-current={active ? 'page' : undefined}

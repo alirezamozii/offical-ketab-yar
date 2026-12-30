@@ -672,7 +672,7 @@ function OcrPersianOverlay({
               background: colors.background,
               color: colors.color,
               fontSize: `${fontSize}px`,
-              fontFamily: "'Vazirmatn', 'IRANSansX', system-ui, sans-serif",
+              fontFamily: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', system-ui, sans-serif",
             }}
           >
             <span className="line-clamp-2 break-words">{fa}</span>

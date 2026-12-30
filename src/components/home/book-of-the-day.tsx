@@ -105,7 +105,6 @@ export async function BookOfTheDay() {
                 {book.authorSlug ? (
                   <Link
                     href={`/authors/${book.authorSlug}`}
-                    prefetch={false}
                     className="mt-1 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
                   >
                     {book.authorPhotoUrl ? (
@@ -166,13 +165,13 @@ export async function BookOfTheDay() {
             {/* CTA */}
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="glow" size="sm" className="gap-1.5">
-                <Link href={`/books/read/${book.slug}`} prefetch={false}>
+                <Link href={`/books/read/${book.slug}`}>
                   <BookOpen className="h-4 w-4" />
                   شروع مطالعه
                 </Link>
               </Button>
               <Button asChild variant="outline" size="sm">
-                <Link href={`/books/${book.slug}`} prefetch={false}>جزئیات بیشتر</Link>
+                <Link href={`/books/${book.slug}`}>جزئیات بیشتر</Link>
               </Button>
             </div>
           </div>

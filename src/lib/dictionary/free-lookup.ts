@@ -151,10 +151,7 @@ export async function lookupGoogleTranslate(
   };
 
   try {
-    let data = await fetchOnce(6000).catch(() => null);
-    if (!data) {
-      data = await fetchOnce(6000).catch(() => null);
-    }
+    const data = await fetchOnce(2800).catch(() => null);
     if (!data || typeof data !== 'object') return null;
 
     let primaryTranslation = '';

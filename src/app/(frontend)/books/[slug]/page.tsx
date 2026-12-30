@@ -401,7 +401,7 @@ export default async function BookDetailPage({ params }: PageProps) {
             <BreadcrumbList className="text-xs sm:text-sm">
               <BreadcrumbItem>
                 <BreadcrumbLink asChild>
-                  <Link href="/" prefetch={false}>خانه</Link>
+                  <Link href="/">خانه</Link>
                 </BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator>
@@ -409,7 +409,7 @@ export default async function BookDetailPage({ params }: PageProps) {
               </BreadcrumbSeparator>
               <BreadcrumbItem>
                 <BreadcrumbLink asChild>
-                  <Link href="/library" prefetch={false}>کتابخانه</Link>
+                  <Link href="/library">کتابخانه</Link>
                 </BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator>
@@ -472,7 +472,6 @@ export default async function BookDetailPage({ params }: PageProps) {
                 {book.authorSlug ? (
                   <Link
                     href={`/authors/${book.authorSlug}`}
-                    prefetch={false}
                     className="inline-flex items-center gap-2.5 text-lg text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
                   >
                     {book.authorPhotoUrl ? (
@@ -637,7 +636,6 @@ export default async function BookDetailPage({ params }: PageProps) {
                     <Link
                       key={g}
                       href={`/library?genre=${encodeURIComponent(g)}`}
-                      prefetch={false}
                       className="inline-flex items-center rounded-full border border-gold-500/30 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-800 transition-colors hover:bg-gold-500/20 dark:text-gold-300"
                     >
                       {g}
@@ -758,7 +756,6 @@ export default async function BookDetailPage({ params }: PageProps) {
               />
               <Link
                 href={`/books/read/${book.slug}`}
-                prefetch={false}
                 className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-gold-700 hover:underline dark:text-gold-400"
               >
                 مطالعه کامل
@@ -811,7 +808,6 @@ export default async function BookDetailPage({ params }: PageProps) {
               </h2>
               <Link
                 href="/library"
-                prefetch={false}
                 className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
                 مشاهده همه

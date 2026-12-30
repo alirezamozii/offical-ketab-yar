@@ -657,7 +657,6 @@ export function SearchClient({
                     <Link
                       id={`search-opt-${i}`}
                       href={`/books/read/${h.bookSlug}`}
-                      prefetch={false}
                       role="option"
                       aria-selected={isActive}
                       onMouseDown={(e) => e.preventDefault()}
@@ -930,7 +929,6 @@ export function SearchClient({
                   <div className="flex items-center gap-3.5">
                     <Link
                       href={`/books/${slug}`}
-                      prefetch={false}
                       className="block aspect-[2/3] w-12 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-14"
                       aria-label={`مشاهده کتاب ${first.bookTitle}`}
                     >
@@ -949,7 +947,6 @@ export function SearchClient({
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <Link
                         href={`/books/${slug}`}
-                        prefetch={false}
                         dir="ltr"
                         className="line-clamp-1 block text-start text-base font-extrabold text-foreground transition-colors hover:text-primary"
                       >
@@ -972,7 +969,7 @@ export function SearchClient({
                       variant="outline"
                       className="h-9 shrink-0 gap-1.5 rounded-lg border-border/80 bg-background px-3 text-xs font-semibold shadow-none"
                     >
-                      <Link href={`/books/read/${slug}`} prefetch={false}>
+                      <Link href={`/books/read/${slug}`}>
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span className="hidden sm:inline">مطالعه</span>
                       </Link>
@@ -985,7 +982,6 @@ export function SearchClient({
                       <Link
                         key={`${h.pageNumber}-${h.matchType}-${h.type}-${idx}`}
                         href={`/books/read/${slug}`}
-                        prefetch={false}
                         className="block rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/50 sm:px-3"
                       >
                         <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
@@ -1496,7 +1492,7 @@ function NoResults({
           </Button>
         )}
         <Button asChild size="sm" className="h-9 gap-1.5 rounded-lg bg-primary text-primary-foreground">
-          <Link href="/library" prefetch={false}>
+          <Link href="/library">
             <BookOpen className="h-4 w-4" aria-hidden="true" />
             مرور کتابخانه
           </Link>

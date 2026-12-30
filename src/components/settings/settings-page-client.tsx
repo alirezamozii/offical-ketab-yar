@@ -209,7 +209,7 @@ const READING_THEME_PREVIEW: Record<
 };
 
 const FONT_FAMILIES: { id: ReadingFontFamily; label: string; stack: string }[] = [
-  { id: 'vazirmatn', label: 'وزیرمتن', stack: 'Vazirmatn, system-ui, sans-serif' },
+  { id: 'vazirmatn', label: 'وزیرمتن', stack: "var(--font-vazirmatn), 'Vazirmatn', system-ui, sans-serif" },
   { id: 'serif', label: 'سریف', stack: "Georgia, 'Times New Roman', serif" },
   { id: 'sans', label: 'سنس', stack: 'system-ui, -apple-system, sans-serif' },
 ];
@@ -358,7 +358,7 @@ function ReadingSection() {
     letterSpacing: `${r.letterSpacing}em`,
     fontFamily:
       r.fontFamily === 'vazirmatn'
-        ? 'Vazirmatn, system-ui, sans-serif'
+        ? "var(--font-vazirmatn), 'Vazirmatn', system-ui, sans-serif"
         : r.fontFamily === 'serif'
           ? "Georgia, 'Times New Roman', serif"
           : 'system-ui, -apple-system, sans-serif',

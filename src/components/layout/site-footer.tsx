@@ -99,7 +99,6 @@ export function SiteFooter() {
           <div className="space-y-3 lg:col-span-1">
             <Link
               href="/"
-              prefetch={false}
               aria-label="بوکزی — خانه"
               className={`flex items-center gap-2.5 ${FOCUS_RING}`}
             >
@@ -158,7 +157,6 @@ export function SiteFooter() {
                       ) : (
                         <Link
                           href={item.href}
-                          prefetch={false}
                           className={`inline-block py-1 text-xs text-muted-foreground transition-colors hover:text-primary ${FOCUS_RING}`}
                         >
                           {item.label}

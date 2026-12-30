@@ -57,7 +57,7 @@ export function SiteHeaderUserMenu({ user }: { user: HeaderUser }) {
           className="flex items-center gap-2 rounded-full p-0.5 ring-offset-background transition-all hover:ring-2 hover:ring-ring/40"
           aria-label="حساب کاربری"
         >
-          <Avatar className="h-7 w-7 shadow-sm sm:h-8 sm:w-8">
+          <Avatar className="h-8 w-8 shadow-sm ring-1 ring-gold-500/30 sm:h-9 sm:w-9">
             <AvatarImage src={user.image || ''} alt={user.name || 'user'} referrerPolicy="no-referrer" />
             <AvatarFallback className="text-xs font-bold">
               {(user.name || user.email || '?')[0]?.toUpperCase()}

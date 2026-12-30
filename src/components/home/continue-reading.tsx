@@ -152,7 +152,6 @@ export function ContinueReading() {
               >
                 <Link
                   href={`/books/read/${featured.slug}`}
-                  prefetch={false}
                   aria-label={`ادامه مطالعه ${featured.title}`}
                 >
                   <BookOpen className="h-4 w-4" />
@@ -161,7 +160,7 @@ export function ContinueReading() {
                 </Link>
               </Button>
               <Button asChild variant="outline" size="lg">
-                <Link href="/dashboard" prefetch={false} aria-label="رفتن به داشبورد">
+                <Link href="/dashboard" aria-label="رفتن به داشبورد">
                   رفتن به داشبورد
                 </Link>
               </Button>
@@ -195,7 +194,7 @@ export function EmptyStateCTA() {
           </p>
         </div>
         <Button asChild variant="glow">
-          <Link href="/library" prefetch={false} aria-label="مرور کتابخانه">
+          <Link href="/library" aria-label="مرور کتابخانه">
             <BookOpen className="h-4 w-4" />
             مرور کتابخانه
           </Link>

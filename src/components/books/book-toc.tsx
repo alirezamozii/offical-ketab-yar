@@ -100,7 +100,6 @@ export function BookToc({
             >
               <Link
                 href={`/books/read/${bookSlug}?chapter=${encodeURIComponent(chapter.slug)}`}
-                prefetch={false}
                 className="group flex items-center gap-3 px-4 py-3.5 transition-colors duration-200 hover:bg-gold-500/10 sm:px-5 sm:py-4"
               >
                 {/* Chapter number badge */}

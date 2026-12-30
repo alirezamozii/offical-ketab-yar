@@ -15,6 +15,8 @@ import {
   readerBookToListItem,
   resolveBilingualCounterpart,
 } from '@/lib/reader/bilingual-pair';
+import { THEME_STYLES, type ReaderTheme } from '@/lib/reader/types';
+import { BookOpen, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 const QuoteStudioModal = lazy(() =>
@@ -81,6 +83,32 @@ export function ReaderOverlays() {
     return () => {
       if (hlJumpTimerRef.current) clearTimeout(hlJumpTimerRef.current);
       if (searchFlashTimerRef.current) clearTimeout(searchFlashTimerRef.current);
+    };
+  }, []);
+
+  // Warm lazy chunks for selection menu + instant dictionary right after reader settles
+  useEffect(() => {
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      void import('@/components/reader/text-selection-menu');
+      void import('@/components/reader/word-popup-dictionary');
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = setTimeout(warm, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
   const {
@@ -174,6 +202,12 @@ export function ReaderOverlays() {
   };
 
   useEffect(() => {
+    if (showTextMenu) {
+      void import('@/components/reader/word-popup-dictionary');
+    }
+  }, [showTextMenu]);
+
+  useEffect(() => {
     if (!chromeVisible) {
       setShowSettings(false);
       setShowChapters(false);
@@ -260,7 +294,15 @@ export function ReaderOverlays() {
       {/* ---- Word popup dictionary (centered modal — Radix Dialog) ---- */}
       {showDictionary && (
         <ErrorBoundary>
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <DictionaryLoadingFallback
+                theme={prefs.theme}
+                word={dictionaryWord}
+                onClose={() => setShowDictionary(false)}
+              />
+            }
+          >
             <WordPopupDictionary
               open={showDictionary}
               word={dictionaryWord}
@@ -408,5 +450,69 @@ export function ReaderOverlays() {
         </ErrorBoundary>
       )}
     </>
+  );
+}
+
+function DictionaryLoadingFallback({
+  theme,
+  word,
+  onClose,
+}: {
+  theme: ReaderTheme;
+  word: string;
+  onClose: () => void;
+}) {
+  const s = THEME_STYLES[theme] || THEME_STYLES.light;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="دیکشنری"
+    >
+      <div
+        className="flex min-h-[420px] w-[92vw] max-w-[560px] flex-col overflow-hidden rounded-2xl border-2 shadow-2xl"
+        style={{ background: s.bg, color: s.text, borderColor: s.border }}
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-3.5"
+          style={{ borderColor: s.border }}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-full"
+              style={{ background: s.accent + '22', color: s.accent }}
+            >
+              <BookOpen className="h-5 w-5" />
+            </span>
+            <span className="text-xl font-extrabold" dir="ltr" lang="en">
+              {word || 'دیکشنری'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="بستن پنجره"
+            className="flex h-8 w-8 items-center justify-center rounded-full opacity-70 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex-1 space-y-4 p-5" aria-hidden>
+          <div
+            className="h-16 animate-pulse rounded-2xl opacity-20"
+            style={{ background: s.accent }}
+          />
+          <div
+            className="h-24 animate-pulse rounded-2xl opacity-12"
+            style={{ background: s.accent }}
+          />
+          <div
+            className="h-24 animate-pulse rounded-2xl opacity-10"
+            style={{ background: s.accent }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }

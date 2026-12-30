@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
+import { AlertTriangle } from 'lucide-react'
 
 /**
  * Root error boundary — catches any unhandled error in the route tree
@@ -73,17 +74,7 @@ export default function RootError({
 
       {/* Icon */}
       <span className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gold-500/15 text-gold-600 shadow-md-warm dark:text-gold-400">
-        <svg
-          className="h-10 w-10"
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-          <path d="M12 9v4M12 17h.01" />
-        </svg>
+        <AlertTriangle className="h-10 w-10" aria-hidden="true" />
       </span>
 
       {/* Headline + sub-message */}

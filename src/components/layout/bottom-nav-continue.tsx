@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Play } from 'lucide-react';
+import { BookOpen, Play } from 'lucide-react';
 import { useLastReadBook } from '@/hooks/reader/use-last-read-book';
 import { getOfflineLibrarySnapshot } from '@/lib/offline-cache';
 import { calculateRingDashOffset, formatReadingPercent } from '@/lib/reader/progress';
@@ -113,12 +113,11 @@ export function BottomNavContinue() {
         <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 justify-center">
           <Link
             href="/library"
-            prefetch={false}
             aria-label="شروع مطالعه — رفتن به کتاب‌ها"
             title="شروع مطالعه"
             className={circleBase + ' border border-border/80 bg-card text-muted-foreground'}
           >
-            <BookOpenIcon />
+            <BookOpen aria-hidden="true" className="h-5 w-5" />
           </Link>
         </span>
       );
@@ -128,7 +127,6 @@ export function BottomNavContinue() {
       <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 flex-col items-center justify-start">
         <Link
           href={`/books/${botd.slug}`}
-          prefetch={false}
           aria-label={`کتاب روز: ${botd.title}`}
           title={`کتاب روز — ${botd.title}`}
           className={circleBase}
@@ -167,7 +165,6 @@ export function BottomNavContinue() {
     <span className="absolute inset-y-0 left-1/2 -ml-7 flex w-14 flex-col items-center justify-start">
       <Link
         href={`/books/read/${book.slug}`}
-        prefetch={false}
         aria-label={`ادامه مطالعه ${book.title} — ${formatReadingPercent(book.percent)} پیش رفته است`}
         title={`ادامه ${book.title}`}
         className={circleBase}
@@ -236,23 +233,5 @@ function DockLabel({ children }: { children: React.ReactNode }) {
     <span className="pointer-events-none mt-2.5 text-[8px] font-bold leading-none text-foreground/80">
       {children}
     </span>
-  );
-}
-
-function BookOpenIcon() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5"
-    >
-      <path d="M12 7v14" />
-      <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-    </svg>
   );
 }

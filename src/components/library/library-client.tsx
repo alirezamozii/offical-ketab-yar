@@ -1,6 +1,8 @@
 'use client';
 
 import { BookCardWithPreview } from '@/components/library/book-card-preview';
+import { BookListItemRow } from '@/components/library/book-list-item';
+import { LibraryEmptyState } from '@/components/library/empty-state';
 import { ActiveFilterChips, type ActiveFilter } from '@/components/library/active-filter-chips';
 import { GenrePickerPopover } from '@/components/library/genre-picker-popover';
 import { LibrarySkeleton } from '@/components/library/library-skeleton';
@@ -30,14 +32,6 @@ import { toPersianDigits } from '@/lib/typography';
 
 const MobileFiltersDrawer = dynamic(
   () => import('@/components/library/mobile-filters-drawer').then((mod) => mod.MobileFiltersDrawer),
-  { ssr: false },
-);
-const BookListItemRow = dynamic(
-  () => import('@/components/library/book-list-item').then((mod) => mod.BookListItemRow),
-  { ssr: false },
-);
-const LibraryEmptyState = dynamic(
-  () => import('@/components/library/empty-state').then((mod) => mod.LibraryEmptyState),
   { ssr: false },
 );
 
@@ -793,7 +787,7 @@ export function LibraryClient({
 
             {/* View toggle */}
             <div
-              className="ms-auto flex h-10 items-center rounded-xl border border-border/70 bg-background p-1 sm:ms-0 sm:h-11"
+              className="relative z-10 ms-auto flex h-10 shrink-0 items-center gap-0.5 rounded-xl border border-border/70 bg-background p-1 sm:ms-0 sm:h-11"
               role="group"
               aria-label="نوع نمایش"
             >
@@ -803,10 +797,10 @@ export function LibraryClient({
                 aria-label="نمایش شبکه‌ای"
                 aria-pressed={view === 'grid'}
                 className={cn(
-                  'flex h-full aspect-square items-center justify-center rounded-lg transition-colors',
+                  'flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors sm:h-9 sm:w-9',
                   view === 'grid'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                 )}
               >
                 <LayoutGrid className="h-4 w-4" aria-hidden="true" />
@@ -817,10 +811,10 @@ export function LibraryClient({
                 aria-label="نمایش لیستی"
                 aria-pressed={view === 'list'}
                 className={cn(
-                  'flex h-full aspect-square items-center justify-center rounded-lg transition-colors',
+                  'flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors sm:h-9 sm:w-9',
                   view === 'list'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                 )}
               >
                 <LayoutList className="h-4 w-4" aria-hidden="true" />

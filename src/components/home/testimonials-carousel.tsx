@@ -68,12 +68,11 @@ export function TestimonialsCarousel() {
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
+
   const [paused, setPaused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const isVisibleRef = useRef(false);
+  const isVisibleRef = useRef(true);
 
-  // Only run the auto-advance interval when the carousel is in viewport
-  // AND the tab is active AND the user hasn't hovered (paused) or requested reduced motion
   useEffect(() => {
     if (paused || reduceMotion) return;
 
@@ -118,7 +117,7 @@ export function TestimonialsCarousel() {
           stopInterval();
         }
       },
-      { threshold: 0.3 },
+      { threshold: 0.2 },
     );
 
     observer.observe(el);
@@ -141,18 +140,48 @@ export function TestimonialsCarousel() {
   return (
     <div
       ref={containerRef}
-      className="relative"
+      className="relative mx-auto max-w-3xl"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
+      {/* Interactive scenario switcher */}
+      <div
+        role="tablist"
+        aria-label="انتخاب قابلیت مطالعه"
+        className="mb-5 flex flex-wrap items-center justify-center gap-2"
+      >
+        {FEATURE_SCENARIOS.map((s, i) => {
+          const TabIcon = s.icon;
+          const active = i === index;
+          return (
+            <button
+              key={s.title}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setIndex(i)}
+              className={cn(
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all duration-200 sm:text-sm',
+                active
+                  ? 'border-gold-500/60 bg-gold-500/15 text-gold-700 shadow-xs dark:text-gold-300'
+                  : 'border-border/60 bg-card/70 text-muted-foreground hover:border-gold-400/40 hover:text-foreground',
+              )}
+            >
+              <TabIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{s.title}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* ─── STATIC BOX ─── */}
       <div
         className={cn(
-          'relative min-h-[280px] overflow-hidden rounded-3xl sm:min-h-[240px]',
+          'relative min-h-[250px] overflow-hidden rounded-3xl sm:min-h-[230px]',
           'border border-gold-400/20',
           'bg-gradient-to-br from-card via-card to-gold-500/5',
           'shadow-lg shadow-gold-500/5',
-          'p-10 sm:p-14',
+          'p-8 sm:p-11',
         )}
       >
         {/* Ambient gold halos — GPU radial gradient */}
@@ -172,17 +201,20 @@ export function TestimonialsCarousel() {
         {/* Quote watermark */}
         <Quote
           aria-hidden="true"
-          className="pointer-events-none absolute start-10 top-8 h-16 w-16 rotate-180 text-gold-500/10 sm:h-20 sm:w-20"
+          className="pointer-events-none absolute start-8 top-6 h-14 w-14 rotate-180 text-gold-500/10 sm:h-16 sm:w-16"
           strokeWidth={1.5}
         />
 
         {/* ─── ANIMATED CONTENT (CSS animation only) ─── */}
-        <div className="relative mx-auto flex min-h-[180px] max-w-2xl flex-col items-center justify-center gap-6 text-center">
-          <div key={index} className="flex flex-col items-center gap-6 testimonial-enter">
+        <div
+          role="tabpanel"
+          className="relative mx-auto flex min-h-[168px] max-w-xl flex-col items-center justify-center gap-5 text-center"
+        >
+          <div key={index} className="flex flex-col items-center gap-5 testimonial-enter">
             {/* Icon chip */}
             <span
               aria-hidden="true"
-              className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 text-white shadow-lg shadow-gold-500/30"
+              className="relative flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 text-white shadow-lg shadow-gold-500/30"
             >
               <span
                 aria-hidden="true"
@@ -203,12 +235,12 @@ export function TestimonialsCarousel() {
       </div>
 
       {/* Controls */}
-      <div className="mt-8 flex items-center justify-center gap-6">
+      <div className="mt-6 flex items-center justify-center gap-6">
         <button
           type="button"
           onClick={() => go(-1)}
           aria-label="سناریوی قبلی"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"
         >
           <ChevronRight className="h-5 w-5" />
         </button>
@@ -220,7 +252,7 @@ export function TestimonialsCarousel() {
               type="button"
               onClick={() => setIndex(i)}
               aria-label={`سناریوی ${toPersianDigits(i + 1)}`}
-              className="flex h-7 min-w-7 items-center justify-center rounded-full p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-full p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span
                 className={cn(
@@ -238,7 +270,7 @@ export function TestimonialsCarousel() {
           type="button"
           onClick={() => go(1)}
           aria-label="سناریوی بعدی"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card text-foreground transition-[transform,opacity,colors,border-color,background-color] duration-200 hover:border-gold-400/60 hover:bg-gold-500/5 hover:text-gold-700 dark:hover:text-gold-300"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>

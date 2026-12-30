@@ -17,7 +17,7 @@ function Item({ item }: { item: (typeof ITEMS)[number] }) {
   return (
     <li className="flex-1">
       <div className="gpu h-full motion-safe:active:scale-[0.92] motion-safe:transition-transform duration-150">
-        <Link href={item.href} prefetch={false} data-nav-href={item.href} aria-label={item.label} title={item.label} className="group relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[9px] font-medium text-muted-foreground transition-colors duration-200 no-tap-highlight touch-manipulation tap-target data-[active=true]:text-primary sm:text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link href={item.href} data-nav-href={item.href} aria-label={item.label} title={item.label} className="group relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[9px] font-medium text-muted-foreground transition-colors duration-200 no-tap-highlight touch-manipulation tap-target data-[active=true]:text-primary sm:text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="relative flex h-7 w-10 items-center justify-center sm:h-8">
             <span aria-hidden="true" className="absolute inset-0 scale-90 rounded-xl bg-primary/0 transition-all duration-300 group-data-[active=true]:scale-100 group-data-[active=true]:bg-primary/15 motion-reduce:transition-none" />
             <Icon aria-hidden="true" className="relative h-[18px] w-[18px] sm:h-5 sm:w-5" />

@@ -453,7 +453,7 @@ export const THEME_STYLES: Record<
 
 /** CSS font-family stack for each `fontFamily` preference. */
 export const READER_FONT_FAMILIES: Record<ReaderFontFamily, string> = {
-  vazirmatn: "'Vazirmatn', 'IRANSansX', 'Segoe UI', Tahoma, system-ui, sans-serif",
+  vazirmatn: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', 'Segoe UI', Tahoma, system-ui, sans-serif",
   serif: "Georgia, 'Times New Roman', serif",
   sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
 };

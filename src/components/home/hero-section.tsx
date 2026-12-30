@@ -97,7 +97,6 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
                   >
                     <Link
                       href="/library"
-                      prefetch={false}
                       aria-label="شروع رایگان — ورود به کتابخانه"
                       title="شروع رایگان"
                     >

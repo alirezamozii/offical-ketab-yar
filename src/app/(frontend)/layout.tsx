@@ -207,7 +207,13 @@ const websiteLd = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="fa" dir="rtl" suppressHydrationWarning data-scroll-behavior="smooth">
+    <html
+      lang="fa"
+      dir="rtl"
+      suppressHydrationWarning
+      data-scroll-behavior="smooth"
+      className={`${vazirmatn.variable} font-sans`}
+    >
       <head>
         <style
           id="bookzi-highlights"

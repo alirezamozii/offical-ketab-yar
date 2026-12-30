@@ -218,7 +218,6 @@ export function GenreCard({
     >
       <Link
         href={`/library?genre=${encodeURIComponent(genre.name)}`}
-        prefetch={false}
         className="group relative block overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm transition-[transform,opacity,colors,border-color,background-color] duration-300 ease-out-expo hover:border-gold-500/40 hover:shadow-lg hover:shadow-gold-500/10"
         aria-label={`ژانر ${displayTitle} — ${genre.count} کتاب`}
       >

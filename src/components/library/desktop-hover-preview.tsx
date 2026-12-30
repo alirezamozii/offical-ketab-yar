@@ -120,7 +120,6 @@ export function DesktopHoverPreview({
         <div className="flex gap-3.5 p-4">
           <Link
             href={`/books/${book.slug}`}
-            prefetch={false}
             className="relative block aspect-[2/3] w-[76px] shrink-0 overflow-hidden rounded-lg shadow-sm"
             aria-label={`مشاهده جزئیات ${book.title}`}
           >
@@ -138,7 +137,6 @@ export function DesktopHoverPreview({
             <div className="space-y-0.5">
               <Link
                 href={`/books/${book.slug}`}
-                prefetch={false}
                 dir="ltr"
                 lang="en"
                 className="line-clamp-2 text-start text-sm font-bold leading-snug text-foreground transition-colors hover:text-primary"
@@ -230,7 +228,7 @@ export function DesktopHoverPreview({
             size="sm"
             className="h-9 flex-1 gap-1.5 rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none hover:bg-primary/90"
           >
-            <Link href={`/books/read/${book.slug}`} prefetch={false}>
+            <Link href={`/books/read/${book.slug}`}>
               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
               {inProgress ? 'ادامه مطالعه' : 'شروع مطالعه'}
             </Link>
@@ -241,7 +239,7 @@ export function DesktopHoverPreview({
             size="sm"
             className="h-9 shrink-0 rounded-lg border-border/80 bg-background px-3.5 text-xs font-medium shadow-none"
           >
-            <Link href={`/books/${book.slug}`} prefetch={false}>
+            <Link href={`/books/${book.slug}`}>
               جزئیات
             </Link>
           </Button>
