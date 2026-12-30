@@ -133,11 +133,11 @@ export function QuoteStudioModal({ open, onOpenChange, quote, book }: QuoteStudi
   const targetWidth = aspectRatio === 'banner' ? 580 : aspectRatio === 'story' ? 380 : 440;
   const targetHeight = aspectRatio === 'banner' ? 326 : aspectRatio === 'story' ? 675 : 440;
 
-  const paddingOffset = 24;
+  const paddingOffset = 48;
   const availableW = Math.max(100, stageDimensions.width - paddingOffset);
   const availableH = Math.max(100, stageDimensions.height - paddingOffset);
 
-  const previewScale = Math.min(1, availableW / targetWidth, availableH / targetHeight);
+  const previewScale = Math.min(2.15, availableW / targetWidth, availableH / targetHeight);
 
   // Sync initial marker when quote changes
   React.useEffect(() => {

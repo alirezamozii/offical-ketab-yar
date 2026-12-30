@@ -144,7 +144,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
 
     // Canvas Frame aspect styling — uncompromised design dimensions for HD preview & export
     const frameClasses = cn(
-      'relative flex flex-col items-center overflow-hidden transition-all duration-300 rounded-3xl shadow-2xl shrink-0 my-auto',
+      'relative flex flex-col items-center overflow-hidden transition-all duration-300 rounded-2xl shadow-2xl shrink-0 my-auto',
       {
         'w-[380px] h-[675px] max-w-[380px] min-h-[675px] p-5 justify-between':
           aspectRatio === 'story',
@@ -201,11 +201,11 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
         )}
 
         {/* Paper Element Wrapper */}
-        <div className="relative w-full max-w-[94%] transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-2xl sm:rounded-3xl">
+        <div className="relative w-full max-w-[94%] transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-xl sm:rounded-2xl">
           {/* Main Paper Body with Clean Aesthetic Styling */}
           <div
             className={cn(
-              'relative z-10 flex flex-col w-full overflow-hidden transition-colors duration-300 rounded-2xl sm:rounded-3xl border shadow-xl',
+              'relative z-10 flex flex-col w-full overflow-hidden transition-colors duration-300 rounded-xl sm:rounded-2xl border shadow-xl',
               {
                 'p-5 sm:p-6 pl-10 sm:pl-12': isNotebook,
                 'p-5 sm:p-6': !isNotebook,
@@ -311,7 +311,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
             <div className="relative z-10 mt-3.5 pt-3 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 {book ? (
-                  <div className="h-10 w-7.5 shrink-0 overflow-hidden rounded-md shadow-xs ring-1 ring-black/15">
+                  <div className="h-10 w-7.5 shrink-0 overflow-hidden rounded-[3px] shadow-xs ring-1 ring-black/15">
                     <BookCover
                       title={book.title}
                       author={book.author}
