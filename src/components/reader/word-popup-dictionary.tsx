@@ -1206,6 +1206,7 @@ export function useWordPopupState(
     word,
     wordForm,
     hasDistinctContext,
+    contextText: (context || '').trim(),
     loading,
     pending,
     isUpgradingTranslation,
@@ -1290,11 +1291,90 @@ export function WordPopupDictionary({
   );
 }
 
+function normalizeFaToken(text: string): string {
+  return text
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/أ|إ|آ/g, 'ا')
+    .replace(/\u200c/g, '')
+    .trim();
+}
+
+function buildPersianMatchPattern(needle: string): string {
+  const norm = normalizeFaToken(needle);
+  if (norm.length < 2) return '';
+  return Array.from(norm)
+    .map((ch) => {
+      if (ch === 'ی') return '[یي]';
+      if (ch === 'ک') return '[کك]';
+      if (ch === 'ا') return '[اأإآ]';
+      if (ch === 'ه') return '[ههٔة]';
+      return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .join('[\\u200c\\u064B-\\u065F]*');
+}
+
+function renderHighlightedContext(
+  sentence: string,
+  candidates: string[],
+  lang: 'fa' | 'en',
+  accent: string,
+): React.ReactNode {
+  if (!sentence) return null;
+  const cleaned = candidates
+    .flatMap((c) => c.split(/[،,;؛/]+/))
+    .map((c) => c.trim())
+    .filter((c) => c.length >= 2)
+    .sort((a, b) => b.length - a.length);
+
+  if (cleaned.length === 0) return sentence;
+
+  let regex: RegExp | null = null;
+  if (lang === 'en') {
+    const escaped = cleaned.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    regex = new RegExp(`\\b(${escaped.join('|')})\\b`, 'gi');
+  } else {
+    const patterns = cleaned.map(buildPersianMatchPattern).filter(Boolean);
+    if (patterns.length > 0) {
+      regex = new RegExp(`(${patterns.join('|')})`, 'g');
+    }
+  }
+
+  if (!regex) return sentence;
+
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  for (const match of sentence.matchAll(regex)) {
+    const start = match.index ?? 0;
+    const hit = match[0];
+    if (start > lastIndex) {
+      nodes.push(sentence.slice(lastIndex, start));
+    }
+    nodes.push(
+      <mark
+        key={`${start}-${hit}`}
+        className="rounded px-1 py-0.5 font-bold"
+        style={{ background: accent + '2e', color: accent }}
+      >
+        {hit}
+      </mark>,
+    );
+    lastIndex = start + hit.length;
+  }
+  if (lastIndex < sentence.length) {
+    nodes.push(sentence.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : sentence;
+}
+
 // ── Shared body (mobile drawer / desktop dialog) ───────────────────────────
 function DictionaryBody({
   word,
   wordForm,
   hasDistinctContext,
+  contextText,
   loading,
   pending,
   isUpgradingTranslation,
@@ -1320,6 +1400,7 @@ function DictionaryBody({
   word: string;
   wordForm: WordFormInfo | null;
   hasDistinctContext: boolean;
+  contextText?: string;
   loading: boolean;
   pending: PendingSections;
   isUpgradingTranslation: boolean;
@@ -1348,6 +1429,7 @@ function DictionaryBody({
     word.trim() ? 'lookup' : 'vocab',
   );
   const [copied, setCopied] = useState(false);
+  const [contextLang, setContextLang] = useState<'fa' | 'en'>('fa');
   const bodyRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1781,20 +1863,77 @@ function DictionaryBody({
                     </div>
                   ) : null}
 
-                  {result?.contextTranslation ? (
+                  {result?.contextTranslation || (contextLang === 'en' && contextText) ? (
                     <motion.div
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.16 }}
                       className="rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed"
                       style={{ borderColor: s.border }}
-                      dir="rtl"
-                      lang="fa"
                     >
-                      <span className="font-semibold opacity-70" style={{ color: s.muted }}>
-                        {contextLabel}{' '}
-                      </span>
-                      <span style={{ color: s.text }}>{result.contextTranslation}</span>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="font-semibold opacity-75" style={{ color: s.muted }}>
+                          {contextLang === 'fa' ? contextLabel : 'جمله اصلی در متن:'}
+                        </span>
+                        {contextText && (
+                          <div
+                            className="inline-flex shrink-0 items-center rounded-full border p-0.5 text-[10px] font-bold"
+                            style={{ borderColor: s.border }}
+                            role="tablist"
+                            aria-label="زبان جمله نمونه"
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={contextLang === 'fa'}
+                              onClick={() => setContextLang('fa')}
+                              className="cursor-pointer rounded-full px-2 py-0.5 transition-colors"
+                              style={
+                                contextLang === 'fa'
+                                  ? { background: s.accent + '28', color: s.accent }
+                                  : { color: s.muted }
+                              }
+                            >
+                              فارسی
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={contextLang === 'en'}
+                              onClick={() => setContextLang('en')}
+                              className="cursor-pointer rounded-full px-2 py-0.5 transition-colors"
+                              style={
+                                contextLang === 'en'
+                                  ? { background: s.accent + '28', color: s.accent }
+                                  : { color: s.muted }
+                              }
+                            >
+                              EN
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <p
+                        dir={contextLang === 'fa' ? 'rtl' : 'ltr'}
+                        lang={contextLang}
+                        style={{ color: s.text }}
+                      >
+                        {renderHighlightedContext(
+                          contextLang === 'fa'
+                            ? result?.contextTranslation || ''
+                            : contextText || '',
+                          contextLang === 'fa'
+                            ? [
+                                displayTranslation,
+                                ...(result?.persianMeaningsByPos ?? []).flatMap((g) =>
+                                  g.translations.slice(0, 3).map((t) => t.persian),
+                                ),
+                              ].filter((x): x is string => Boolean(x))
+                            : [word].filter(Boolean),
+                          contextLang,
+                          s.accent,
+                        )}
+                      </p>
                     </motion.div>
                   ) : hasDistinctContext && pending.context ? (
                     <div
