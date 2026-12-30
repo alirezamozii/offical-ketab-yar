@@ -637,15 +637,15 @@ export function LibraryClient({
 
   return (
     <div className="min-w-0">
-      {/* ─── Top Trending above the Library header ─── */}
+      {/* ─── Library editorial header ─── */}
+      {header}
+
+      {/* ─── Top Trending below the Library header ─── */}
       {showTrending && (
         <div className="mb-8">
           <TopTrending books={trending} onViewAll={handleViewPopular} />
         </div>
       )}
-
-      {/* ─── Library editorial header ─── */}
-      {header}
 
       {/* ─── Open-Canvas Controls (zero outer card box, strict uniform h-11 row) ─── */}
       <div className="space-y-4">
