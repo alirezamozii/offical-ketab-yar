@@ -237,6 +237,51 @@ async function getAggregatedPeriodEntries(period: LeaderboardPeriod): Promise<Ba
           rankChange: 0,
         };
       });
+
+      // Also include users who gained XP during this period (vocab, streaks,
+      // achievements, daily rewards) even if they have no ReadingSession row yet.
+      const seenOwners = new Set(baseEntries.map((e) => e.ownerId));
+      const activeStats = await safeQuery(
+        () =>
+          db.userStats.findMany({
+            where: { totalXP: { gt: 0 }, updatedAt: { gte: start } },
+            orderBy: { totalXP: 'desc' },
+            take: 100,
+            select: {
+              userId: true,
+              guestId: true,
+              name: true,
+              totalXP: true,
+              pagesRead: true,
+            },
+          }),
+        [],
+        600,
+      );
+      for (const r of activeStats) {
+        const oid = r.userId ?? r.guestId;
+        if (!oid || seenOwners.has(oid)) continue;
+        seenOwners.add(oid);
+        const level = calculateLevel(r.totalXP);
+        const isGuest = !r.userId || Boolean(r.guestId) || oid.startsWith('g_');
+        const fallbackName = isGuest
+          ? formatGuestDisplayName(r.guestId || oid)
+          : 'کاربر بوکزی';
+        const name = r.name || fallbackName;
+        baseEntries.push({
+          ownerId: oid,
+          name,
+          avatar: name.trim().charAt(0) || (isGuest ? 'م' : '؟'),
+          xpGained: r.totalXP,
+          pagesRead: r.pagesRead,
+          totalXP: r.totalXP,
+          level,
+          levelTitle: getLevelTitle(level),
+          rankChange: 0,
+        });
+      }
+      baseEntries.sort((a, b) => b.xpGained - a.xpGained || b.totalXP - a.totalXP);
+      baseEntries = baseEntries.slice(0, 100);
     }
 
     periodCache.set(period, { timestamp: Date.now(), baseEntries });

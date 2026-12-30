@@ -695,14 +695,14 @@ export function LibraryClient({
           </div>
 
           {/* Right control strip — every item strictly h-11 (desktop) / h-10 (mobile) */}
-          <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:shrink-0">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar sm:gap-2 lg:shrink-0 lg:overflow-visible">
             {/* Sort */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
                 aria-label="مرتب‌سازی"
-                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-8 ps-3.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11"
+                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-6 ps-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11 sm:pe-8 sm:ps-3.5"
               >
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value} className="bg-background text-foreground">
@@ -717,12 +717,12 @@ export function LibraryClient({
             </div>
 
             {/* Level */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <select
                 value={level || 'all'}
                 onChange={(e) => setLevel(e.target.value === 'all' ? '' : e.target.value)}
                 aria-label="سطح"
-                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-8 ps-3.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11"
+                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-6 ps-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11 sm:pe-8 sm:ps-3.5"
               >
                 <option value="all" className="bg-background text-foreground">
                   همه سطوح

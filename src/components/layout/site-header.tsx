@@ -18,7 +18,7 @@ function NavLink({ item }: { item: SiteNavItem }) {
       data-nav-href={item.href}
       title={`${item.label} (Alt+${item.accessKey.toUpperCase()})`}
       className={cn(
-        'group/navlink relative flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-[13px] font-extrabold text-muted-foreground transition-colors duration-200 hover:bg-gold-500/8 hover:text-foreground lg:text-sm xl:px-2.5 xl:text-[15px] 2xl:gap-2 2xl:px-3.5 data-[active=true]:bg-gold-500/10 data-[active=true]:text-gold-700 dark:data-[active=true]:text-gold-300',
+        'group/navlink relative flex items-center gap-1.5 whitespace-nowrap px-2 py-2 text-[13px] font-extrabold text-muted-foreground transition-colors duration-200 hover:text-foreground lg:text-sm xl:px-2.5 xl:text-[15px] 2xl:gap-2 2xl:px-3.5 data-[active=true]:text-gold-700 dark:data-[active=true]:text-gold-300',
         FOCUS_RING,
       )}
     >
