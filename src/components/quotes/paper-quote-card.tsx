@@ -150,7 +150,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
           aspectRatio === 'story',
         'w-[440px] h-[440px] max-w-[440px] min-h-[440px] p-5 justify-center':
           aspectRatio === 'square',
-        'w-[580px] h-[326px] max-w-[580px] min-h-[326px] p-4.5 justify-center':
+        'w-[580px] h-[326px] max-w-[580px] min-h-[326px] p-2.5 justify-center':
           aspectRatio === 'banner',
         'w-[440px] min-h-[320px] max-w-[440px] p-5 justify-center': aspectRatio === 'auto',
       },
@@ -201,7 +201,7 @@ export const PaperQuoteCard = React.forwardRef<HTMLDivElement, PaperQuoteCardPro
         )}
 
         {/* Paper Element Wrapper */}
-        <div className="relative w-full max-w-[94%] transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-xl sm:rounded-2xl">
+        <div className="relative w-full transition-all duration-300 select-none z-10 my-auto shadow-2xl rounded-xl sm:rounded-2xl">
           {/* Main Paper Body with Clean Aesthetic Styling */}
           <div
             className={cn(
