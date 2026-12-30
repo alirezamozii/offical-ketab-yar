@@ -94,6 +94,52 @@ export interface BlockTranslationPatch {
   ocrLinesFa?: string[];
   /** Optional phrase-level EN↔FA UTF-16 alignment map generated automatically */
   a?: AlignmentPair[];
+  /**
+   * Optional phrase-level text pairs `[["en phrase", "fa phrase"], ...]` returned
+   * by AI prompts — automatically converted to exact UTF-16 `a` offsets on import
+   * so LLMs never have to count character indices!
+   */
+  pairs?: Array<[string, string]>;
+}
+
+/**
+ * Converts AI-friendly phrase text pairs `[["en phrase", "fa phrase"], ...]`
+ * into exact UTF-16 `AlignmentPair[]` offsets with monotonic cursor matching
+ * (so repeated phrases match the right occurrence in order).
+ */
+export function buildAlignmentFromPhrasePairs(
+  enText: string,
+  faText: string,
+  pairs: Array<[string, string]> | undefined,
+): AlignmentPair[] {
+  if (!enText || !faText || !Array.isArray(pairs) || pairs.length === 0) return [];
+  const out: AlignmentPair[] = [];
+  let enCursor = 0;
+  let faCursor = 0;
+
+  for (const pair of pairs) {
+    if (!Array.isArray(pair) || pair.length < 2) continue;
+    const enPhrase = typeof pair[0] === 'string' ? pair[0].trim() : '';
+    const faPhrase = typeof pair[1] === 'string' ? pair[1].trim() : '';
+    if (!enPhrase || !faPhrase) continue;
+
+    let enIdx = enText.indexOf(enPhrase, enCursor);
+    if (enIdx === -1) enIdx = enText.toLowerCase().indexOf(enPhrase.toLowerCase(), enCursor);
+    if (enIdx === -1) enIdx = enText.indexOf(enPhrase);
+    if (enIdx === -1) continue;
+
+    let faIdx = faText.indexOf(faPhrase, faCursor);
+    if (faIdx === -1) faIdx = faText.indexOf(faPhrase);
+    if (faIdx === -1) continue;
+
+    const enEnd = enIdx + enPhrase.length;
+    const faEnd = faIdx + faPhrase.length;
+    out.push([[enIdx, enEnd], [[faIdx, faEnd]]]);
+    if (enIdx >= enCursor) enCursor = enEnd;
+    if (faIdx >= faCursor) faCursor = faEnd;
+  }
+
+  return out;
 }
 
 export interface ApplyBlockPatchesResult {
@@ -139,12 +185,19 @@ export function applyBlockPatches(
       }
       case 'paragraph': {
         const fa = (patch.fa ?? patch.farsi ?? '').trim();
-        const hasAlignment = Array.isArray(patch.a) && patch.a.length > 0;
+        const targetFa = fa || block.farsi || '';
+        const computedA =
+          Array.isArray(patch.a) && patch.a.length > 0
+            ? patch.a
+            : Array.isArray(patch.pairs) && patch.pairs.length > 0 && targetFa
+              ? buildAlignmentFromPhrasePairs(block.english, targetFa, patch.pairs)
+              : undefined;
+        const hasAlignment = Boolean(computedA && computedA.length > 0);
         if (!fa && !hasAlignment) return block;
         return {
           ...block,
           ...(fa ? { farsi: fa } : {}),
-          ...(hasAlignment ? { a: patch.a } : fa ? { a: undefined } : {}),
+          ...(hasAlignment ? { a: computedA } : fa ? { a: undefined } : {}),
         };
       }
       case 'quote': {
