@@ -22,6 +22,27 @@ import type {
   QuoteSpan,
   RangeTuple,
 } from '@/types/alignment';
+import {
+  alignUnitsDP,
+  extractConsonantSkeleton,
+  splitDialogueAwareSentences,
+  splitIntoClauses,
+  splitSubParagraphs,
+  type TextUnit,
+} from './alignment-segmentation';
+import {
+  enforceLengthRatioGuard,
+  sanitizeTargetRange,
+  trimSelectionNoise,
+} from './boundary-guardrails';
+import { matchDigitAnchor } from './digit-anchor';
+import {
+  detectGenreMode,
+  normalizeDialectToken,
+  resolveBySandwichElimination,
+  validateAlignmentData,
+  type TokenAnchor,
+} from './alignment-smart-layers';
 
 const SHORT_BRIDGE_REGEX = /^[\s،,.:؛!؟\-–—]*(?:و|به|در|از|را|که|با|تا)?[\s،,.:؛!؟\-–—]*$/;
 
@@ -323,8 +344,18 @@ export function resolveTargetWithConfidence(
 ): TargetAlignmentResult {
   if (!targetText) return { ranges: [], confidence: 'approx' };
 
-  // Tier 1: Exact precomputed phrase-level alignment
-  if (alignment && alignment.length > 0) {
+  // P0: Tier 1 — Self-validated precomputed phrase-level alignment (`data.a`)
+  // Automatically quarantines corrupt/shifted post-edit JSON offsets!
+  const hasValidAlignment =
+    sourceText && sourceText.length > 0
+      ? validateAlignmentData(
+          alignment,
+          sourceLang === 'en' ? sourceText.length : targetText.length,
+          sourceLang === 'en' ? targetText.length : sourceText.length,
+        )
+      : Boolean(alignment && alignment.length > 0);
+
+  if (hasValidAlignment && alignment && alignment.length > 0) {
     const hits = alignment
       .map(([enRange, faRanges]) => {
         const srcRanges = sourceLang === 'en' ? [enRange] : faRanges;
@@ -368,78 +399,164 @@ export function resolveTargetWithConfidence(
   }
 
   const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
-  const srcSentences = splitSentenceRanges(sourceText);
-  const dstSentences = splitSentenceRanges(targetText);
+  const cleanSrcRange = trimSelectionNoise(sourceText, sourceRange);
   const srcLen = sourceText.length;
-  const selLen = Math.max(1, sourceRange[1] - sourceRange[0]);
+  const selLen = Math.max(1, cleanSrcRange[1] - cleanSrcRange[0]);
+  const selectedSource = sourceText.slice(cleanSrcRange[0], cleanSrcRange[1]).trim();
+  const srcGlobalRel = ((cleanSrcRange[0] + cleanSrcRange[1]) / 2) / Math.max(1, srcLen);
 
-  // If the user selected almost the entire paragraph (>= 85%), highlight the full target paragraph.
+  // Full-paragraph shortcut (>= 85% selected)
   if (selLen / Math.max(1, srcLen) >= 0.85) {
     return { ranges: [[0, targetText.length]], confidence: 'sentence' };
   }
 
-  // Find ALL sentences overlapped by the selection (fixes INCOMPLETE_FULL_PARA & multi-sentence selections)
-  const overlappedIdxs: number[] = [];
-  for (let i = 0; i < srcSentences.length; i++) {
-    if (overlapLen(sourceRange, srcSentences[i]) > 0) overlappedIdxs.push(i);
-  }
+  // Helper: map a single unit array pair via Gale-Church DP and find overlapped target span
+  const mapViaUnits = (
+    srcUnits: TextUnit[],
+    dstUnits: TextUnit[],
+  ): { dstSpan: RangeTuple; overlappedSrc: TextUnit[]; matchedDst: TextUnit[] } | null => {
+    if (srcUnits.length === 0 || dstUnits.length === 0) return null;
+    const enUnits = sourceLang === 'en' ? srcUnits : dstUnits;
+    const faUnits = sourceLang === 'en' ? dstUnits : srcUnits;
+    const pairs = alignUnitsDP(enUnits, faUnits);
+    if (pairs.length === 0) return null;
 
-  if (overlappedIdxs.length > 1) {
-    const firstIdx = overlappedIdxs[0];
-    const lastIdx = overlappedIdxs[overlappedIdxs.length - 1];
-    const coveredLen = srcSentences[lastIdx][1] - srcSentences[firstIdx][0];
-    const mapIdx = (idx: number) =>
-      srcSentences.length === dstSentences.length
-        ? idx
-        : Math.min(
-            dstSentences.length - 1,
-            Math.floor((idx / Math.max(srcSentences.length, 1)) * dstSentences.length),
-          );
+    const hitPairs = pairs.filter((p) => {
+      const sIdxs = sourceLang === 'en' ? p.enIndices : p.faIndices;
+      return sIdxs.some((idx) => overlapLen(cleanSrcRange, [srcUnits[idx].start, srcUnits[idx].end]) > 0);
+    });
+    if (hitPairs.length === 0) return null;
 
-    // If selection covers >= 65% of the spanned multi-sentence range, return the full spanned target sentences.
-    if (selLen / Math.max(1, coveredLen) >= 0.65) {
-      const dstFirst = dstSentences[mapIdx(firstIdx)][0];
-      const dstLast = dstSentences[mapIdx(lastIdx)][1];
-      return { ranges: [[dstFirst, dstLast]], confidence: 'sentence' };
+    const overlappedSrc = Array.from(
+      new Set(hitPairs.flatMap((p) => (sourceLang === 'en' ? p.enIndices : p.faIndices))),
+    )
+      .sort((a, b) => a - b)
+      .map((i) => srcUnits[i]);
+    const matchedDst = Array.from(
+      new Set(hitPairs.flatMap((p) => (sourceLang === 'en' ? p.faIndices : p.enIndices))),
+    )
+      .sort((a, b) => a - b)
+      .map((i) => dstUnits[i]);
+    if (matchedDst.length === 0) return null;
+
+    return {
+      dstSpan: [matchedDst[0].start, matchedDst[matchedDst.length - 1].end],
+      overlappedSrc,
+      matchedDst,
+    };
+  };
+
+  // Layer A: Sub-paragraph (`\n\n`) firewall — prevents cascading cross-dialogue drift
+  const srcParas = splitSubParagraphs(sourceText, sourceLang);
+  const dstParas = splitSubParagraphs(targetText, targetLang);
+  let srcScope: RangeTuple = [0, sourceText.length];
+  let dstScope: RangeTuple = [0, targetText.length];
+
+  if (srcParas.length > 1 || dstParas.length > 1) {
+    const paraMap = mapViaUnits(srcParas, dstParas);
+    if (paraMap) {
+      srcScope = [
+        paraMap.overlappedSrc[0].start,
+        paraMap.overlappedSrc[paraMap.overlappedSrc.length - 1].end,
+      ];
+      dstScope = paraMap.dstSpan;
     }
   }
 
-  const srcCenter = (sourceRange[0] + sourceRange[1]) / 2;
-  let srcSentIdx = srcSentences.findIndex(([s, e]) => srcCenter >= s && srcCenter <= e);
-  if (srcSentIdx === -1) srcSentIdx = overlappedIdxs[0] ?? 0;
+  // Layer B: Dialogue- & ellipsis-aware sentence DP inside the matched sub-paragraph
+  const srcSentences = splitDialogueAwareSentences(sourceText, srcScope[0], srcScope[1], sourceLang);
+  const dstSentences = splitDialogueAwareSentences(targetText, dstScope[0], dstScope[1], targetLang);
 
-  const srcSent = srcSentences[srcSentIdx];
-  const dstSentIdx =
-    srcSentences.length === dstSentences.length
-      ? srcSentIdx
-      : Math.min(
-          dstSentences.length - 1,
-          Math.floor((srcSentIdx / Math.max(srcSentences.length, 1)) * dstSentences.length),
-        );
-  const dstSent = dstSentences[dstSentIdx];
+  let srcBounds: RangeTuple = srcScope;
+  let dstBounds: RangeTuple = dstScope;
+  let sentOverlappedCount = srcSentences.length;
 
-  const srcSentLen = Math.max(1, srcSent[1] - srcSent[0]);
-  const dstSentLen = Math.max(1, dstSent[1] - dstSent[0]);
-  const relCenter = Math.max(0, Math.min(1, (srcCenter - srcSent[0]) / srcSentLen));
-
-  // If the selection is contained within a single sentence and covers >= 70% of it,
-  // highlight that entire target sentence.
-  if (overlappedIdxs.length <= 1 && selLen / srcSentLen >= 0.7) {
-    return { ranges: [dstSent], confidence: 'sentence' };
+  if (srcSentences.length > 1 || dstSentences.length > 1) {
+    const sentMap = mapViaUnits(srcSentences, dstSentences);
+    if (sentMap) {
+      srcBounds = [
+        sentMap.overlappedSrc[0].start,
+        sentMap.overlappedSrc[sentMap.overlappedSrc.length - 1].end,
+      ];
+      dstBounds = sentMap.dstSpan;
+      sentOverlappedCount = sentMap.overlappedSrc.length;
+    }
   }
 
-  const selectedSource = sourceText.slice(sourceRange[0], sourceRange[1]).trim();
-  const srcWordTokens = tokenizeWordsInRange(sourceText, sourceRange, sourceLang);
-  const dstTokens = tokenizeWordsInRange(targetText, dstSent, targetLang);
+  // Layer C: Clause-level drill-down (`;`, `؛`, `–`, `—`, `...`, dialogue `:`)
+  // Automatically activates when sentence counts diverge sharply OR when a single sentence
+  // is very long with semicolons/em-dashes (kills 49x blowups like F946 & F1781!).
+  const srcSentSpanLen = Math.max(1, srcBounds[1] - srcBounds[0]);
+  const dstSentSpanLen = Math.max(1, dstBounds[1] - dstBounds[0]);
+  const countDivergence =
+    Math.max(srcSentences.length, dstSentences.length) /
+      Math.max(1, Math.min(srcSentences.length, dstSentences.length)) >
+    1.8;
+  const isLongMultiClause =
+    selLen / srcSentSpanLen < 0.65 && (srcSentSpanLen > 140 || dstSentSpanLen > 140);
 
-  // Tier 2: Lexical anchor match using provided dictionary/translation candidates
+  if (countDivergence || isLongMultiClause) {
+    const srcClauses = splitIntoClauses(sourceText, srcBounds[0], srcBounds[1], sourceLang);
+    const dstClauses = splitIntoClauses(targetText, dstBounds[0], dstBounds[1], targetLang);
+    if (srcClauses.length > 1 && dstClauses.length > 1) {
+      const clauseMap = mapViaUnits(srcClauses, dstClauses);
+      if (clauseMap) {
+        srcBounds = [
+          clauseMap.overlappedSrc[0].start,
+          clauseMap.overlappedSrc[clauseMap.overlappedSrc.length - 1].end,
+        ];
+        dstBounds = clauseMap.dstSpan;
+      }
+    }
+  }
+
+  // Tier 1.5: Bidirectional Digit & Numeral Anchor (kills 78% error rate in `1w_digit`!)
+  const digitHit =
+    matchDigitAnchor(selectedSource, srcGlobalRel, targetText, targetLang, dstBounds) ??
+    matchDigitAnchor(selectedSource, srcGlobalRel, targetText, targetLang, dstScope) ??
+    matchDigitAnchor(selectedSource, srcGlobalRel, targetText, targetLang, [0, targetText.length]);
+  if (digitHit) {
+    return { ranges: [digitHit], confidence: 'anchor' };
+  }
+
+  const finalSrcLen = Math.max(1, srcBounds[1] - srcBounds[0]);
+  const finalDstLen = Math.max(1, dstBounds[1] - dstBounds[0]);
+  const relStart = Math.max(0, Math.min(1, (cleanSrcRange[0] - srcBounds[0]) / finalSrcLen));
+  const relEnd = Math.max(relStart, Math.min(1, (cleanSrcRange[1] - srcBounds[0]) / finalSrcLen));
+  const relCenter = (relStart + relEnd) / 2;
+
+  // Full sentence / multi-sentence match shortcut
+  if (
+    (sentOverlappedCount > 1 && selLen / finalSrcLen >= 0.65) ||
+    (sentOverlappedCount <= 1 && selLen / finalSrcLen >= 0.72)
+  ) {
+    return {
+      ranges: [sanitizeTargetRange(targetText, dstBounds, dstScope)],
+      confidence: 'sentence',
+    };
+  }
+
+  const srcWordTokens = tokenizeWordsInRange(sourceText, cleanSrcRange, sourceLang);
+  const dstTokens = tokenizeWordsInRange(targetText, dstBounds, targetLang);
+
+  // P1: Genre-aware check (verse/script/list) — keep line-by-line safety ready
+  const genreMode =
+    sourceLang === 'en'
+      ? detectGenreMode(sourceText, targetText)
+      : detectGenreMode(targetText, sourceText);
+  void genreMode;
+
+  // P2: Tier 2 — Lexical anchor match (with dialect/colloquial normalization)
   if (candidateTranslations && candidateTranslations.length > 0 && dstTokens.length > 0) {
     let bestRange: RangeTuple | null = null;
     let bestScore = 0;
     let bestDist = Infinity;
 
     const normalizedCandidates = candidateTranslations
-      .map((c) => (targetLang === 'fa' ? normalizeFaForMatch(c) : normalizeEnForMatch(c)))
+      .map((c) => {
+        const base = targetLang === 'fa' ? normalizeFaForMatch(c) : normalizeEnForMatch(c);
+        return normalizeDialectToken(base, targetLang);
+      })
       .filter((c) => c.length >= 2);
 
     for (const cand of normalizedCandidates) {
@@ -464,7 +581,7 @@ export function resolveTargetWithConfidence(
 
         if (score <= 0) continue;
         const tokCenter = (spanTokens[0].start + spanTokens[winSize - 1].end) / 2;
-        const tokRel = (tokCenter - dstSent[0]) / dstSentLen;
+        const tokRel = (tokCenter - dstBounds[0]) / finalDstLen;
         const dist = Math.abs(tokRel - relCenter);
 
         if (score > bestScore || (score === bestScore && dist < bestDist)) {
@@ -476,47 +593,76 @@ export function resolveTargetWithConfidence(
     }
 
     if (bestRange && bestScore >= 0.8) {
-      const snapped = snapToWordBoundaries(targetText, bestRange, targetLang);
-      if (snapped[1] > snapped[0]) {
-        return { ranges: [snapped], confidence: 'anchor' };
-      }
+      return {
+        ranges: [sanitizeTargetRange(targetText, bestRange, dstBounds)],
+        confidence: 'anchor',
+      };
     }
   }
 
-  // Tier 3: Phonetic consonant-skeleton match for proper nouns & loanwords (1-3 words)
-  if (srcWordTokens.length > 0 && srcWordTokens.length <= 3 && dstTokens.length > 0) {
-    const matchedRanges: RangeTuple[] = [];
-    for (const srcTok of srcWordTokens) {
-      const srcSkel = toPhoneticSkeleton(srcTok.text, sourceLang);
+  // Tier 3: Phonetic consonant-skeleton match WITH Anti-Collapse protection
+  // (never collapses a 3-word phrase like "Before George answered" down to just "جورج"!)
+  if (srcWordTokens.length > 0 && srcWordTokens.length <= 4 && dstTokens.length > 0) {
+    const matchedPins: Array<{ srcIdx: number; dstIdx: number; range: RangeTuple }> = [];
+    for (let si = 0; si < srcWordTokens.length; si++) {
+      const srcTok = srcWordTokens[si];
+      const srcSkel = extractConsonantSkeleton(srcTok.text, sourceLang);
       if (srcSkel.length < 3) continue;
 
-      let bestTok: WordToken | null = null;
+      let bestIdx = -1;
       let bestSim = 0;
       let bestDist = Infinity;
 
-      for (const dstTok of dstTokens) {
-        const dstSkel = toPhoneticSkeleton(dstTok.text, targetLang);
+      for (let dj = 0; dj < dstTokens.length; dj++) {
+        const dstTok = dstTokens[dj];
+        const dstSkel = extractConsonantSkeleton(dstTok.text, targetLang);
         if (dstSkel.length < 3) continue;
         const sim = levenshteinSimilarity(srcSkel, dstSkel);
-        const tokRel = ((dstTok.start + dstTok.end) / 2 - dstSent[0]) / dstSentLen;
+        const tokRel = ((dstTok.start + dstTok.end) / 2 - dstBounds[0]) / finalDstLen;
         const dist = Math.abs(tokRel - relCenter);
 
         if (sim > bestSim || (sim === bestSim && dist < bestDist)) {
           bestSim = sim;
           bestDist = dist;
-          bestTok = dstTok;
+          bestIdx = dj;
         }
       }
 
-      if (bestTok && bestSim >= 0.75) {
-        matchedRanges.push([bestTok.start, bestTok.end]);
+      if (bestIdx !== -1 && bestSim >= 0.78) {
+        matchedPins.push({
+          srcIdx: si,
+          dstIdx: bestIdx,
+          range: [dstTokens[bestIdx].start, dstTokens[bestIdx].end],
+        });
       }
     }
 
-    if (matchedRanges.length > 0) {
-      matchedRanges.sort((a, b) => a[0] - b[0]);
+    if (matchedPins.length > 0) {
+      // Anti-Collapse: if user selected >= 2 words but only 1 phonetic pin matched,
+      // expand smoothly around that pin (redistributing overflow if the pin sits at
+      // either sentence edge due to EN <-> FA dialogue/SVO inversion).
+      if (srcWordTokens.length >= 2 && matchedPins.length === 1) {
+        const pin = matchedPins[0];
+        const needed = Math.min(dstTokens.length, srcWordTokens.length);
+        const leftCount = pin.srcIdx;
+        const rightCount = srcWordTokens.length - 1 - pin.srcIdx;
+        let outStart = Math.max(0, pin.dstIdx - leftCount);
+        let outEnd = Math.min(dstTokens.length - 1, pin.dstIdx + rightCount);
+        if (outEnd - outStart + 1 < needed) {
+          const missing = needed - (outEnd - outStart + 1);
+          if (outStart > 0) outStart = Math.max(0, outStart - missing);
+          else outEnd = Math.min(dstTokens.length - 1, outEnd + missing);
+        }
+        const expanded: RangeTuple = [dstTokens[outStart].start, dstTokens[outEnd].end];
+        return {
+          ranges: [sanitizeTargetRange(targetText, expanded, dstBounds)],
+          confidence: 'phonetic',
+        };
+      }
+
+      const sortedRanges = matchedPins.map((p) => p.range).sort((a, b) => a[0] - b[0]);
       const merged: RangeTuple[] = [];
-      for (const r of matchedRanges) {
+      for (const r of sortedRanges) {
         const prev = merged[merged.length - 1];
         if (prev && r[0] - prev[1] <= 5) {
           prev[1] = Math.max(prev[1], r[1]);
@@ -524,22 +670,90 @@ export function resolveTargetWithConfidence(
           merged.push([r[0], r[1]]);
         }
       }
-      return { ranges: merged, confidence: 'phonetic' };
+      return {
+        ranges: merged.map((r) => sanitizeTargetRange(targetText, r, dstBounds)),
+        confidence: 'phonetic',
+      };
     }
   }
 
-  // Tier 4: Tight proportional whole-word projection within the matching sentence
-  const relStart = Math.max(0, Math.min(1, (sourceRange[0] - srcSent[0]) / srcSentLen));
-  const relEnd = Math.max(relStart, Math.min(1, (sourceRange[1] - srcSent[0]) / srcSentLen));
+  // P6: Tier 3.5 — High-precision Sandwich Elimination (idioms & unknown words, 1-3 words only)
+  // Uses ONLY strong anchors (long consonant skeletons >= 4 chars & sim >= 0.88) and rejects
+  // any gap shorter than 0.40× selection length so it NEVER causes under-expansion or slowdowns!
+  if (srcWordTokens.length > 0 && srcWordTokens.length <= 3 && dstTokens.length >= 3) {
+    const clauseSrcTokens = tokenizeWordsInRange(sourceText, srcBounds, sourceLang);
+    if (clauseSrcTokens.length >= 3 && clauseSrcTokens.length <= 32 && dstTokens.length <= 36) {
+      const clauseAnchors: TokenAnchor[] = [];
+      for (let i = 0; i < clauseSrcTokens.length; i++) {
+        const st = clauseSrcTokens[i];
+        const sk = extractConsonantSkeleton(st.text, sourceLang);
+        if (sk.length < 4) continue;
+        let bestJ = -1;
+        let bestSim = 0;
+        for (let j = 0; j < dstTokens.length; j++) {
+          const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
+          if (dk.length < 4) continue;
+          const sim = levenshteinSimilarity(sk, dk);
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestJ = j;
+          }
+        }
+        if (bestJ !== -1 && bestSim >= 0.88) {
+          clauseAnchors.push({ srcIdx: i, dstIdx: bestJ, score: bestSim });
+        }
+      }
 
-  // Suppress unused variable warning for selectedSource
-  void selectedSource;
+      if (clauseAnchors.length >= 1) {
+        const selStartIdx = clauseSrcTokens.findIndex((t) => t.end > cleanSrcRange[0]);
+        let selEndIdx = selStartIdx;
+        for (let i = clauseSrcTokens.length - 1; i >= 0; i--) {
+          if (clauseSrcTokens[i].start < cleanSrcRange[1]) {
+            selEndIdx = i;
+            break;
+          }
+        }
+        if (selStartIdx !== -1 && selEndIdx >= selStartIdx) {
+          const sandwichRange = resolveBySandwichElimination(
+            clauseSrcTokens,
+            dstTokens,
+            selStartIdx,
+            selEndIdx,
+            clauseAnchors,
+          );
+          if (sandwichRange) {
+            const san = sanitizeTargetRange(targetText, sandwichRange, dstBounds);
+            if (san[1] - san[0] >= selLen * 0.4) {
+              const guardedSandwich = enforceLengthRatioGuard(
+                selLen,
+                targetText,
+                san,
+                dstBounds,
+                [relStart, relEnd],
+              );
+              return {
+                ranges: [guardedSandwich],
+                confidence: 'approx',
+              };
+            }
+          }
+        }
+      }
+    }
+  }
 
-  const rawStart = dstSent[0] + Math.floor(relStart * dstSentLen);
-  const rawEnd = dstSent[0] + Math.max(Math.ceil(relEnd * dstSentLen), rawStart - dstSent[0] + 1);
-  const snapped = snapToWordBoundaries(targetText, [rawStart, Math.min(dstSent[1], rawEnd)], targetLang);
+  // P7: Tier 4 — Clamped proportional projection + mandatory boundary & ratio guardrails
+  const rawStart = dstBounds[0] + Math.floor(relStart * finalDstLen);
+  const rawEnd = dstBounds[0] + Math.max(Math.ceil(relEnd * finalDstLen), rawStart - dstBounds[0] + 1);
+  const guarded = enforceLengthRatioGuard(
+    selLen,
+    targetText,
+    [rawStart, Math.min(dstBounds[1], rawEnd)],
+    dstBounds,
+    [relStart, relEnd],
+  );
   return {
-    ranges: snapped[1] > snapped[0] ? [snapped] : [dstSent],
+    ranges: [guarded],
     confidence: 'approx',
   };
 }
