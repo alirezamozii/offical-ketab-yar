@@ -204,32 +204,45 @@ export function LeaderboardClient({
   )
 }
 
-/** Top-3 podium + compact rows for the rest. Used across all leaderboard periods. */
+/** Top-3 podium + compact rows for the rest. Always renders the vertical 2-1-3 podium even for 1–2 users. */
 function PodiumLeaderboardLayout({ entries }: { entries: LeaderboardEntry[] }) {
-  if (entries.length < 3) {
-    return (
-      <div className="scroll-brand stagger-in max-h-[640px] space-y-2 overflow-y-auto pe-1">
-        {entries.map((entry, idx) => (
-          <LeaderboardRow
-            key={entry.ownerId || `r-${idx}`}
-            entry={entry}
-            delay={idx * 0.04}
-          />
-        ))}
-      </div>
-    )
-  }
-
   const top3 = entries.slice(0, 3)
   const rest = entries.slice(3)
   // Podium order is 2 - 1 - 3 (1st in the center, tallest)
-  const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean)
+  const podiumSlots: Array<{ rank: 1 | 2 | 3; entry?: LeaderboardEntry }> = [
+    { rank: 2, entry: top3[1] },
+    { rank: 1, entry: top3[0] },
+    { rank: 3, entry: top3[2] },
+  ]
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 items-end gap-1.5 sm:gap-4">
-        {podiumOrder.map((entry, i) => {
-          if (!entry) return <div key={`empty-${i}`} />
+        {podiumSlots.map(({ rank, entry }) => {
+          if (!entry) {
+            const h = rank === 1 ? 'h-32 sm:h-40' : rank === 2 ? 'h-24 sm:h-32' : 'h-20 sm:h-28'
+            return (
+              <div key={`empty-${rank}`} className="flex flex-col items-center opacity-45">
+                <div className="mb-1 h-6" />
+                <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-border text-xs font-bold text-muted-foreground sm:h-16 sm:w-16">
+                  —
+                </div>
+                <p className="mb-2 text-[10px] font-medium text-muted-foreground sm:text-xs">
+                  جایگاه {rank === 1 ? '۱' : rank === 2 ? '۲' : '۳'}
+                </p>
+                <div
+                  className={cn(
+                    'flex w-full items-start justify-center rounded-t-xl border border-dashed border-border/80 bg-muted/30 pt-3',
+                    h,
+                  )}
+                >
+                  <span className="text-lg font-extrabold text-muted-foreground/60 sm:text-2xl">
+                    {rank === 1 ? '۱' : rank === 2 ? '۲' : '۳'}
+                  </span>
+                </div>
+              </div>
+            )
+          }
           return <PodiumColumn key={entry.ownerId} entry={entry} />
         })}
       </div>

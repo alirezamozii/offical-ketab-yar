@@ -694,15 +694,15 @@ export function LibraryClient({
             )}
           </div>
 
-          {/* Right control strip — every item strictly h-11 (desktop) / h-10 (mobile) */}
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar sm:gap-2 lg:shrink-0 lg:overflow-visible">
-            {/* Sort */}
-            <div className="relative shrink-0">
+          {/* Right control strip — mobile shows ONLY [Filter] + [View toggle], desktop shows full strip */}
+          <div className="flex items-center justify-between gap-2 sm:flex-wrap lg:flex-nowrap lg:shrink-0">
+            {/* Sort (desktop only — included inside MobileFiltersDrawer on mobile) */}
+            <div className="relative hidden shrink-0 sm:block">
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
                 aria-label="مرتب‌سازی"
-                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-6 ps-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11 sm:pe-8 sm:ps-3.5"
+                className="h-11 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-8 ps-3.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none"
               >
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value} className="bg-background text-foreground">
@@ -716,13 +716,13 @@ export function LibraryClient({
               />
             </div>
 
-            {/* Level */}
-            <div className="relative shrink-0">
+            {/* Level (desktop only — included inside MobileFiltersDrawer on mobile) */}
+            <div className="relative hidden shrink-0 sm:block">
               <select
                 value={level || 'all'}
                 onChange={(e) => setLevel(e.target.value === 'all' ? '' : e.target.value)}
                 aria-label="سطح"
-                className="h-10 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-6 ps-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none sm:h-11 sm:pe-8 sm:ps-3.5"
+                className="h-11 cursor-pointer appearance-none rounded-xl border border-border/70 bg-background pe-8 ps-3.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/35 focus:border-primary focus:outline-none"
               >
                 <option value="all" className="bg-background text-foreground">
                   همه سطوح
@@ -739,13 +739,15 @@ export function LibraryClient({
               />
             </div>
 
-            {/* Genre dropdown (scalable 2-col searchable popover right beside Sort/Level/Rating) */}
+            {/* Genre dropdown (desktop only — included inside MobileFiltersDrawer on mobile) */}
             {dynamicGenres.length > 0 && (
-              <GenrePickerPopover
-                genres={dynamicGenres}
-                selected={genre}
-                onSelect={setGenre}
-              />
+              <div className="hidden sm:block">
+                <GenrePickerPopover
+                  genres={dynamicGenres}
+                  selected={genre}
+                  onSelect={setGenre}
+                />
+              </div>
             )}
 
             {/* Min rating (desktop quick select) */}
