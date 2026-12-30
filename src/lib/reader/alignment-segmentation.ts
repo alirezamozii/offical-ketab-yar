@@ -93,7 +93,8 @@ export function extractConsonantSkeleton(raw: string, lang: AlignLang): string {
     .replace(/ي/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/ة/g, 'ه')
-    .replace(/أ|إ|آ/g, 'ا');
+    .replace(/أ|إ|آ/g, 'ا')
+    .replace(/(?<=.{3})(?:های|ها)$/, ''); // strip FA plural suffix (e.g. دورسلی‌ها -> دورسلی)
   const map: Record<string, string> = {
     ب: 'b', پ: 'p', ت: 't', ط: 't', ث: 's', س: 's', ص: 's',
     ج: 'g', گ: 'g', چ: 'C', ح: 'h', ه: 'h', خ: 'x', د: 'd',
