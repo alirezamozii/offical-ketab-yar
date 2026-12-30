@@ -509,8 +509,21 @@ export function useReaderSelection({
                 }
               }
             } else {
+              // Avoid visual "jump": wait briefly (max 350ms) for the Tier-2 dictionary
+              // lookup BEFORE painting the initial highlight preview so the user sees the
+              // exact word on the very first paint whenever the API responds quickly!
               const ctrl = new AbortController();
               alignRefineAbortRef.current = ctrl;
+              const initialDraft = computedDraft;
+              let settled = false;
+
+              const fallbackTimer = window.setTimeout(() => {
+                if (!settled && !ctrl.signal.aborted) {
+                  settled = true;
+                  setDraftSelection(initialDraft);
+                }
+              }, 350);
+
               void fetch('/api/dictionary', {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
@@ -523,12 +536,13 @@ export function useReaderSelection({
               })
                 .then((r) => (r.ok ? r.json() : null))
                 .then((data) => {
-                  if (!data || ctrl.signal.aborted) return;
+                  window.clearTimeout(fallbackTimer);
+                  if (ctrl.signal.aborted) return;
                   const cands: string[] = [];
-                  if (typeof data.translation === 'string' && data.translation.trim()) {
+                  if (data && typeof data.translation === 'string' && data.translation.trim()) {
                     cands.push(data.translation.trim());
                   }
-                  if (Array.isArray(data.persianMeaningsByPos)) {
+                  if (data && Array.isArray(data.persianMeaningsByPos)) {
                     for (const grp of data.persianMeaningsByPos) {
                       for (const tr of grp?.translations || []) {
                         if (typeof tr?.persian === 'string' && tr.persian.trim()) {
@@ -539,17 +553,55 @@ export function useReaderSelection({
                   }
                   if (cands.length > 0) {
                     dictCandidatesCache.set(cacheKey, cands);
+                  }
+                  if (!settled) {
+                    settled = true;
+                    if (cands.length > 0) {
+                      const refinedNow = resolveTargetWithConfidence(
+                        singleSlice.range,
+                        'en',
+                        undefined,
+                        pData.fa,
+                        pData.en,
+                        cands,
+                      );
+                      if (refinedNow.confidence === 'anchor' && refinedNow.ranges.length > 0) {
+                        const faSpans = refinedNow.ranges.map(([start, end]) => ({
+                          pId: singleSlice.pId,
+                          start,
+                          end,
+                        }));
+                        const faText = refinedNow.ranges
+                          .map(([s, e]) => pData.fa.slice(s, e).trim())
+                          .filter(Boolean)
+                          .join(' ... ');
+                        if (faText) {
+                          setDraftSelection({ ...initialDraft, faSpans, faText });
+                          return;
+                        }
+                      }
+                    }
+                    setDraftSelection(initialDraft);
+                  } else if (cands.length > 0) {
                     applyCandidates(cands);
                   }
                 })
                 .catch(() => {
-                  /* non-blocking offline/abort */
+                  window.clearTimeout(fallbackTimer);
+                  if (!settled && !ctrl.signal.aborted) {
+                    settled = true;
+                    setDraftSelection(initialDraft);
+                  }
                 });
+              // Skip immediate initial setDraftSelection — handled cleanly above
+              computedDraft = null;
             }
           }
         }
       }
-      setDraftSelection(computedDraft);
+      if (computedDraft !== null) {
+        setDraftSelection(computedDraft);
+      }
 
       const rect = range.getBoundingClientRect();
       const MENU_H = 56;
