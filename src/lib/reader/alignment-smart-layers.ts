@@ -121,6 +121,114 @@ export function detectGenreMode(en: string, fa: string): GenreMode {
   return 'prose';
 }
 
+const EN_ATTR_VERB_RE =
+  /\b(?:said|asked|whispered|shouted|yelled|replied|muttered|murmured|snarled|cried|gasped|panted|hissed|groaned|moaned|laughed|added|continued|demanded|began|smiled|nodded|sighed|frowned|snapped|growled|called|answered|pressed|explained|insisted|interrupted|pleaded|warned|admitted|agreed|mumbled|chuckled|barked|drawled|breathed|screeched|stormed|repeated|promised)\b/i;
+
+/**
+ * Bidirectional Dialogue-vs-Attribution Scope Swapper (< 0.02ms):
+ * In fiction, English places attribution AFTER the quote (`'...' said Harry.`),
+ * while natural Persian places it BEFORE the quote (`هری گفت: «...»`).
+ * Without swapping these two scopes before proportional/clause alignment,
+ * words inside the EN quote map onto the FA speaker tag (e.g. `at` -> `هاگرید`,
+ * `unicorn` -> `صدا پنهان`, `‘Isn’t he beautiful` -> `هاگرید زیر لب گفت`).
+ */
+export function scopeDialogueAndAttribution(
+  sourceText: string,
+  targetText: string,
+  srcBounds: RangeTuple,
+  dstBounds: RangeTuple,
+  selRange: RangeTuple,
+  sourceLang: 'en' | 'fa',
+): { srcBounds: RangeTuple; dstBounds: RangeTuple } | null {
+  const enText = sourceLang === 'en' ? sourceText : targetText;
+  const faText = sourceLang === 'en' ? targetText : sourceText;
+  const [enS, enE] = sourceLang === 'en' ? srcBounds : dstBounds;
+  const [faS, faE] = sourceLang === 'en' ? dstBounds : srcBounds;
+
+  const enSlice = enText.slice(enS, enE);
+  const faSlice = faText.slice(faS, faE);
+
+  // 1. Parse FA leading attribution: `<speaker + verb>: «<quote>»`
+  const faAttrMatch = faSlice.match(/^(\s*[^«]{2,140}?)\s*[:：]\s*(«)/);
+  if (!faAttrMatch) return null;
+
+  const faAttrStart = faS;
+  const faAttrEnd = faS + faAttrMatch[1].trimEnd().length;
+  const faQuoteStart = faS + faAttrMatch[0].length - 1; // at `«`
+  const faCloseQ = faSlice.indexOf('»', faAttrMatch[0].length);
+  const faQuoteEnd = faCloseQ !== -1 ? faS + faCloseQ + 1 : faE;
+  if (faAttrEnd <= faAttrStart || faQuoteEnd <= faQuoteStart) return null;
+
+  // 2. Parse EN quote + trailing attribution: `‘<quote>’ said X...`
+  const enTrimLead = enSlice.length - enSlice.trimStart().length;
+  const openChar = enSlice[enTrimLead];
+  if (openChar !== '‘' && openChar !== '“' && openChar !== '"') return null;
+
+  const closeChar = openChar === '‘' ? '’' : openChar === '“' ? '”' : '"';
+  let closePos = -1;
+  for (let i = enTrimLead + 1; i < enSlice.length; i++) {
+    const ch = enSlice[i];
+    if (ch !== closeChar) continue;
+    // Skip apostrophes inside contractions like `don’t`, `you’d`, `lookin’`
+    if (closeChar === '’') {
+      const prev = enSlice[i - 1] ?? '';
+      const next = enSlice[i + 1] ?? '';
+      if (/[A-Za-z]/.test(prev) && /[A-Za-z]/.test(next)) continue;
+      // Dialect trailing apostrophe inside quote (`lookin’ through...`)
+      if (/[nN]/.test(prev) && /\s+[a-z]/.test(enSlice.slice(i + 1, i + 4))) continue;
+    }
+    // Check if followed by comma/punctuation end or whitespace + attribution
+    const after = enSlice.slice(i + 1);
+    if (/^\s+\S/.test(after)) {
+      closePos = i;
+      break;
+    }
+  }
+  if (closePos === -1) return null;
+
+  const attrRelStart = closePos + 1 + (enSlice.slice(closePos + 1).length - enSlice.slice(closePos + 1).trimStart().length);
+  const restAfterQ = enSlice.slice(attrRelStart);
+  // Stop trailing attribution at the FIRST sentence end (`.`/`!`/`?`) OR second opening quote
+  // so narration sentences after `said Hagrid.` are NEVER swallowed into the speaker tag!
+  const sentEndRel = restAfterQ.search(/[.!?](?=\s|$)/);
+  const nextQuoteRel = restAfterQ.search(/[‘“"]/);
+  let attrSpanLen = restAfterQ.length;
+  if (sentEndRel >= 0 && sentEndRel + 1 < attrSpanLen) attrSpanLen = sentEndRel + 1;
+  if (nextQuoteRel > 0 && nextQuoteRel < attrSpanLen) attrSpanLen = nextQuoteRel;
+  const attrRelEnd = attrRelStart + attrSpanLen;
+  const attrStr = enSlice.slice(attrRelStart, attrRelEnd).trim();
+  if (!attrStr || !EN_ATTR_VERB_RE.test(attrStr)) return null;
+
+  const enQuote: RangeTuple = [enS + enTrimLead, enS + closePos + 1];
+  const enAttr: RangeTuple = [enS + attrRelStart, enS + attrRelEnd];
+  const faQuote: RangeTuple = [faQuoteStart, faQuoteEnd];
+  const faAttr: RangeTuple = [faAttrStart, faAttrEnd];
+
+  // Guard against split-quote merges (`"Sure," said X. "Long rest..."` ↔ `X گفت: «...»`)
+  const qRatio = (faQuote[1] - faQuote[0]) / Math.max(1, enQuote[1] - enQuote[0]);
+  const aRatio = (faAttr[1] - faAttr[0]) / Math.max(1, enAttr[1] - enAttr[0]);
+  if (qRatio < 0.35 || qRatio > 2.8 || aRatio < 0.3 || aRatio > 3.2) return null;
+
+  const overlap = (a: RangeTuple, b: RangeTuple) =>
+    Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
+
+  const srcQuote = sourceLang === 'en' ? enQuote : faQuote;
+  const dstQuote = sourceLang === 'en' ? faQuote : enQuote;
+  const srcAttr = sourceLang === 'en' ? enAttr : faAttr;
+  const dstAttr = sourceLang === 'en' ? faAttr : enAttr;
+
+  const qOv = overlap(selRange, srcQuote);
+  const aOv = overlap(selRange, srcAttr);
+
+  if (qOv > 0 && aOv === 0) {
+    return { srcBounds: srcQuote, dstBounds: dstQuote };
+  }
+  if (aOv > 0 && qOv === 0) {
+    return { srcBounds: srcAttr, dstBounds: dstAttr };
+  }
+  return null;
+}
+
 /**
  * Runtime `data.a` self-validator (~0.02ms):
  * Quarantines corrupt, out-of-bounds, or stale post-edit JSON alignment arrays

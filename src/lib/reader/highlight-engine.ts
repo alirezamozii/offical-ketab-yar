@@ -40,6 +40,7 @@ import {
   detectGenreMode,
   normalizeDialectToken,
   resolveBySandwichElimination,
+  scopeDialogueAndAttribution,
   validateAlignmentData,
   type TokenAnchor,
 } from './alignment-smart-layers';
@@ -483,6 +484,22 @@ export function resolveTargetWithConfidence(
       dstBounds = sentMap.dstSpan;
       sentOverlappedCount = sentMap.overlappedSrc.length;
     }
+  }
+
+  // Layer B.5: Bidirectional Dialogue-vs-Attribution Scope Swapper
+  // Prevents trailing EN speaker tags (`‘...’ said X.`) from colliding with
+  // leading FA speaker tags (`X گفت: «...»`).
+  const swapped = scopeDialogueAndAttribution(
+    sourceText,
+    targetText,
+    srcBounds,
+    dstBounds,
+    cleanSrcRange,
+    sourceLang,
+  );
+  if (swapped) {
+    srcBounds = swapped.srcBounds;
+    dstBounds = swapped.dstBounds;
   }
 
   // Layer C: Clause-level drill-down (`;`, `؛`, `–`, `—`, `...`, dialogue `:`)
