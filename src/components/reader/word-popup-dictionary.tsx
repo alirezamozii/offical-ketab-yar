@@ -1344,11 +1344,39 @@ function renderHighlightedContext(
 
   if (!regex) return sentence;
 
+  // Collect raw matches and expand Persian matches to full word boundaries
+  // (including ZWNJ `\u200c` and trailing suffixes like `ی`, `ها`, `های`, `اند`, `ش`, `تر`...)
+  // so a highlight NEVER cuts off mid-word.
+  const isFaWordChar = (ch: string) => /[\p{L}\p{N}\u200c\u064B-\u065F\u0670]/u.test(ch);
+  const rawSpans: Array<[number, number]> = [];
+  for (const match of sentence.matchAll(regex)) {
+    let start = match.index ?? 0;
+    let end = start + match[0].length;
+    if (lang === 'fa') {
+      while (start > 0 && isFaWordChar(sentence[start - 1])) start--;
+      while (end < sentence.length && isFaWordChar(sentence[end])) end++;
+    }
+    rawSpans.push([start, end]);
+  }
+
+  if (rawSpans.length === 0) return sentence;
+
+  // Sort & merge any overlapping expanded word spans
+  rawSpans.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [s, e] of rawSpans) {
+    const prev = merged[merged.length - 1];
+    if (prev && s <= prev[1]) {
+      prev[1] = Math.max(prev[1], e);
+    } else {
+      merged.push([s, e]);
+    }
+  }
+
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
-  for (const match of sentence.matchAll(regex)) {
-    const start = match.index ?? 0;
-    const hit = match[0];
+  for (const [start, end] of merged) {
+    const hit = sentence.slice(start, end);
     if (start > lastIndex) {
       nodes.push(sentence.slice(lastIndex, start));
     }
@@ -1361,7 +1389,7 @@ function renderHighlightedContext(
         {hit}
       </mark>,
     );
-    lastIndex = start + hit.length;
+    lastIndex = end;
   }
   if (lastIndex < sentence.length) {
     nodes.push(sentence.slice(lastIndex));
