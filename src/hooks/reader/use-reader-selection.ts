@@ -508,8 +508,9 @@ export function useReaderSelection({
               const updatedNow = applyRefinedDraft(computedDraft, cached);
               if (updatedNow) computedDraft = updatedNow;
             } else {
-              // Avoid visual "jump": wait briefly (max 500ms) for the fast Tier-2 lookup
-              // BEFORE painting the initial highlight preview!
+              // Zero-jump UX: wait for the fast Tier-2 lookup (up to 1500ms on cold Vercel
+              // requests; 0ms once cached) so the user sees ONLY the single best highlight
+              // with ZERO flashing or jumping to a different word afterwards!
               const ctrl = new AbortController();
               alignRefineAbortRef.current = ctrl;
               const initialDraft = computedDraft;
@@ -520,7 +521,7 @@ export function useReaderSelection({
                   settled = true;
                   setDraftSelection(initialDraft);
                 }
-              }, 500);
+              }, 1500);
 
               void fetch('/api/dictionary?fast=1', {
                 method: 'POST',
@@ -558,9 +559,10 @@ export function useReaderSelection({
                     settled = true;
                     const updatedNow = cands.length > 0 ? applyRefinedDraft(initialDraft, cands) : null;
                     setDraftSelection(updatedNow ?? initialDraft);
-                  } else if (cands.length > 0) {
-                    applyCandidates(cands);
                   }
+                  // If already settled (offline/slow timeout), keep the visible highlight stable
+                  // — `dictCandidatesCache` is already populated for instant 0ms hits next time!
+                  void applyCandidates;
                 })
                 .catch(() => {
                   window.clearTimeout(fallbackTimer);
