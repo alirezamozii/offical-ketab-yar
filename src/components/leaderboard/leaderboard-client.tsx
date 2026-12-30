@@ -118,7 +118,7 @@ export function LeaderboardClient({
 
   // Phase 3 R-FE.2: TanStack Query with caching, keepPreviousData, instant tab switches,
   // and gentle background-aware polling so live rank swaps animate smoothly when tab is visible.
-  const { data: queryData, isLoading: loading } = useQuery({
+  const { data: queryData, isLoading: loading, refetch } = useQuery({
     queryKey: queryKeys.leaderboard(activeTab),
     queryFn: () => fetchLeaderboard(activeTab) as Promise<LeaderboardResponse>,
     initialData: activeTab === initialPeriod ? (initialData ?? undefined) : undefined,
@@ -127,6 +127,14 @@ export function LeaderboardClient({
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   })
+
+  useEffect(() => {
+    const onRefresh = () => {
+      void refetch()
+    }
+    window.addEventListener('bookzi:lb-refresh', onRefresh)
+    return () => window.removeEventListener('bookzi:lb-refresh', onRefresh)
+  }, [refetch])
 
   const data = queryData ?? null
 
