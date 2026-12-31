@@ -1,0 +1,259 @@
+{
+  "part": 8,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F80",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:57#4",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        29,
+        40
+      ],
+      "srcSelected": "خراب‌شده‌ای",
+      "dstRanges": [
+        [
+          38,
+          40
+        ]
+      ],
+      "dstSelected": "at",
+      "lengthRatio": 0.182,
+      "srcCoverage": 0.2,
+      "dstCoverage": 0.032,
+      "enFull": "\"You don't need to tell me where it's at. Might be any place.\"",
+      "faFull": "«لازم نیست بهم بگی کجاست؛ هر خراب‌شده‌ای می‌تونه باشه.»"
+    },
+    {
+      "id": "F28",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:136#5",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        24
+      ],
+      "srcSelected": "‘Be quiet, Miss Patil –’",
+      "dstRanges": [
+        [
+          1,
+          21
+        ]
+      ],
+      "dstSelected": "ساکت باش، خانم پاتیل",
+      "lengthRatio": 0.833,
+      "srcCoverage": 1,
+      "dstCoverage": 0.8,
+      "enFull": "‘Be quiet, Miss Patil –’",
+      "faFull": "«ساکت باش، خانم پاتیل...»"
+    },
+    {
+      "id": "F42",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:199#12",
+      "direction": "en->fa",
+      "category": "3w",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        1,
+        11
+      ],
+      "srcSelected": "The what?’",
+      "dstRanges": [
+        [
+          24,
+          26
+        ]
+      ],
+      "dstSelected": "چی",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.323,
+      "dstCoverage": 0.071,
+      "enFull": "‘The what?’ said Harry and Ron.",
+      "faFull": "هری و ران با هم گفتند: «چی؟»"
+    },
+    {
+      "id": "F17",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "fa->en",
+      "category": "span_period",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.15x)"
+      ],
+      "srcRange": [
+        64,
+        118
+      ],
+      "srcSelected": "گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی",
+      "dstRanges": [
+        [
+          9,
+          17
+        ]
+      ],
+      "dstSelected": "was back",
+      "lengthRatio": 0.148,
+      "srcCoverage": 0.226,
+      "dstCoverage": 0.229,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F66",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(7.04x)"
+      ],
+      "srcRange": [
+        0,
+        23
+      ],
+      "srcSelected": "«یه دقیقه بهم وقت بده.»",
+      "dstRanges": [
+        [
+          0,
+          162
+        ]
+      ],
+      "dstSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "lengthRatio": 7.043,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F56",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:233#4",
+      "direction": "en->fa",
+      "category": "span_comma",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        34,
+        80
+      ],
+      "srcSelected": "growled Bane. ‘Remember, Firenze, we are sworn",
+      "dstRanges": [
+        [
+          0,
+          8
+        ]
+      ],
+      "dstSelected": "بین غرید",
+      "lengthRatio": 0.174,
+      "srcCoverage": 0.243,
+      "dstCoverage": 0.056,
+      "enFull": "‘What have you been telling him?’ growled Bane. ‘Remember, Firenze, we are sworn not to set ourselves against the heavens. Have we not read what is to come in the movements of the planets?’",
+      "faFull": "بین غرید: «بهش چی گفتی؟ یادت نره، فیرنزه، ما قسم خورده‌ایم که در برابر آسمان‌ها نایستیم. مگر از حرکت سیاره‌ها نفهمیده‌ایم چه چیزی در پیش است؟»"
+    },
+    {
+      "id": "F50",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:209#8",
+      "direction": "fa->en",
+      "category": "1w_mid",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        19,
+        29
+      ],
+      "srcSelected": "می‌خواستین",
+      "dstRanges": [
+        [
+          17,
+          19
+        ]
+      ],
+      "dstSelected": "to",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.213,
+      "dstCoverage": 0.053,
+      "enFull": "‘So – yeh wanted to ask me somethin’?’",
+      "faFull": "هاگرید پرسید: «خب، می‌خواستین چیزی ازم بپرسین؟»"
+    },
+    {
+      "id": "F51",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:209#8",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        19,
+        29
+      ],
+      "srcSelected": "می‌خواستین",
+      "dstRanges": [
+        [
+          17,
+          19
+        ]
+      ],
+      "dstSelected": "to",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.213,
+      "dstCoverage": 0.053,
+      "enFull": "‘So – yeh wanted to ask me somethin’?’",
+      "faFull": "هاگرید پرسید: «خب، می‌خواستین چیزی ازم بپرسین؟»"
+    },
+    {
+      "id": "F49",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:203#12",
+      "direction": "fa->en",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        0,
+        128
+      ],
+      "srcSelected": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران!",
+      "dstRanges": [
+        [
+          1,
+          24
+        ]
+      ],
+      "dstSelected": "Ron! Ron! Where are you",
+      "lengthRatio": 0.18,
+      "srcCoverage": 0.656,
+      "dstCoverage": 0.119,
+      "enFull": "‘Ron! Ron! Where are you? The game’s over! Harry’s won! We’ve won! Gryffindor are in the lead!’ shrieked Hermione, dancing up and down on her seat and hugging Parvati Patil in the row in front.",
+      "faFull": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران! ران! کجایی؟ بازی تموم شد! هری برد! ما بردیم! گریفیندور افتاد جلو!»"
+    }
+  ]
+}

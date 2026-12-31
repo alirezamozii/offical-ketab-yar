@@ -171,7 +171,7 @@ export function HeroMascot() {
       </div>
 
       {/* ─── MASCOT + RING + BADGES + SHADOW UNIT ─── */}
-      <div className="relative flex w-full flex-col items-center justify-end lg:translate-x-10">
+      <div className="relative z-10 flex w-full flex-col items-center justify-end lg:translate-x-10">
         {/* BACK HALF of the 3D Golden Orbit Ring */}
         <svg
           aria-hidden="true"
@@ -197,7 +197,7 @@ export function HeroMascot() {
         {/* 1. "Aa" tile */}
         <div
           aria-hidden="true"
-          className="hero-float-aa pointer-events-none absolute right-[10%] top-1 z-20 sm:right-[19%] sm:top-2"
+          className="hero-float-aa pointer-events-none absolute right-[10%] top-1 z-[5] sm:right-[19%] sm:top-2 md:z-20"
         >
           <div
             dir="ltr"
@@ -210,7 +210,7 @@ export function HeroMascot() {
         {/* 2. Floating Sparkles badge */}
         <div
           aria-hidden="true"
-          className="hero-float-spark pointer-events-none absolute left-[8%] top-[34%] z-20 flex h-10 w-10 items-center justify-center rounded-2xl border border-gold-200/80 bg-gradient-to-br from-[#fff5dc] via-[#f7d890] to-[#dfa13f] text-[#4c2b0d] shadow-[0_12px_24px_rgba(128,78,18,0.28),inset_0_2px_4px_rgba(255,255,255,0.85)] dark:border-gold-300/40 sm:left-[18%] sm:top-[36%] sm:h-11 sm:w-11 md:left-[12%]"
+          className="hero-float-spark pointer-events-none absolute left-[8%] top-[34%] z-[5] flex h-10 w-10 items-center justify-center rounded-2xl border border-gold-200/80 bg-gradient-to-br from-[#fff5dc] via-[#f7d890] to-[#dfa13f] text-[#4c2b0d] shadow-[0_12px_24px_rgba(128,78,18,0.28),inset_0_2px_4px_rgba(255,255,255,0.85)] dark:border-gold-300/40 sm:left-[18%] sm:top-[36%] sm:h-11 sm:w-11 md:left-[12%] md:z-20"
         >
           <Sparkles className="h-4.5 w-4.5 fill-[#df9e38]/40 sm:h-5 sm:w-5" strokeWidth={2.2} />
         </div>
@@ -218,12 +218,12 @@ export function HeroMascot() {
         {/* 3. Floating BookMarked badge */}
         <div
           aria-hidden="true"
-          className="hero-float-bookmark pointer-events-none absolute left-[8%] bottom-10 z-[25] flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-200/80 bg-gradient-to-br from-[#fff5dc] via-[#f7d890] to-[#dfa13f] text-[#4c2b0d] shadow-[0_12px_24px_rgba(128,78,18,0.28),inset_0_2px_4px_rgba(255,255,255,0.85)] dark:border-gold-300/40 sm:left-6 sm:bottom-24 sm:h-14 sm:w-14"
+          className="hero-float-bookmark pointer-events-none absolute left-[8%] bottom-10 z-[5] flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-200/80 bg-gradient-to-br from-[#fff5dc] via-[#f7d890] to-[#dfa13f] text-[#4c2b0d] shadow-[0_12px_24px_rgba(128,78,18,0.28),inset_0_2px_4px_rgba(255,255,255,0.85)] dark:border-gold-300/40 sm:left-6 sm:bottom-24 sm:h-14 sm:w-14 md:z-[25]"
         >
           <BookMarked className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={2.2} />
         </div>
 
-        {/* ─── MAIN ANIMATED MASCOT (responsive AVIF/WebP via next/image, z-10) ─── */}
+        {/* ─── MAIN ANIMATED MASCOT (responsive AVIF/WebP via next/image) ─── */}
         <div className="hero-mascot-idle relative z-10 origin-bottom cursor-pointer">
           <Image
             src="/images/mascot/bookzi-hero-waving.webp"
@@ -234,11 +234,11 @@ export function HeroMascot() {
             fetchPriority="high"
             quality={85}
             sizes="(max-width: 640px) 192px, (max-width: 1024px) 242px, (max-width: 1280px) 326px, 354px"
-            className="h-[340px] w-auto object-contain sm:h-[430px] lg:h-[580px] xl:h-[630px] drop-shadow-[0_12px_20px_rgba(68,42,16,0.18)] dark:brightness-[0.88] dark:contrast-[1.05] dark:saturate-[1.1] dark:drop-shadow-[0_18px_38px_rgba(0,0,0,0.7)]"
+            className="h-[380px] w-auto object-contain sm:h-[430px] lg:h-[580px] xl:h-[630px] drop-shadow-[0_12px_20px_rgba(68,42,16,0.18)] dark:brightness-[0.88] dark:contrast-[1.05] dark:saturate-[1.1] dark:drop-shadow-[0_18px_38px_rgba(0,0,0,0.7)]"
           />
         </div>
 
-        {/* FRONT HALF of the 3D Golden Orbit Ring */}
+        {/* FRONT HALF of the 3D Golden Orbit Ring — stays in front so mascot stands inside the ring */}
         <svg
           aria-hidden="true"
           viewBox="0 0 600 180"
@@ -275,12 +275,12 @@ export function HeroMascot() {
         </div>
       </div>
 
-      {/* ─── MOBILE SHOWCASE DECK (< md) ─── */}
+      {/* ─── MOBILE SHOWCASE DECK (< md) — clean single highlight card below mascot ─── */}
       <div
         aria-hidden="true"
-        className="relative z-[25] mt-3 w-full max-w-[440px] space-y-2.5 md:hidden"
+        className="relative z-[25] mt-3 w-full max-w-[440px] md:hidden"
       >
-        <div className="rounded-2xl border border-gold-500/25 bg-card p-3 shadow-[0_10px_26px_rgba(40,24,8,0.12)] dark:border-gold-400/35 dark:bg-[#231c15] dark:shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
+        <div className="rounded-2xl border border-gold-500/25 bg-card/95 p-3 shadow-[0_10px_26px_rgba(40,24,8,0.12)] backdrop-blur-sm dark:border-gold-400/35 dark:bg-[#231c15]/95 dark:shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
           <div className="mb-1.5 flex items-center gap-1.5">
             <span className={`h-2.5 w-2.5 rounded-full ${HIGHLIGHT_STYLES[bi.color].dot}`} />
             <span className="h-2 w-2 rounded-full bg-border" />

@@ -229,6 +229,17 @@ export function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenced?.[1]) return fenced[1].trim();
+  // Strip Gemini Web's "JSON\nTree\nCode" widget header or surrounding prose
+  const firstObj = trimmed.indexOf('{');
+  const lastObj = trimmed.lastIndexOf('}');
+  const firstArr = trimmed.indexOf('[');
+  const lastArr = trimmed.lastIndexOf(']');
+  if (firstObj !== -1 && lastObj > firstObj && (firstArr === -1 || firstObj < firstArr)) {
+    return trimmed.slice(firstObj, lastObj + 1).trim();
+  }
+  if (firstArr !== -1 && lastArr > firstArr) {
+    return trimmed.slice(firstArr, lastArr + 1).trim();
+  }
   return trimmed;
 }
 

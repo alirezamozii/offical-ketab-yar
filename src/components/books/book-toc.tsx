@@ -63,7 +63,7 @@ export function BookToc({
   const remainingCount = total - visibleCount
 
   const handleShowMore = () => {
-    setVisibleCount((prev) => Math.min(prev + step, total))
+    setVisibleCount(total)
   }
 
   const handleCollapse = () => {
@@ -144,32 +144,30 @@ export function BookToc({
           ))}
         </ol>
 
-        {/* Expand / Collapse Footer Bar */}
+        {/* Expand / Collapse Footer Bar — entire bar is clickable */}
         {total > initialVisible && (
-          <div className="flex items-center justify-center border-t border-border/40 bg-muted/20 p-3">
+          <div className="border-t border-border/40 bg-muted/20">
             {hasMore ? (
-              <Button
-                variant="ghost"
-                size="sm"
+              <button
+                type="button"
                 onClick={handleShowMore}
-                className="flex items-center gap-2 rounded-xl text-xs font-bold text-gold-700 hover:bg-gold-500/10 hover:text-gold-800 dark:text-gold-400 dark:hover:text-gold-300"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 px-4 py-3.5 text-xs font-bold text-gold-700 transition-colors hover:bg-gold-500/10 hover:text-gold-800 active:bg-gold-500/15 dark:text-gold-400 dark:hover:text-gold-300"
               >
                 <MoreHorizontal className="h-4 w-4" />
                 <span>
-                  نمایش {toPersianDigits(Math.min(step, remainingCount))} فصل دیگر ({toPersianDigits(remainingCount)} باقیمانده)
+                  نمایش همه فصل‌ها ({toPersianDigits(remainingCount)} فصل دیگر)
                 </span>
                 <ChevronDown className="h-3.5 w-3.5" />
-              </Button>
+              </button>
             ) : (
-              <Button
-                variant="ghost"
-                size="sm"
+              <button
+                type="button"
                 onClick={handleCollapse}
-                className="flex items-center gap-1.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground"
+                className="flex w-full cursor-pointer items-center justify-center gap-1.5 px-4 py-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
               >
                 <ChevronUp className="h-3.5 w-3.5" />
                 <span>بستن و نمایش کمتر</span>
-              </Button>
+              </button>
             )}
           </div>
         )}

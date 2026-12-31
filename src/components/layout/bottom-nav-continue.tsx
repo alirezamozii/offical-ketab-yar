@@ -172,10 +172,10 @@ export function BottomNavContinue() {
           background: `linear-gradient(150deg, ${book.coverFrom} 0%, ${book.coverTo} 100%)`,
         }}
       >
-        {book.coverImage ? (
+        {book.coverImage || book.coverImageUrl ? (
           <Image
-            src={book.coverImage}
-            alt=""
+            src={(book.coverImage || book.coverImageUrl)!}
+            alt={book.title}
             fill
             sizes="56px"
             referrerPolicy="no-referrer"

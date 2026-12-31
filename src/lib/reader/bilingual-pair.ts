@@ -1,4 +1,8 @@
 import type { BookListItem } from '@/lib/data';
+import {
+  joinDiscontinuousSpans,
+  resolveTargetWithConfidence,
+} from '@/lib/reader/highlight-engine';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
 import type { ReaderBook, ReaderLanguage } from '@/lib/reader/types';
 
@@ -27,22 +31,20 @@ function narrowCounterpartToPhrase(
   const startIdx = src.indexOf(sel);
   if (startIdx < 0) return tgt;
 
-  const startRatio = startIdx / src.length;
-  const endRatio = (startIdx + sel.length) / src.length;
+  const srcLang: 'en' | 'fa' = isPersianText(sel) ? 'fa' : 'en';
+  const resolved = resolveTargetWithConfidence(
+    [startIdx, startIdx + sel.length],
+    srcLang,
+    undefined,
+    tgt,
+    src,
+  );
+  if (resolved.ranges.length > 0) {
+    const joined = joinDiscontinuousSpans(tgt, resolved.ranges);
+    if (joined) return joined;
+  }
 
-  // Split counterpart into words with approximate character ratios
-  const words = tgt.split(/\s+/).filter(Boolean);
-  if (words.length <= 3) return tgt;
-
-  // Map EN/FA character span proportionally to target word indices
-  let startWord = Math.floor(startRatio * words.length);
-  let endWord = Math.ceil(endRatio * words.length);
-
-  // Clamp & guarantee at least 1 word (and preserve tight phrase focus)
-  startWord = Math.max(0, Math.min(words.length - 1, startWord));
-  endWord = Math.max(startWord + 1, Math.min(words.length, endWord));
-
-  return words.slice(startWord, endWord).join(' ');
+  return tgt;
 }
 
 function getPairSides(

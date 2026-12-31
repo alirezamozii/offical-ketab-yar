@@ -19,6 +19,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Square,
   UploadCloud,
   UserPlus,
   Wand2,
@@ -79,6 +80,8 @@ import { FieldPromptCheck } from './FieldPromptCheck'
 import { GenreSelector } from './GenreSelector'
 import { InlinePromptAssistant } from './InlinePromptAssistant'
 import { SearchableSelect, type SearchableOption } from './SearchableSelect'
+import { ZlibSearchPanel } from './ZlibSearchPanel'
+import { GeminiQueuePanel } from './GeminiQueuePanel'
 
 export interface AdminBookWizardProps {
   authors: AdminAuthorRecord[]
@@ -134,6 +137,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   // Smart prompt controls
   const [fieldOverrides, setFieldOverrides] = useState<FieldCheckOverrides>({})
   const [promptPasteOpen, setPromptPasteOpen] = useState(false)
+  const [runningGeminiStep1, setRunningGeminiStep1] = useState(false)
+  const [autoStartStep2Gemini, setAutoStartStep2Gemini] = useState(false)
+  const [geminiTabId, setGeminiTabId] = useState<string>('')
+  const geminiStep1AbortRef = useRef<AbortController | null>(null)
   const [promptJsonInput, setPromptJsonInput] = useState('')
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [copiedFactCheckPrompt, setCopiedFactCheckPrompt] = useState(false)
@@ -221,6 +228,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [authorPhotoId, setAuthorPhotoId] = useState(initialExistingAuthor?.photoId || '')
   const [authorPhotoUrl, setAuthorPhotoUrl] = useState(initialExistingAuthor?.photoUrl || '')
   const [authorPhotoDirty, setAuthorPhotoDirty] = useState(false)
+  const [fetchingAuthorPhoto, setFetchingAuthorPhoto] = useState(false)
   const [authorFeatured, setAuthorFeatured] = useState(Boolean(initialExistingAuthor?.featured))
 
   const epubInputRef = useRef<HTMLInputElement | null>(null)
@@ -487,7 +495,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
           key: 'era',
           label: 'دوره ادبی',
           value: authorEraFa ? authorEra : '',
-          hint: 'یکی از Augustan, Romantic, Victorian, Edwardian, Modern, Postmodern',
+          hint: 'یکی از Augustan, Romantic, Victorian, Edwardian, Modern, Postmodern — یا اگر مناسب نبود، دوره تاریخی دقیق به انگلیسی (مثل Elizabethan یا Renaissance)',
           example: 'Romantic',
           group: 'author',
         },
@@ -561,6 +569,35 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
           value: authorWikipedia,
           hint: 'لینک صفحه ویکی‌پدیا انگلیسی',
           example: 'https://en.wikipedia.org/wiki/...',
+          group: 'author',
+        },
+      )
+    } else {
+      // Even when no existing author is manually picked yet, always ask AI for author
+      // identity so applySmartJson can auto-select an existing match or switch to 'new'.
+      list.push(
+        {
+          key: 'name',
+          label: 'نام انگلیسی نویسنده',
+          value: authorName,
+          hint: 'نام کامل نویسنده کتاب به انگلیسی',
+          example: 'James Clear',
+          group: 'author',
+        },
+        {
+          key: 'nameFa',
+          label: 'نام فارسی نویسنده',
+          value: authorNameFa,
+          hint: 'نام رایج فارسی نویسنده کتاب',
+          example: 'جیمز کلیر',
+          group: 'author',
+        },
+        {
+          key: 'slug',
+          label: 'اسلاگ نویسنده',
+          value: authorSlug,
+          hint: 'شناسه انگلیسی نویسنده (kebab-case)',
+          example: 'james-clear',
           group: 'author',
         },
       )
@@ -896,15 +933,20 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         ? raw.author
         : book?.author && typeof book.author === 'object'
           ? book.author
-          : null
+          : typeof raw?.author === 'string' && raw.author.trim()
+            ? { name: raw.author.trim() }
+            : typeof book?.author === 'string' && book.author.trim()
+              ? { name: book.author.trim() }
+              : null
 
     if (authorObj) {
       const aName = typeof authorObj.name === 'string' ? authorObj.name.trim() : ''
       const aSlug = typeof authorObj.slug === 'string' ? authorObj.slug.trim() : ''
 
-      // If user is on 'existing' mode without a picked author yet, try matching first;
-      // otherwise apply returned JSON updates directly in place without flipping mode to 'new'.
-      if (authorMode === 'existing' && !selectedAuthor) {
+      // Always match against existing authors when no author is explicitly selected yet
+      // (or when in 'new' mode matching an already-saved author). If found, select it;
+      // otherwise switch to 'new' mode so the JSON creates the new author.
+      if (!selectedAuthor || (authorMode === 'new' && (aSlug || aName))) {
         const matched = authors.find(
           (a) =>
             (aSlug && a.slug.toLowerCase() === aSlug.toLowerCase()) ||
@@ -912,6 +954,7 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         )
         if (matched) {
           lastLoadedAuthorIdRef.current = matched.id
+          setAuthorMode('existing')
           setAuthorId(matched.id)
           setAuthorName(matched.name || '')
           setAuthorNameFa(matched.nameFa || '')
@@ -1525,6 +1568,17 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
       {/* STEP 1: EPUB-first + Smart Field Checkboxes + Form */}
       {step === 1 && (
         <div className="space-y-5">
+          {/* Z-Library Direct Search & Import */}
+          {!editingBook && (
+            <>
+              <ZlibSearchPanel
+                onSelectFile={(file) => handleEpubUpload(file)}
+                disabled={parsingEpub}
+              />
+              <GeminiQueuePanel />
+            </>
+          )}
+
           {/* EPUB First Dropzone (Optional) */}
           {!editingBook && (
             <div
@@ -1660,6 +1714,101 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   className="h-8 rounded-lg px-2 text-[11px]"
                 >
                   {showPromptPreview ? 'مخفی کردن' : 'مشاهده'}
+                </Button>
+                <Button
+                  type="button"
+                  variant={runningGeminiStep1 ? 'destructive' : 'outline'}
+                  size="sm"
+                  disabled={!runningGeminiStep1 && !builtPrompt.prompt}
+                  onClick={async () => {
+                    if (runningGeminiStep1) {
+                      geminiStep1AbortRef.current?.abort()
+                      geminiStep1AbortRef.current = null
+                      setRunningGeminiStep1(false)
+                      setFeedback({ type: 'error', text: 'اجرای Gemini Web متوقف شد.' })
+                      return
+                    }
+                    if (!builtPrompt.prompt) return
+                    const controller = new AbortController()
+                    geminiStep1AbortRef.current = controller
+                    setRunningGeminiStep1(true)
+                    try {
+                      const res = await fetch('/api/admin/gemini-automate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        signal: controller.signal,
+                        body: JSON.stringify({
+                          prompt: builtPrompt.prompt,
+                          model: 'Helium',
+                          timeoutSec: 0,
+                          tabId: geminiTabId || undefined,
+                        }),
+                      })
+                      const data = await res.json()
+                      if (!res.ok) {
+                        throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
+                      }
+                      if (data.tabId) {
+                        setGeminiTabId(String(data.tabId))
+                      }
+                      if (data.raw) {
+                        applySmartJson(String(data.raw))
+                        const parsedAuthor = data.data?.author || data.data?.book?.author
+                        const nextName =
+                          (typeof parsedAuthor === 'object' ? parsedAuthor?.name : parsedAuthor) ||
+                          authorName
+                        const nextNameFa =
+                          (typeof parsedAuthor === 'object' ? parsedAuthor?.nameFa : '') ||
+                          authorNameFa
+                        const nextWiki =
+                          (typeof parsedAuthor === 'object' ? parsedAuthor?.wikipedia : '') ||
+                          authorWikipedia
+                        if (!authorPhotoUrl && (nextName || nextNameFa || nextWiki)) {
+                          void fetch('/api/admin/author-photo-fetch', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              name: String(nextName || '').trim(),
+                              nameFa: String(nextNameFa || '').trim(),
+                              wikipedia: String(nextWiki || '').trim(),
+                            }),
+                          })
+                            .then((r) => r.json())
+                            .then((photoRes) => {
+                              if (photoRes?.success && photoRes.url) {
+                                setAuthorPhotoUrl(photoRes.url)
+                                setAuthorPhotoDirty(true)
+                              }
+                            })
+                            .catch(() => {})
+                        }
+                        // Automatically advance to Step 2 and start chapter translation loop
+                        setAutoStartStep2Gemini(true)
+                        setStep(2)
+                      } else {
+                        setFeedback({ type: 'error', text: 'پاسخ خالی از Gemini Web دریافت شد.' })
+                      }
+                    } catch (err: any) {
+                      if (err?.name === 'AbortError') return
+                      setFeedback({
+                        type: 'error',
+                        text: err?.message || 'خطا در ارتباط با Gemini Web.',
+                      })
+                    } finally {
+                      if (geminiStep1AbortRef.current === controller) {
+                        geminiStep1AbortRef.current = null
+                      }
+                      setRunningGeminiStep1(false)
+                    }
+                  }}
+                  className="h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
+                >
+                  {runningGeminiStep1 ? (
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  )}
+                  {runningGeminiStep1 ? 'توقف' : 'اجرا با Gemini Web'}
                 </Button>
                 <Button
                   type="button"
@@ -2215,24 +2364,72 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
 
                 {authorTab === 'fa' ? (
                   <div className="space-y-4">
-                    <AdminImageUploader
-                      variant="avatar"
-                      label="تصویر پرتره نویسنده"
-                      hint="تصویر نویسنده در صفحه نویسندگان، جزئیات کتاب و بخش کتاب روز نمایش داده می‌شود."
-                      imageUrl={authorPhotoUrl}
-                      alt={authorNameFa || authorName || 'تصویر نویسنده'}
-                      fallbackInitial={authorNameFa || authorName || '؟'}
-                      onUploaded={({ id, url }) => {
-                        setAuthorPhotoId(id)
-                        setAuthorPhotoUrl(url)
-                        setAuthorPhotoDirty(true)
-                      }}
-                      onRemove={() => {
-                        setAuthorPhotoId('')
-                        setAuthorPhotoUrl('')
-                        setAuthorPhotoDirty(true)
-                      }}
-                    />
+                    <div className="space-y-2">
+                      <AdminImageUploader
+                        variant="avatar"
+                        label="تصویر پرتره نویسنده"
+                        hint="تصویر نویسنده در صفحه نویسندگان، جزئیات کتاب و بخش کتاب روز نمایش داده می‌شود."
+                        imageUrl={authorPhotoUrl}
+                        alt={authorNameFa || authorName || 'تصویر نویسنده'}
+                        fallbackInitial={authorNameFa || authorName || '؟'}
+                        onUploaded={({ id, url }) => {
+                          setAuthorPhotoId(id)
+                          setAuthorPhotoUrl(url)
+                          setAuthorPhotoDirty(true)
+                        }}
+                        onRemove={() => {
+                          setAuthorPhotoId('')
+                          setAuthorPhotoUrl('')
+                          setAuthorPhotoDirty(true)
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={fetchingAuthorPhoto || (!authorName.trim() && !authorNameFa.trim() && !authorWikipedia.trim())}
+                        onClick={async () => {
+                          if (fetchingAuthorPhoto) return
+                          setFetchingAuthorPhoto(true)
+                          try {
+                            const res = await fetch('/api/admin/author-photo-fetch', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                name: authorName,
+                                nameFa: authorNameFa,
+                                wikipedia: authorWikipedia,
+                              }),
+                            })
+                            const data = await res.json()
+                            if (!res.ok || !data.url) {
+                              throw new Error(data.error || 'تصویر پیدا نشد.')
+                            }
+                            setAuthorPhotoUrl(data.url)
+                            setAuthorPhotoDirty(true)
+                            setFeedback({
+                              type: 'success',
+                              text: `پرتره نویسنده از ویکی‌پدیا (${data.title}) دریافت و ثبت شد.`,
+                            })
+                          } catch (err: any) {
+                            setFeedback({
+                              type: 'error',
+                              text: err?.message || 'خطا در دریافت عکس نویسنده.',
+                            })
+                          } finally {
+                            setFetchingAuthorPhoto(false)
+                          }
+                        }}
+                        className="h-7 gap-1.5 rounded-lg px-2.5 text-[11px] font-medium"
+                      >
+                        {fetchingAuthorPhoto ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3 text-primary" />
+                        )}
+                        {fetchingAuthorPhoto ? 'در حال دریافت از ویکی‌پدیا...' : 'دریافت خودکار عکس از ویکی‌پدیا'}
+                      </Button>
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-3">
                       <div className="space-y-1.5">
                         <label htmlFor="bz-na-name" className="inline-flex items-center gap-2 text-xs font-medium">
@@ -2341,21 +2538,6 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                         </label>
                         <Input id="bz-na-death" type="number" dir="ltr" value={authorDeathYear} onChange={(e) => setAuthorDeathYear(e.target.value)} className="rounded-lg text-left tabular-nums" />
                       </div>
-                      {isCustomEra && (
-                        <div className="space-y-1.5">
-                          <label className="block text-xs font-medium">
-                            دسته اصلی دوره (برای فیلتر سایت)
-                          </label>
-                          <SearchableSelect
-                            value={authorEra}
-                            onValueChange={(v) => setAuthorEra(v as AdminAuthorRecord['era'])}
-                            options={eraCategoryOptions}
-                            placeholder="انتخاب دسته..."
-                            searchPlaceholder="جستجو..."
-                            ariaLabel="دسته اصلی دوره ادبی"
-                          />
-                        </div>
-                      )}
                       <div className="flex items-end pb-2">
                         <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
                           <input type="checkbox" checked={authorFeatured} onChange={(e) => setAuthorFeatured(e.target.checked)} className="h-4 w-4 rounded accent-primary" />
@@ -2535,6 +2717,10 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                 hideMetadataCard={Boolean(savedBook || title.trim())}
                 availableBooks={allBooks}
                 bookMetaOverride={syncedBookMetaOverride}
+                autoStartGemini={autoStartStep2Gemini}
+                onAutoStartGeminiHandled={() => setAutoStartStep2Gemini(false)}
+                geminiTabId={geminiTabId}
+                onGeminiTabIdChange={setGeminiTabId}
                 onParsedBookChange={(next) => {
                   setEpubData(next)
                   onEpubParsed?.(next)

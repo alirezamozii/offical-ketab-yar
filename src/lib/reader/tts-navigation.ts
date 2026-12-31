@@ -24,6 +24,70 @@ const SPOKEN_WORD_RE = /[\p{L}\p{N}]/u;
 const EDGE_PUNCT_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
 /**
+ * A dramatic speaker tag such as `FRANCISCO` or `KING CLAUDIUS`: 1–4 short
+ * ALL-CAPS tokens (letters/digits/apostrophes/hyphens/dots), no lowercase.
+ */
+const SPEAKER_LABEL_RE = /^((?:[A-Z][A-Z0-9'’.\-]*)(?:[ \t]+[A-Z][A-Z0-9'’.\-]*){0,3})[\s]+(?=\S)/;
+
+/** Returns true when `text` looks like an ALL-CAPS dramatic speaker label. */
+export function isDialogueSpeakerLabel(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 48) return false;
+  if (!/^(?:[A-Z][A-Z0-9'’.\-]*)(?:[ \t]+[A-Z][A-Z0-9'’.\-]*){0,3}$/.test(t)) return false;
+  return t.replace(/[^A-Z]/g, '').length >= 2;
+}
+
+/**
+ * Splits a dialogue line like `FRANCISCO Not a mouse stirring.` into the
+ * speaker tag (`FRANCISCO`) and the spoken line (`Not a mouse stirring.`).
+ * Returns null when the text does not start with a speaker label.
+ */
+export function splitDialogueSpeaker(
+  text: string,
+): { speaker: string; spoken: string } | null {
+  const clean = text.trim();
+  const m = SPEAKER_LABEL_RE.exec(clean);
+  if (!m) return null;
+  const speaker = m[1];
+  if (!isDialogueSpeakerLabel(speaker)) return null;
+  const spoken = clean.slice(m[0].length).trim();
+  if (!spoken) return null;
+  return { speaker, spoken };
+}
+
+/**
+ * Text that should actually be read aloud for a rich paragraph block.
+ * Leading bold ALL-CAPS speaker labels (dialogue tags) are skipped so TTS does
+ * not pronounce "FRANCISCO" before every line of dialogue.
+ */
+function readableBlockText(
+  block: {
+    english: string;
+    farsi?: string;
+    runsEn?: Array<{ type: string; text: string }>;
+    runsFa?: Array<{ type: string; text: string }>;
+  },
+  isFa: boolean,
+): string {
+  const raw = (isFa ? block.farsi || block.english : block.english || block.farsi) || '';
+  const clean = raw.trim();
+  if (!clean) return '';
+  const usingFa = isFa && Boolean(block.farsi?.trim());
+  const runs = usingFa ? block.runsFa : block.runsEn;
+  if (
+    runs &&
+    runs.length > 1 &&
+    runs[0].type === 'bold' &&
+    isDialogueSpeakerLabel(runs[0].text) &&
+    runs.slice(1).some((r) => r.text.trim().length > 0)
+  ) {
+    const split = splitDialogueSpeaker(clean);
+    if (split) return split.spoken;
+  }
+  return clean;
+}
+
+/**
  * Extracts individual spoken words matching the reader's word-boundary logic.
  * Edge punctuation is stripped so stepping word-by-word never sends stray quotes
  * or commas to the TTS engine.
@@ -81,10 +145,14 @@ export function extractReadablePageBlocks(
     for (const block of blocks) {
       switch (block.type) {
         case 'heading':
-        case 'paragraph':
         case 'quote': {
           const text = (isFa ? block.farsi || block.english : block.english || block.farsi) || '';
           const clean = text.trim();
+          if (clean) out.push({ blockId: block.id, text: clean });
+          break;
+        }
+        case 'paragraph': {
+          const clean = readableBlockText(block, isFa);
           if (clean) out.push({ blockId: block.id, text: clean });
           break;
         }

@@ -118,19 +118,41 @@ export function readDashboardBadgeState(
 export function syncDashboardBadgesInDom(): void {
   if (typeof document === 'undefined') return
   const state = readDashboardBadgeState()
-  const badges = document.querySelectorAll<HTMLElement>('[data-dashboard-badge]')
-  badges.forEach((badge) => {
-    if (state.totalCount > 0) {
+
+  // 1. Dashboard badges: strictly achievements, level-ups & reward alerts (never due vocab)
+  const dashboardBadges = document.querySelectorAll<HTMLElement>('[data-dashboard-badge]')
+  dashboardBadges.forEach((badge) => {
+    if (state.unreadRewardsCount > 0) {
       badge.hidden = false
-      badge.textContent = toPersianDigits(Math.min(99, state.totalCount))
+      badge.textContent = toPersianDigits(Math.min(99, state.unreadRewardsCount))
+      const label = `داشبورد، ${toPersianDigits(state.unreadRewardsCount)} دستاورد یا ارتقای سطح جدید`
       const link = badge.closest('a')
-      link?.setAttribute('aria-label', state.label)
-      link?.setAttribute('title', state.label)
+      link?.setAttribute('aria-label', label)
+      link?.setAttribute('title', label)
     } else {
       badge.hidden = true
       badge.textContent = ''
       const link = badge.closest('a')
       link?.setAttribute('aria-label', 'داشبورد')
+      link?.removeAttribute('title')
+    }
+  })
+
+  // 2. Vocabulary badges: due SRS words ready for review
+  const vocabBadges = document.querySelectorAll<HTMLElement>('[data-vocab-badge]')
+  vocabBadges.forEach((badge) => {
+    if (state.visibleDueCount > 0) {
+      badge.hidden = false
+      badge.textContent = toPersianDigits(Math.min(99, state.visibleDueCount))
+      const label = `واژگان، ${toPersianDigits(state.visibleDueCount)} واژه آماده مرور`
+      const link = badge.closest('a')
+      link?.setAttribute('aria-label', label)
+      link?.setAttribute('title', label)
+    } else {
+      badge.hidden = true
+      badge.textContent = ''
+      const link = badge.closest('a')
+      link?.setAttribute('aria-label', 'واژگان')
       link?.removeAttribute('title')
     }
   })

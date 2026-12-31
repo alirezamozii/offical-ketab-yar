@@ -1,0 +1,259 @@
+{
+  "part": 1,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F57",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:233#4",
+      "direction": "en->fa",
+      "category": "span_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        34,
+        74
+      ],
+      "srcSelected": "growled Bane. ‘Remember, Firenze, we are",
+      "dstRanges": [
+        [
+          0,
+          8
+        ]
+      ],
+      "dstSelected": "بین غرید",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.212,
+      "dstCoverage": 0.056,
+      "enFull": "‘What have you been telling him?’ growled Bane. ‘Remember, Firenze, we are sworn not to set ourselves against the heavens. Have we not read what is to come in the movements of the planets?’",
+      "faFull": "بین غرید: «بهش چی گفتی؟ یادت نره، فیرنزه، ما قسم خورده‌ایم که در برابر آسمان‌ها نایستیم. مگر از حرکت سیاره‌ها نفهمیده‌ایم چه چیزی در پیش است؟»"
+    },
+    {
+      "id": "F41",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#12",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        24
+      ],
+      "srcSelected": "«شما از کجا فهمیدید...؟»",
+      "dstRanges": [
+        [
+          1,
+          17
+        ]
+      ],
+      "dstSelected": "How did you know",
+      "lengthRatio": 0.667,
+      "srcCoverage": 1,
+      "dstCoverage": 0.762,
+      "enFull": "‘How did you know –?’",
+      "faFull": "«شما از کجا فهمیدید...؟»"
+    },
+    {
+      "id": "F10",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "span_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.33x)"
+      ],
+      "srcRange": [
+        4,
+        55
+      ],
+      "srcSelected": "با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید",
+      "dstRanges": [
+        [
+          0,
+          323
+        ]
+      ],
+      "dstSelected": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "lengthRatio": 6.333,
+      "srcCoverage": 0.911,
+      "dstCoverage": 1,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F16",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.83x)"
+      ],
+      "srcRange": [
+        0,
+        35
+      ],
+      "srcSelected": "His aunt was back outside the door.",
+      "dstRanges": [
+        [
+          0,
+          239
+        ]
+      ],
+      "dstSelected": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است.",
+      "lengthRatio": 6.829,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F34",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:171#12",
+      "direction": "fa->en",
+      "category": "2_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        0,
+        109
+      ],
+      "srcSelected": "«باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم!",
+      "dstRanges": [
+        [
+          1,
+          21
+        ]
+      ],
+      "dstSelected": "All right, all right",
+      "lengthRatio": 0.183,
+      "srcCoverage": 0.418,
+      "dstCoverage": 0.085,
+      "enFull": "‘All right, all right. Flint nearly kills the Gryffindor Seeker, which could happen to anyone, I’m sure, so a penalty to Gryffindor, taken by Spinnet, who puts it away, no trouble, and we continue play, Gryffindor still in possession.’",
+      "faFull": "«باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم! پس یک ضربهٔ پنالتی به نفع گریفیندور اعلام می‌شه. اسپینت ضربه رو می‌زنه و گل می‌شه، خیلی راحت. بازی ادامه پیدا می‌کنه و کوفل هنوز در اختیار گریفیندوره.»"
+    },
+    {
+      "id": "F70",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:273#4",
+      "direction": "en->fa",
+      "category": "1_sentence_random",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.06x)"
+      ],
+      "srcRange": [
+        10,
+        116
+      ],
+      "srcSelected": "said Harry, shocked to see Hagrid shaking with grief and remorse, great tears leaking down into his beard.",
+      "dstRanges": [
+        [
+          1,
+          7
+        ]
+      ],
+      "dstSelected": "هاگرید",
+      "lengthRatio": 0.057,
+      "srcCoverage": 0.436,
+      "dstCoverage": 0.03,
+      "enFull": "‘Hagrid!’ said Harry, shocked to see Hagrid shaking with grief and remorse, great tears leaking down into his beard. ‘Hagrid, he’d have found out somehow, this is Voldemort we’re talking about, he’d have found out even if you hadn’t told him.’",
+      "faFull": "«هاگرید!» هری گفت و از دیدن هاگرید که از غم و پشیمانی می‌لرزد و اشک‌های درشت در ریشش می‌چکد شوکه شد. «هاگرید، او به‌نحوی می‌فهمید، داریم دربارهٔ ولدمورت حرف می‌زنیم، حتی اگر تو نگفته بودی می‌فهمید.»"
+    },
+    {
+      "id": "F15",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "en->fa",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.83x)"
+      ],
+      "srcRange": [
+        0,
+        35
+      ],
+      "srcSelected": "His aunt was back outside the door.",
+      "dstRanges": [
+        [
+          0,
+          239
+        ]
+      ],
+      "dstSelected": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است.",
+      "lengthRatio": 6.829,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F5",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "en->fa",
+      "category": "1_sentence_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.16x)"
+      ],
+      "srcRange": [
+        21,
+        126
+      ],
+      "srcSelected": "Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker.",
+      "dstRanges": [
+        [
+          0,
+          17
+        ]
+      ],
+      "dstSelected": "هری با یک تکان از",
+      "lengthRatio": 0.162,
+      "srcCoverage": 0.325,
+      "dstCoverage": 0.304,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F43",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:199#12",
+      "direction": "en->fa",
+      "category": "pre_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        0,
+        11
+      ],
+      "srcSelected": "‘The what?’",
+      "dstRanges": [
+        [
+          24,
+          26
+        ]
+      ],
+      "dstSelected": "چی",
+      "lengthRatio": 0.182,
+      "srcCoverage": 0.355,
+      "dstCoverage": 0.071,
+      "enFull": "‘The what?’ said Harry and Ron.",
+      "faFull": "هری و ران با هم گفتند: «چی؟»"
+    }
+  ]
+}

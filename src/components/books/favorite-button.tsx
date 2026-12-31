@@ -3,8 +3,11 @@
 import { Heart } from 'lucide-react';
 import { toast } from 'sonner';
 import { useFavorites } from '@/hooks/reader/use-favorites';
+import { useCollections } from '@/lib/collections-client';
 import type { BookListItem } from '@/lib/data';
 import { cn } from '@/lib/utils';
+
+const FAVORITES_COLLECTION_ID = 'default-favorites';
 
 interface FavoriteButtonProps {
   book: Pick<BookListItem, 'slug' | 'title' | 'author' | 'coverFrom' | 'coverTo' | 'coverAccent'>;
@@ -14,7 +17,8 @@ interface FavoriteButtonProps {
 
 export function FavoriteButton({ book, className, size = 'md' }: FavoriteButtonProps) {
   const { isFavorite, toggle } = useFavorites();
-  const fav = isFavorite(book.slug);
+  const { addBook, removeBook, isBookIn } = useCollections();
+  const fav = isFavorite(book.slug) || isBookIn(FAVORITES_COLLECTION_ID, book.slug);
   const dim = size === 'sm' ? 'h-11 w-11' : 'h-11 w-11';
 
   return (
@@ -22,8 +26,15 @@ export function FavoriteButton({ book, className, size = 'md' }: FavoriteButtonP
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        const nextFav = !fav;
         toggle(book);
-        toast.success(fav ? 'از علاقه‌مندی‌ها حذف شد' : 'به علاقه‌مندی‌ها اضافه شد');
+        if (nextFav) {
+          addBook(FAVORITES_COLLECTION_ID, book.slug);
+          toast.success('به علاقه‌مندی‌ها اضافه شد');
+        } else {
+          removeBook(FAVORITES_COLLECTION_ID, book.slug);
+          toast.success('از علاقه‌مندی‌ها حذف شد');
+        }
       }}
       aria-label={fav ? 'حذف از علاقه‌مندی' : 'افزودن به علاقه‌مندی'}
       aria-pressed={fav}

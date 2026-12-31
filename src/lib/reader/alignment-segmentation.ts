@@ -212,17 +212,37 @@ export function consonantSkeletonSimilarity(
   return base;
 }
 
+function quickLevSim(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const m = a.length;
+  const n = b.length;
+  const dp = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) dp[j] = j;
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = tmp;
+    }
+  }
+  return 1 - dp[n] / Math.max(m, n);
+}
+
 function extractProperSkeletons(text: string, lang: AlignLang): string[] {
   const out: string[] = [];
   if (lang === 'en') {
-    for (const m of text.matchAll(/\b[A-Z][a-z]{3,}\b/g)) {
+    for (const m of text.matchAll(/\b[A-Z][a-z]{2,}\b/g)) {
       const sk = extractConsonantSkeleton(m[0], 'en');
-      if (sk.length >= 3) out.push(sk);
+      if (sk.length >= 2) out.push(sk);
     }
   } else {
-    for (const m of text.matchAll(/[\p{L}\u200c]{3,}/gu)) {
+    for (const m of text.matchAll(/[\p{L}\u200c]{2,}/gu)) {
       const sk = extractConsonantSkeleton(m[0], 'fa');
-      if (sk.length >= 3) out.push(sk);
+      if (sk.length >= 2) out.push(sk);
     }
   }
   return out;
@@ -386,8 +406,19 @@ export function splitDialogueAwareSentences(
             }
           }
         } else {
-          const faInit = before.match(/(?:^|\s)([\u0600-\u06FF]{1,2})$/);
-          if (faInit) {
+          const FA_KNOWN_ABBREVS = new Set([
+            'اچ',
+            'جی',
+            'کی',
+            'ام',
+            'اس',
+            'دی',
+            'دکتر',
+            'پروفسور',
+          ]);
+          const faWordBefore = before.match(/(?:^|\s)([\u0600-\u06FF]+)$/)?.[1] ?? '';
+          const followedByFaWord = /^\s+[\u0600-\u06FF]{2,}/.test(fullText.slice(i + 1, i + 10));
+          if (followedByFaWord && (faWordBefore.length === 1 || FA_KNOWN_ABBREVS.has(faWordBefore))) {
             i++;
             continue;
           }
@@ -459,9 +490,12 @@ export function splitIntoClauses(
   rangeStart: number,
   rangeEnd: number,
   lang: AlignLang,
+  includeCommas = false,
 ): TextUnit[] {
   const clauses: TextUnit[] = [];
-  const sepRe = /(?:[;؛]|\s+[–—-]{1,2}\s+|\.{3}|…|\.(?:\s*\.){2,5}|[:：](?=\s*[«"“‘]))/g;
+  const sepRe = includeCommas
+    ? /(?:[;؛،,]|\s+[–—-]{1,2}\s+|\.{3}|…|\.(?:\s*\.){2,5}|[:：](?=\s*[«"“‘]))/g
+    : /(?:[;؛]|\s+[–—-]{1,2}\s+|\.{3}|…|\.(?:\s*\.){2,5}|[:：](?=\s*[«"“‘]))/g;
   const sub = fullText.slice(rangeStart, rangeEnd);
   let last = 0;
   let m: RegExpExecArray | null;
@@ -514,12 +548,8 @@ function countSkeletonOverlap(enSkels: string[], faSkels: string[]): number {
         hits++;
         break;
       }
-      if (
-        e.length >= 4 &&
-        f.length >= 4 &&
-        Math.abs(e.length - f.length) <= 1 &&
-        (e.startsWith(f.slice(0, 3)) || f.startsWith(e.slice(0, 3)))
-      ) {
+      const minSim = e.length <= 2 ? 0.95 : 0.82;
+      if (consonantSkeletonSimilarity(e, f, quickLevSim) >= minSim) {
         hits++;
         break;
       }
@@ -549,8 +579,10 @@ export function alignUnitsDP(enUnits: TextUnit[], faUnits: TextUnit[]): UnitAlig
   const backFa = new Int8Array((M + 1) * cols);
   dp[0] = 0;
 
+  const useBand = M > 10 && N > 10;
   for (let i = 0; i <= M; i++) {
     for (let j = 0; j <= N; j++) {
+      if (useBand && Math.abs(i / M - j / N) > 0.45) continue;
       const curCost = dp[i * cols + j];
       if (curCost >= INF) continue;
 
@@ -568,36 +600,39 @@ export function alignUnitsDP(enUnits: TextUnit[], faUnits: TextUnit[]): UnitAlig
         const lenCost = (diff * diff) / (2 * variance);
 
         let bonus = 0;
-        const enGroup = enUnits.slice(i, ni);
-        const faGroup = faUnits.slice(j, nj);
-
-        const enDigits = enGroup.flatMap((u) => u.digits);
-        const faDigits = faGroup.flatMap((u) => u.digits);
-        if (enDigits.length > 0 && faDigits.length > 0) {
-          bonus -=
-            Math.min(2, countOverlap(enDigits, faDigits)) * (de === 1 && df === 1 ? 1.8 : 0.8);
-        }
-
-        const enProps = enGroup.flatMap((u) => u.properSkeletons);
-        const faProps = faGroup.flatMap((u) => u.properSkeletons);
-        if (enProps.length > 0 && faProps.length > 0) {
-          bonus -=
-            Math.min(2, countSkeletonOverlap(enProps, faProps)) *
-            (de === 1 && df === 1 ? 1.1 : 0.45);
-        }
-
         if (de === 1 && df === 1) {
-          if (enGroup[0].hasQuestion === faGroup[0].hasQuestion) bonus -= 0.25;
-          if (enGroup[0].hasDialogueQuote === faGroup[0].hasDialogueQuote) bonus -= 0.2;
-        }
-        if (
-          de === 2 &&
-          df === 1 &&
-          !enGroup[0].hasDialogueQuote &&
-          enGroup[1].hasDialogueQuote &&
-          faGroup[0].attributionRole === 'leading'
-        ) {
-          bonus -= 0.65;
+          const eu = enUnits[i];
+          const fu = faUnits[j];
+          if (eu.digits.length > 0 && fu.digits.length > 0) {
+            bonus -= Math.min(2, countOverlap(eu.digits, fu.digits)) * 1.8;
+          }
+          if (eu.properSkeletons.length > 0 && fu.properSkeletons.length > 0) {
+            bonus -= Math.min(2, countSkeletonOverlap(eu.properSkeletons, fu.properSkeletons)) * 1.1;
+          }
+          if (eu.hasQuestion === fu.hasQuestion) bonus -= 0.25;
+          if (eu.hasDialogueQuote === fu.hasDialogueQuote) bonus -= 0.2;
+        } else {
+          const enDigits = enUnits.slice(i, ni).flatMap((u) => u.digits);
+          const faDigits = faUnits.slice(j, nj).flatMap((u) => u.digits);
+          if (enDigits.length > 0 && faDigits.length > 0) {
+            bonus -= Math.min(2, countOverlap(enDigits, faDigits)) * 0.8;
+          }
+
+          const enProps = enUnits.slice(i, ni).flatMap((u) => u.properSkeletons);
+          const faProps = faUnits.slice(j, nj).flatMap((u) => u.properSkeletons);
+          if (enProps.length > 0 && faProps.length > 0) {
+            bonus -= Math.min(2, countSkeletonOverlap(enProps, faProps)) * 0.45;
+          }
+
+          if (
+            de === 2 &&
+            df === 1 &&
+            !enUnits[i].hasDialogueQuote &&
+            enUnits[i + 1].hasDialogueQuote &&
+            faUnits[j].attributionRole === 'leading'
+          ) {
+            bonus -= 0.65;
+          }
         }
 
         // Preserve `prior` separation so `[2, 2]` never steals clean `[1, 1] + [1, 1]` pairs

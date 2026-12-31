@@ -174,8 +174,35 @@ export function BookSearchDialog({
   initialQuery = '',
 }: BookSearchDialogProps) {
   const s = THEME_STYLES[theme];
+  const isDarkTheme = theme === 'dark' || theme === 'high-contrast';
+  const statusColors = isDarkTheme
+    ? {
+        emerald: '#6ee7b7',
+        emeraldBg: 'rgba(16, 185, 129, 0.16)',
+        emeraldBorder: 'rgba(52, 211, 153, 0.4)',
+        amber: '#fcd34d',
+        sky: '#7dd3fc',
+        skyBg: 'rgba(14, 165, 233, 0.16)',
+        skyBorder: 'rgba(56, 189, 248, 0.4)',
+        purple: '#d8b4fe',
+        purpleBg: 'rgba(168, 85, 247, 0.16)',
+        purpleBorder: 'rgba(192, 132, 252, 0.4)',
+      }
+    : {
+        emerald: '#065f46',
+        emeraldBg: 'rgba(16, 185, 129, 0.12)',
+        emeraldBorder: 'rgba(5, 150, 105, 0.35)',
+        amber: '#92400e',
+        sky: '#075985',
+        skyBg: 'rgba(14, 165, 233, 0.12)',
+        skyBorder: 'rgba(2, 132, 199, 0.35)',
+        purple: '#5b21b6',
+        purpleBg: 'rgba(147, 51, 234, 0.1)',
+        purpleBorder: 'rgba(126, 34, 206, 0.32)',
+      };
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('all');
+  const [selectedChapters, setSelectedChapters] = useState<Set<string>>(() => new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
@@ -235,6 +262,7 @@ export function BookSearchDialog({
     const indexed: Array<{
       pageIndex: number;
       pageNumber: number;
+      chapterKey?: string;
       chapterTitle?: string;
       chapterTitleFa?: string;
       english: string;
@@ -249,6 +277,7 @@ export function BookSearchDialog({
       indexed.push({
         pageIndex,
         pageNumber: pageNum,
+        chapterKey: ch ? ch.slug || ch.title : undefined,
         chapterTitle: ch?.title,
         chapterTitleFa: ch?.titleFa,
         english: p.items.map((i) => i.english).join('\n'),
@@ -259,6 +288,15 @@ export function BookSearchDialog({
     return indexed;
   }, [book]);
 
+  const toggleChapterFilter = (key: string) => {
+    setSelectedChapters((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   // Execute instant client-side search across this book's text
   const searchResults = useMemo<BookSearchHit[]>(() => {
     const trimmed = query.trim();
@@ -268,6 +306,9 @@ export function BookSearchDialog({
     const hits: BookSearchHit[] = [];
 
     for (const item of indexedPages) {
+      if (selectedChapters.size > 0 && (!item.chapterKey || !selectedChapters.has(item.chapterKey))) {
+        continue;
+      }
       const normEn = normalizeForSearch(item.english);
       const normFa = normalizeForSearch(item.farsi);
 
@@ -305,7 +346,7 @@ export function BookSearchDialog({
       if (!a.isHeading && b.isHeading) return 1;
       return a.pageIndex - b.pageIndex;
     });
-  }, [query, filter, indexedPages]);
+  }, [query, filter, indexedPages, selectedChapters]);
 
   // Reset selected index on results change
   useEffect(() => {
@@ -407,7 +448,8 @@ export function BookSearchDialog({
           placeholder={`جستجو در متن «${book.title}» (انگلیسی یا فارسی)...`}
           aria-label="جستجو در متن این کتاب"
           dir="auto"
-          className="flex-1 bg-transparent text-sm sm:text-base outline-none placeholder:text-muted-foreground placeholder:text-xs sm:placeholder:text-sm font-medium"
+          className="flex-1 bg-transparent text-sm sm:text-base outline-none placeholder:opacity-65 placeholder:text-xs sm:placeholder:text-sm font-medium"
+          style={{ color: s.text }}
         />
         {query && (
           <button
@@ -485,38 +527,88 @@ export function BookSearchDialog({
         )}
 
         {query.trim().length >= 2 && (
-          <div className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+          <div className="shrink-0 text-[11px] font-semibold">
             {searchResults.length > 0 ? (
-              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+              <span className="font-bold" style={{ color: statusColors.emerald }}>
                 {toPersianDigits(searchResults.length)} نتیجه یافت شد
               </span>
             ) : (
-              <span className="text-amber-600 dark:text-amber-400">موردی یافت نشد</span>
+              <span className="font-bold" style={{ color: statusColors.amber }}>
+                موردی یافت نشد
+              </span>
             )}
           </div>
         )}
       </div>
 
-      {/* Main Body: Suggestions or Results List */}
+      {/* Multi-select Chapter Filter Row (optional, compact scrollable chips) */}
+      {(book.chapters?.length ?? 0) > 1 && (
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto border-b px-4 py-2 shrink-0 text-[11px]"
+          style={{ borderColor: s.border, background: `${s.bg}e8` }}
+        >
+          <span className="shrink-0 font-medium opacity-60">فصل:</span>
+          <button
+            type="button"
+            onClick={() => setSelectedChapters(new Set())}
+            className={cn(
+              'shrink-0 rounded-full border px-2.5 py-0.5 font-medium transition-colors',
+              selectedChapters.size === 0 ? 'font-bold' : 'opacity-70 hover:opacity-100',
+            )}
+            style={
+              selectedChapters.size === 0
+                ? { background: `${s.accent}22`, color: s.accent, borderColor: 'transparent' }
+                : { background: `${s.text}08`, borderColor: s.border, color: s.text }
+            }
+          >
+            همه
+          </button>
+          {(book.chapters || []).map((ch, idx) => {
+            const key = ch.slug || ch.title;
+            const active = selectedChapters.has(key);
+            return (
+              <button
+                key={key || idx}
+                type="button"
+                onClick={() => toggleChapterFilter(key)}
+                className={cn(
+                  'shrink-0 rounded-full border px-2.5 py-0.5 transition-colors',
+                  active ? 'font-bold' : 'font-medium opacity-75 hover:opacity-100',
+                )}
+                style={
+                  active
+                    ? { background: `${s.accent}24`, color: s.accent, borderColor: `${s.accent}66` }
+                    : { background: `${s.text}06`, borderColor: s.border, color: s.text }
+                }
+                dir="auto"
+              >
+                {ch.titleFa && ch.titleFa !== ch.title ? ch.titleFa : ch.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Main Body: Minimal Empty/Recent State or Results List */}
       <div
         ref={resultsContainerRef}
         className="flex-1 overflow-y-auto scroll-brand p-3 sm:p-4 space-y-2.5"
       >
-        {/* State A: Query is empty — show suggestions & history */}
+        {/* State A: Query is empty — ultra-clean! Only show recent searches if any */}
         {query.trim().length < 2 && (
-          <div className="space-y-5 py-2">
-            {/* Recent Searches */}
-            {recentSearches.length > 0 && (
+          <div className="py-2">
+            {recentSearches.length > 0 ? (
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+                <div className="flex items-center justify-between text-xs px-1" style={{ color: s.muted }}>
                   <span className="flex items-center gap-1.5 font-bold">
                     <History className="h-3.5 w-3.5" style={{ color: s.accent }} />
-                    جستجوهای اخیر در این کتاب
+                    جستجوهای اخیر
                   </span>
                   <button
                     type="button"
                     onClick={clearRecentSearches}
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground/80 hover:text-red-500 transition-colors"
+                    className="inline-flex items-center gap-1 text-[11px] opacity-80 hover:opacity-100 transition-opacity"
+                    style={{ color: isDarkTheme ? '#fca5a5' : '#b91c1c' }}
                   >
                     <Trash2 className="h-3 w-3" />
                     پاک کردن
@@ -531,10 +623,11 @@ export function BookSearchDialog({
                         setQuery(term);
                         inputRef.current?.focus();
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all hover:scale-105"
+                      className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors"
                       style={{
                         borderColor: s.border,
                         background: `${s.accent}0d`,
+                        color: s.text,
                       }}
                     >
                       <History className="h-3 w-3 opacity-60" />
@@ -543,75 +636,9 @@ export function BookSearchDialog({
                   ))}
                 </div>
               </div>
-            )}
-
-            {/* Suggested Book Chips */}
-            {suggestedChips.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-xs font-bold text-muted-foreground px-1 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5" style={{ color: s.accent }} />
-                  پیشنهادهای مطالعه این اثر
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {suggestedChips.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => {
-                        setQuery(chip);
-                        inputRef.current?.focus();
-                      }}
-                      className="rounded-xl border px-3 py-1.5 text-xs font-medium transition-all hover:border-gold-500 hover:scale-105"
-                      style={{
-                        borderColor: s.border,
-                        background: `${s.text}05`,
-                      }}
-                    >
-                      <span>{chip}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Chapters Fast Jump */}
-            {chapters.length > 0 && (
-              <div className="space-y-2 pt-2">
-                <div className="text-xs font-bold text-muted-foreground px-1 flex items-center gap-1.5">
-                  <List className="h-3.5 w-3.5" style={{ color: s.accent }} />
-                  پرش سریع به فصل‌ها
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {chapters.map((ch, idx) => (
-                    <button
-                      key={ch.id || idx}
-                      type="button"
-                      onClick={() => {
-                        onJumpToPage(ch.pageIndex);
-                        onClose();
-                      }}
-                      className="flex items-center justify-between rounded-xl border p-2.5 text-xs text-start transition-all hover:border-gold-500 hover:shadow-sm"
-                      style={{
-                        borderColor: s.border,
-                        background: `${s.text}04`,
-                      }}
-                    >
-                      <div className="min-w-0 flex-1 pe-2">
-                        <p className="font-bold truncate" dir="auto">
-                          {ch.titleFa || ch.title}
-                        </p>
-                        {ch.titleFa && ch.title && (
-                          <p className="text-[10px] text-muted-foreground truncate" dir="ltr">
-                            {ch.title}
-                          </p>
-                        )}
-                      </div>
-                      <Badge variant="secondary" className="text-[10px] shrink-0 font-mono">
-                        ص {toPersianDigits(ch.startPage)}
-                      </Badge>
-                    </button>
-                  ))}
-                </div>
+            ) : (
+              <div className="py-8 text-center text-xs opacity-60" style={{ color: s.muted }}>
+                عبارت مورد نظرتان را وارد کنید…
               </div>
             )}
           </div>
@@ -669,21 +696,36 @@ export function BookSearchDialog({
                       {hit.matchType === 'both' ? (
                         <Badge
                           variant="outline"
-                          className="text-[10px] bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                          className="text-[10px] font-semibold"
+                          style={{
+                            background: statusColors.purpleBg,
+                            color: statusColors.purple,
+                            borderColor: statusColors.purpleBorder,
+                          }}
                         >
                           انگلیسی و فارسی
                         </Badge>
                       ) : hit.matchType === 'english' ? (
                         <Badge
                           variant="outline"
-                          className="text-[10px] bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30"
+                          className="text-[10px] font-semibold"
+                          style={{
+                            background: statusColors.skyBg,
+                            color: statusColors.sky,
+                            borderColor: statusColors.skyBorder,
+                          }}
                         >
                           متن انگلیسی
                         </Badge>
                       ) : (
                         <Badge
                           variant="outline"
-                          className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                          className="text-[10px] font-semibold"
+                          style={{
+                            background: statusColors.emeraldBg,
+                            color: statusColors.emerald,
+                            borderColor: statusColors.emeraldBorder,
+                          }}
                         >
                           ترجمه فارسی
                         </Badge>
@@ -731,7 +773,7 @@ export function BookSearchDialog({
               <h3 className="font-bold text-sm sm:text-base">
                 عبارت «{query}» در متن این کتاب یافت نشد
               </h3>
-              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+              <p className="text-xs max-w-xs mx-auto" style={{ color: s.muted }}>
                 املای کلمه را بررسی کنید یا عبارت خلاصه‌تری را به زبان انگلیسی یا فارسی جستجو
                 فرمایید.
               </p>
@@ -742,8 +784,8 @@ export function BookSearchDialog({
 
       {/* Footer / Shortcuts Help */}
       <div
-        className="hidden sm:flex items-center justify-between border-t px-4 py-2.5 text-[11px] text-muted-foreground shrink-0"
-        style={{ borderColor: s.border, background: `${s.bg}f5` }}
+        className="hidden sm:flex items-center justify-between border-t px-4 py-2.5 text-[11px] shrink-0"
+        style={{ borderColor: s.border, background: `${s.bg}f5`, color: s.muted }}
       >
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
@@ -777,11 +819,20 @@ export function BookSearchDialog({
       >
         <DrawerContent
           className="gap-0 rounded-t-3xl border-t pb-safe overflow-hidden"
-          style={{
-            background: s.bg,
-            color: s.text,
-            borderColor: s.border,
-          }}
+          style={
+            {
+              background: s.bg,
+              color: s.text,
+              borderColor: s.border,
+              '--background': s.bg,
+              '--foreground': s.text,
+              '--primary': s.accent,
+              '--primary-foreground': s.accentFg,
+              '--border': s.border,
+              '--muted-foreground': s.muted,
+              '--ring': s.accent,
+            } as React.CSSProperties
+          }
         >
           <DrawerHandle className="opacity-40" style={{ background: s.accent }} />
           <DrawerTitle className="sr-only">جستجو در متن کتاب {book.title}</DrawerTitle>
@@ -805,11 +856,20 @@ export function BookSearchDialog({
       <DialogContent
         className="gap-0 p-0 sm:max-w-2xl rounded-3xl overflow-hidden border-2 shadow-2xl backdrop-blur-sm"
         showCloseButton={false}
-        style={{
-          background: s.bg,
-          color: s.text,
-          borderColor: s.border,
-        }}
+        style={
+          {
+            background: s.bg,
+            color: s.text,
+            borderColor: s.border,
+            '--background': s.bg,
+            '--foreground': s.text,
+            '--primary': s.accent,
+            '--primary-foreground': s.accentFg,
+            '--border': s.border,
+            '--muted-foreground': s.muted,
+            '--ring': s.accent,
+          } as React.CSSProperties
+        }
       >
         <DialogTitle className="sr-only">جستجو در متن کتاب {book.title}</DialogTitle>
         <DialogDescription className="sr-only">

@@ -813,6 +813,8 @@ interface FootnoteLookup {
   id: string;
   label: string;
   text: string;
+  imageUrl?: string;
+  imageCaption?: string;
 }
 
 /** Walk DOM children to extract typed InlineRuns (no raw HTML kept!). */
@@ -877,13 +879,33 @@ function extractInlineRuns(
       return;
     }
 
-    // Safe external link
+    // Safe external link OR cross-file note/commentary reference
     if (tag === 'a') {
       const href = $(el).attr('href') || '';
       const txt = compactText($(el).text());
       if (txt && isSafeExternalHref(href)) {
         runs.push({ type: 'link', text: txt, href });
         return;
+      }
+      if (href && !/^https?:\/\//i.test(href) && !/^mailto:/i.test(href) && href.includes('#')) {
+        const targetPath = resolveZipPath(opts.baseDir, href);
+        const frag = href.split('#')[1]?.split('?')[0] || '';
+        const fn = frag
+          ? opts.footnoteByPath.get(`${targetPath.toLowerCase()}#${frag.toLowerCase()}`)
+          : undefined;
+        if (fn && txt) {
+          if (!opts.seenFootnoteIds.has(fn.id)) {
+            opts.seenFootnoteIds.add(fn.id);
+            opts.collectedFootnotes.push(fn);
+          }
+          const isNumericLabel = /^[*†‡§\d]+$/.test(txt);
+          if (isNumericLabel || epubType.includes('noteref') || /\bsup\b/.test(cls)) {
+            runs.push({ type: 'sup', text: txt, refId: fn.id });
+          } else {
+            runs.push({ type: 'noteRef', text: txt, refId: fn.id });
+          }
+          return;
+        }
       }
       // Internal non-footnote link (e.g. endnote number) -> render text cleanly without broken href
       if (epubType.includes('noteref') || /\bsup\b/.test(cls)) {
@@ -1212,9 +1234,39 @@ async function extractChapterBlocks(opts: ExtractChapterOptions): Promise<{
 
     const alt = compactText($(imgEl).attr('alt') || '');
     const className = $(imgEl).attr('class') || '';
-    const parentCls = ($(imgEl).parent().attr('class') || '').toLowerCase();
+    const imgStyle = ($(imgEl).attr('style') || '').toLowerCase();
+    const parentEl = $(imgEl).parent();
+    const parentCls = (parentEl.attr('class') || '').toLowerCase();
+    const parentStyle = (parentEl.attr('style') || '').toLowerCase();
+    const combinedCls = `${className.toLowerCase()} ${parentCls}`;
+    const combinedStyle = `${imgStyle}; ${parentStyle}`;
+
     const widthMatch = parentCls.match(/\bw(\d{2,3})c?\b/);
-    const maxWidthPct = widthMatch ? Math.min(100, Math.max(25, Number(widthMatch[1]))) : undefined;
+    const stylePctMatch =
+      imgStyle.match(/(?:max-)?width\s*:\s*(\d{1,3}(?:\.\d+)?)\s*%/) ||
+      parentStyle.match(/(?:max-)?width\s*:\s*(\d{1,3}(?:\.\d+)?)\s*%/);
+    const attrWidthPx = Number($(imgEl).attr('width') || 0);
+    let maxWidthPct: number | undefined;
+    if (stylePctMatch) {
+      maxWidthPct = Math.min(100, Math.max(18, Math.round(Number(stylePctMatch[1]))));
+    } else if (widthMatch) {
+      maxWidthPct = Math.min(100, Math.max(18, Number(widthMatch[1])));
+    } else if (attrWidthPx > 0 && attrWidthPx <= 520) {
+      maxWidthPct = Math.min(100, Math.max(18, Math.round((attrWidthPx / 680) * 100)));
+    }
+
+    let align: 'center' | 'left' | 'right' | 'float-left' | 'float-right' | undefined;
+    if (/float\s*:\s*right/.test(combinedStyle) || /\bfloat[-_]?right\b/.test(combinedCls)) {
+      align = 'float-right';
+    } else if (/float\s*:\s*left/.test(combinedStyle) || /\bfloat[-_]?left\b/.test(combinedCls)) {
+      align = 'float-left';
+    } else if (/text-align\s*:\s*right/.test(combinedStyle) || /\balign[-_]?right\b/.test(combinedCls)) {
+      align = 'right';
+    } else if (/text-align\s*:\s*left/.test(combinedStyle) || /\balign[-_]?left\b/.test(combinedCls)) {
+      align = 'left';
+    } else if (/text-align\s*:\s*center/.test(combinedStyle) || /\balign[-_]?center\b/.test(combinedCls)) {
+      align = 'center';
+    }
 
     const imgData = await opts.getOrProcessImage(resolvedPath, {
       sourceHref: src,
@@ -1244,6 +1296,7 @@ async function extractChapterBlocks(opts: ExtractChapterOptions): Promise<{
       isMonochrome: imgData.processed.isMonochrome,
       isTransparent: imgData.processed.isTransparent,
       maxWidthPct,
+      ...(align ? { align } : {}),
       sourceHref: imgData.sourceHref,
     };
     return block;
@@ -1705,6 +1758,8 @@ async function extractChapterBlocks(opts: ExtractChapterOptions): Promise<{
       refId: fn.id,
       label: fn.label,
       english: fn.text,
+      ...(fn.imageUrl ? { imageUrl: fn.imageUrl } : {}),
+      ...(fn.imageCaption ? { imageCaption: fn.imageCaption } : {}),
     });
   }
 
@@ -1724,22 +1779,51 @@ async function extractChapterBlocks(opts: ExtractChapterOptions): Promise<{
 // Block-Aware Pagination Solver (never splits figures/tables/lists/callouts!)
 // ---------------------------------------------------------------------------
 
+function collectBlockNoteRefIds(blk: ReaderBlock): string[] {
+  const ids: string[] = [];
+  const visitRuns = (runs?: InlineRun[]) => {
+    if (!runs) return;
+    for (const r of runs) {
+      if ((r.type === 'sup' || r.type === 'noteRef') && r.refId) {
+        ids.push(r.refId);
+      }
+    }
+  };
+  if (blk.type === 'paragraph' || blk.type === 'heading') {
+    visitRuns(blk.runsEn);
+    visitRuns(blk.runsFa);
+  } else if (blk.type === 'list' || blk.type === 'callout') {
+    blk.itemsRunsEn?.forEach(visitRuns);
+    blk.itemsRunsFa?.forEach(visitRuns);
+  } else if (blk.type === 'table' && blk.sections) {
+    for (const sec of blk.sections) {
+      sec.itemsRunsEn?.forEach(visitRuns);
+      sec.itemsRunsFa?.forEach(visitRuns);
+    }
+  }
+  return ids;
+}
+
 function paginateBlocks(blocks: ReaderBlock[], targetWords: number): ReaderBlock[][] {
   if (blocks.length === 0) return [];
+  const footnoteByRef = new Map<string, Extract<ReaderBlock, { type: 'footnote' }>>();
+  const bodyBlocks: ReaderBlock[] = [];
+  for (const blk of blocks) {
+    if (blk.type === 'footnote') {
+      footnoteByRef.set(blk.refId, blk);
+    } else {
+      bodyBlocks.push(blk);
+    }
+  }
+
   const pages: ReaderBlock[][] = [];
   let current: ReaderBlock[] = [];
   let currentWords = 0;
 
-  for (let i = 0; i < blocks.length; i++) {
-    const blk = blocks[i];
+  for (let i = 0; i < bodyBlocks.length; i++) {
+    const blk = bodyBlocks[i];
     const w = countBlockWords(blk);
     const nextWords = currentWords + w;
-
-    // Keep footnotes on the page where they belong (append to last page if tiny)
-    if (blk.type === 'footnote') {
-      current.push(blk);
-      continue;
-    }
 
     // Avoid orphan headings at the bottom of a page: peek next block
     const isHeading = blk.type === 'heading';
@@ -1760,10 +1844,35 @@ function paginateBlocks(blocks: ReaderBlock[], targetWords: number): ReaderBlock
 
   if (current.length > 0) {
     // Merge trailing lone divider into previous page
-    if (pages.length > 0 && current.every((b) => b.type === 'divider' || b.type === 'footnote')) {
+    if (pages.length > 0 && current.every((b) => b.type === 'divider')) {
       pages[pages.length - 1].push(...current);
     } else {
       pages.push(current);
+    }
+  }
+
+  // Colocate each footnote onto the exact page where its inline refId appears
+  if (footnoteByRef.size > 0 && pages.length > 0) {
+    const placedRefs = new Set<string>();
+    for (const page of pages) {
+      const seenOnPage = new Set<string>();
+      for (const blk of page) {
+        for (const refId of collectBlockNoteRefIds(blk)) {
+          if (seenOnPage.has(refId)) continue;
+          seenOnPage.add(refId);
+          const fn = footnoteByRef.get(refId);
+          if (fn) {
+            page.push(fn);
+            placedRefs.add(refId);
+          }
+        }
+      }
+    }
+    // Any unplaced footnote falls back cleanly to the last page of the chapter
+    for (const [refId, fn] of footnoteByRef.entries()) {
+      if (!placedRefs.has(refId)) {
+        pages[pages.length - 1].push(fn);
+      }
     }
   }
 
@@ -1889,31 +1998,7 @@ export async function parseEpubRichBuffer(
     if (!tocTitleByPath.has(key)) tocTitleByPath.set(key, t.title);
   }
 
-  // 3. Build footnote lookup map from standalone footnote XHTML files
-  const footnoteByPath = new Map<string, FootnoteLookup>();
-  let fnSeq = 0;
-  for (const item of opf.spineItems) {
-    if (!item.mediaType.includes('html') && !/\.x?html?$/i.test(item.href)) continue;
-    if (!/footnote|endnote/i.test(path.posix.basename(item.resolvedPath))) continue;
-    const xml = await getEntryText(item.resolvedPath);
-    if (!xml) continue;
-    const $fn = cheerio.load(expandSelfClosingNonVoidTags(xml), { xmlMode: false });
-    $fn('[epub\\:type="footnote"], [role="doc-footnote"], .footnote').each((_, el) => {
-      const idAttr = $fn(el).attr('id') || `fn-${++fnSeq}`;
-      const clone = $fn(el).clone();
-      const labelEl = clone.find('a').first();
-      const label = compactText(labelEl.text()) || '*';
-      // Remove leading backlink marker text
-      if (labelEl.length && /^[*†‡§\d]+$/.test(label)) labelEl.remove();
-      const text = compactText(clone.text());
-      if (!text || isPromotionalBlurb(text)) return;
-      const entry: FootnoteLookup = { id: `fn_${++fnSeq}`, label, text };
-      footnoteByPath.set(item.resolvedPath.toLowerCase(), entry);
-      footnoteByPath.set(`${item.resolvedPath.toLowerCase()}#${idAttr.toLowerCase()}`, entry);
-    });
-  }
-
-  // 4. Image deduplication & processing cache
+  // 4. Image deduplication & processing cache (defined before notes pass so note illustrations can be processed too)
   const assetByResolvedPath = new Map<string, ExtractedAsset>();
   const usedFilenames = new Set<string>();
   const getOrProcessImage = async (
@@ -1962,6 +2047,92 @@ export async function parseEpubRichBuffer(
     }
   };
 
+  // 3. Build footnote lookup map from standalone footnote / commentary / notes XHTML files
+  const footnoteByPath = new Map<string, FootnoteLookup>();
+  const standaloneNotePaths = new Set<string>();
+  let fnSeq = 0;
+  for (const item of opf.spineItems) {
+    if (!item.mediaType.includes('html') && !/\.x?html?$/i.test(item.href)) continue;
+    const baseName = path.posix.basename(item.resolvedPath);
+    if (!/footnote|endnote|commentary|notes?\d*\.x?html?$|longer\.x?html?$/i.test(baseName)) {
+      continue;
+    }
+    const xml = await getEntryText(item.resolvedPath);
+    if (!xml) continue;
+    const $fn = cheerio.load(expandSelfClosingNonVoidTags(xml), { xmlMode: false });
+    const noteDir = path.posix.dirname(item.resolvedPath);
+    const noteBaseDir = noteDir === '.' ? '' : noteDir;
+    let foundInFile = 0;
+    let lastEntry: FootnoteLookup | null = null;
+    const selector =
+      '[epub\\:type="footnote"], [role="doc-footnote"], p.footnote, div.footnote, p.indent1, p.caption';
+    const els = $fn(selector).toArray();
+    for (const el of els) {
+      const $el = $fn(el);
+      const cls = ($el.attr('class') || '').toLowerCase();
+
+      // Attach caption line directly following a footnote illustration
+      if (cls.includes('caption') && lastEntry && lastEntry.imageUrl && !lastEntry.imageCaption) {
+        const cap = compactText($el.text());
+        if (cap) lastEntry.imageCaption = cap;
+        continue;
+      }
+
+      const imgEl = $el.find('img, image').first();
+      const imgSrc = imgEl.attr('src') || imgEl.attr('xlink:href') || '';
+      const imgResolved = imgSrc ? resolveZipPath(noteBaseDir, imgSrc) : '';
+      const isGenericIndent = el.tagName === 'p' && cls.includes('indent1');
+      const anchorWithId = $el.find('a[id]').first();
+      const idAttr = $el.attr('id') || anchorWithId.attr('id') || '';
+
+      const clone = $el.clone();
+      clone.find('img, image').remove();
+      const labelEl = clone.find('a[href]').first();
+      const rawLabel = compactText(labelEl.text());
+      const label = rawLabel || '*';
+      if (labelEl.length && /^[*†‡§\d.:–-]+$/.test(rawLabel)) {
+        labelEl.remove();
+      }
+      const text = compactText(clone.text()).replace(/^[–—\-\s\u00a0]*\d*[.\s\u00a0]*/, '').trim();
+
+      // Image-only footnote element attaches to the immediately preceding footnote entry
+      if (imgResolved && !text && lastEntry) {
+        const processedImg = await getOrProcessImage(imgResolved, {
+          sourceHref: imgResolved,
+          alt: imgEl.attr('alt') || lastEntry.label,
+          isInsideFigure: true,
+        });
+        if (processedImg && !lastEntry.imageUrl) {
+          lastEntry.imageUrl = processedImg.url;
+        }
+        continue;
+      }
+
+      if (!idAttr && isGenericIndent) continue;
+      if (!text || isPromotionalBlurb(text)) continue;
+
+      const resolvedId = idAttr || `fn-${++fnSeq}`;
+      const entry: FootnoteLookup = { id: `fn_${++fnSeq}`, label, text };
+      if (imgResolved) {
+        const processedImg = await getOrProcessImage(imgResolved, {
+          sourceHref: imgResolved,
+          alt: imgEl.attr('alt') || label,
+          isInsideFigure: true,
+        });
+        if (processedImg) entry.imageUrl = processedImg.url;
+      }
+      if (!footnoteByPath.has(item.resolvedPath.toLowerCase())) {
+        footnoteByPath.set(item.resolvedPath.toLowerCase(), entry);
+      }
+      footnoteByPath.set(`${item.resolvedPath.toLowerCase()}#${resolvedId.toLowerCase()}`, entry);
+      lastEntry = entry;
+      foundInFile++;
+    }
+    if (foundInFile > 0) {
+      standaloneNotePaths.add(item.resolvedPath.toLowerCase());
+    }
+  }
+
   // 5. Extract Cover Image (with dominant gradient palette!)
   let coverResult: ParsedEpubResult['cover'];
   let coverCandidatePath = opf.coverResolvedPath;
@@ -1994,9 +2165,10 @@ export async function parseEpubRichBuffer(
     }
   }
 
-  // 6. Filter Spine Items -> Actual Reading Chapters
+  // 6. Filter Spine Items -> Actual Reading Chapters (skip standalone note files that are colocated inline)
   const contentItems = opf.spineItems.filter((item) => {
     if (!item.mediaType.includes('html') && !/\.x?html?$/i.test(item.href)) return false;
+    if (standaloneNotePaths.has(item.resolvedPath.toLowerCase())) return false;
     const tocTitle = tocTitleByPath.get(item.resolvedPath.toLowerCase());
     return !isFrontOrBackmatterFile(item, opf, tocTitle);
   });

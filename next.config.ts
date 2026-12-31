@@ -90,8 +90,12 @@ const nextConfig: NextConfig = {
 
   experimental: {
     serverActions: {
-      bodySizeLimit: '50mb',
+      bodySizeLimit: '200mb',
     },
+    // Next.js 16 buffers proxied request bodies (default 10MB) before server
+    // actions/route handlers see them. Large EPUB uploads (e.g. Shakespeare)
+    // were truncated at 10MB and failed with "Unexpected end of form".
+    proxyClientMaxBodySize: '200mb',
     optimizePackageImports: [
       'framer-motion',
       'lucide-react',

@@ -72,3 +72,19 @@ test('extractPersianAlignment keeps UTF-16 offsets accurate with astral characte
   assert.equal(result.cleanFa.slice(result.alignment[0][1][0][0], result.alignment[0][1][0][1]), 'سلام ✨');
   assert.equal(result.cleanFa.slice(result.alignment[1][1][0][0], result.alignment[1][1][0][1]), 'دنیا');
 });
+
+test('extractPersianAlignment preserves nested tags with stack parser', () => {
+  const enChunks: Array<[number, number]> = [
+    [0, 10],
+    [11, 25],
+    [26, 40],
+  ];
+  const taggedFa = '<1>آنها</1> <2>انتظار داشتید <3>به ماجراها</3> بیفتد</2>';
+  const result = extractPersianAlignment(taggedFa, enChunks);
+  assert.equal(result.coverage, 1);
+  assert.equal(result.cleanFa, 'آنها انتظار داشتید به ماجراها بیفتد');
+  assert.equal(result.alignment[1][1].length, 2, 'outer tag <2> keeps both split ranges');
+  assert.equal(result.cleanFa.slice(result.alignment[1][1][0][0], result.alignment[1][1][0][1]), 'انتظار داشتید');
+  assert.equal(result.cleanFa.slice(result.alignment[1][1][1][0], result.alignment[1][1][1][1]), 'بیفتد');
+  assert.equal(result.cleanFa.slice(result.alignment[2][1][0][0], result.alignment[2][1][0][1]), 'به ماجراها');
+});

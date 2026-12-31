@@ -14,9 +14,23 @@ import { useReadingStreak } from '@/hooks/reader/use-reading-streak';
 import { getLocalProgress } from '@/hooks/reader/use-local-progress';
 import { cn } from '@/lib/utils';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Gift, Sparkles, Trophy } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Flame,
+  Gamepad2,
+  Gift,
+  GraduationCap,
+  Sparkles,
+  Target,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STORAGE_KEYS, getStorageKey } from '@/lib/storage-keys';
+import { calculateLevel } from '@/lib/gamification';
 
 interface ChallengesResponse {
   date: string;
@@ -108,6 +122,31 @@ function totalPagesRead(): number {
   return Object.values(map).reduce((s, p) => s + (p.currentPage || 0), 0);
 }
 
+function ChallengeIcon({ name, className }: { name: ChallengeDef['icon']; className?: string }) {
+  switch (name) {
+    case 'clock':
+      return <Clock className={className} />;
+    case 'book-open':
+      return <BookOpen className={className} />;
+    case 'sparkles':
+      return <Sparkles className={className} />;
+    case 'graduation-cap':
+      return <GraduationCap className={className} />;
+    case 'gamepad':
+      return <Gamepad2 className={className} />;
+    case 'file-text':
+      return <FileText className={className} />;
+    case 'flame':
+      return <Flame className={className} />;
+    case 'trophy':
+      return <Trophy className={className} />;
+    case 'zap':
+      return <Zap className={className} />;
+    case 'target':
+      return <Target className={className} />;
+  }
+}
+
 export function DailyChallenges() {
   const today = useMemo(() => dateKey(new Date()), []);
   const [challenges, setChallenges] = useState<ChallengeDef[]>([]);
@@ -132,10 +171,19 @@ export function DailyChallenges() {
   const todaySeconds = streakData.todaySeconds;
   const readToday = streakData.activeDays.includes(today);
 
-  // Load today's challenges from the API.
+  // Load today's level-tailored challenges from the API.
   useEffect(() => {
     let alive = true;
-    fetch('/api/challenges', { cache: 'no-store' })
+    let level = 1;
+    try {
+      const rawLvl = localStorage.getItem(STORAGE_KEYS.lastLevel);
+      const parsedLvl = rawLvl ? Number(rawLvl) : 1;
+      if (Number.isFinite(parsedLvl) && parsedLvl >= 1) {
+        level = Math.floor(parsedLvl);
+      }
+    } catch {}
+
+    fetch(`/api/challenges?level=${level}&count=5`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: ChallengesResponse | null) => {
         if (!alive || !data) return;
@@ -249,18 +297,28 @@ export function DailyChallenges() {
     const out: Record<string, number> = {};
     for (const c of challenges) {
       switch (c.id) {
+        case 'read-5m':
         case 'read-10m':
         case 'read-20m':
+        case 'read-30m':
+        case 'read-45m':
           out[c.id] = todaySeconds;
           break;
+        case 'learn-2':
         case 'learn-3':
         case 'learn-5':
+        case 'learn-8':
           out[c.id] = Math.max(0, vocabCount - vocabBaseline);
           break;
         case 'play-1':
+        case 'play-2':
+        case 'play-3':
           out[c.id] = gamesToday;
           break;
+        case 'read-3p':
         case 'read-5p':
+        case 'read-12p':
+        case 'read-20p':
           out[c.id] = Math.max(0, totalPagesRead() - pagesBaseline);
           break;
         case 'streak-check':
@@ -385,11 +443,19 @@ export function DailyChallenges() {
                 <div className="flex items-center gap-3">
                   <div
                     className={cn(
-                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl',
-                      claimed ? 'bg-emerald-500/15' : 'bg-muted',
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                      claimed
+                        ? 'bg-emerald-500/15 text-emerald-500'
+                        : complete
+                          ? 'bg-gold-500/20 text-gold-600 dark:text-gold-400'
+                          : 'bg-muted text-gold-600 dark:text-gold-400',
                     )}
                   >
-                    {claimed ? <CheckCircle2 className="h-5 w-5 text-emerald-500" /> : c.icon}
+                    {claimed ? (
+                      <CheckCircle2 className="h-5 w-5" />
+                    ) : (
+                      <ChallengeIcon name={c.icon} className="h-5 w-5" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-1">

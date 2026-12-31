@@ -1,0 +1,259 @@
+{
+  "part": 3,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F46",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:203#12",
+      "direction": "en->fa",
+      "category": "3_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(5.08x)"
+      ],
+      "srcRange": [
+        0,
+        25
+      ],
+      "srcSelected": "‘Ron! Ron! Where are you?",
+      "dstRanges": [
+        [
+          0,
+          127
+        ]
+      ],
+      "dstSelected": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران",
+      "lengthRatio": 5.08,
+      "srcCoverage": 0.13,
+      "dstCoverage": 0.651,
+      "enFull": "‘Ron! Ron! Where are you? The game’s over! Harry’s won! We’ve won! Gryffindor are in the lead!’ shrieked Hermione, dancing up and down on her seat and hugging Parvati Patil in the row in front.",
+      "faFull": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران! ران! کجایی؟ بازی تموم شد! هری برد! ما بردیم! گریفیندور افتاد جلو!»"
+    },
+    {
+      "id": "F1",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:5#2",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        27
+      ],
+      "srcSelected": "‘– yes, their son, Harry –’",
+      "dstRanges": [
+        [
+          5,
+          21
+        ]
+      ],
+      "dstSelected": "بله، پسرشون، هری",
+      "lengthRatio": 0.593,
+      "srcCoverage": 1,
+      "dstCoverage": 0.64,
+      "enFull": "‘– yes, their son, Harry –’",
+      "faFull": "«... بله، پسرشون، هری...»"
+    },
+    {
+      "id": "F71",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:6#10",
+      "direction": "en->fa",
+      "category": "pre_comma",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        24,
+        45
+      ],
+      "srcSelected": "\"I didn't forget that",
+      "dstRanges": [
+        [
+          39,
+          43
+        ]
+      ],
+      "dstSelected": "دیدی",
+      "lengthRatio": 0.19,
+      "srcCoverage": 0.375,
+      "dstCoverage": 0.089,
+      "enFull": "Lennie giggled happily. \"I didn't forget that, you bet.\"",
+      "faFull": "لنی غش‌غش خندید: «دیدی یادم نرفته بود؟ دیدی؟»"
+    },
+    {
+      "id": "F8",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "pre_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(8.38x)"
+      ],
+      "srcRange": [
+        4,
+        28
+      ],
+      "srcSelected": "با یک تکان از خواب پرید.",
+      "dstRanges": [
+        [
+          1,
+          202
+        ]
+      ],
+      "dstSelected": "Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having",
+      "lengthRatio": 8.375,
+      "srcCoverage": 0.429,
+      "dstCoverage": 0.622,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F73",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:6#10",
+      "direction": "en->fa",
+      "category": "last_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.13x)"
+      ],
+      "srcRange": [
+        24,
+        56
+      ],
+      "srcSelected": "\"I didn't forget that, you bet.\"",
+      "dstRanges": [
+        [
+          39,
+          43
+        ]
+      ],
+      "dstSelected": "دیدی",
+      "lengthRatio": 0.125,
+      "srcCoverage": 0.571,
+      "dstCoverage": 0.089,
+      "enFull": "Lennie giggled happily. \"I didn't forget that, you bet.\"",
+      "faFull": "لنی غش‌غش خندید: «دیدی یادم نرفته بود؟ دیدی؟»"
+    },
+    {
+      "id": "F48",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:203#12",
+      "direction": "en->fa",
+      "category": "around_punct",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(5.29x)"
+      ],
+      "srcRange": [
+        0,
+        24
+      ],
+      "srcSelected": "‘Ron! Ron! Where are you",
+      "dstRanges": [
+        [
+          0,
+          127
+        ]
+      ],
+      "dstSelected": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران",
+      "lengthRatio": 5.292,
+      "srcCoverage": 0.124,
+      "dstCoverage": 0.651,
+      "enFull": "‘Ron! Ron! Where are you? The game’s over! Harry’s won! We’ve won! Gryffindor are in the lead!’ shrieked Hermione, dancing up and down on her seat and hugging Parvati Patil in the row in front.",
+      "faFull": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران! ران! کجایی؟ بازی تموم شد! هری برد! ما بردیم! گریفیندور افتاد جلو!»"
+    },
+    {
+      "id": "F72",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:6#10",
+      "direction": "en->fa",
+      "category": "post_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.15x)"
+      ],
+      "srcRange": [
+        24,
+        50
+      ],
+      "srcSelected": "\"I didn't forget that, you",
+      "dstRanges": [
+        [
+          39,
+          43
+        ]
+      ],
+      "dstSelected": "دیدی",
+      "lengthRatio": 0.154,
+      "srcCoverage": 0.464,
+      "dstCoverage": 0.089,
+      "enFull": "Lennie giggled happily. \"I didn't forget that, you bet.\"",
+      "faFull": "لنی غش‌غش خندید: «دیدی یادم نرفته بود؟ دیدی؟»"
+    },
+    {
+      "id": "F12",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(7.18x)"
+      ],
+      "srcRange": [
+        0,
+        28
+      ],
+      "srcSelected": "هری با یک تکان از خواب پرید.",
+      "dstRanges": [
+        [
+          1,
+          202
+        ]
+      ],
+      "dstSelected": "Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having",
+      "lengthRatio": 7.179,
+      "srcCoverage": 0.5,
+      "dstCoverage": 0.622,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F69",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:273#4",
+      "direction": "en->fa",
+      "category": "2_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.05x)"
+      ],
+      "srcRange": [
+        0,
+        116
+      ],
+      "srcSelected": "‘Hagrid!’ said Harry, shocked to see Hagrid shaking with grief and remorse, great tears leaking down into his beard.",
+      "dstRanges": [
+        [
+          1,
+          7
+        ]
+      ],
+      "dstSelected": "هاگرید",
+      "lengthRatio": 0.052,
+      "srcCoverage": 0.477,
+      "dstCoverage": 0.03,
+      "enFull": "‘Hagrid!’ said Harry, shocked to see Hagrid shaking with grief and remorse, great tears leaking down into his beard. ‘Hagrid, he’d have found out somehow, this is Voldemort we’re talking about, he’d have found out even if you hadn’t told him.’",
+      "faFull": "«هاگرید!» هری گفت و از دیدن هاگرید که از غم و پشیمانی می‌لرزد و اشک‌های درشت در ریشش می‌چکد شوکه شد. «هاگرید، او به‌نحوی می‌فهمید، داریم دربارهٔ ولدمورت حرف می‌زنیم، حتی اگر تو نگفته بودی می‌فهمید.»"
+    }
+  ]
+}

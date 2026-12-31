@@ -1,0 +1,259 @@
+{
+  "part": 6,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F7",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        0,
+        323
+      ],
+      "srcSelected": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "dstRanges": [
+        [
+          0,
+          56
+        ]
+      ],
+      "dstSelected": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید.",
+      "lengthRatio": 0.173,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F67",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:266#8",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        25
+      ],
+      "srcSelected": "‘Then who does? Sir, I –’",
+      "dstRanges": [
+        [
+          1,
+          22
+        ]
+      ],
+      "dstSelected": "پس کی دارد؟ قربان، من",
+      "lengthRatio": 0.84,
+      "srcCoverage": 1,
+      "dstCoverage": 0.808,
+      "enFull": "‘Then who does? Sir, I –’",
+      "faFull": "«پس کی دارد؟ قربان، من...»"
+    },
+    {
+      "id": "F64",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "fa->en",
+      "category": "5w",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(8.10x)"
+      ],
+      "srcRange": [
+        1,
+        21
+      ],
+      "srcSelected": "یه دقیقه بهم وقت بده",
+      "dstRanges": [
+        [
+          0,
+          162
+        ]
+      ],
+      "dstSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "lengthRatio": 8.1,
+      "srcCoverage": 0.87,
+      "dstCoverage": 1,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F39",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#10",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        7,
+        17
+      ],
+      "srcSelected": "خانواده‌ام",
+      "dstRanges": [
+        [
+          13,
+          15
+        ]
+      ],
+      "dstSelected": "it",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.256,
+      "dstCoverage": 0.054,
+      "enFull": "‘It – well – it shows me my family –’",
+      "faFull": "«خب... خانواده‌ام رو بهم نشون می‌ده...»"
+    },
+    {
+      "id": "F14",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "en->fa",
+      "category": "6w",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(7.97x)"
+      ],
+      "srcRange": [
+        4,
+        34
+      ],
+      "srcSelected": "aunt was back outside the door",
+      "dstRanges": [
+        [
+          0,
+          239
+        ]
+      ],
+      "dstSelected": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است.",
+      "lengthRatio": 7.967,
+      "srcCoverage": 0.857,
+      "dstCoverage": 1,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F30",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:158#1",
+      "direction": "en->fa",
+      "category": "2w",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        15,
+        26
+      ],
+      "srcSelected": "something?’",
+      "dstRanges": [
+        [
+          20,
+          22
+        ]
+      ],
+      "dstSelected": "حس",
+      "lengthRatio": 0.182,
+      "srcCoverage": 0.423,
+      "dstCoverage": 0.065,
+      "enFull": "‘Can you smell something?’",
+      "faFull": "پرسید: «بوی چیزی رو حس می‌کنی؟»"
+    },
+    {
+      "id": "F2",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:5#2",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "approx",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        25
+      ],
+      "srcSelected": "«... بله، پسرشون، هری...»",
+      "dstRanges": [
+        [
+          3,
+          24
+        ]
+      ],
+      "dstSelected": "yes, their son, Harry",
+      "lengthRatio": 0.84,
+      "srcCoverage": 1,
+      "dstCoverage": 0.778,
+      "enFull": "‘– yes, their son, Harry –’",
+      "faFull": "«... بله، پسرشون، هری...»"
+    },
+    {
+      "id": "F6",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "en->fa",
+      "category": "3_sentences",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.13x)"
+      ],
+      "srcRange": [
+        0,
+        126
+      ],
+      "srcSelected": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker.",
+      "dstRanges": [
+        [
+          0,
+          17
+        ]
+      ],
+      "dstSelected": "هری با یک تکان از",
+      "lengthRatio": 0.135,
+      "srcCoverage": 0.39,
+      "dstCoverage": 0.304,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F60",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "en->fa",
+      "category": "2_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.15x)"
+      ],
+      "srcRange": [
+        0,
+        130
+      ],
+      "srcSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them.",
+      "dstRanges": [
+        [
+          1,
+          21
+        ]
+      ],
+      "dstSelected": "یه دقیقه بهم وقت بده",
+      "lengthRatio": 0.154,
+      "srcCoverage": 0.802,
+      "dstCoverage": 0.87,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    }
+  ]
+}

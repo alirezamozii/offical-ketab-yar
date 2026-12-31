@@ -1,0 +1,259 @@
+{
+  "part": 4,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F68",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:266#8",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        26
+      ],
+      "srcSelected": "«پس کی دارد؟ قربان، من...»",
+      "dstRanges": [
+        [
+          1,
+          22
+        ]
+      ],
+      "dstSelected": "Then who does? Sir, I",
+      "lengthRatio": 0.808,
+      "srcCoverage": 1,
+      "dstCoverage": 0.84,
+      "enFull": "‘Then who does? Sir, I –’",
+      "faFull": "«پس کی دارد؟ قربان، من...»"
+    },
+    {
+      "id": "F37",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#8",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        10,
+        20
+      ],
+      "srcSelected": "نمی‌دونستم",
+      "dstRanges": [
+        [
+          15,
+          17
+        ]
+      ],
+      "dstSelected": "it",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.256,
+      "dstCoverage": 0.05,
+      "enFull": "‘I didn’t know it was called that, sir.’",
+      "faFull": "هری گفت: «نمی‌دونستم اسمش اینه، قربان.»"
+    },
+    {
+      "id": "F27",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:84#3",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        23
+      ],
+      "srcSelected": "«– پر از ماگل، البته –»",
+      "dstRanges": [
+        [
+          3,
+          33
+        ]
+      ],
+      "dstSelected": "packed with Muggles, of course",
+      "lengthRatio": 1.304,
+      "srcCoverage": 1,
+      "dstCoverage": 0.833,
+      "enFull": "‘– packed with Muggles, of course –’",
+      "faFull": "«– پر از ماگل، البته –»"
+    },
+    {
+      "id": "F18",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "fa->en",
+      "category": "last_sentence",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        191,
+        239
+      ],
+      "srcSelected": "حس عجیبی داشت که قبلاً هم همین خواب را دیده است.",
+      "dstRanges": [
+        [
+          26,
+          34
+        ]
+      ],
+      "dstSelected": "the door",
+      "lengthRatio": 0.167,
+      "srcCoverage": 0.201,
+      "dstCoverage": 0.229,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F53",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:220#5",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        22
+      ],
+      "srcSelected": "‘Professor – please –’",
+      "dstRanges": [
+        [
+          1,
+          22
+        ]
+      ],
+      "dstSelected": "پروفسور، خواهش می‌کنم",
+      "lengthRatio": 0.955,
+      "srcCoverage": 1,
+      "dstCoverage": 0.808,
+      "enFull": "‘Professor – please –’",
+      "faFull": "«پروفسور، خواهش می‌کنم...»"
+    },
+    {
+      "id": "F62",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "en->fa",
+      "category": "3_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.14x)"
+      ],
+      "srcRange": [
+        0,
+        162
+      ],
+      "srcSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "dstRanges": [
+        [
+          0,
+          23
+        ]
+      ],
+      "dstSelected": "«یه دقیقه بهم وقت بده.»",
+      "lengthRatio": 0.142,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F75",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:27#1",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        17,
+        33
+      ],
+      "srcSelected": "خاله‌زنک‌بازی‌اش",
+      "dstRanges": [
+        [
+          22,
+          25
+        ]
+      ],
+      "dstSelected": "his",
+      "lengthRatio": 0.188,
+      "srcCoverage": 0.216,
+      "dstCoverage": 0.041,
+      "enFull": "The swamper warmed to his gossip. \"You seen that glove on his left hand?\"",
+      "faFull": "پیرمرد با ولع به خاله‌زنک‌بازی‌اش دامن زد: «اون دستکش رو تو دست چپش دیدی؟»"
+    },
+    {
+      "id": "F65",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "fa->en",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(7.04x)"
+      ],
+      "srcRange": [
+        0,
+        23
+      ],
+      "srcSelected": "«یه دقیقه بهم وقت بده.»",
+      "dstRanges": [
+        [
+          0,
+          162
+        ]
+      ],
+      "dstSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "lengthRatio": 7.043,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F19",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "fa->en",
+      "category": "1_sentence_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        18,
+        89
+      ],
+      "srcSelected": "هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق.",
+      "dstRanges": [
+        [
+          0,
+          12
+        ]
+      ],
+      "dstSelected": "His aunt was",
+      "lengthRatio": 0.169,
+      "srcCoverage": 0.297,
+      "dstCoverage": 0.343,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    }
+  ]
+}

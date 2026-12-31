@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHandle,
+  DrawerTitle,
+} from '@/components/ui/drawer';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { BookOpen, Bookmark, BookmarkCheck, Check, ChevronDown, List, X } from 'lucide-react';
 import type { ReaderBook, ReaderBookmark, ReaderTheme } from '@/lib/reader/types';
 import { THEME_STYLES, toPersianDigits } from '@/lib/reader/types';
@@ -51,6 +59,7 @@ export function ChaptersPanel({
   onToggleBookmark,
 }: ChaptersPanelProps) {
   const s = THEME_STYLES[theme];
+  const isMobile = useIsMobile();
   const bookmarkedPages = useMemo(() => new Set(bookmarks.map((b) => b.page)), [bookmarks]);
   const chapters = useMemo(() => chapterSegments(book), [book]);
   const readingPercent = calculateReadingPercent({
@@ -183,28 +192,8 @@ export function ChaptersPanel({
     );
   };
 
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) onClose();
-      }}
-    >
-      <SheetContent
-        side="right"
-        showCloseButton={false}
-        className="gap-0 border-e-2 p-0 sm:max-w-md"
-        style={{ background: s.bg, color: s.text, borderColor: s.border }}
-      >
-        {/* Visually-hidden accessible name + description for screen readers.
-            Radix Dialog (which Sheet is built on) requires a Title; the
-            Description is optional but recommended. Both are hidden from
-            sighted users. */}
-        <SheetTitle className="sr-only">فهرست صفحه‌ها</SheetTitle>
-        <SheetDescription className="sr-only">
-          فهرست فصل‌ها و صفحه‌های این کتاب — برای باز کردن فصل و پرش به صفحه دلخواه روی آن کلیک کنید.
-        </SheetDescription>
-
+  const panelInner = (
+    <div className="flex min-h-0 flex-1 flex-col">
         {/* Header — visible title + close button */}
         <div
           dir="rtl"
@@ -326,23 +315,31 @@ export function ChaptersPanel({
                         >
                           {toPersianDigits(ci + 1)}
                         </span>
-                        <span className="min-w-0 flex-1">
-                          <span
-                            className="block truncate text-sm font-bold"
-                            dir="ltr"
-                            lang="en"
-                            style={{ color: chapterActive ? s.accent : s.text }}
-                          >
-                            {ch.title}
-                          </span>
-                          {ch.titleFa && (
+                        <span className="min-w-0 flex-1 text-right" dir="rtl">
+                          {ch.titleFa && ch.titleFa.trim() !== ch.title.trim() ? (
+                            <>
+                              <span
+                                className="block truncate text-sm font-bold"
+                                lang="fa"
+                                style={{ color: chapterActive ? s.accent : s.text }}
+                              >
+                                {ch.titleFa}
+                              </span>
+                              <span
+                                className="block truncate text-[11px] font-medium opacity-75"
+                                style={{ color: s.muted }}
+                                lang="en"
+                              >
+                                {ch.title}
+                              </span>
+                            </>
+                          ) : (
                             <span
-                              className="block truncate text-[11px] font-medium"
-                              dir="rtl"
-                              lang="fa"
-                              style={{ color: s.muted }}
+                              className="block truncate text-sm font-bold"
+                              dir={/[\u0600-\u06FF]/.test(ch.title) ? 'rtl' : 'ltr'}
+                              style={{ color: chapterActive ? s.accent : s.text, textAlign: 'right' }}
                             >
-                              {ch.titleFa}
+                              {ch.title}
                             </span>
                           )}
                         </span>
@@ -402,6 +399,63 @@ export function ChaptersPanel({
         >
           {toPersianDigits(book.pages.length)} صفحه — {toPersianDigits(readingPercent)}٪ مطالعه شده
         </div>
+    </div>
+  );
+
+  const themeVars = {
+    background: s.bg,
+    color: s.text,
+    borderColor: s.border,
+    '--background': s.bg,
+    '--foreground': s.text,
+    '--primary': s.accent,
+    '--primary-foreground': s.accentFg,
+    '--border': s.border,
+    '--muted-foreground': s.muted,
+    '--ring': s.accent,
+  } as React.CSSProperties;
+
+  if (isMobile) {
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={(o) => {
+          if (!o) onClose();
+        }}
+      >
+        <DrawerContent
+          className="flex flex-col gap-0 overflow-hidden rounded-t-3xl border-t pb-safe"
+          style={themeVars}
+        >
+          <DrawerHandle className="opacity-40" style={{ background: s.accent }} />
+          <DrawerTitle className="sr-only">فهرست صفحه‌ها</DrawerTitle>
+          <DrawerDescription className="sr-only">
+            فهرست فصل‌ها و صفحه‌های این کتاب — برای باز کردن فصل و پرش به صفحه دلخواه روی آن کلیک کنید.
+          </DrawerDescription>
+          {panelInner}
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        className="gap-0 border-e-2 p-0 sm:max-w-md"
+        style={themeVars}
+      >
+        <SheetTitle className="sr-only">فهرست صفحه‌ها</SheetTitle>
+        <SheetDescription className="sr-only">
+          فهرست فصل‌ها و صفحه‌های این کتاب — برای باز کردن فصل و پرش به صفحه دلخواه روی آن کلیک کنید.
+        </SheetDescription>
+        {panelInner}
       </SheetContent>
     </Sheet>
   );

@@ -83,6 +83,32 @@ export function getStandardEraEntry(era: AuthorEraEnum | string | undefined): St
   return found || STANDARD_ERA_OPTIONS[4]
 }
 
+const KNOWN_CUSTOM_ERA_MAP: Array<{ fa: string; en: string; keywords: string[] }> = [
+  { fa: 'دوران الیزابتی', en: 'Elizabethan', keywords: ['الیزابتی', 'elizabethan', 'شکسپیر'] },
+  { fa: 'دوران رنسانس', en: 'Renaissance', keywords: ['رنسانس', 'renaissance'] },
+  { fa: 'دوران باروک', en: 'Baroque', keywords: ['باروک', 'baroque'] },
+  { fa: 'دوران روشنگری', en: 'Enlightenment', keywords: ['روشنگری', 'enlightenment'] },
+  { fa: 'دوران قرون وسطی', en: 'Medieval', keywords: ['قرون وسطی', 'medieval'] },
+  { fa: 'دوران کلاسیک', en: 'Classical', keywords: ['کلاسیک', 'classical'] },
+  { fa: 'دوران معاصر', en: 'Contemporary', keywords: ['معاصر', 'contemporary'] },
+]
+
+export function inferEraEnglishLabel(eraFa: string): string | undefined {
+  const norm = normalizeKey(eraFa)
+  if (!norm) return undefined
+  const std = STANDARD_ERA_OPTIONS.find(
+    (e) =>
+      normalizeKey(e.labelFa) === norm ||
+      normalizeKey(e.labelEn) === norm ||
+      normalizeKey(e.value) === norm,
+  )
+  if (std) return std.labelEn
+  const custom = KNOWN_CUSTOM_ERA_MAP.find((c) =>
+    c.keywords.some((kw) => norm.includes(normalizeKey(kw))),
+  )
+  return custom?.en
+}
+
 export function matchStandardEra(input: string): AuthorEraEnum | null {
   const norm = normalizeKey(input)
   if (!norm) return null
@@ -125,12 +151,13 @@ export function buildUnifiedEraOptions(authors: AdminAuthorRecord[] = []): Searc
     if (seen.has(key)) continue
     seen.add(key)
     const fallback = getStandardEraEntry(author.era)
+    const inferredEn = inferEraEnglishLabel(fa)
     options.push({
       value: fa,
       label: fa,
-      subtitle: fallback.labelEn,
-      keywords: `${fa} ${fallback.value} ${fallback.labelFa}`,
-      meta: fallback.value,
+      subtitle: inferredEn || (author.era !== 'Modern' ? fallback.labelEn : undefined),
+      keywords: `${fa} ${inferredEn || ''} ${fallback.value} ${fallback.labelFa}`,
+      meta: inferredEn || fallback.value,
     })
   }
 

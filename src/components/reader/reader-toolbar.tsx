@@ -87,6 +87,50 @@ export function ReaderToolbar() {
   const vocabCount = useBookVocabCount(book.slug);
   const [moreOpen, setMoreOpen] = useState(false);
   const deferredActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const langHoldRef = useRef<number | null>(null);
+  const langPeekingRef = useRef(false);
+  const langOrigRef = useRef<'english' | 'farsi'>('english');
+  const subHoldRef = useRef<number | null>(null);
+  const subPeekingRef = useRef(false);
+  const subOrigRef = useRef(true);
+
+  const startLangPeek = () => {
+    langPeekingRef.current = false;
+    langOrigRef.current = currentLanguage;
+    if (langHoldRef.current) window.clearTimeout(langHoldRef.current);
+    langHoldRef.current = window.setTimeout(() => {
+      langPeekingRef.current = true;
+      update('language', langOrigRef.current === 'english' ? 'farsi' : 'english');
+    }, 240);
+  };
+  const endLangPeek = () => {
+    if (langHoldRef.current) {
+      window.clearTimeout(langHoldRef.current);
+      langHoldRef.current = null;
+    }
+    if (langPeekingRef.current) {
+      update('language', langOrigRef.current);
+    }
+  };
+
+  const startSubPeek = () => {
+    subPeekingRef.current = false;
+    subOrigRef.current = prefs.showSubtitles;
+    if (subHoldRef.current) window.clearTimeout(subHoldRef.current);
+    subHoldRef.current = window.setTimeout(() => {
+      subPeekingRef.current = true;
+      update('showSubtitles', !subOrigRef.current);
+    }, 240);
+  };
+  const endSubPeek = () => {
+    if (subHoldRef.current) {
+      window.clearTimeout(subHoldRef.current);
+      subHoldRef.current = null;
+    }
+    if (subPeekingRef.current) {
+      update('showSubtitles', subOrigRef.current);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -112,9 +156,11 @@ export function ReaderToolbar() {
       ? 'روز'
       : prefs.theme === 'sepia'
         ? 'سپیا'
-        : prefs.theme === 'dark'
-          ? 'شب'
-          : 'کنتراست بالا';
+        : prefs.theme === 'paper'
+          ? 'دفتر'
+          : prefs.theme === 'dark'
+            ? 'شب'
+            : 'کنتراست بالا';
 
   // Dedicated, uncluttered Edit Mode toolbar — prevents overlapping with Reader controls
   if (admin?.mode === 'edit') {
@@ -358,8 +404,8 @@ export function ReaderToolbar() {
           borderColor: themeStyle.border,
         }}
       >
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-1 px-2 sm:gap-2 sm:px-4">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             {admin?.onClose ? (
               <button
                 type="button"
@@ -388,13 +434,16 @@ export function ReaderToolbar() {
                 className="flex min-w-0 items-center gap-1.5 transition-opacity hover:opacity-70"
               >
                 <ChevronRight className="h-5 w-5 shrink-0" />
-                <span className="flex min-w-0 flex-col">
-                  <span className="ms-1 max-w-[120px] truncate text-sm font-bold sm:max-w-xs">
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span
+                    dir="auto"
+                    className="ms-0.5 max-w-[115px] truncate text-left text-[13.5px] font-bold sm:ms-1 sm:max-w-xs sm:text-sm"
+                  >
                     {admin?.title || book.title}
                   </span>
                   {book.author && (
                     <span
-                      className="ms-1 max-w-[120px] truncate text-[10px] opacity-90 font-medium sm:max-w-xs"
+                      className="ms-0.5 max-w-[115px] truncate text-[10px] font-medium opacity-85 sm:ms-1 sm:max-w-xs sm:text-[11px] sm:opacity-90"
                       dir="auto"
                     >
                       {book.author}
@@ -402,17 +451,7 @@ export function ReaderToolbar() {
                   )}
                 </span>
               <span
-                suppressHydrationWarning
-                className="hidden rounded-full px-2 py-0.5 text-[11px] font-bold sm:inline-block"
-                style={{
-                  background: themeStyle.accent + '22',
-                  color: themeStyle.accent,
-                }}
-              >
-                {`${toPersianDigits(displayPercent)}٪`}
-              </span>
-              <span
-                className="hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold lg:inline-flex"
+                className="hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold md:inline-flex tabular-nums"
                 style={{
                   background: themeStyle.accent + '15',
                   color: themeStyle.muted,
@@ -437,7 +476,7 @@ export function ReaderToolbar() {
               ariaKeyshortcuts="C"
               className="inline-flex"
             >
-              <ListIcon className="h-4 w-4" />
+              <ListIcon className="size-5" />
               <span className="hidden xl:inline text-xs font-medium">فصل‌ها</span>
             </ReaderIconButton>
 
@@ -454,7 +493,7 @@ export function ReaderToolbar() {
               ariaKeyshortcuts="/"
               className="inline-flex"
             >
-              <Search className="h-4 w-4" />
+              <Search className="size-5" />
               <span className="hidden xl:inline text-xs font-medium">جستجو</span>
             </ReaderIconButton>
           </div>
@@ -542,13 +581,21 @@ export function ReaderToolbar() {
 
           {/* ---- Actions & Tools Area (Categorized Clusters) ---- */}
           <div className="flex items-center gap-1 sm:gap-1.5">
-            {/* Cluster 1: Language & Translation */}
+            {/* Cluster 1: Language & Translation (tap = toggle, hold = temporary peek!) */}
             <div className="flex items-center gap-0.5">
               <ReaderIconButton
-                onClick={() =>
-                  update('language', currentLanguage === 'english' ? 'farsi' : 'english')
-                }
-                label={`${currentLanguage === 'english' ? 'EN' : 'FA'} — تغییر زبان متن (فعلی: ${currentLanguage === 'english' ? 'انگلیسی' : 'فارسی'})`}
+                onPointerDown={startLangPeek}
+                onPointerUp={endLangPeek}
+                onPointerLeave={endLangPeek}
+                onPointerCancel={endLangPeek}
+                onClick={() => {
+                  if (langPeekingRef.current) {
+                    langPeekingRef.current = false;
+                    return;
+                  }
+                  update('language', currentLanguage === 'english' ? 'farsi' : 'english');
+                }}
+                label={`${currentLanguage === 'english' ? 'EN' : 'FA'} — تغییر زبان متن (نگه‌داشتن: پیش‌نمایش موقت)`}
                 ariaKeyshortcuts="L"
                 className="h-9 px-2.5"
               >
@@ -559,8 +606,18 @@ export function ReaderToolbar() {
               </ReaderIconButton>
 
               <ReaderIconButton
-                onClick={() => update('showSubtitles', !prefs.showSubtitles)}
-                label="زیرنویس ترجمه فارسی"
+                onPointerDown={startSubPeek}
+                onPointerUp={endSubPeek}
+                onPointerLeave={endSubPeek}
+                onPointerCancel={endSubPeek}
+                onClick={() => {
+                  if (subPeekingRef.current) {
+                    subPeekingRef.current = false;
+                    return;
+                  }
+                  update('showSubtitles', !prefs.showSubtitles);
+                }}
+                label="زیرنویس ترجمه فارسی (نگه‌داشتن: پیش‌نمایش موقت)"
                 active={prefs.showSubtitles}
                 accent={themeStyle.accent}
                 ariaKeyshortcuts="T"
@@ -646,30 +703,37 @@ export function ReaderToolbar() {
 
             {/* Cluster 3: Display, Typography & Appearance */}
             <div className="hidden sm:flex items-center gap-1">
-              {/* Segmented Font Stepper (Fixed LTR order: [ A- | A+ ] with matching h-9) */}
-              <div
-                className="flex h-9 items-center rounded-lg border shadow-sm"
-                style={{ borderColor: themeStyle.border }}
-                dir="ltr"
-              >
+              {/* Tactile Keycap Font Stepper (Fixed LTR order: [ A- ] [ A+ ]) */}
+              <div className="flex h-9 items-center gap-1.5" dir="ltr">
                 <button
                   type="button"
                   onClick={decreaseFontSize}
                   title="کاهش اندازه قلم (A-)"
                   aria-label="کاهش اندازه قلم"
-                  className="flex h-full w-8 items-center justify-center rounded-s-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex h-8 w-9 items-center justify-center rounded-lg border text-xs font-bold transition-all active:translate-y-[1.5px] active:shadow-none"
+                  style={{
+                    borderColor: themeStyle.border,
+                    background: themeStyle.bg,
+                    color: themeStyle.text,
+                    boxShadow: `0 2px 0 ${themeStyle.border}`,
+                  }}
                 >
-                  <span className="text-[11px] font-bold opacity-75">A-</span>
+                  <span>A-</span>
                 </button>
-                <div className="h-4 w-px opacity-20" style={{ background: themeStyle.text }} />
                 <button
                   type="button"
                   onClick={increaseFontSize}
                   title="افزایش اندازه قلم (A+)"
                   aria-label="افزایش اندازه قلم"
-                  className="flex h-full w-8 items-center justify-center rounded-e-lg transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex h-8 w-9 items-center justify-center rounded-lg border text-xs font-bold transition-all active:translate-y-[1.5px] active:shadow-none"
+                  style={{
+                    borderColor: themeStyle.border,
+                    background: themeStyle.bg,
+                    color: themeStyle.text,
+                    boxShadow: `0 2px 0 ${themeStyle.border}`,
+                  }}
                 >
-                  <span className="text-xs font-bold">A+</span>
+                  <span>A+</span>
                 </button>
               </div>
 
@@ -693,7 +757,7 @@ export function ReaderToolbar() {
                 ariaKeyshortcuts="S"
                 className="h-9 w-9 p-0 justify-center"
               >
-                <Settings className="h-4 w-4" />
+                <Settings className="size-5" />
               </ReaderIconButton>
             </div>
 
@@ -703,6 +767,16 @@ export function ReaderToolbar() {
               style={{ background: themeStyle.text }}
             />
 
+            {/* Quick Theme Switcher directly accessible on mobile (single button) */}
+            <ReaderIconButton
+              onClick={cycleTheme}
+              label={`تغییر تم (فعلی: ${themeLabel})`}
+              accent={themeStyle.accent}
+              className="sm:hidden inline-flex h-9 w-9 p-0 justify-center"
+            >
+              <Contrast className="size-5" />
+            </ReaderIconButton>
+
             {/* Cluster 4: Utility & Mode Actions */}
             <div className="flex items-center gap-0.5">
               <ReaderIconButton
@@ -711,7 +785,7 @@ export function ReaderToolbar() {
                 accent={themeStyle.accent}
                 className="hidden md:inline-flex h-9 w-9 p-0 justify-center"
               >
-                <Share2 className="h-4 w-4" />
+                <Share2 className="size-5" />
               </ReaderIconButton>
 
               <ReaderIconButton
@@ -719,21 +793,27 @@ export function ReaderToolbar() {
                 label="حالت تمرکز (تمام‌صفحه)"
                 accent={themeStyle.accent}
                 ariaKeyshortcuts="F"
-                className="hidden sm:inline-flex h-9 w-9 p-0 justify-center"
+                className="inline-flex h-9 w-9 p-0 justify-center"
               >
-                <Focus className="h-4 w-4" />
+                <Focus className="size-5" />
               </ReaderIconButton>
 
-              {/* Mobile overflow trigger */}
+              {/* Mobile unified settings trigger */}
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setMoreOpen(true)}
-                aria-label="ابزارهای بیشتر"
-                title="ابزارهای بیشتر"
-                className="md:hidden h-9 w-9"
+                onClick={() => {
+                  setShowSettings((v) => !v);
+                  setShowChapters(false);
+                  setShowHighlights(false);
+                  setShowDictionary(false);
+                  setShowSearch(false);
+                }}
+                aria-label="تنظیمات"
+                title="تنظیمات"
+                className="md:hidden h-9 w-9 [&_svg]:size-5"
               >
-                <MoreHorizontal className="h-5 w-5" />
+                <Settings className="size-5" />
               </Button>
             </div>
           </div>
@@ -788,50 +868,88 @@ export function ReaderToolbar() {
               className="space-y-2.5 rounded-2xl border p-3"
               style={{ borderColor: themeStyle.border, background: themeStyle.bg }}
             >
-              {/* Font Size Stepper */}
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold">اندازه قلم متن</span>
-                <div
-                  className="flex items-center gap-1.5 rounded-xl border px-1.5 py-1"
-                  style={{ borderColor: themeStyle.border }}
-                  dir="ltr"
-                >
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={decreaseFontSize}
-                    className="h-7 w-7 rounded-lg p-0 font-bold"
-                    aria-label="کاهش اندازه قلم"
-                    title="کاهش اندازه قلم"
+              {/* Balanced 2-Column Row: Font Size Stepper + Font Family Picker */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-semibold opacity-80">اندازه قلم</span>
+                  <div
+                    className="flex h-9 items-center justify-between rounded-xl border px-1"
+                    style={{ borderColor: themeStyle.border }}
+                    dir="ltr"
                   >
-                    <Minus className="h-3.5 w-3.5" />
-                  </Button>
-                  <span className="min-w-[36px] text-center text-xs font-bold tabular-nums">
-                    {toPersianDigits(prefs.fontSize)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={increaseFontSize}
-                    className="h-7 w-7 rounded-lg p-0 font-bold"
-                    aria-label="افزایش اندازه قلم"
-                    title="افزایش اندازه قلم"
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={decreaseFontSize}
+                      className="h-7 w-7 rounded-lg p-0 font-bold"
+                      aria-label="کاهش اندازه قلم"
+                      title="کاهش اندازه قلم"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </Button>
+                    <span className="text-xs font-bold tabular-nums">
+                      {toPersianDigits(prefs.fontSize)}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={increaseFontSize}
+                      className="h-7 w-7 rounded-lg p-0 font-bold"
+                      aria-label="افزایش اندازه قلم"
+                      title="افزایش اندازه قلم"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-semibold opacity-80">قلم متن</span>
+                  <div
+                    className="grid h-9 grid-cols-3 gap-0.5 rounded-xl border p-0.5"
+                    style={{ borderColor: themeStyle.border }}
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
+                    {(
+                      [
+                        { id: 'vazirmatn', label: 'وزیر' },
+                        { id: 'serif', label: 'سریف' },
+                        { id: 'sans', label: 'سنز' },
+                      ] as const
+                    ).map((f) => {
+                      const active = prefs.fontFamily === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => update('fontFamily', f.id)}
+                          className={cn(
+                            'rounded-lg text-[11px] font-semibold transition-all',
+                            active ? 'shadow-xs' : 'opacity-70 hover:opacity-100',
+                          )}
+                          style={
+                            active
+                              ? { background: themeStyle.accent + '22', color: themeStyle.accent }
+                              : { color: themeStyle.text }
+                          }
+                        >
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
               {/* Theme Selector */}
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
                 {[
                   {
                     id: 'light',
                     label: 'روز',
                     icon: Sun,
-                    bg: '#ffffff',
-                    text: '#1a1a1a',
-                    border: '#e5e5e5',
+                    bg: '#faf8f3',
+                    text: '#2a2a2a',
+                    border: '#e4dcc8',
                   },
                   {
                     id: 'sepia',
@@ -842,20 +960,28 @@ export function ReaderToolbar() {
                     border: '#d9ccb0',
                   },
                   {
+                    id: 'paper',
+                    label: 'دفتر',
+                    icon: BookOpen,
+                    bg: '#fbfaf4',
+                    text: '#1f5368',
+                    border: '#c2d1d8',
+                  },
+                  {
                     id: 'dark',
                     label: 'شب',
                     icon: Moon,
-                    bg: '#1c1c1e',
-                    text: '#f2f2f7',
-                    border: '#38383a',
+                    bg: '#1a1814',
+                    text: '#e8e4dc',
+                    border: '#3d3830',
                   },
                   {
                     id: 'high-contrast',
                     label: 'کنتراست',
                     icon: Contrast,
                     bg: '#000000',
-                    text: '#ffff00',
-                    border: '#555555',
+                    text: '#ffd54a',
+                    border: '#666666',
                   },
                 ].map((t) => {
                   const isActive = prefs.theme === t.id;
@@ -866,19 +992,18 @@ export function ReaderToolbar() {
                       type="button"
                       onClick={() => update('theme', t.id as ReaderTheme)}
                       className={cn(
-                        'flex items-center justify-center gap-1.5 rounded-xl border py-2 px-1 text-xs transition-transform active:scale-95',
-                        isActive
-                          ? 'ring-2 ring-gold-500 font-bold shadow-xs'
-                          : 'opacity-80 hover:opacity-100',
+                        'flex flex-col items-center justify-center gap-1 rounded-xl border py-2 px-1 text-[10.5px] transition-transform active:scale-95',
+                        isActive ? 'font-bold shadow-xs' : 'opacity-80 hover:opacity-100',
                       )}
                       style={{
                         background: t.bg,
                         color: t.text,
                         borderColor: isActive ? themeStyle.accent : t.border,
+                        ...(isActive ? { boxShadow: `0 0 0 2px ${themeStyle.accent}55` } : {}),
                       }}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{t.label}</span>
+                      <span className="truncate">{t.label}</span>
                     </button>
                   );
                 })}
@@ -1054,6 +1179,10 @@ function MoreToolButton({
 export function ReaderIconButton({
   children,
   onClick,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
   label,
   active,
   accent,
@@ -1062,6 +1191,10 @@ export function ReaderIconButton({
 }: {
   children: ReactNode;
   onClick: () => void;
+  onPointerDown?: () => void;
+  onPointerUp?: () => void;
+  onPointerLeave?: () => void;
+  onPointerCancel?: () => void;
   label: string;
   active?: boolean;
   accent?: string;
@@ -1073,10 +1206,17 @@ export function ReaderIconButton({
       variant="ghost"
       size="sm"
       onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerCancel}
       title={label}
       aria-label={label}
       aria-keyshortcuts={ariaKeyshortcuts}
-      className={cn('relative h-9 rounded-lg gap-1.5 px-2.5 transition-colors', className)}
+      className={cn(
+        'relative h-9 rounded-lg gap-1.5 px-2 transition-colors [&_svg]:size-5',
+        className,
+      )}
       style={active && accent ? { background: accent + '22', color: accent } : undefined}
     >
       {children}

@@ -37,13 +37,13 @@ export const metadata: Metadata = {
   // flagged that the old SVG-only setup failed Chrome's PNG-icon check.
   icons: {
     icon: [
-      { url: '/favicon.ico?v=3', sizes: '32x32' },
-      { url: '/favicon-32.png?v=3', sizes: '32x32', type: 'image/png' },
-      { url: '/icons/icon-192.png?v=3', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png?v=3', sizes: '512x512', type: 'image/png' },
+      { url: '/favicon.ico?v=4', sizes: '32x32' },
+      { url: '/favicon-32.png?v=4', sizes: '32x32', type: 'image/png' },
+      { url: '/icons/icon-192.png?v=4', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png?v=4', sizes: '512x512', type: 'image/png' },
     ],
-    apple: [{ url: '/apple-touch-icon.png?v=3', sizes: '180x180', type: 'image/png' }],
-    shortcut: ['/favicon.ico?v=3'],
+    apple: [{ url: '/apple-touch-icon.png?v=4', sizes: '180x180', type: 'image/png' }],
+    shortcut: ['/favicon.ico?v=4'],
   },
   keywords: [
     'بوکزی',
@@ -215,6 +215,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       className={`${vazirmatn.variable} font-sans`}
     >
       <head>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=Harmattan:wght@400;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&family=Markazi+Text:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap"
+        />
         <style
           id="bookzi-highlights"
           dangerouslySetInnerHTML={{

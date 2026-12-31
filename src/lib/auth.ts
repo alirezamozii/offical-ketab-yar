@@ -27,6 +27,7 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { getGuestId } from '@/lib/session';
 import { mergeGuestDataToUser } from '@/lib/merge-guest-data';
+import { pickRandomAvatarColor } from '@/lib/avatar-palette';
 
 // ── Env access helpers ─────────────────────────────────────────────────────
 // We read env vars through the validated `env` object from src/lib/env.ts.
@@ -275,6 +276,11 @@ export const authOptions: NextAuthOptions = {
   },
   events: {
     async createUser({ user }) {
+      // Assign a permanent, unique random avatar gradient/color on first signup
+      try {
+        const avatarColor = pickRandomAvatarColor();
+        await db.$executeRaw`UPDATE "User" SET "avatarColor" = ${avatarColor} WHERE id = ${user.id} AND ("avatarColor" IS NULL OR "avatarColor" = '')`;
+      } catch {}
       if (!user.email) return;
       // If this is the owner's email, grant OWNER role immediately
       if (isOwnerEmail(user.email)) {

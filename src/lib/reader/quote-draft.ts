@@ -5,6 +5,11 @@ import {
   resolveBilingualCounterpart,
   resolveBookTitle,
 } from '@/lib/reader/bilingual-pair';
+import {
+  alignmentConfidenceToScore,
+  joinDiscontinuousSpans,
+  resolveTargetWithConfidence,
+} from '@/lib/reader/highlight-engine';
 import { alignBilingualSentences } from '@/lib/reader/sentence-aligner';
 import type { ReaderBook, ReaderLanguage } from '@/lib/reader/types';
 import type { DraftSelectionPreview, QuoteDraftPayload } from '@/types/alignment';
@@ -135,30 +140,56 @@ export function buildQuoteDraftPayload({
     confidence =
       typeof draftSelection.confidenceScore === 'number' ? draftSelection.confidenceScore : 0.8;
   } else {
-    const resolvedMirror =
-      mirrorText ||
-      resolveBilingualCounterpart({
-        book,
-        pageIndex: safePageIndex,
-        selectedText: trimmed,
-        primaryLang,
-        itemIndex,
-        pairIds,
-      });
-    const normalized = normalizeBilingualQuote({
-      text: trimmed,
-      mirrorText: resolvedMirror,
-      note,
-    });
-    phraseEn = cleanText(normalized.text);
-    phraseFa = cleanText(normalized.textFa);
+    let alignedFromEngine = false;
+    if (page && page.items.length > 0 && trimmed) {
+      const resolvedItemIdx = findMatchingItemIndex(page.items, trimmed, selectionIsFa, itemIndex);
+      const item = page.items[resolvedItemIdx];
+      const srcRaw = (selectionIsFa ? item?.farsi : item?.english) ?? '';
+      const dstRaw = (selectionIsFa ? item?.english : item?.farsi) ?? '';
+      const selPos = srcRaw ? srcRaw.indexOf(trimmed) : -1;
+      if (item && srcRaw && dstRaw && selPos >= 0) {
+        const srcLang: 'en' | 'fa' = selectionIsFa ? 'fa' : 'en';
+        const resolved = resolveTargetWithConfidence(
+          [selPos, selPos + trimmed.length],
+          srcLang,
+          item.a,
+          dstRaw,
+          srcRaw,
+        );
+        const mappedText = cleanText(joinDiscontinuousSpans(dstRaw, resolved.ranges));
+        if (mappedText) {
+          phraseEn = selectionIsFa ? mappedText : trimmed;
+          phraseFa = selectionIsFa ? trimmed : mappedText;
+          confidence = alignmentConfidenceToScore(resolved.confidence);
+          alignedFromEngine = true;
+        }
+      }
+    }
 
-    // Heuristic confidence when DraftSelectionPreview is absent (e.g., saved highlight):
-    // If both EN and FA exist and aren't identical fallback paragraphs, score higher.
-    if (phraseEn && phraseFa) {
-      confidence = pairIds && pairIds.length > 0 ? 0.85 : mirrorText ? 0.8 : 0.6;
-    } else {
-      confidence = 0.4;
+    if (!alignedFromEngine) {
+      const resolvedMirror =
+        mirrorText ||
+        resolveBilingualCounterpart({
+          book,
+          pageIndex: safePageIndex,
+          selectedText: trimmed,
+          primaryLang,
+          itemIndex,
+          pairIds,
+        });
+      const normalized = normalizeBilingualQuote({
+        text: trimmed,
+        mirrorText: resolvedMirror,
+        note,
+      });
+      phraseEn = cleanText(normalized.text);
+      phraseFa = cleanText(normalized.textFa);
+
+      if (phraseEn && phraseFa) {
+        confidence = pairIds && pairIds.length > 0 ? 0.85 : mirrorText ? 0.8 : 0.6;
+      } else {
+        confidence = 0.4;
+      }
     }
   }
 

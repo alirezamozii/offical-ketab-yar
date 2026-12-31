@@ -28,6 +28,7 @@ import {
   snapToWordBoundaries,
   type AlignmentConfidence,
 } from '../src/lib/reader/highlight-engine';
+import { splitDialogueAwareSentences } from '../src/lib/reader/alignment-segmentation';
 import type { AlignmentPair, BilingualParagraphData, RangeTuple } from '../src/types/alignment';
 
 interface RawDbPage {
@@ -147,34 +148,16 @@ function tokenizeWordRanges(text: string, lang: 'en' | 'fa'): RangeTuple[] {
   return out;
 }
 
-function splitBasicSentences(text: string): RangeTuple[] {
-  const ranges: RangeTuple[] = [];
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch !== '.' && ch !== '!' && ch !== '?' && ch !== '؟') continue;
-    const prev = text.slice(Math.max(0, i - 10), i + 1);
-    if (ch === '.' && /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|etc|e\.g|i\.e|[A-Z])\.$/.test(prev)) {
-      continue;
-    }
-    if (ch === '.' && (text[i + 1] === '.' || (text[i + 1] && /\d/.test(text[i + 1])))) continue;
-    let end = i + 1;
-    while (end < text.length && /[.!?؟"'”’»)\]]/.test(text[end])) end++;
-    if (end < text.length && !/\s/.test(text[end])) continue;
-    const raw = text.slice(start, end);
-    const ts = start + (raw.length - raw.trimStart().length);
-    const te = start + raw.trimEnd().length;
-    if (te > ts) ranges.push([ts, te]);
-    start = end;
-    i = end - 1;
-  }
-  if (start < text.length) {
-    const raw = text.slice(start);
-    const ts = start + (raw.length - raw.trimStart().length);
-    const te = start + raw.trimEnd().length;
-    if (te > ts) ranges.push([ts, te]);
-  }
+function splitRealSentences(text: string, lang: 'en' | 'fa'): RangeTuple[] {
+  const units = splitDialogueAwareSentences(text, 0, text.length, lang);
+  const ranges: RangeTuple[] = units
+    .filter((u) => u.end > u.start)
+    .map((u) => [u.start, u.end] as RangeTuple);
   return ranges.length ? ranges : [[0, text.length]];
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 const PERSIAN_TO_EN_DIGIT: Record<string, string> = {
@@ -197,6 +180,7 @@ function buildFlags(
   dstSelected: string,
   confidence: AlignmentConfidence,
   tags: string[],
+  srcLang: 'en' | 'fa' = 'en',
 ): string[] {
   const flags: string[] = [];
   const srcCov = srcSelected.length / Math.max(1, srcText.length);
@@ -209,11 +193,14 @@ function buildFlags(
   if (/^(?:1w|2w|3w|sub_word)/.test(category) && dstCov > 0.55 && dstText.length > 50) {
     flags.push('FLOOD_PARAGRAPH');
   }
-  // Digit mismatch check: if user selected a number present in dst, did the mapped span include it?
+  // Digit mismatch check: match whole number with non-digit boundaries (`1` must not match inside `31`)
   if (category === '1w_digit') {
     const num = normalizeDigits(srcSelected).replace(/[^\d.]/g, '');
-    if (num && normalizeDigits(dstText).includes(num) && !normalizeDigits(dstSelected).includes(num)) {
-      flags.push('DIGIT_MISMATCH');
+    if (num) {
+      const wholeNumRe = new RegExp(`(?<!\\d)${escapeRegExp(num)}(?!\\d)`);
+      if (wholeNumRe.test(normalizeDigits(dstText)) && !wholeNumRe.test(normalizeDigits(dstSelected))) {
+        flags.push('DIGIT_MISMATCH');
+      }
     }
   }
   if (category === 'full_paragraph' && dstCov < 0.85) flags.push('INCOMPLETE_FULL_PARA');
@@ -242,8 +229,9 @@ function buildFlags(
     }
   }
 
-  const sCnt = splitBasicSentences(srcText).length;
-  const dCnt = splitBasicSentences(dstText).length;
+  const dstLang: 'en' | 'fa' = srcLang === 'en' ? 'fa' : 'en';
+  const sCnt = splitRealSentences(srcText, srcLang).length;
+  const dCnt = splitRealSentences(dstText, dstLang).length;
   if (sCnt !== dCnt) flags.push('SENT_COUNT_MISMATCH');
   if (tags.includes('abbrev')) flags.push('HAS_ABBREV');
   if (srcCov > 0.95 && category !== 'full_paragraph') flags.push('ALMOST_FULL_SRC');
@@ -257,7 +245,7 @@ function generateSelectionsForText(
 ): Array<{ category: string; range: RangeTuple }> {
   const selections: Array<{ category: string; range: RangeTuple }> = [];
   const words = tokenizeWordRanges(text, lang);
-  const sents = splitBasicSentences(text);
+  const sents = splitRealSentences(text, lang);
 
   const pushUnique = (category: string, range: RangeTuple) => {
     const s = Math.max(0, Math.min(text.length, range[0]));
@@ -438,6 +426,23 @@ const SYNTHETIC_SAMPLES: ParaSample[] = [
   },
 ];
 
+function parsePageMetaObj(rawMeta: unknown): Record<string, unknown> | null {
+  if (!rawMeta) return null;
+  if (typeof rawMeta === 'string') {
+    try {
+      const parsed = JSON.parse(rawMeta);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof rawMeta === 'object' && !Array.isArray(rawMeta)
+    ? (rawMeta as Record<string, unknown>)
+    : null;
+}
+
 function loadAllRealSamples(): ParaSample[] {
   if (!fs.existsSync(DB_DUMP_PATH)) {
     console.warn(`⚠️ ${DB_DUMP_PATH} not found — using synthetic suite only.`);
@@ -451,6 +456,20 @@ function loadAllRealSamples(): ParaSample[] {
     const faClean = stripHtml(page.farsi);
     if (enClean.length < 25 || faClean.length < 25) continue;
 
+    const metaObj = parsePageMetaObj(page.meta);
+    const pageLevelAlign = Array.isArray(metaObj?.alignment)
+      ? (metaObj.alignment as AlignmentPair[])
+      : undefined;
+    const metaBlocks = Array.isArray(metaObj?.blocks)
+      ? (metaObj.blocks as Array<Record<string, unknown>>)
+      : [];
+    const blockAlignByEn = new Map<string, AlignmentPair[]>();
+    for (const blk of metaBlocks) {
+      if (blk && blk.type === 'paragraph' && typeof blk.english === 'string' && Array.isArray(blk.a) && blk.a.length > 0) {
+        blockAlignByEn.set(stripHtml(blk.english), blk.a as AlignmentPair[]);
+      }
+    }
+
     const enParas = enClean.split(/\n+/).map((p) => p.trim()).filter((p) => p.length >= 20);
     const faParas = faClean.split(/\n+/).map((p) => p.trim()).filter((p) => p.length >= 20);
 
@@ -463,9 +482,7 @@ function loadAllRealSamples(): ParaSample[] {
           source: `${page.bookSlug}:${page.pageNumber}#${i}`,
           en: enParas[i],
           fa: faParas[i],
-          alignment: Array.isArray((page.meta as { alignment?: unknown })?.alignment)
-            ? ((page.meta as { alignment: AlignmentPair[] }).alignment)
-            : undefined,
+          alignment: blockAlignByEn.get(enParas[i]) ?? pageLevelAlign,
           tags: detectTags(enParas[i], faParas[i]),
         });
       }
@@ -477,9 +494,7 @@ function loadAllRealSamples(): ParaSample[] {
         source: `${page.bookSlug}:${page.pageNumber}`,
         en: enClean,
         fa: faClean,
-        alignment: Array.isArray((page.meta as { alignment?: unknown })?.alignment)
-          ? ((page.meta as { alignment: AlignmentPair[] }).alignment)
-          : undefined,
+        alignment: pageLevelAlign,
         tags: detectTags(enClean, faClean),
       });
     }
@@ -576,6 +591,7 @@ function main() {
           dstSelected,
           res.confidence,
           sample.tags,
+          srcLang,
         );
 
         caseCounter++;

@@ -4,16 +4,30 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion'
 import {
   Award,
+  BookMarked,
   BookOpen,
+  Brain,
+  CalendarCheck,
   Check,
   Crown,
+  FileText,
   Flame,
   Gamepad2,
+  GraduationCap,
+  Library,
   Lock,
   Medal,
+  Moon,
+  NotebookPen,
+  Orbit,
+  PenLine,
+  Rocket,
+  ScrollText,
   Share2,
   Sparkles,
   Star,
+  Swords,
+  Target,
   Trophy,
   Zap,
   type LucideIcon,
@@ -108,6 +122,54 @@ function saveUnlockedAtMap(map: Record<string, string>) {
   } catch {
     /* ignore quota / private-mode errors */
   }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Icon mapping — theme-matched Lucide icons instead of OS emojis     */
+/* ------------------------------------------------------------------ */
+
+const ACHIEVEMENT_ICON_MAP: Record<string, LucideIcon> = {
+  'first-book': BookOpen,
+  'books-5': BookMarked,
+  'books-10-start': Library,
+  'first-finish': Trophy,
+  'books-finish-3': GraduationCap,
+  'books-finish-10': Target,
+  'pages-100': FileText,
+  'pages-500': ScrollText,
+  'reader-10': CalendarCheck,
+  'streak-3': Flame,
+  'streak-7': Zap,
+  'streak-30': Crown,
+  'streak-30-cur': Moon,
+  'vocab-50': PenLine,
+  'vocab-200': Brain,
+  'vocab-500': NotebookPen,
+  'games-5': Gamepad2,
+  'games-25': Swords,
+  'level-10': Star,
+  'level-30': Sparkles,
+  'level-50': Orbit,
+  'level-99': Rocket,
+}
+
+const CATEGORY_ICON_FALLBACK: Record<AchievementCategory, LucideIcon> = {
+  reading: BookOpen,
+  vocabulary: NotebookPen,
+  streak: Flame,
+  level: Medal,
+  games: Gamepad2,
+}
+
+function getAchievementIcon(ach: Pick<AchievementState, 'id' | 'category'>): LucideIcon {
+  return ACHIEVEMENT_ICON_MAP[ach.id] ?? CATEGORY_ICON_FALLBACK[ach.category] ?? Award
+}
+
+const RARITY_BADGE_SURFACE: Record<AchievementRarity, string> = {
+  common: 'from-stone-500 to-stone-700 text-stone-50',
+  rare: 'from-emerald-500 to-teal-700 text-emerald-50',
+  epic: 'from-gold-500 to-amber-700 text-amber-50',
+  legendary: 'from-rose-500 via-pink-600 to-fuchsia-700 text-rose-50',
 }
 
 /* ------------------------------------------------------------------ */
@@ -211,6 +273,7 @@ function AchievementCard({
 
   const isLegendary = ach.rarity === 'legendary'
   const isEpic = ach.rarity === 'epic'
+  const Icon = getAchievementIcon(ach)
 
   return (
     <motion.div
@@ -287,14 +350,12 @@ function AchievementCard({
                 className={cn(
                   'flex h-full w-full items-center justify-center rounded-[14px]',
                   ach.unlocked
-                    ? 'bg-gradient-to-br ' + ach.color
+                    ? cn('bg-gradient-to-br', RARITY_BADGE_SURFACE[ach.rarity])
                     : 'bg-muted',
                 )}
               >
                 {ach.unlocked ? (
-                  <span aria-hidden className={cn(!ach.unlocked && 'opacity-40')}>
-                    {ach.icon}
-                  </span>
+                  <Icon aria-hidden className="h-7 w-7 stroke-[2]" />
                 ) : (
                   <Lock
                     aria-hidden
@@ -310,10 +371,13 @@ function AchievementCard({
                     <motion.span
                       key={i}
                       aria-hidden
-                      className="pointer-events-none absolute text-[10px]"
+                      className={cn(
+                        'pointer-events-none absolute',
+                        isLegendary ? 'text-rose-300' : 'text-gold-300',
+                      )}
                       style={{
-                        left: `${50 + 30 * Math.cos((i * 2 * Math.PI) / 3)}%`,
-                        top: `${50 + 30 * Math.sin((i * 2 * Math.PI) / 3)}%`,
+                        left: `${50 + 38 * Math.cos((i * 2 * Math.PI) / 3)}%`,
+                        top: `${50 + 38 * Math.sin((i * 2 * Math.PI) / 3)}%`,
                       }}
                       animate={{
                         opacity: [0, 1, 0],
@@ -325,7 +389,7 @@ function AchievementCard({
                         delay: i * 0.4,
                       }}
                     >
-                      ✨
+                      <Sparkles className="h-2.5 w-2.5" />
                     </motion.span>
                   ))}
                 </>
@@ -528,6 +592,7 @@ function AchievementDialog({
   const rarity = ach ? RARITY_STYLES[ach.rarity] : null
   const isLegendary = ach?.rarity === 'legendary'
   const isEpic = ach?.rarity === 'epic'
+  const DialogAchIcon = ach ? getAchievementIcon(ach) : Award
   const rarityBorderClass = ach
     ? ach.rarity === 'legendary'
       ? 'border-rose-400/70'
@@ -604,13 +669,13 @@ function AchievementDialog({
                     {Array.from({ length: 8 }).map((_, i) => (
                       <span
                         key={i}
-                        className="absolute left-1/2 top-1/2 text-xs"
+                        className="absolute left-1/2 top-1/2 text-gold-200"
                         style={{
                           transform: `rotate(${i * 45}deg) translateY(-58px)`,
                           transformOrigin: '0 0',
                         }}
                       >
-                        ✨
+                        <Sparkles className="h-3 w-3" />
                       </span>
                     ))}
                   </motion.div>
@@ -621,11 +686,11 @@ function AchievementDialog({
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: 'spring', stiffness: 220, damping: 18 }}
                 className={cn(
-                  'relative flex h-24 w-24 items-center justify-center rounded-3xl bg-gradient-to-br text-5xl shadow-2xl',
-                  ach.color,
+                  'relative flex h-24 w-24 items-center justify-center rounded-3xl bg-gradient-to-br shadow-2xl',
+                  RARITY_BADGE_SURFACE[ach.rarity],
                 )}
               >
-                <span aria-hidden>{ach.icon}</span>
+                <DialogAchIcon aria-hidden className="h-11 w-11 stroke-[1.9]" />
               </motion.div>
 
               <div className="relative space-y-1">
@@ -661,13 +726,23 @@ function AchievementDialog({
                 </p>
                 <p
                   className={cn(
-                    'mt-1 text-sm font-bold',
+                    'mt-1 inline-flex items-center gap-1 text-sm font-bold',
                     ach.unlocked
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-muted-foreground',
                   )}
                 >
-                  {ach.unlocked ? '✓ باز شده' : '🔒 قفل‌دار'}
+                  {ach.unlocked ? (
+                    <>
+                      <Check className="h-4 w-4" aria-hidden />
+                      باز شده
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5" aria-hidden />
+                      قفل‌دار
+                    </>
+                  )}
                 </p>
               </div>
               <div className="rounded-xl border border-border/60 bg-card p-3 text-center">
@@ -962,7 +1037,9 @@ function StatsRow({
         icon={Sparkles}
         label="آخرین دستاورد باز شده"
         value={latestUnlocked ? latestUnlocked.title : '—'}
-        sub={latestUnlocked ? latestUnlocked.icon : 'در انتظار'}
+        sub={
+          latestUnlocked ? RARITY_LABELS[latestUnlocked.rarity] : 'در انتظار'
+        }
         gradient="from-amber-400 to-orange-600"
         delay={0.2}
       />

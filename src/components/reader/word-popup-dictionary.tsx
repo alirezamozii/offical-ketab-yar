@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/drawer';
 import { AudioWaveBars } from '@/components/reader/audio-wave-bars';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useTTSOrStandalone } from '@/hooks/tts-provider';
 import { cn } from '@/lib/utils';
 import type { DictionaryResult, PersianMeaningGroup } from '@/lib/ai';
 import { analyzeWordForm, type WordFormInfo } from '@/lib/dictionary/word-form';
@@ -327,7 +328,15 @@ export function useWordPopupState(
   const [pending, setPending] = useState<PendingSections>(ALL_DONE);
   const [isUpgradingTranslation, setIsUpgradingTranslation] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const tts = useTTSOrStandalone();
+  const ttsRef = useRef(tts);
+  ttsRef.current = tts;
+  const [spokenWord, setSpokenWord] = useState<string | null>(null);
+  const isPlayingAudio = Boolean(
+    spokenWord &&
+      (tts.currentText || '').trim().toLowerCase() === spokenWord.trim().toLowerCase() &&
+      (tts.isPlaying || tts.isLoading),
+  );
   /** Words visited through chip navigation — enables the back button. */
   const [history, setHistory] = useState<string[]>([]);
   /** Incremented by `retry` to re-run the lookup effect. */
@@ -337,28 +346,23 @@ export function useWordPopupState(
   const [vocabLoading, setVocabLoading] = useState(false);
   const [deletingVocabId, setDeletingVocabId] = useState<string | null>(null);
   const requestId = useRef(0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spokenWordRef = useRef<string | null>(null);
   const savingVocabRef = useRef(false);
 
+  // Stop only our own word pronunciation — never interrupt unrelated reader page audio.
   const stopAudio = useCallback(() => {
-    if (audioTimerRef.current) {
-      clearTimeout(audioTimerRef.current);
-      audioTimerRef.current = null;
+    const prevWord = spokenWordRef.current;
+    spokenWordRef.current = null;
+    setSpokenWord(null);
+    if (!prevWord) return;
+    const current = ttsRef.current;
+    const activeText = (current.currentText || '').trim().toLowerCase();
+    if (
+      activeText === prevWord.trim().toLowerCase() &&
+      (current.isPlaying || current.isPaused || current.isLoading)
+    ) {
+      current.stop();
     }
-    const prev = audioRef.current;
-    if (prev) {
-      prev.onplay = null;
-      prev.onended = null;
-      prev.onerror = null;
-      try {
-        prev.pause();
-        prev.removeAttribute('src');
-        prev.load();
-      } catch {}
-      audioRef.current = null;
-    }
-    setIsPlayingAudio(false);
   }, []);
 
   useEffect(() => {
@@ -1020,51 +1024,18 @@ export function useWordPopupState(
     };
   }, [word, context, retryNonce]);
 
-  const resultAudioUrl = result?.audioUrl;
-
   const speak = useCallback(
     (overrideWord?: string) => {
       const clean = (overrideWord ?? word).trim();
       if (!clean) return;
-      stopAudio();
-      setIsPlayingAudio(true);
-
-      const useOverride = Boolean(
-        overrideWord && overrideWord.trim().toLowerCase() !== word.trim().toLowerCase(),
-      );
-      const targetAudioUrl =
-        !useOverride && resultAudioUrl
-          ? resultAudioUrl
-          : `/api/tts?text=${encodeURIComponent(clean)}&lang=en`;
-      try {
-        const audio = new Audio(targetAudioUrl);
-        audioRef.current = audio;
-
-        // 4s watchdog: Never let word pronunciation hang indefinitely
-        audioTimerRef.current = setTimeout(() => {
-          stopAudio();
-        }, 4000);
-
-        audio.onplay = () => {
-          if (audioTimerRef.current) {
-            clearTimeout(audioTimerRef.current);
-            audioTimerRef.current = null;
-          }
-        };
-        audio.onended = () => {
-          stopAudio();
-        };
-        audio.onerror = () => {
-          stopAudio();
-        };
-        audio.play().catch(() => {
-          stopAudio();
-        });
-      } catch {
-        stopAudio();
-      }
+      spokenWordRef.current = clean;
+      setSpokenWord(clean);
+      // Route through the shared reader TTS so playback shows the reader's
+      // audio player (bottom bar) with loading / play state, and benefits from
+      // its caching + reliability instead of a fragile fire-and-forget Audio().
+      void tts.speak(clean, 'en', undefined, { navMode: 'word' });
     },
-    [word, resultAudioUrl, stopAudio],
+    [word, tts],
   );
 
   // Load saved vocabulary entries for this book (merges server + offline local entries).
@@ -1265,6 +1236,7 @@ export function useWordPopupState(
     result,
     error,
     isPlayingAudio,
+    spokenWord,
     speak,
     addToVocab: toggleVocab,
     navigateToWord,
@@ -1300,7 +1272,12 @@ export function WordPopupDictionary({
       >
         <DrawerContent
           className="rounded-t-3xl border-t-2 p-0 overflow-hidden shadow-2xl max-h-[92dvh]"
-          style={{ background: s.bg, color: s.text, borderColor: s.border }}
+          style={{
+            background: s.bg,
+            color: s.text,
+            borderColor: s.border,
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          }}
         >
           <DrawerHandle className="opacity-40" style={{ background: s.accent }} />
           <DrawerTitle className="sr-only">
@@ -1324,7 +1301,7 @@ export function WordPopupDictionary({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[82dvh] min-h-[460px] w-[92vw] max-w-[540px] flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl md:max-w-[560px] lg:max-w-[580px]"
+        className="flex max-h-[92dvh] min-h-0 w-[96vw] max-w-[540px] flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl sm:max-h-[86dvh] sm:w-[92vw] sm:min-h-[420px] md:max-w-[560px] lg:max-w-[580px]"
         style={{ background: s.bg, color: s.text, borderColor: s.border }}
       >
         <DialogTitle className="sr-only">دیکشنری {state.word ? `— ${state.word}` : ''}</DialogTitle>
@@ -1478,6 +1455,7 @@ function DictionaryBody({
   result,
   error,
   isPlayingAudio,
+  spokenWord,
   speak,
   addToVocab,
   navigateToWord,
@@ -1504,6 +1482,7 @@ function DictionaryBody({
   result: DictPayload | null;
   error: string | null;
   isPlayingAudio: boolean;
+  spokenWord: string | null;
   speak: (overrideWord?: string) => void;
   addToVocab: () => void;
   navigateToWord: (w: string) => void;
@@ -1614,7 +1593,7 @@ function DictionaryBody({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* ── Sticky header: word hero ── */}
       <div
-        className="sticky top-0 z-10 shrink-0 border-b px-4 pb-3 pt-3 sm:px-5"
+        className="sticky top-0 z-10 shrink-0 border-b px-3.5 pb-2.5 pt-2.5 sm:px-5 sm:pb-3 sm:pt-3"
         style={{ borderColor: s.border, background: s.bg }}
       >
         <div className="flex items-start justify-between gap-2">
@@ -1769,7 +1748,7 @@ function DictionaryBody({
 
       {/* ── Unified search + tabs bar ── */}
       <div
-        className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-5"
+        className="flex shrink-0 flex-col gap-2 border-b px-3.5 py-2 sm:flex-row sm:items-center sm:gap-2.5 sm:px-5 sm:py-2.5"
         style={{ borderColor: s.border, background: s.bg }}
       >
         <form
@@ -1828,7 +1807,7 @@ function DictionaryBody({
       <div
         ref={bodyRef}
         className={cn(
-          'min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain scroll-warm px-4 py-4 sm:px-5',
+          'min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain scroll-warm px-3.5 py-3 sm:space-y-5 sm:px-5 sm:py-4',
           isMobile ? 'pb-6' : 'pb-5',
         )}
       >
@@ -2194,7 +2173,7 @@ function DictionaryBody({
                               {defs.map((d, i) => (
                                 <li
                                   key={i}
-                                  className="rounded-xl border p-3 text-sm leading-relaxed"
+                                  className="rounded-xl border p-3 text-[13px] leading-relaxed sm:text-sm"
                                   style={{ borderColor: s.border }}
                                 >
                                   {d.definitionEn}
@@ -2346,7 +2325,7 @@ function DictionaryBody({
 
       {/* ── Sticky footer ── */}
       <div
-        className="shrink-0 border-t px-4 py-3 sm:px-5"
+        className="shrink-0 border-t px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:px-5 sm:py-3"
         style={{ borderColor: s.border, background: s.bg }}
       >
         <div className="flex items-center justify-between gap-3">
@@ -2549,14 +2528,14 @@ function PersianMeaningRow({
   return (
     <div className="space-y-1.5">
       <PosTag pos={group.partOfSpeech} accent={accent} />
-      <div className="flex flex-wrap gap-1.5" dir="rtl">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" dir="rtl">
         {group.translations.map((t, i) => {
           const isMatch = Boolean(highlightedNorm && normFaForMatch(t.persian) === highlightedNorm);
           return (
             <span
               key={`${t.persian}-${i}`}
               className={cn(
-                'inline-flex min-w-0 flex-col items-center rounded-xl border px-3 py-1.5 transition-colors',
+                'flex min-w-0 flex-col items-center justify-center rounded-xl border px-2.5 py-2 text-center transition-colors sm:px-3',
                 isMatch && 'ring-2 shadow-xs',
               )}
               style={{
@@ -2583,7 +2562,7 @@ function PersianMeaningRow({
               </span>
               {t.backTranslations && t.backTranslations.length > 0 && (
                 <span
-                  className="max-w-[140px] truncate text-[10px] leading-4 opacity-55"
+                  className="line-clamp-2 max-w-full break-words text-center text-[10px] leading-4 opacity-55"
                   dir="ltr"
                   lang="en"
                 >

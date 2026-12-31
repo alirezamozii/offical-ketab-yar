@@ -29,6 +29,7 @@ import {
   inferTTSPhraseSize,
   locateSelectionInBlocks,
 } from '@/lib/reader/tts-navigation';
+import { useRef, useState } from 'react';
 import { Loader2, Square, Volume2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -45,9 +46,46 @@ export function ReaderAudioControls({ text, lang, className }: ReaderAudioContro
   const tts = useTTSContext();
   const { currentLanguage, currentParagraph, themeStyle, selectedText, selectedLocation, book } =
     useReader();
+  const holdTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+  const [continuousHint, setContinuousHint] = useState(false);
+
+  const clearHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const startFromCurrentPage = (continuous = false) => {
+    const blocks = extractReadablePageBlocks(book.pages[currentParagraph], currentLanguage);
+    const textToSpeak = blocks.map((b) => b.text).join('\n\n');
+    if (!textToSpeak) return;
+    const langToSpeak: 'en' | 'fa' = lang ?? (currentLanguage === 'farsi' ? 'fa' : 'en');
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __bookziContinuousTTS?: boolean }).__bookziContinuousTTS = continuous;
+    }
+    if (continuous) {
+      navigator.vibrate?.(35);
+      setContinuousHint(true);
+      window.setTimeout(() => setContinuousHint(false), 2000);
+    }
+    void tts.speak(textToSpeak, langToSpeak, undefined, {
+      pageIndex: currentParagraph,
+      navMode: 'page',
+      paragraphIdx: 0,
+    });
+  };
 
   const handleClick = () => {
+    if (longPressedRef.current) {
+      longPressedRef.current = false;
+      return;
+    }
     if (tts.isPlaying || tts.isPaused) {
+      if (typeof window !== 'undefined') {
+        (window as unknown as { __bookziContinuousTTS?: boolean }).__bookziContinuousTTS = false;
+      }
       tts.stop();
       return;
     }
@@ -132,20 +170,37 @@ export function ReaderAudioControls({ text, lang, className }: ReaderAudioContro
       variant="ghost"
       size="icon"
       onMouseDown={(e) => e.preventDefault()}
+      onPointerDown={() => {
+        if (tts.isPlaying || tts.isPaused) return;
+        longPressedRef.current = false;
+        clearHold();
+        holdTimerRef.current = window.setTimeout(() => {
+          longPressedRef.current = true;
+          startFromCurrentPage(true);
+        }, 480);
+      }}
+      onPointerUp={clearHold}
+      onPointerLeave={clearHold}
+      onPointerCancel={clearHold}
       onClick={handleClick}
-      title={label}
+      title={continuousHint ? 'پخش پیوسته کل کتاب فعال شد' : `${label} (نگه‌داشتن: خواندن پیوسته کل کتاب)`}
       aria-label={label}
       aria-pressed={tts.isPlaying}
       className={cn('relative size-11 shrink-0', className)}
       style={isBusy && themeStyle.accent ? { background: themeStyle.accent + '22' } : undefined}
     >
       {tts.isLoading ? (
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-amber-500" />
+        <Loader2
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin"
+          style={{ color: themeStyle.accent }}
+        />
       ) : tts.isPlaying ? (
         <span className="flex items-center gap-1.5">
           <Square
             aria-hidden="true"
-            className="h-3 w-3 fill-current text-amber-600 dark:text-amber-400"
+            className="h-3 w-3 fill-current"
+            style={{ color: themeStyle.accent }}
           />
           <AudioWaveBars active={tts.isPlaying} count={3} className="h-3.5" />
         </span>

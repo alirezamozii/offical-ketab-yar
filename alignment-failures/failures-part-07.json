@@ -1,0 +1,259 @@
+{
+  "part": 7,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F78",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:49#15",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.08x)"
+      ],
+      "srcRange": [
+        20,
+        33
+      ],
+      "srcSelected": "پوست‌کنده‌ایه",
+      "dstRanges": [
+        [
+          17,
+          18
+        ]
+      ],
+      "dstSelected": "a",
+      "lengthRatio": 0.077,
+      "srcCoverage": 0.333,
+      "dstCoverage": 0.037,
+      "enFull": "\"Well, ain't she a looloo?\"",
+      "faFull": "«خب، خدایی عجب هلوی پوست‌کنده‌ایه، نه؟»"
+    },
+    {
+      "id": "F55",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:228#12",
+      "direction": "en->fa",
+      "category": "last_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        30,
+        57
+      ],
+      "srcSelected": "‘Show yerself – I’m armed!’",
+      "dstRanges": [
+        [
+          49,
+          54
+        ]
+      ],
+      "dstSelected": "مسلحم",
+      "lengthRatio": 0.185,
+      "srcCoverage": 0.474,
+      "dstCoverage": 0.089,
+      "enFull": "‘Who’s there?’ Hagrid called. ‘Show yerself – I’m armed!’",
+      "faFull": "هاگرید فریاد زد: «کی اون‌جاست؟ خودت رو نشون بده! مسلحم!»"
+    },
+    {
+      "id": "F77",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:49#15",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.08x)"
+      ],
+      "srcRange": [
+        20,
+        33
+      ],
+      "srcSelected": "پوست‌کنده‌ایه",
+      "dstRanges": [
+        [
+          17,
+          18
+        ]
+      ],
+      "dstSelected": "a",
+      "lengthRatio": 0.077,
+      "srcCoverage": 0.333,
+      "dstCoverage": 0.037,
+      "enFull": "\"Well, ain't she a looloo?\"",
+      "faFull": "«خب، خدایی عجب هلوی پوست‌کنده‌ایه، نه؟»"
+    },
+    {
+      "id": "F22",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:34#0",
+      "direction": "en->fa",
+      "category": "2_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        0,
+        55
+      ],
+      "srcSelected": "‘Hurry up, boy!’ shouted Uncle Vernon from the kitchen.",
+      "dstRanges": [
+        [
+          1,
+          12
+        ]
+      ],
+      "dstSelected": "عجله کن پسر",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.414,
+      "dstCoverage": 0.094,
+      "enFull": "‘Hurry up, boy!’ shouted Uncle Vernon from the kitchen. ‘What are you doing, checking for letter-bombs?’ He chuckled at his own joke.",
+      "faFull": "«عجله کن پسر!» عمو ورنون از آشپزخانه داد زد. «چه کار می‌کنی، دنبال نامه‌های بمبی می‌گردی؟» به شوخی خودش زیر لب خندید."
+    },
+    {
+      "id": "F23",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:34#8",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        14,
+        26
+      ],
+      "srcSelected": "نفس‌نفس‌زنان",
+      "dstRanges": [
+        [
+          15,
+          17
+        ]
+      ],
+      "dstSelected": "he",
+      "lengthRatio": 0.167,
+      "srcCoverage": 0.387,
+      "dstCoverage": 0.08,
+      "enFull": "‘P-P-Petunia!’ he gasped.",
+      "faFull": "«پ-پ-پتونیا!» نفس‌نفس‌زنان گفت."
+    },
+    {
+      "id": "F44",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:199#12",
+      "direction": "en->fa",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        0,
+        11
+      ],
+      "srcSelected": "‘The what?’",
+      "dstRanges": [
+        [
+          24,
+          26
+        ]
+      ],
+      "dstSelected": "چی",
+      "lengthRatio": 0.182,
+      "srcCoverage": 0.355,
+      "dstCoverage": 0.071,
+      "enFull": "‘The what?’ said Harry and Ron.",
+      "faFull": "هری و ران با هم گفتند: «چی؟»"
+    },
+    {
+      "id": "F11",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "2_sentences",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(5.77x)"
+      ],
+      "srcRange": [
+        0,
+        56
+      ],
+      "srcSelected": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید.",
+      "dstRanges": [
+        [
+          0,
+          323
+        ]
+      ],
+      "dstSelected": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "lengthRatio": 5.768,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F3",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:10#2",
+      "direction": "fa->en",
+      "category": "1w_mid",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        10,
+        25
+      ],
+      "srcSelected": "غافلگیرکننده‌ای",
+      "dstRanges": [
+        [
+          14,
+          17
+        ]
+      ],
+      "dstSelected": "you",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.326,
+      "dstCoverage": 0.065,
+      "enFull": "‘Fancy seeing you here, Professor McGonagall.’",
+      "faFull": "«چه دیدار غافلگیرکننده‌ای، پروفسور مک‌گونگال.»"
+    },
+    {
+      "id": "F9",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "post_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(4.54x)"
+      ],
+      "srcRange": [
+        29,
+        55
+      ],
+      "srcSelected": "خاله‌اش دوباره به در کوبید",
+      "dstRanges": [
+        [
+          204,
+          322
+        ]
+      ],
+      "dstSelected": "It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before",
+      "lengthRatio": 4.538,
+      "srcCoverage": 0.464,
+      "dstCoverage": 0.365,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    }
+  ]
+}

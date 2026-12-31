@@ -1,6 +1,6 @@
 import type { AlignmentPair, QuoteSpan } from '@/types/alignment';
 
-export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast';
+export type ReaderTheme = 'light' | 'sepia' | 'paper' | 'dark' | 'high-contrast';
 
 export type ReaderLanguage = 'english' | 'farsi';
 
@@ -18,6 +18,14 @@ export type ReadingLayout = 'continuous' | 'paginated';
 
 /** Font family for the reading column. */
 export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans';
+export type ReaderFontFamilyEn =
+  | 'vazirmatn'
+  | 'georgia'
+  | 'palatino'
+  | 'garamond'
+  | 'baskerville'
+  | 'literata';
+export type ReaderFontFamilyFa = 'vazirmatn' | 'naskh' | 'amiri' | 'markazi' | 'lalezar' | 'tahoma';
 
 export type ImagePresentation = 'diagram' | 'photo' | 'cover' | 'logo' | 'divider';
 export type ImageBlockAlign = 'center' | 'left' | 'right' | 'float-left' | 'float-right';
@@ -30,6 +38,7 @@ export type InlineRun =
   | { type: 'code'; text: string }
   | { type: 'sup'; text: string; refId?: string }
   | { type: 'sub'; text: string }
+  | { type: 'noteRef'; text: string; refId: string }
   | { type: 'link'; text: string; href: string };
 
 export interface DiagramLabelPair {
@@ -192,6 +201,9 @@ export type ReaderBlock =
       label: string;
       english: string;
       farsi?: string;
+      imageUrl?: string;
+      imageCaption?: string;
+      imageCaptionFa?: string;
     }
   | {
       id: string;
@@ -330,6 +342,8 @@ export interface ReadingPreferences {
   letterSpacing: number;
   theme: ReaderTheme;
   showSubtitles: boolean;
+  /** Show inline footnote / commentary note highlights & popovers (default true). */
+  showNotes?: boolean;
   /** Paragraph-by-paragraph (default) vs. interleaved sentence/line-by-line translation. */
   translationMode: TranslationMode;
   language: ReaderLanguage;
@@ -343,6 +357,14 @@ export interface ReadingPreferences {
   layout: ReadingLayout;
   /** Font family for the reading column. */
   fontFamily: ReaderFontFamily;
+  /** Independent English font family override (optional). */
+  fontFamilyEn?: ReaderFontFamilyEn;
+  /** True once the user explicitly picked an English font in settings. */
+  fontFamilyEnCustom?: boolean;
+  /** Independent Persian font family override (optional). */
+  fontFamilyFa?: ReaderFontFamilyFa;
+  /** True once the user explicitly picked a Persian font in settings. */
+  fontFamilyFaCustom?: boolean;
   /** Show paragraph numbers in the margin. */
   showParagraphNumbers: boolean;
   /** Render the first letter of each paragraph as a drop cap. */
@@ -355,6 +377,7 @@ export const DEFAULT_PREFERENCES: ReadingPreferences = {
   letterSpacing: 0,
   theme: 'sepia',
   showSubtitles: true,
+  showNotes: true,
   translationMode: 'paragraph',
   language: 'english',
   autoScrollInterval: 15,
@@ -362,6 +385,8 @@ export const DEFAULT_PREFERENCES: ReadingPreferences = {
   margin: 'normal',
   layout: 'continuous',
   fontFamily: 'vazirmatn',
+  fontFamilyEn: 'vazirmatn',
+  fontFamilyFa: 'vazirmatn',
   showParagraphNumbers: false,
   dropCaps: false,
 };
@@ -433,6 +458,14 @@ export const THEME_STYLES: Record<
     border: '#d9c8a6',
     muted: '#5e4835',
   },
+  paper: {
+    bg: '#fbfaf4',
+    text: '#19232c',
+    accent: '#1f5368',
+    accentFg: '#ffffff',
+    border: '#c2d1d8',
+    muted: '#4b616e',
+  },
   dark: {
     bg: '#1a1814',
     text: '#e8e4dc',
@@ -456,6 +489,26 @@ export const READER_FONT_FAMILIES: Record<ReaderFontFamily, string> = {
   vazirmatn: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', 'Segoe UI', Tahoma, system-ui, sans-serif",
   serif: "Georgia, 'Times New Roman', serif",
   sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+};
+
+/** Separate English literary font choices for the reader. */
+export const READER_FONT_FAMILIES_EN: Record<ReaderFontFamilyEn, string> = {
+  vazirmatn: "var(--font-vazirmatn), 'Vazirmatn', system-ui, sans-serif",
+  georgia: "Georgia, 'Times New Roman', serif",
+  palatino: "'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif",
+  garamond: "'EB Garamond', Garamond, Georgia, serif",
+  baskerville: "'Libre Baskerville', Baskerville, Georgia, serif",
+  literata: "'Literata', Georgia, serif",
+};
+
+/** Separate Persian readable font choices for the reader. */
+export const READER_FONT_FAMILIES_FA: Record<ReaderFontFamilyFa, string> = {
+  vazirmatn: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', Tahoma, sans-serif",
+  naskh: "'Noto Naskh Arabic', 'Traditional Arabic', Tahoma, serif",
+  amiri: "'Amiri', 'Traditional Arabic', Georgia, serif",
+  markazi: "'Markazi Text', 'Noto Naskh Arabic', Tahoma, serif",
+  lalezar: "'Harmattan', 'Noto Naskh Arabic', 'Vazirmatn', sans-serif",
+  tahoma: "Tahoma, 'Segoe UI', 'Vazirmatn', sans-serif",
 };
 
 /** Map `columnWidth` preference → CSS max-width value. */

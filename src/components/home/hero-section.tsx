@@ -79,8 +79,8 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
             </div>
 
             <p className="mx-auto max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base sm:leading-loose lg:mx-0 lg:text-lg">
-              ترجمه پاراگراف به پاراگراف، دیکشنری فوری، چت هوش مصنوعی و سیستم امتیازدهی. یادگیری
-              انگلیسی با لذت خواندن داستان‌های اصیل.
+              زیرنویس و ترجمه پاراگراف به پاراگراف فارسی، دیکشنری فوری، چت هوش مصنوعی و سیستم
+              امتیازدهی. یادگیری انگلیسی با لذت خواندن داستان‌های اصیل.
             </p>
 
             <div className="flex w-full flex-col justify-center gap-2 sm:w-auto sm:flex-row sm:gap-3 lg:justify-start pt-1">

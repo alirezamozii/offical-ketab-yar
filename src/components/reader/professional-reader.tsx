@@ -29,12 +29,14 @@ import { parsePageMeta, syncProseToMetaBlocks } from '@/lib/reader/page-meta';
 import { getHighlightBg, type HighlightColor } from '@/lib/reader/rich-inline-format';
 import {
   EMPTY_READER_COPY,
+  READER_FONT_FAMILIES_EN,
+  READER_FONT_FAMILIES_FA,
   toPersianDigits,
   type BilingualItemType,
   type ReaderBook,
   type ReaderPage,
 } from '@/lib/reader/types';
-import { ChevronRight, Plus, Sparkles } from 'lucide-react';
+import { ChevronRight, Lock, Plus, Sparkles } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const BookCompletionCelebration = lazy(() =>
@@ -153,7 +155,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     setIsFullscreen((prev) => !prev);
   }, []);
 
-  // Lock background scroll and allow Escape to exit in-place fullscreen
+  // Lock background scroll and allow Escape to exit in-place fullscreen or Focus Mode
   useEffect(() => {
     if (!embedded || !isFullscreen) return;
     const prevOverflow = document.body.style.overflow;
@@ -786,6 +788,21 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   ]);
 
   const state = useReaderState(effectiveBook);
+
+  // Allow Escape key to exit Focus Mode cleanly on desktop
+  useEffect(() => {
+    if (!state.isFocusMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        state.setIsFocusMode(false);
+        state.setShowControls(true);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [state.isFocusMode, state.setIsFocusMode, state.setShowControls]);
   themeAccentRef.current = state.themeStyle.accent;
 
   // Smart chunk window fetcher: fetches only the active chunk + next neighbor as the user reads/jumps.
@@ -958,7 +975,8 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     displayPercent,
     chromeVisible,
     isFocusMode,
-    showFocusHint,
+    setIsFocusMode,
+    setShowControls,
     sessionMinutes,
     isLastPage,
   } = state;
@@ -968,6 +986,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       <TTSProvider>
         <div
           data-fullscreen-route={embedded ? undefined : 'reader'}
+          data-reader-theme={state.prefs.theme}
           role="application"
           aria-label={`خواننده کتاب: ${effectiveBook.title}${effectiveBook.author ? ` از ${effectiveBook.author}` : ''}`}
           aria-keyshortcuts="ArrowRight ArrowLeft PageUp PageDown Escape"
@@ -976,12 +995,64 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
               ? 'relative isolate flex h-[78vh] min-h-[580px] w-full flex-col overflow-hidden rounded-2xl border shadow-sm'
               : 'fixed inset-0 z-[100020] isolate flex h-screen w-screen flex-col overflow-hidden'
           }
-          style={{
-            background: themeStyle.bg,
-            color: themeStyle.text,
-            borderColor: embedded ? themeStyle.border : undefined,
-          }}
+          style={
+            {
+              background: themeStyle.bg,
+              color: themeStyle.text,
+              borderColor: embedded ? themeStyle.border : undefined,
+              '--background': themeStyle.bg,
+              '--foreground': themeStyle.text,
+              '--primary': themeStyle.accent,
+              '--primary-foreground': themeStyle.accentFg,
+              '--border': themeStyle.border,
+              '--muted': themeStyle.border,
+              '--muted-foreground': themeStyle.muted,
+              '--ring': themeStyle.accent,
+              '--reader-font-en':
+                READER_FONT_FAMILIES_EN[state.prefs.fontFamilyEn ?? 'vazirmatn'],
+              '--reader-font-fa':
+                READER_FONT_FAMILIES_FA[state.prefs.fontFamilyFa ?? 'vazirmatn'],
+              scrollbarColor: `${themeStyle.accent}55 transparent`,
+            } as React.CSSProperties
+          }
         >
+          {/* Subtle layered depth-of-field glow + ultra-fine paper grain (zero impact on high-contrast) */}
+          {state.prefs.theme !== 'high-contrast' && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10"
+                style={{
+                  background:
+                    state.prefs.theme === 'sepia'
+                      ? 'radial-gradient(ellipse 85% 70% at 50% 24%, rgba(255,253,246,0.4) 0%, rgba(255,253,246,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(125,88,46,0) 64%, rgba(110,74,36,0.08) 100%)'
+                      : state.prefs.theme === 'paper'
+                        ? 'linear-gradient(to right, transparent 0px, transparent 28px, rgba(196,68,68,0.34) 28px, rgba(196,68,68,0.34) 29.5px, transparent 29.5px), repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, rgba(58,104,124,0.13) 31px, rgba(58,104,124,0.13) 32px), radial-gradient(ellipse 85% 70% at 50% 22%, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(31,83,104,0) 66%, rgba(31,83,104,0.05) 100%)'
+                        : state.prefs.theme === 'dark'
+                          ? 'radial-gradient(ellipse 85% 65% at 50% 20%, rgba(205,184,154,0.05) 0%, rgba(205,184,154,0) 74%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(0,0,0,0) 64%, rgba(6,5,4,0.14) 100%)'
+                          : 'radial-gradient(ellipse 85% 70% at 50% 22%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(115,77,38,0) 66%, rgba(115,77,38,0.04) 100%)',
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -z-10"
+                style={{
+                  opacity:
+                    state.prefs.theme === 'dark'
+                      ? 0.045
+                      : state.prefs.theme === 'paper'
+                        ? 0.038
+                        : state.prefs.theme === 'sepia'
+                          ? 0.04
+                          : 0.038,
+                  backgroundImage:
+                    "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+                  backgroundRepeat: 'repeat',
+                  backgroundSize: '180px 180px',
+                }}
+              />
+            </>
+          )}
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-50 h-1">
             <div
               suppressHydrationWarning
@@ -1020,23 +1091,24 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
             <ReaderContent />
           )}
 
-          {isFocusMode && showFocusHint && mode === 'read' && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="pointer-events-none absolute bottom-6 left-1/2 z-40 -translate-x-1/2 animate-in fade-in slide-in-from-bottom-2 duration-200"
+          {isFocusMode && mode === 'read' && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsFocusMode(false);
+                setShowControls(true);
+              }}
+              aria-label="خروج از حالت تمرکز (Esc)"
+              title="خروج از حالت تمرکز (Esc)"
+              className="fixed right-3 top-3 z-[100030] inline-flex h-10 w-10 items-center justify-center rounded-full border opacity-55 shadow-md backdrop-blur-sm transition-all hover:scale-105 hover:opacity-100 focus-visible:opacity-100 sm:right-4 sm:top-4 sm:h-11 sm:w-11"
+              style={{
+                borderColor: themeStyle.border,
+                background: `${themeStyle.bg}e0`,
+                color: themeStyle.text,
+              }}
             >
-              <div
-                className="rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-sm"
-                style={{
-                  borderColor: themeStyle.border,
-                  background: `${themeStyle.bg}ee`,
-                  color: themeStyle.muted,
-                }}
-              >
-                برای خروج کلیک کنید · <kbd className="font-bold">Esc</kbd>
-              </div>
-            </div>
+              <Lock className="h-4 w-4 sm:h-5 sm:w-5" />
+            </button>
           )}
 
           {isLastPage && chromeVisible && mode === 'read' && !embedded && (

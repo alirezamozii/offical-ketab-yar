@@ -1,13 +1,14 @@
 'use client';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { resolveAvatarBackground } from '@/lib/avatar-palette';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { getRankColor, getRankEmoji, toPersianNumber } from '@/lib/gamification';
-import { ArrowDown, ArrowUp, BookOpen, Crown, Minus, TrendingUp, Trophy, Zap } from 'lucide-react';
+import { getRankColor, toPersianNumber } from '@/lib/gamification';
+import { ArrowDown, ArrowUp, BookOpen, Crown, Medal, Minus, TrendingUp, Trophy, Zap } from 'lucide-react';
 import {
   AnimatePresence,
   LayoutGroup,
@@ -227,12 +228,16 @@ export function LeaderboardClient({
                       animate={{ scale: 1, opacity: 1 }}
                       transition={RANK_SPRING}
                       className={cn(
-                        'text-3xl font-extrabold tabular-nums sm:text-4xl',
+                        'flex items-center justify-center gap-1.5 text-2xl font-extrabold tabular-nums sm:text-3xl',
                         getRankColor(currentUser.rank),
                       )}
                       aria-label={`رتبه ${toPersianNumber(currentUser.rank)}`}
                     >
-                      {getRankEmoji(currentUser.rank)}
+                      {currentUser.rank <= 3 ? (
+                        <Medal className="h-7 w-7 sm:h-8 sm:w-8" />
+                      ) : (
+                        <span dir="ltr">#{toPersianNumber(currentUser.rank)}</span>
+                      )}
                     </motion.div>
                     <div>
                       <p className="text-xs text-muted-foreground sm:text-sm">رتبه شما</p>
@@ -396,7 +401,7 @@ function PodiumLeaderboardLayout({
           })}
         </div>
         {rest.length > 0 ? (
-          <div className="scroll-brand max-h-[640px] space-y-2 overflow-y-auto pe-1">
+          <div className="space-y-2">
             <AnimatePresence initial={false} mode="popLayout">
               {rest.map((entry, idx) => {
                 const shift = liveShifts[entry.ownerId];
@@ -441,31 +446,21 @@ function PodiumColumn({
       className="relative flex flex-col items-center"
     >
       {/* Crown for #1 */}
-      <div className="mb-1 h-6">
+      <div className="mb-1 flex h-6 items-center justify-center">
         {isFirst && (
           <motion.span
             initial={{ y: -12, scale: 0.65, opacity: 0 }}
             animate={{ y: 0, scale: 1, opacity: 1 }}
             transition={{ ...RANK_SPRING, delay: 0.22 }}
-            className="inline-block text-2xl animate-crown-float select-none"
+            className="inline-flex animate-crown-float select-none text-amber-400 drop-shadow"
           >
-            👑
+            <Crown className="h-6 w-6 fill-amber-400/80" />
           </motion.span>
         )}
       </div>
 
-      {/* Avatar + one-shot climb glow */}
+      {/* Avatar */}
       <div className="relative">
-        {liveClimb > 0 ? (
-          <motion.span
-            key={`glow-${entry.rank}-${shiftSeq}`}
-            aria-hidden="true"
-            initial={{ opacity: 0.85, scale: 0.92 }}
-            animate={{ opacity: 0, scale: 1.45 }}
-            transition={{ duration: 0.9, ease: 'easeOut' }}
-            className="pointer-events-none absolute -inset-1 rounded-full bg-emerald-400/45"
-          />
-        ) : null}
         <Avatar
           className={cn(
             'relative ring-2 ring-offset-1 ring-offset-background sm:ring-4 sm:ring-offset-2',
@@ -483,32 +478,19 @@ function PodiumColumn({
             />
           ) : null}
           <AvatarFallback
+            style={{ background: resolveAvatarBackground((entry as { avatarColor?: string }).avatarColor, entry.ownerId || entry.name) }}
             className={cn(
-              'bg-gradient-to-br font-bold text-white',
-              isFirst && 'from-yellow-400 to-amber-600 text-sm sm:text-xl',
-              isSecond && 'from-gray-300 to-slate-500 text-sm sm:text-xl',
-              isThird && 'from-orange-500 to-orange-700 text-sm sm:text-xl',
+              'font-bold text-white',
+              (isFirst || isSecond || isThird) && 'text-sm sm:text-xl',
             )}
           >
             {entry.avatar}
           </AvatarFallback>
         </Avatar>
-        {liveClimb > 0 ? (
-          <motion.span
-            initial={{ opacity: 0, y: 6, scale: 0.8 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={RANK_SPRING}
-            className="absolute -end-2 -top-2 inline-flex items-center gap-0.5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm"
-          >
-            <ArrowUp className="h-2.5 w-2.5" />
-            {toPersianNumber(liveClimb)}
-          </motion.span>
-        ) : null}
       </div>
 
-      {/* Name */}
-      <p className="mt-2 max-w-[90px] truncate text-center text-xs font-bold sm:text-sm">
+      {/* Name — allow clean wrapping instead of tight 90px ellipsis truncation */}
+      <p className="mt-2 max-w-[130px] text-center text-xs font-bold leading-snug sm:max-w-[170px] sm:text-sm">
         {entry.name}
       </p>
       {entry.isCurrentUser ? (
@@ -547,8 +529,9 @@ function PodiumColumn({
           isThird && 'from-orange-500 to-orange-700 h-10 sm:h-20',
         )}
       >
-        <div className="flex h-full items-center justify-center pt-1 text-lg sm:pt-2 sm:text-3xl">
-          {getRankEmoji(entry.rank)}
+        <div className="flex h-full items-center justify-center gap-1 pt-1 text-base font-black sm:pt-2 sm:text-xl">
+          <Medal className="h-5 w-5 sm:h-6 sm:w-6" />
+          <span dir="ltr">#{toPersianNumber(entry.rank)}</span>
         </div>
       </motion.div>
     </motion.div>
@@ -663,11 +646,15 @@ function LeaderboardRow({
           animate={{ scale: 1, opacity: 1 }}
           transition={RANK_SPRING}
           className={cn(
-            'min-w-[40px] text-center text-2xl font-extrabold tabular-nums sm:min-w-[56px] sm:text-3xl',
+            'flex min-w-[40px] items-center justify-center text-center text-lg font-extrabold tabular-nums sm:min-w-[56px] sm:text-xl',
             getRankColor(entry.rank),
           )}
         >
-          {getRankEmoji(entry.rank)}
+          {entry.rank <= 3 ? (
+            <Medal className="h-6 w-6" />
+          ) : (
+            <span dir="ltr">#{toPersianNumber(entry.rank)}</span>
+          )}
         </motion.div>
 
         <Avatar
@@ -684,7 +671,10 @@ function LeaderboardRow({
               className="h-full w-full object-cover"
             />
           ) : null}
-          <AvatarFallback className="bg-gradient-to-br from-gold-500 to-gold-700 text-xs font-bold text-white sm:text-sm">
+          <AvatarFallback
+            style={{ background: resolveAvatarBackground((entry as { avatarColor?: string }).avatarColor, entry.ownerId || entry.name) }}
+            className="text-xs font-bold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.28)] sm:text-sm"
+          >
             {entry.avatar}
           </AvatarFallback>
         </Avatar>

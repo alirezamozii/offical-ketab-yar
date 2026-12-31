@@ -102,10 +102,48 @@ export interface BlockTranslationPatch {
   pairs?: Array<[string, string]>;
 }
 
+function normalizeWithIndexMap(
+  raw: string,
+  lang: 'en' | 'fa',
+): { norm: string; map: number[] } {
+  const chars: string[] = [];
+  const map: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    let ch = raw[i];
+    if (lang === 'fa') {
+      if (/[\u064B-\u065F\u0670\u200c]/.test(ch)) continue;
+      if (ch === 'ي') ch = 'ی';
+      else if (ch === 'ك') ch = 'ک';
+      else if (ch === 'ة') ch = 'ه';
+      else if (ch === 'أ' || ch === 'إ' || ch === 'آ') ch = 'ا';
+    } else {
+      ch = ch.toLowerCase();
+      if (ch === '’') ch = "'";
+    }
+    chars.push(ch);
+    map.push(i);
+  }
+  return { norm: chars.join(''), map };
+}
+
+function findAllOccurrences(haystack: string, needle: string): number[] {
+  const out: number[] = [];
+  if (!needle) return out;
+  let pos = 0;
+  while (pos <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx === -1) break;
+    out.push(idx);
+    pos = idx + Math.max(1, needle.length);
+  }
+  return out;
+}
+
 /**
  * Converts AI-friendly phrase text pairs `[["en phrase", "fa phrase"], ...]`
- * into exact UTF-16 `AlignmentPair[]` offsets with monotonic cursor matching
- * (so repeated phrases match the right occurrence in order).
+ * into exact UTF-16 `AlignmentPair[]` offsets using normalized index-mapped
+ * matching (ZWNJ / diacritics / ي↔ی / ك↔ک tolerant) and free-interval tracking
+ * so SOV-reordered verbs and `...` split phrases never jump to the wrong span.
  */
 export function buildAlignmentFromPhrasePairs(
   enText: string,
@@ -114,8 +152,26 @@ export function buildAlignmentFromPhrasePairs(
 ): AlignmentPair[] {
   if (!enText || !faText || !Array.isArray(pairs) || pairs.length === 0) return [];
   const out: AlignmentPair[] = [];
+  const enNorm = normalizeWithIndexMap(enText, 'en');
+  const faNorm = normalizeWithIndexMap(faText, 'fa');
+  const usedFa: Array<[number, number]> = [];
   let enCursor = 0;
-  let faCursor = 0;
+
+  const overlapsUsed = (s: number, e: number): boolean =>
+    usedFa.some(([us, ue]) => Math.min(e, ue) > Math.max(s, us));
+
+  const mapSpan = (
+    idxMap: number[],
+    normStart: number,
+    normLen: number,
+    rawLen: number,
+  ): [number, number] | null => {
+    if (normLen <= 0 || normStart < 0 || normStart >= idxMap.length) return null;
+    const rawStart = idxMap[normStart];
+    const lastNormIdx = Math.min(idxMap.length - 1, normStart + normLen - 1);
+    const rawEnd = Math.min(rawLen, idxMap[lastNormIdx] + 1);
+    return rawEnd > rawStart ? [rawStart, rawEnd] : null;
+  };
 
   for (const pair of pairs) {
     if (!Array.isArray(pair) || pair.length < 2) continue;
@@ -123,20 +179,45 @@ export function buildAlignmentFromPhrasePairs(
     const faPhrase = typeof pair[1] === 'string' ? pair[1].trim() : '';
     if (!enPhrase || !faPhrase) continue;
 
-    let enIdx = enText.indexOf(enPhrase, enCursor);
-    if (enIdx === -1) enIdx = enText.toLowerCase().indexOf(enPhrase.toLowerCase(), enCursor);
-    if (enIdx === -1) enIdx = enText.indexOf(enPhrase);
-    if (enIdx === -1) continue;
+    const enNeedle = normalizeWithIndexMap(enPhrase, 'en').norm;
+    if (!enNeedle) continue;
+    let enNormIdx = enNorm.norm.indexOf(enNeedle, enCursor);
+    if (enNormIdx === -1) enNormIdx = enNorm.norm.indexOf(enNeedle);
+    if (enNormIdx === -1) continue;
 
-    let faIdx = faText.indexOf(faPhrase, faCursor);
-    if (faIdx === -1) faIdx = faText.indexOf(faPhrase);
-    if (faIdx === -1) continue;
+    const enSpan = mapSpan(enNorm.map, enNormIdx, enNeedle.length, enText.length);
+    if (!enSpan) continue;
+    const relPos = (enSpan[0] / Math.max(1, enText.length)) * faText.length;
 
-    const enEnd = enIdx + enPhrase.length;
-    const faEnd = faIdx + faPhrase.length;
-    out.push([[enIdx, enEnd], [[faIdx, faEnd]]]);
-    if (enIdx >= enCursor) enCursor = enEnd;
-    if (faIdx >= faCursor) faCursor = faEnd;
+    const faParts = faPhrase
+      .split(/\s*(?:\.\.\.|…)\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const faSpans: Array<[number, number]> = [];
+
+    for (const part of faParts) {
+      const faNeedle = normalizeWithIndexMap(part, 'fa').norm;
+      if (!faNeedle) continue;
+      const occs = findAllOccurrences(faNorm.norm, faNeedle);
+      if (occs.length === 0) continue;
+
+      const mapped = occs
+        .map((idx) => mapSpan(faNorm.map, idx, faNeedle.length, faText.length))
+        .filter((s): s is [number, number] => s !== null);
+      if (mapped.length === 0) continue;
+
+      const free = mapped.filter(([s, e]) => !overlapsUsed(s, e));
+      const pool = free.length > 0 ? free : mapped;
+      pool.sort((a, b) => Math.abs(a[0] - relPos) - Math.abs(b[0] - relPos));
+      const chosen = pool[0];
+      faSpans.push(chosen);
+      usedFa.push(chosen);
+    }
+
+    if (faSpans.length === 0) continue;
+    faSpans.sort((a, b) => a[0] - b[0]);
+    out.push([enSpan, faSpans]);
+    if (enNormIdx >= enCursor) enCursor = enNormIdx + enNeedle.length;
   }
 
   return out;
@@ -623,11 +704,14 @@ export function hydrateBlocksWithPageProse(
         : blk.farsi;
       if (nextEn !== blk.english || nextFa !== blk.farsi) {
         if (blk.type === 'paragraph') {
+          const textActuallyChanged =
+            normalizeProseMatchKey(nextEn) !== normalizeProseMatchKey(blk.english) ||
+            normalizeProseMatchKey(nextFa ?? '') !== normalizeProseMatchKey(blk.farsi ?? '');
           next[idx] = {
             ...blk,
             english: nextEn,
             ...(nextFa ? { farsi: nextFa } : {}),
-            a: undefined,
+            ...(textActuallyChanged ? { a: undefined } : {}),
           };
         } else {
           next[idx] = { ...blk, english: nextEn, ...(nextFa ? { farsi: nextFa } : {}) };
@@ -662,11 +746,14 @@ export function hydrateBlocksWithPageProse(
 
     if (nextEn !== blk.english || nextFa !== blk.farsi) {
       if (blk.type === 'paragraph') {
+        const textActuallyChanged =
+          normalizeProseMatchKey(nextEn) !== normalizeProseMatchKey(blk.english) ||
+          normalizeProseMatchKey(nextFa ?? '') !== normalizeProseMatchKey(blk.farsi ?? '');
         next[idx] = {
           ...blk,
           english: nextEn,
           ...(nextFa ? { farsi: nextFa } : {}),
-          a: undefined,
+          ...(textActuallyChanged ? { a: undefined } : {}),
         };
       } else {
         next[idx] = {

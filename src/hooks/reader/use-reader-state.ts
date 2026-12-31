@@ -50,7 +50,7 @@ import {
   type ReaderTheme,
 } from '@/lib/reader/types';
 
-const THEME_CYCLE: ReaderTheme[] = ['light', 'sepia', 'dark', 'high-contrast'];
+const THEME_CYCLE: ReaderTheme[] = ['light', 'sepia', 'paper', 'dark', 'high-contrast'];
 
 const FONT_SIZE_MIN = 14;
 const FONT_SIZE_MAX = 32;

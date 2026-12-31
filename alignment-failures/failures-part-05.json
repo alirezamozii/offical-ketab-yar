@@ -1,0 +1,259 @@
+{
+  "part": 5,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F13",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#3",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(5.77x)"
+      ],
+      "srcRange": [
+        0,
+        56
+      ],
+      "srcSelected": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید.",
+      "dstRanges": [
+        [
+          0,
+          323
+        ]
+      ],
+      "dstSelected": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "lengthRatio": 5.768,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "‘Up!’ she screeched. Harry heard her walking towards the kitchen and then the sound of the frying pan being put on the cooker. He rolled on to his back and tried to remember the dream he had been having. It had been a good one. There had been a flying motorbike in it. He had a funny feeling he’d had the same dream before.",
+      "faFull": "هری با یک تکان از خواب پرید. خاله‌اش دوباره به در کوبید."
+    },
+    {
+      "id": "F40",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#12",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        21
+      ],
+      "srcSelected": "‘How did you know –?’",
+      "dstRanges": [
+        [
+          1,
+          19
+        ]
+      ],
+      "dstSelected": "شما از کجا فهمیدید",
+      "lengthRatio": 0.857,
+      "srcCoverage": 1,
+      "dstCoverage": 0.75,
+      "enFull": "‘How did you know –?’",
+      "faFull": "«شما از کجا فهمیدید...؟»"
+    },
+    {
+      "id": "F58",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:234#6",
+      "direction": "fa->en",
+      "category": "pre_punct",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.06x)"
+      ],
+      "srcRange": [
+        0,
+        16
+      ],
+      "srcSelected": "فیرنزه تأیید کرد",
+      "dstRanges": [
+        [
+          1,
+          98
+        ]
+      ],
+      "dstSelected": "It is,’ Firenze agreed, ‘unless all you need is to stay alive long enough to drink something else",
+      "lengthRatio": 6.063,
+      "srcCoverage": 0.07,
+      "dstCoverage": 0.344,
+      "enFull": "‘It is,’ Firenze agreed, ‘unless all you need is to stay alive long enough to drink something else – something that will bring you back to full strength and power – something that will mean you can never die. Mr Potter, do you know what is hidden in the school at this very moment?’",
+      "faFull": "فیرنزه تأیید کرد: «درست است، مگر این‌که فقط بخواهی آن‌قدر زنده بمانی تا چیز دیگری بنوشی. چیزی که قدرت و نیروی کاملت را به تو برگرداند. چیزی که باعث شود دیگر هرگز نمیری. آقای پاتر، می‌دانی همین حالا چه چیزی در مدرسه پنهان شده است؟»"
+    },
+    {
+      "id": "F76",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:37#5",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        6,
+        16
+      ],
+      "srcSelected": "چشم‌غره‌ای",
+      "dstRanges": [
+        [
+          15,
+          17
+        ]
+      ],
+      "dstSelected": "at",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.213,
+      "dstCoverage": 0.035,
+      "enFull": "Curley scowled at him, and turning, hurried out the door.",
+      "faFull": "کِرلی چشم‌غره‌ای رفت و با خشم از در بیرون دوید."
+    },
+    {
+      "id": "F47",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:203#12",
+      "direction": "en->fa",
+      "category": "post_punct",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.68x)"
+      ],
+      "srcRange": [
+        6,
+        25
+      ],
+      "srcSelected": "Ron! Where are you?",
+      "dstRanges": [
+        [
+          0,
+          127
+        ]
+      ],
+      "dstSelected": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران",
+      "lengthRatio": 6.684,
+      "srcCoverage": 0.098,
+      "dstCoverage": 0.651,
+      "enFull": "‘Ron! Ron! Where are you? The game’s over! Harry’s won! We’ve won! Gryffindor are in the lead!’ shrieked Hermione, dancing up and down on her seat and hugging Parvati Patil in the row in front.",
+      "faFull": "هرماینی درحالی‌که روی صندلی‌اش بالا و پایین می‌پرید و پارواتی پاتیل را که در ردیف جلویی نشسته بود در آغوش می‌کشید، جیغ زد: «ران! ران! کجایی؟ بازی تموم شد! هری برد! ما بردیم! گریفیندور افتاد جلو!»"
+    },
+    {
+      "id": "F36",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#8",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        10,
+        20
+      ],
+      "srcSelected": "نمی‌دونستم",
+      "dstRanges": [
+        [
+          15,
+          17
+        ]
+      ],
+      "dstSelected": "it",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.256,
+      "dstCoverage": 0.05,
+      "enFull": "‘I didn’t know it was called that, sir.’",
+      "faFull": "هری گفت: «نمی‌دونستم اسمش اینه، قربان.»"
+    },
+    {
+      "id": "F33",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:171#12",
+      "direction": "en->fa",
+      "category": "1_sentence",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(4.86x)"
+      ],
+      "srcRange": [
+        0,
+        22
+      ],
+      "srcSelected": "‘All right, all right.",
+      "dstRanges": [
+        [
+          1,
+          108
+        ]
+      ],
+      "dstSelected": "باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم",
+      "lengthRatio": 4.864,
+      "srcCoverage": 0.094,
+      "dstCoverage": 0.41,
+      "enFull": "‘All right, all right. Flint nearly kills the Gryffindor Seeker, which could happen to anyone, I’m sure, so a penalty to Gryffindor, taken by Spinnet, who puts it away, no trouble, and we continue play, Gryffindor still in possession.’",
+      "faFull": "«باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم! پس یک ضربهٔ پنالتی به نفع گریفیندور اعلام می‌شه. اسپینت ضربه رو می‌زنه و گل می‌شه، خیلی راحت. بازی ادامه پیدا می‌کنه و کوفل هنوز در اختیار گریفیندوره.»"
+    },
+    {
+      "id": "F32",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:171#12",
+      "direction": "en->fa",
+      "category": "pre_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(4.86x)"
+      ],
+      "srcRange": [
+        0,
+        22
+      ],
+      "srcSelected": "‘All right, all right.",
+      "dstRanges": [
+        [
+          1,
+          108
+        ]
+      ],
+      "dstSelected": "باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم",
+      "lengthRatio": 4.864,
+      "srcCoverage": 0.094,
+      "dstCoverage": 0.41,
+      "enFull": "‘All right, all right. Flint nearly kills the Gryffindor Seeker, which could happen to anyone, I’m sure, so a penalty to Gryffindor, taken by Spinnet, who puts it away, no trouble, and we continue play, Gryffindor still in possession.’",
+      "faFull": "«باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم! پس یک ضربهٔ پنالتی به نفع گریفیندور اعلام می‌شه. اسپینت ضربه رو می‌زنه و گل می‌شه، خیلی راحت. بازی ادامه پیدا می‌کنه و کوفل هنوز در اختیار گریفیندوره.»"
+    },
+    {
+      "id": "F20",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "fa->en",
+      "category": "3_sentences",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.13x)"
+      ],
+      "srcRange": [
+        0,
+        89
+      ],
+      "srcSelected": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق.",
+      "dstRanges": [
+        [
+          0,
+          12
+        ]
+      ],
+      "dstSelected": "His aunt was",
+      "lengthRatio": 0.135,
+      "srcCoverage": 0.372,
+      "dstCoverage": 0.343,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    }
+  ]
+}

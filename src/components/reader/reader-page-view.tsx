@@ -8,6 +8,7 @@ import { TextWithHighlights } from '@/components/reader/text-with-highlights';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
 import { detectBlockPrefix, getHighlightBg, parseInlineTokens } from '@/lib/reader/rich-inline-format';
+import { splitDialogueSpeaker } from '@/lib/reader/tts-navigation';
 import { Fragment, memo, useMemo } from 'react';
 
 interface ParagraphBlockProps {
@@ -65,7 +66,7 @@ export function getActiveWordInParagraph(
     return activeWordIndex < pWordsCount ? activeWordIndex : -1;
   }
 
-  // Case 2: Selected text inside this paragraph (e.g. user selected a sentence or phrase)
+  const normT = tClean.replace(/\s+/g, ' ');
   const ttsWordsCount = countSpokenWords(tClean);
   const findWholePhraseIndex = (haystack: string, needle: string): number => {
     const rawIdx = haystack.indexOf(needle);
@@ -82,99 +83,116 @@ export function getActiveWordInParagraph(
     return rawIdx;
   };
 
-  const charIdx2 = findWholePhraseIndex(pClean, tClean);
-  if (charIdx2 !== -1) {
-    const wordsBefore = countSpokenWords(pClean.slice(0, charIdx2));
-    const pWordsCount = countSpokenWords(pClean);
-    const wordIdx = wordsBefore + activeWordIndex;
-    if (activeWordIndex < ttsWordsCount + 3 && wordIdx < pWordsCount) {
-      return wordIdx;
-    }
-    return -1;
-  }
+  const findInParagraph = (paragraph: string): number => {
+    const pWordsTotal = countSpokenWords(paragraph);
 
-  // Case 3: Normalized whitespace match for selection inside paragraph
-  const normP = pClean.replace(/\s+/g, ' ');
-  const normT = tClean.replace(/\s+/g, ' ');
-  const charIdx3 = findWholePhraseIndex(normP, normT);
-  if (charIdx3 !== -1) {
-    const wordsBefore = countSpokenWords(normP.slice(0, charIdx3));
-    const normTWordsCount = countSpokenWords(normT);
-    const pWordsCount = countSpokenWords(normP);
-    const wordIdx = wordsBefore + activeWordIndex;
-    if (activeWordIndex < normTWordsCount + 3 && wordIdx < pWordsCount) {
-      return wordIdx;
-    }
-    return -1;
-  }
-
-  // Case 4: Multi-paragraph or full-page TTS playback (ttsText contains this paragraph)
-  if (normT.includes(normP) || tClean.includes(pClean)) {
-    const fullText = normT.includes(normP) ? normT : tClean;
-    const targetP = normT.includes(normP) ? normP : pClean;
-    const pWordsCount = countSpokenWords(targetP);
-    if (pWordsCount >= 3) {
-      const charIdx = fullText.indexOf(targetP);
-      const textBefore = fullText.slice(0, charIdx);
-      const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
-
-      const relativeWord = activeWordIndex - wordsBefore;
-      if (relativeWord >= 0 && relativeWord < pWordsCount) {
-        return relativeWord;
+    // Case 2: Selected text inside this paragraph (e.g. user selected a sentence or phrase)
+    const charIdx2 = findWholePhraseIndex(paragraph, tClean);
+    if (charIdx2 !== -1) {
+      const wordsBefore = countSpokenWords(paragraph.slice(0, charIdx2));
+      const wordIdx = wordsBefore + activeWordIndex;
+      if (activeWordIndex < ttsWordsCount + 3 && wordIdx < pWordsTotal) {
+        return wordIdx;
       }
       return -1;
     }
-    // Allow 1–2 word headings/lines when they appear on their own line in full-page TTS
-    if (pWordsCount >= 1) {
-      const esc = pClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const lineMatch = new RegExp(`(?:^|\\n)\\s*(${esc})\\s*(?:$|\\n)`).exec(tClean);
-      if (lineMatch) {
-        const lineIdx = lineMatch.index + lineMatch[0].indexOf(lineMatch[1]);
-        const textBefore = tClean.slice(0, lineIdx);
+
+    // Case 3: Normalized whitespace match for selection inside paragraph
+    const normP = paragraph.replace(/\s+/g, ' ');
+    const charIdx3 = findWholePhraseIndex(normP, normT);
+    if (charIdx3 !== -1) {
+      const wordsBefore = countSpokenWords(normP.slice(0, charIdx3));
+      const normTWordsCount = countSpokenWords(normT);
+      const pWordsCount = countSpokenWords(normP);
+      const wordIdx = wordsBefore + activeWordIndex;
+      if (activeWordIndex < normTWordsCount + 3 && wordIdx < pWordsCount) {
+        return wordIdx;
+      }
+      return -1;
+    }
+
+    // Case 4: Multi-paragraph or full-page TTS playback (ttsText contains this paragraph)
+    if (normT.includes(normP) || tClean.includes(paragraph)) {
+      const fullText = normT.includes(normP) ? normT : tClean;
+      const targetP = normT.includes(normP) ? normP : paragraph;
+      const pWordsCount = countSpokenWords(targetP);
+      if (pWordsCount >= 3) {
+        const charIdx = fullText.indexOf(targetP);
+        const textBefore = fullText.slice(0, charIdx);
         const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
+
         const relativeWord = activeWordIndex - wordsBefore;
         if (relativeWord >= 0 && relativeWord < pWordsCount) {
           return relativeWord;
         }
+        return -1;
       }
-    }
-  }
-
-  // Case 5: Chunk split mid-paragraph — match prefix/suffix overlap (>= 18 chars & >= 3 words)
-  // so word highlighting never stops after a heading or long paragraph splits across chunks!
-  const minOverlap = 18;
-  const normPWords = countSpokenWords(normP);
-  if (normP.length >= minOverlap && normT.length >= minOverlap && normPWords >= 3) {
-    // 5a: End of `normT` matches the start of `normP` (paragraph continues into next chunk)
-    const maxCheckStart = Math.min(normP.length, normT.length);
-    for (let len = maxCheckStart; len >= minOverlap; len--) {
-      if (normT.endsWith(normP.slice(0, len))) {
-        const prefixWords = countSpokenWords(normP.slice(0, len));
-        if (prefixWords >= 3) {
-          const textBefore = normT.slice(0, normT.length - len);
+      // Allow 1–2 word headings/lines when they appear on their own line in full-page TTS
+      if (pWordsCount >= 1) {
+        const esc = paragraph.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const lineMatch = new RegExp(`(?:^|\\n)\\s*(${esc})\\s*(?:$|\\n)`).exec(tClean);
+        if (lineMatch) {
+          const lineIdx = lineMatch.index + lineMatch[0].indexOf(lineMatch[1]);
+          const textBefore = tClean.slice(0, lineIdx);
           const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
           const relativeWord = activeWordIndex - wordsBefore;
-          if (relativeWord >= 0 && relativeWord < normPWords) {
+          if (relativeWord >= 0 && relativeWord < pWordsCount) {
             return relativeWord;
           }
-          return -1;
         }
-        break;
       }
     }
 
-    // 5b: Start of `normT` matches the end of `normP` (chunk started mid-paragraph)
-    for (let len = maxCheckStart; len >= minOverlap; len--) {
-      if (normT.startsWith(normP.slice(normP.length - len))) {
-        const suffixWords = countSpokenWords(normP.slice(normP.length - len));
-        if (suffixWords >= 3 && activeWordIndex < suffixWords) {
-          const skippedWords = countSpokenWords(normP.slice(0, normP.length - len));
-          const wordIdx = skippedWords + activeWordIndex;
-          if (wordIdx < normPWords) return wordIdx;
+    // Case 5: Chunk split mid-paragraph — match prefix/suffix overlap (>= 18 chars & >= 3 words)
+    // so word highlighting never stops after a heading or long paragraph splits across chunks!
+    const minOverlap = 18;
+    const normPWords = countSpokenWords(normP);
+    if (normP.length >= minOverlap && normT.length >= minOverlap && normPWords >= 3) {
+      // 5a: End of `normT` matches the start of `normP` (paragraph continues into next chunk)
+      const maxCheckStart = Math.min(normP.length, normT.length);
+      for (let len = maxCheckStart; len >= minOverlap; len--) {
+        if (normT.endsWith(normP.slice(0, len))) {
+          const prefixWords = countSpokenWords(normP.slice(0, len));
+          if (prefixWords >= 3) {
+            const textBefore = normT.slice(0, normT.length - len);
+            const wordsBefore = textBefore.trim() ? countSpokenWords(textBefore) : 0;
+            const relativeWord = activeWordIndex - wordsBefore;
+            if (relativeWord >= 0 && relativeWord < normPWords) {
+              return relativeWord;
+            }
+            return -1;
+          }
+          break;
         }
-        break;
+      }
+
+      // 5b: Start of `normT` matches the end of `normP` (chunk started mid-paragraph)
+      for (let len = maxCheckStart; len >= minOverlap; len--) {
+        if (normT.startsWith(normP.slice(normP.length - len))) {
+          const suffixWords = countSpokenWords(normP.slice(normP.length - len));
+          if (suffixWords >= 3 && activeWordIndex < suffixWords) {
+            const skippedWords = countSpokenWords(normP.slice(0, normP.length - len));
+            const wordIdx = skippedWords + activeWordIndex;
+            if (wordIdx < normPWords) return wordIdx;
+          }
+          break;
+        }
       }
     }
+
+    return -1;
+  };
+
+  const direct = findInParagraph(pClean);
+  if (direct !== -1) return direct;
+
+  // Dialogue blocks: TTS skips the leading ALL-CAPS speaker tag (e.g. `FRANCISCO`),
+  // so match the spoken remainder and offset the word index back to the displayed text.
+  const split = splitDialogueSpeaker(pClean);
+  if (split) {
+    const speakerWords = countSpokenWords(pClean.slice(0, pClean.length - split.spoken.length));
+    const stripped = findInParagraph(split.spoken);
+    if (stripped !== -1) return speakerWords + stripped;
   }
 
   return -1;

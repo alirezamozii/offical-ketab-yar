@@ -7,12 +7,12 @@ import {
   useReaderSelectionSlice,
 } from '@/components/reader/reader-context';
 import { useReaderAdmin } from '@/components/reader/reader-admin-context';
-import { ReaderBlocksView } from '@/components/reader/reader-blocks';
+import { ReaderBlocksView, type CharacterInfo } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
 import { hydrateBlocksWithPageProse } from '@/lib/reader/page-meta';
 
 import { Sparkles } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useEffect, useRef } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 
 const ReaderAdminEditor = lazy(() =>
   import('@/components/reader/reader-admin-editor').then((m) => ({
@@ -56,6 +56,44 @@ export const ReaderContent = memo(function ReaderContent() {
   const { handleTextSelection } = useReaderSelectionSlice();
   const admin = useReaderAdmin();
   const isEditing = admin?.mode === 'edit';
+
+  // Extract optional speaker/character directory from Dramatis Personae / Characters page
+  const characterMap = useMemo(() => {
+    const map = new Map<string, CharacterInfo>();
+    const addKey = (rawKey: string, info: CharacterInfo) => {
+      const k = rawKey.replace(/[^A-Z0-9\s’'-]/gi, '').trim().toUpperCase();
+      if (k.length >= 2 && !map.has(k)) map.set(k, info);
+    };
+    for (const p of book.pages) {
+      const chTitle = p.meta?.chapterTitle || '';
+      if (!/characters in the play|dramatis personae|cast of characters/i.test(chTitle)) continue;
+      const blks = p.meta?.blocks || [];
+      for (const b of blks) {
+        if (b.type !== 'list') continue;
+        b.itemsEn.forEach((line, idx) => {
+          const m = line.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+          const name = (m ? m[1] : line).trim();
+          const desc = (m ? m[2] : '').trim();
+          if (!name || !desc || /^ensemble$/i.test(name)) return;
+          const info: CharacterInfo = {
+            name,
+            desc,
+            farsi: b.itemsFa?.[idx]?.trim() || undefined,
+          };
+          addKey(name, info);
+          // Add useful aliases (e.g. "THE GHOST" -> "GHOST", "KING CLAUDIUS" -> "KING", "CLAUDIUS")
+          const stripped = name.replace(/^(THE|A)\s+/i, '').trim();
+          addKey(stripped, info);
+          const parts = stripped.split(/\s+/);
+          if (parts.length === 2) {
+            addKey(parts[0], info);
+            addKey(parts[1], info);
+          }
+        });
+      }
+    }
+    return map.size > 0 ? map : undefined;
+  }, [book.pages]);
   const pageHeightsRef = useRef<Map<number, number>>(new Map());
   const activeCenter = mounted ? currentParagraph : 0;
   const windowStart = Math.max(0, activeCenter - (mounted ? WINDOW_BEFORE : 0));
@@ -194,14 +232,8 @@ export const ReaderContent = memo(function ReaderContent() {
       className="relative h-full w-full overflow-hidden"
       onClick={(e) => {
         if (isEditing) return;
-        // In focus mode: any click on empty area exits focus mode.
+        // In focus mode: stay locked! Only the subtle top-right lock icon (or Esc) exits.
         if (isFocusMode) {
-          const sel = window.getSelection()?.toString();
-          if (!sel) {
-            setIsFocusMode(false);
-            setShowControls(true);
-            e.stopPropagation();
-          }
           return;
         }
         // Otherwise: toggle controls only when clicking empty area
@@ -322,6 +354,7 @@ export const ReaderContent = memo(function ReaderContent() {
                     priority={i === 0}
                     onMouseUp={onBlockMouseUp}
                     onTouchEnd={onBlockTouchEnd}
+                    characterMap={characterMap}
                   />
                 ) : (
                   page.items.map((item, j) => (
@@ -342,6 +375,7 @@ export const ReaderContent = memo(function ReaderContent() {
                           priority={i === 0 && j === 0}
                           onMouseUp={onBlockMouseUp}
                           onTouchEnd={onBlockTouchEnd}
+                          characterMap={characterMap}
                         />
                       ) : (
                         <ParagraphBlock

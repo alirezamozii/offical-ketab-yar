@@ -1,0 +1,259 @@
+{
+  "part": 2,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F26",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:84#3",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        36
+      ],
+      "srcSelected": "‘– packed with Muggles, of course –’",
+      "dstRanges": [
+        [
+          3,
+          20
+        ]
+      ],
+      "dstSelected": "پر از ماگل، البته",
+      "lengthRatio": 0.472,
+      "srcCoverage": 1,
+      "dstCoverage": 0.739,
+      "enFull": "‘– packed with Muggles, of course –’",
+      "faFull": "«– پر از ماگل، البته –»"
+    },
+    {
+      "id": "F21",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:18#4",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.15x)"
+      ],
+      "srcRange": [
+        0,
+        239
+      ],
+      "srcSelected": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است.",
+      "dstRanges": [
+        [
+          0,
+          35
+        ]
+      ],
+      "dstSelected": "His aunt was back outside the door.",
+      "lengthRatio": 0.146,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "His aunt was back outside the door.",
+      "faFull": "«پاشو!» جیغ کشید. هری شنید که به سمت آشپزخانه می‌رود و بعد صدای گذاشتن ماهیتابه روی اجاق. به پشت غلتید و سعی کرد خوابی را که می‌دید به یاد آورد. خواب خوبی بود. یک موتورسیکلت پرنده در آن بود. حس عجیبی داشت که قبلاً هم همین خواب را دیده است."
+    },
+    {
+      "id": "F35",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:183#5",
+      "direction": "en->fa",
+      "category": "post_comma",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.14x)"
+      ],
+      "srcRange": [
+        36,
+        57
+      ],
+      "srcSelected": "’ he said. ‘Anything.",
+      "dstRanges": [
+        [
+          0,
+          3
+        ]
+      ],
+      "dstSelected": "گفت",
+      "lengthRatio": 0.143,
+      "srcCoverage": 0.273,
+      "dstCoverage": 0.045,
+      "enFull": "‘I’d give anything for one of these,’ he said. ‘Anything. What’s the matter?’",
+      "faFull": "گفت: «هر کاری می‌کردم، یکی از اینا گیر می‌آوردم. هر کاری! چی شده؟»"
+    },
+    {
+      "id": "F29",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:136#5",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        25
+      ],
+      "srcSelected": "«ساکت باش، خانم پاتیل...»",
+      "dstRanges": [
+        [
+          1,
+          21
+        ]
+      ],
+      "dstSelected": "Be quiet, Miss Patil",
+      "lengthRatio": 0.8,
+      "srcCoverage": 1,
+      "dstCoverage": 0.833,
+      "enFull": "‘Be quiet, Miss Patil –’",
+      "faFull": "«ساکت باش، خانم پاتیل...»"
+    },
+    {
+      "id": "F24",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:34#8",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        14,
+        26
+      ],
+      "srcSelected": "نفس‌نفس‌زنان",
+      "dstRanges": [
+        [
+          15,
+          17
+        ]
+      ],
+      "dstSelected": "he",
+      "lengthRatio": 0.167,
+      "srcCoverage": 0.387,
+      "dstCoverage": 0.08,
+      "enFull": "‘P-P-Petunia!’ he gasped.",
+      "faFull": "«پ-پ-پتونیا!» نفس‌نفس‌زنان گفت."
+    },
+    {
+      "id": "F52",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:209#8",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        19,
+        29
+      ],
+      "srcSelected": "می‌خواستین",
+      "dstRanges": [
+        [
+          17,
+          19
+        ]
+      ],
+      "dstSelected": "to",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.213,
+      "dstCoverage": 0.053,
+      "enFull": "‘So – yeh wanted to ask me somethin’?’",
+      "faFull": "هاگرید پرسید: «خب، می‌خواستین چیزی ازم بپرسین؟»"
+    },
+    {
+      "id": "F81",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:57#4",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.18x)"
+      ],
+      "srcRange": [
+        29,
+        40
+      ],
+      "srcSelected": "خراب‌شده‌ای",
+      "dstRanges": [
+        [
+          38,
+          40
+        ]
+      ],
+      "dstSelected": "at",
+      "lengthRatio": 0.182,
+      "srcCoverage": 0.2,
+      "dstCoverage": 0.032,
+      "enFull": "\"You don't need to tell me where it's at. Might be any place.\"",
+      "faFull": "«لازم نیست بهم بگی کجاست؛ هر خراب‌شده‌ای می‌تونه باشه.»"
+    },
+    {
+      "id": "F79",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:56#6",
+      "direction": "en->fa",
+      "category": "span_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        40,
+        77
+      ],
+      "srcSelected": "Lennie, \"the way they do. I seen'em.\"",
+      "dstRanges": [
+        [
+          0,
+          7
+        ]
+      ],
+      "dstSelected": "لنی گفت",
+      "lengthRatio": 0.189,
+      "srcCoverage": 0.481,
+      "dstCoverage": 0.076,
+      "enFull": "\"They'd nibble an' they'd nibble,\" said Lennie, \"the way they do. I seen'em.\"",
+      "faFull": "لنی گفت: «اونا هم هِی مِی‌چَرن و نوک می‌زنن... درست همون‌طوری که خرگوشا می‌خورن؛ خودم دیدم!»"
+    },
+    {
+      "id": "F74",
+      "bookSlug": "of-mice-and-men",
+      "source": "of-mice-and-men:13#3",
+      "direction": "fa->en",
+      "category": "span_comma",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.17x)"
+      ],
+      "srcRange": [
+        53,
+        94
+      ],
+      "srcSelected": "رو دارم که مواظبم باشی، تو هم منو داری که",
+      "dstRanges": [
+        [
+          39,
+          46
+        ]
+      ],
+      "dstSelected": "Because",
+      "lengthRatio": 0.171,
+      "srcCoverage": 0.219,
+      "dstCoverage": 0.038,
+      "enFull": "Lennie broke in. \"But not us! An' why? Because .... because I got you to look after me, and you got me to look after you, and that's why.\" He laughed delightedly. \"Go on now, George!\"",
+      "faFull": "لنی کلامش را برید: «اما ما نه! چرا؟ چون... چون من تو رو دارم که مواظبم باشی، تو هم منو داری که هوات رو داشته باشم؛ واسه همینه!» و با خنده‌ای از سر شادی غش رفت: «حالا ادامه‌ش رو بگو جورج!»"
+    }
+  ]
+}

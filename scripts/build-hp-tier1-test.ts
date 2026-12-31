@@ -12,6 +12,8 @@
  *   pnpm exec tsx scripts/build-hp-tier1-test.ts
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { db } from '../src/lib/db';
 import { buildAlignmentFromPhrasePairs } from '../src/lib/reader/page-meta';
 import { splitDialogueAwareSentences, alignUnitsDP } from '../src/lib/reader/alignment-segmentation';
@@ -161,6 +163,14 @@ async function main() {
   let afterSum = 0;
   let tests = 0;
 
+  const externalTier1Path = path.resolve(process.cwd(), 'hp-tier1-alignments.json');
+  const externalTier1: Record<string, AlignmentPair[][]> | null = fs.existsSync(externalTier1Path)
+    ? JSON.parse(fs.readFileSync(externalTier1Path, 'utf8'))
+    : null;
+  if (externalTier1) {
+    console.log(`Loaded external Tier-1 alignments from ${externalTier1Path}`);
+  }
+
   for (const p of srcBook.pages) {
     const enParas = (p.english || '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
     const faParas = (p.farsi || '').split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
@@ -177,12 +187,15 @@ async function main() {
       }
 
       const curated = CURATED_PAIRS.find((c) => en.includes(c.match));
-      // Do NOT write naive proportional word-index chunks into `data.a`:
-      // bad `data.a` overrides our smarter Tier-2 / Tier-3 / Dialogue engine!
+      const externalPairs = externalTier1?.[String(p.pageNumber)]?.[i];
       const phrasePairs = curated ? curated.pairs : [];
       const a: AlignmentPair[] =
-        phrasePairs.length > 0 ? buildAlignmentFromPhrasePairs(en, fa, phrasePairs) : [];
-      const ok = phrasePairs.length > 0 && validateAlignmentData(a, en.length, fa.length);
+        Array.isArray(externalPairs) && externalPairs.length > 0
+          ? externalPairs
+          : phrasePairs.length > 0
+            ? buildAlignmentFromPhrasePairs(en, fa, phrasePairs)
+            : [];
+      const ok = a.length > 0 && validateAlignmentData(a, en.length, fa.length);
       if (ok) {
         validBlocks++;
         totalPairs += a.length;

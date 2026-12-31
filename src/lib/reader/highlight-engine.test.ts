@@ -5,8 +5,12 @@ import {
   buildRenderSegments,
   joinDiscontinuousSpans,
   mapSelectionToTarget,
+  resolveTargetWithConfidence,
+  resolveTier1FromGraph,
   snapToWordBoundaries,
 } from './highlight-engine';
+import { splitDialogueAwareSentences } from './alignment-segmentation';
+import { buildAlignmentFromPhrasePairs, hydrateBlocksWithPageProse } from './page-meta';
 import type { AlignmentPair, BilingualParagraphData } from '@/types/alignment';
 
 const HP_EN =
@@ -146,4 +150,122 @@ test('buildDraftQuoteFromSelections splits multi-paragraph selections into one u
   assert.equal(draft.faSpans.length, 2);
   assert.equal(draft.enText, 'world.\nGood');
   assert.equal(draft.faText, 'دنیا.\nصبح');
+});
+
+test('Persian 2-letter verbs before period split sentences cleanly', () => {
+  const fa = 'هوا تاریک شد. در باز شد. او داخل آمد. شب. آرام بود.';
+  const units = splitDialogueAwareSentences(fa, 0, fa.length, 'fa');
+  assert.ok(units.length >= 4, `expected >= 4 sentences, got ${units.length}`);
+  assert.equal(units[0].text, 'هوا تاریک شد.');
+  assert.equal(units[1].text, 'در باز شد.');
+
+  const withInit = 'پروفسور م. مک‌گوناگل ایستاد. هوا سرد بود.';
+  const initUnits = splitDialogueAwareSentences(withInit, 0, withInit.length, 'fa');
+  assert.equal(initUnits.length, 2, 'single-letter initial must NOT split sentence');
+});
+
+test('Short proper nouns (Harry <-> هری, Ron <-> ران) match in Tier 3', () => {
+  const en = 'Harry looked at Ron in silence.';
+  const fa = 'هری با سکوت به ران نگاه کرد.';
+  const harryRes = resolveTargetWithConfidence(rangeOf(en, 'Harry'), 'en', undefined, fa, en);
+  assert.equal(harryRes.confidence, 'phonetic');
+  assert.equal(fa.slice(harryRes.ranges[0][0], harryRes.ranges[0][1]), 'هری');
+
+  const ronRes = resolveTargetWithConfidence(rangeOf(en, 'Ron'), 'en', undefined, fa, en);
+  assert.equal(ronRes.confidence, 'phonetic');
+  assert.equal(fa.slice(ronRes.ranges[0][0], ronRes.ranges[0][1]), 'ران');
+});
+
+test('Tier 1 Anti-Bleed keeps short split-verb piece بیفتد when selected from Persian', () => {
+  const src = rangeOf(HP_EN, 'expect to be involved');
+  const faPart = rangeOf(HP_FA, 'بیفتد');
+  const mapped = mapSelectionToTarget(faPart, 'fa', HP_ALIGNMENT, HP_EN, HP_FA);
+  assert.equal(mapped.length, 1);
+  assert.deepEqual(mapped[0], src);
+});
+
+test('Offline core-lexicon matches opened <-> باز کرد without dictionary', () => {
+  const en = 'She quietly opened the heavy wooden door.';
+  const fa = 'او به آرامی در سنگین چوبی را باز کرد.';
+  const res = resolveTargetWithConfidence(rangeOf(en, 'opened'), 'en', undefined, fa, en);
+  assert.equal(res.confidence, 'anchor');
+  assert.equal(fa.slice(res.ranges[0][0], res.ranges[0][1]), 'باز کرد');
+});
+
+test('Full quoted/dashed short paragraph avoids INCOMPLETE_FULL_PARA', () => {
+  const en = '‘– yes, their son, Harry –’';
+  const fa = '«– بله، پسرشان، هری –»';
+  const inner = rangeOf(en, 'yes, their son, Harry');
+  const res = resolveTargetWithConfidence(inner, 'en', undefined, fa, en);
+  assert.deepEqual(res.ranges, [[0, fa.length]]);
+  assert.equal(res.confidence, 'sentence');
+});
+
+test('hydrateBlocksWithPageProse preserves data.a when only whitespace differs', () => {
+  const blocks = [
+    {
+      id: 'p1',
+      type: 'paragraph' as const,
+      english: HP_EN,
+      farsi: HP_FA,
+      a: HP_ALIGNMENT,
+    },
+  ];
+  const hydrated = hydrateBlocksWithPageProse(blocks, `  ${HP_EN}  `, `${HP_FA}\n`);
+  assert.equal(hydrated[0].type, 'paragraph');
+  assert.deepEqual((hydrated[0] as { a?: AlignmentPair[] }).a, HP_ALIGNMENT);
+});
+
+test('buildAlignmentFromPhrasePairs handles SOV order, ZWNJ, and split ... phrases', () => {
+  const en = 'They expected to be involved in strange things.';
+  const fa = 'انتظار داشتند سر و كارشان به چيزهاي عجيب بيفتد.';
+  const pairs: Array<[string, string]> = [
+    ['expected to be involved', 'انتظار داشتند سر و کارشان ... بیفتد'],
+    ['in strange things', 'به چیزهای عجیب'],
+  ];
+  const alignment = buildAlignmentFromPhrasePairs(en, fa, pairs);
+  assert.equal(alignment.length, 2);
+  assert.equal(alignment[0][1].length, 2);
+  assert.equal(fa.slice(alignment[0][1][0][0], alignment[0][1][0][1]), 'انتظار داشتند سر و كارشان');
+  assert.equal(fa.slice(alignment[0][1][1][0], alignment[0][1][1][1]), 'بيفتد');
+});
+
+test('resolveTier1FromGraph maps compact token graph edges accurately', () => {
+  const en = 'Cats chase mice';
+  const fa = 'گربه‌ها موش‌ها را تعقیب می‌کنند';
+  const ranges = resolveTier1FromGraph(rangeOf(en, 'chase'), 'en', en, fa, '0:0 1:3-4 2:1');
+  assert.equal(ranges.length, 1);
+  assert.equal(fa.slice(ranges[0][0], ranges[0][1]), 'تعقیب می‌کنند');
+});
+
+test('Live HP regression: something -> چیزی (never چیزی است)', () => {
+  const en =
+    'It was staring down Privet Drive as though it was waiting for something.';
+  const fa = 'به خیابان پرایوت درایو خیره شده بود، انگار منتظر چیزی است.';
+  const res = resolveTargetWithConfidence(rangeOf(en, 'something'), 'en', undefined, fa, en);
+  assert.equal(fa.slice(res.ranges[0][0], res.ranges[0][1]), 'چیزی');
+});
+
+test('Live HP regression: amuse -> سرگرمش کرد (never bare کرد)', () => {
+  const en = 'For some reason, the sight of the cat seemed to amuse him.';
+  const fa = 'به دلیلی، دیدن گربه سرگرمش کرد.';
+  const res = resolveTargetWithConfidence(rangeOf(en, 'amuse'), 'en', undefined, fa, en);
+  assert.equal(fa.slice(res.ranges[0][0], res.ranges[0][1]), 'سرگرمش کرد');
+});
+
+test('Live HP regression: it all over in his mind drops leading و and keeps trailing و رو کرد', () => {
+  const en =
+    'The Dursleys got into bed. Mrs Dursley fell asleep quickly but Mr Dursley lay awake, turning it all over in his mind.';
+  const fa =
+    'دورسلی‌ها رفتند توی تخت. خانم دورسلی سریع خوابش برد، اما آقای دورسلی بیدار دراز کشید و همه‌چیز را در ذهنش زیر و رو کرد.';
+  const res = resolveTargetWithConfidence(
+    rangeOf(en, 'it all over in his mind'),
+    'en',
+    undefined,
+    fa,
+    en,
+  );
+  const mapped = fa.slice(res.ranges[0][0], res.ranges[0][1]);
+  assert.ok(!mapped.startsWith('و '), `should not start with leading و: "${mapped}"`);
+  assert.ok(mapped.endsWith('کرد'), `should include trailing light verb کرد: "${mapped}"`);
 });

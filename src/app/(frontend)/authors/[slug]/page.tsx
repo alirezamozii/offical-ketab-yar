@@ -9,7 +9,19 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { BookCard } from '@/components/books/book-card'
-import { BilingualTextToggle } from '@/components/shared/bilingual-text-toggle'
+import { AuthorBioSection } from '@/components/authors/author-bio-section'
+
+/** Unwraps markdown links like `[label](https://...)` and validates http(s) URLs. */
+function normalizeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const mdMatch = trimmed.match(/^\[[^\]]*\]\(([^)]+)\)$/)
+  const candidate = (mdMatch ? mdMatch[1] : trimmed).trim()
+  if (/^https?:\/\//i.test(candidate)) return candidate
+  if (/^www\./i.test(candidate)) return `https://${candidate}`
+  return null
+}
 import { getAuthors, type AuthorSummary } from '@/lib/data'
 import { buildAuthorBio } from '@/lib/cms'
 import type { AuthorBio } from '@/lib/authors'
@@ -150,8 +162,10 @@ export default async function AuthorDetailPage({ params }: PageProps) {
 
   // JSON-LD Person schema for SEO.
   const sameAs: string[] = []
-  if (bio?.wikipedia) sameAs.push(bio.wikipedia)
-  if (bio?.website) sameAs.push(bio.website)
+  const wikiUrl = normalizeExternalUrl(bio?.wikipedia)
+  const websiteUrl = normalizeExternalUrl(bio?.website)
+  if (wikiUrl) sameAs.push(wikiUrl)
+  if (websiteUrl) sameAs.push(websiteUrl)
 
   const personLd = {
     '@context': 'https://schema.org',
@@ -366,70 +380,57 @@ export default async function AuthorDetailPage({ params }: PageProps) {
           </div>
         </div>
 
-        {/* Short Bio */}
-        {(bio?.bioFa || bio?.bio) && (
-          <div className="relative mt-6 max-w-3xl">
-            <BilingualTextToggle
-              faText={bio.bioFa}
-              enText={bio.bio !== bio.bioFa ? bio.bio : undefined}
-              bodyClassName="text-base leading-relaxed text-foreground/90"
-            />
-          </div>
-        )}
+        {/* Unified Bio + Long-form Biography (single toggle, hairline divider, no nested box) */}
+        <AuthorBioSection
+          bioFa={bio?.bioFa}
+          bioEn={bio?.bio}
+          biographyFa={bio?.biographyFa}
+          biographyEn={bio?.biography}
+        />
 
-        {/* Long-form Biography if present */}
-        {(bio?.biographyFa || bio?.biography) && (
-          <div className="relative mt-6 rounded-2xl border border-border/50 bg-background/50 p-5 sm:p-6">
-            <BilingualTextToggle
-              heading={
-                <h3 className="flex items-center gap-2 text-base font-bold text-gold-600 dark:text-gold-400">
-                  <Sparkles className="h-4 w-4" />
-                  زندگی‌نامه و بیوگرافی تفصیلی
-                </h3>
-              }
-              faText={bio.biographyFa}
-              enText={bio.biography !== bio.biographyFa ? bio.biography : undefined}
-              multiline
-              bodyClassName="text-sm sm:text-base leading-relaxed text-foreground/90"
-            />
-          </div>
-        )}
-
-        {/* External links & notable works */}
-        <div className="relative mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border/40 pt-4">
+        {/* Notable works & external links — clean stacked layout */}
+        <div className="relative mt-6 space-y-4 border-t border-border/40 pt-5">
           {bio && bio.notableWorks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">آثار شاخص:</span>
-              {bio.notableWorks.map((w) => (
-                <span
-                  key={w}
-                  className="rounded-full bg-muted/60 px-2.5 py-0.5 text-xs text-foreground/80"
-                  dir="ltr"
-                >
-                  {w}
-                </span>
-              ))}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground">آثار شاخص</p>
+              <ul className="flex flex-wrap gap-2" dir="rtl">
+                {bio.notableWorks.map((w) => (
+                  <li
+                    key={w}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-border/60 bg-background/50 px-3 py-1.5 text-xs font-medium text-foreground/90"
+                    dir="ltr"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-gold-500/70"
+                    />
+                    <span className="truncate">{w}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
-          <div className="flex items-center gap-2 ms-auto">
-            {bio?.wikipedia && (
-              <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs">
-                <a href={bio.wikipedia} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink className="h-3 w-3" />
-                  ویکی‌پدیا
-                </a>
-              </Button>
-            )}
-            {bio?.website && (
-              <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs">
-                <a href={bio.website} target="_blank" rel="noopener noreferrer">
-                  <Globe className="h-3 w-3" />
-                  وبگاه رسمی
-                </a>
-              </Button>
-            )}
-          </div>
+          {(wikiUrl || websiteUrl) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {wikiUrl && (
+                <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 rounded-xl text-xs">
+                  <a href={wikiUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    ویکی‌پدیا
+                  </a>
+                </Button>
+              )}
+              {websiteUrl && (
+                <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 rounded-xl text-xs">
+                  <a href={websiteUrl} target="_blank" rel="noopener noreferrer">
+                    <Globe className="h-3.5 w-3.5" />
+                    وبگاه رسمی
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </header>
 

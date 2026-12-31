@@ -347,6 +347,56 @@
     background: hsl(var(--primary) / 0.22);
     color: inherit;
   }
+  /* Per-reader-theme hover (--accent) & text selection colors */
+  [data-reader-theme='paper'] {
+    --accent: 197 34% 89%;
+    --accent-foreground: 204 28% 14%;
+  }
+  [data-reader-theme='paper'] ::selection {
+    background: rgba(31, 83, 104, 0.22);
+    color: #19232c;
+  }
+  [data-reader-theme='sepia'] {
+    --accent: 36 38% 82%;
+    --accent-foreground: 30 35% 18%;
+  }
+  [data-reader-theme='sepia'] ::selection {
+    background: rgba(102, 72, 47, 0.22);
+    color: #2f2214;
+  }
+  [data-reader-theme='light'] {
+    --accent: 38 30% 89%;
+    --accent-foreground: 30 20% 16%;
+  }
+  [data-reader-theme='light'] ::selection {
+    background: rgba(115, 77, 38, 0.18);
+    color: #18181b;
+  }
+  [data-reader-theme='dark'] {
+    --accent: 34 22% 22%;
+    --accent-foreground: 45 20% 90%;
+  }
+  [data-reader-theme='dark'] ::selection {
+    background: rgba(205, 184, 154, 0.28);
+    color: #f4f1ea;
+  }
+  [data-reader-theme='high-contrast'] {
+    --accent: 48 100% 22%;
+    --accent-foreground: 0 0% 100%;
+  }
+  [data-reader-theme='high-contrast'] ::selection {
+    background: rgba(255, 213, 74, 0.42);
+    color: #000000;
+  }
+  /* Independent English / Persian font pairing inside the reader */
+  [data-reader-theme] [dir='ltr'],
+  [data-reader-theme] [lang='en'] {
+    font-family: var(--reader-font-en);
+  }
+  [data-reader-theme] [dir='rtl'],
+  [data-reader-theme] [lang='fa'] {
+    font-family: var(--reader-font-fa);
+  }
   .bz-wysiwyg-editor::selection,
   .bz-wysiwyg-editor *::selection {
     background: rgba(160, 140, 110, 0.24);

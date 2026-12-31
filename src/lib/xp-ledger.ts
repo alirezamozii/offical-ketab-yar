@@ -430,7 +430,7 @@ export function claimDailyChallengeXP(
 
   const def =
     todayPicks.find((c) => c.id === challengeId) ??
-    CHALLENGE_POOL.find((c) => c.id === challengeId && todayPicks.some((p) => p.id === c.id));
+    CHALLENGE_POOL.find((c) => c.id === challengeId);
   if (!def) {
     return { grantedXP: 0, alreadyClaimed: false, invalid: true };
   }

@@ -39,12 +39,14 @@ import {
 import { matchDigitAnchor } from './digit-anchor';
 import {
   detectGenreMode,
+  isPersianLightVerb,
   normalizeDialectToken,
   resolveBySandwichElimination,
   scopeDialogueAndAttribution,
   validateAlignmentData,
   type TokenAnchor,
 } from './alignment-smart-layers';
+import { buildClauseLexicalAnchors, tokenizeLex } from './core-lexicon';
 
 const SHORT_BRIDGE_REGEX = /^[\s،,.:؛!؟\-–—]*(?:و|به|در|از|را|که|با|تا)?[\s،,.:؛!؟\-–—]*$/;
 
@@ -429,6 +431,108 @@ export interface TargetAlignmentResult {
   confidence: AlignmentConfidence;
 }
 
+export interface GraphToken {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * Lightweight tokenizer for compact offline token-alignment graphs (`0:0 1:1 2-4:4-5`).
+ */
+export function tokenizeForGraph(text: string, lang: 'en' | 'fa'): GraphToken[] {
+  const re = lang === 'fa' ? /[\p{L}\p{N}\u200c]+/gu : /[A-Za-z0-9’']+/g;
+  const out: GraphToken[] = [];
+  for (const m of text.matchAll(re)) {
+    const start = m.index ?? 0;
+    out.push({ text: m[0], start, end: start + m[0].length });
+  }
+  return out;
+}
+
+export interface CompactGraphEdge {
+  src: number[];
+  dst: number[];
+}
+
+/**
+ * Parses a compact token graph string like `"0:0 1:1 2-4:4-5"` into index edges.
+ */
+export function parseCompactGraph(graphStr: string): CompactGraphEdge[] {
+  if (!graphStr || !graphStr.trim()) return [];
+  const expand = (part: string): number[] => {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return [];
+    const start = Number(m[1]);
+    const end = m[2] !== undefined ? Number(m[2]) : start;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
+    const idxs: number[] = [];
+    for (let i = start; i <= end; i++) idxs.push(i);
+    return idxs;
+  };
+  const edges: CompactGraphEdge[] = [];
+  for (const raw of graphStr.trim().split(/\s+/)) {
+    const sep = raw.indexOf(':');
+    if (sep <= 0) continue;
+    const src = expand(raw.slice(0, sep));
+    const dst = expand(raw.slice(sep + 1));
+    if (src.length > 0 && dst.length > 0) edges.push({ src, dst });
+  }
+  return edges;
+}
+
+/**
+ * Resolves a Tier-1 selection directly from a compact token graph in < 0.05ms
+ * without Bounding-Box Bleed.
+ */
+export function resolveTier1FromGraph(
+  sourceRange: RangeTuple,
+  sourceLang: 'en' | 'fa',
+  sourceText: string,
+  targetText: string,
+  graphStr: string,
+): RangeTuple[] {
+  const edges = parseCompactGraph(graphStr);
+  if (edges.length === 0) return [];
+  const targetLang: 'en' | 'fa' = sourceLang === 'en' ? 'fa' : 'en';
+  const srcTokens = tokenizeForGraph(sourceText, sourceLang);
+  const dstTokens = tokenizeForGraph(targetText, targetLang);
+  if (srcTokens.length === 0 || dstTokens.length === 0) return [];
+
+  const hitSrcIdxs = new Set<number>();
+  for (let i = 0; i < srcTokens.length; i++) {
+    if (overlapLen(sourceRange, [srcTokens[i].start, srcTokens[i].end]) > 0) {
+      hitSrcIdxs.add(i);
+    }
+  }
+  if (hitSrcIdxs.size === 0) return [];
+
+  const hitDstIdxs = new Set<number>();
+  for (const edge of edges) {
+    if (edge.src.some((idx) => hitSrcIdxs.has(idx))) {
+      for (const di of edge.dst) {
+        if (di >= 0 && di < dstTokens.length) hitDstIdxs.add(di);
+      }
+    }
+  }
+  if (hitDstIdxs.size === 0) return [];
+
+  const sortedDst = Array.from(hitDstIdxs).sort((a, b) => a - b);
+  const merged: RangeTuple[] = [];
+  for (const di of sortedDst) {
+    const r: RangeTuple = [dstTokens[di].start, dstTokens[di].end];
+    const prev = merged[merged.length - 1];
+    if (prev && r[0] - prev[1] <= 5 && SHORT_BRIDGE_REGEX.test(targetText.slice(prev[1], r[0]))) {
+      prev[1] = Math.max(prev[1], r[1]);
+    } else if (prev && r[0] <= prev[1]) {
+      prev[1] = Math.max(prev[1], r[1]);
+    } else {
+      merged.push(r);
+    }
+  }
+  return merged;
+}
+
 /**
  * 4-Tier Hybrid EN <-> FA alignment engine:
  *  - Tier 1 (`exact`): Precomputed phrase-level `alignment` pairs (`data.a`)
@@ -466,7 +570,17 @@ export function resolveTargetWithConfidence(
         const dstRanges = sourceLang === 'en' ? faRanges : [enRange];
         const totalSrcLen = srcRanges.reduce((sum, r) => sum + Math.max(0, r[1] - r[0]), 0) || 1;
         const totalOverlap = srcRanges.reduce((sum, r) => sum + overlapLen(sourceRange, r), 0);
-        return { ratio: totalOverlap / totalSrcLen, overlap: totalOverlap, srcRanges, dstRanges };
+        let maxPartRatio = 0;
+        for (const r of srcRanges) {
+          const ov = overlapLen(sourceRange, r);
+          if (ov > 0) maxPartRatio = Math.max(maxPartRatio, ov / Math.max(1, r[1] - r[0]));
+        }
+        return {
+          ratio: Math.max(totalOverlap / totalSrcLen, maxPartRatio),
+          overlap: totalOverlap,
+          srcRanges,
+          dstRanges,
+        };
       })
       .filter((h) => h.overlap > 0);
 
@@ -551,9 +665,48 @@ export function resolveTargetWithConfidence(
   const selectedSource = sourceText.slice(cleanSrcRange[0], cleanSrcRange[1]).trim();
   const srcGlobalRel = (cleanSrcRange[0] + cleanSrcRange[1]) / 2 / Math.max(1, srcLen);
 
-  // Full-paragraph shortcut (>= 85% selected)
-  if (selLen / Math.max(1, srcLen) >= 0.85) {
+  // Full-paragraph shortcut (>= 85% of noise-trimmed paragraph selected)
+  const fullClean = trimSelectionNoise(sourceText, [0, srcLen]);
+  if (selLen / Math.max(1, fullClean[1] - fullClean[0]) >= 0.85) {
     return { ranges: [[0, targetText.length]], confidence: 'sentence' };
+  }
+
+  // Genre-aware line lock for verse / script / list when line counts match
+  const genreMode =
+    sourceLang === 'en'
+      ? detectGenreMode(sourceText, targetText)
+      : detectGenreMode(targetText, sourceText);
+  if (genreMode === 'verse' || genreMode === 'script' || genreMode === 'list') {
+    const getLineSpans = (txt: string): RangeTuple[] => {
+      const spans: RangeTuple[] = [];
+      let pos = 0;
+      for (const rawLine of txt.split('\n')) {
+        const end = pos + rawLine.length;
+        if (rawLine.trim().length > 0) spans.push([pos, end]);
+        pos = end + 1;
+      }
+      return spans;
+    };
+    const srcLines = getLineSpans(sourceText);
+    const dstLines = getLineSpans(targetText);
+    if (srcLines.length >= 2 && srcLines.length === dstLines.length) {
+      const hitLineIdxs: number[] = [];
+      for (let li = 0; li < srcLines.length; li++) {
+        if (overlapLen(cleanSrcRange, srcLines[li]) > 0) hitLineIdxs.push(li);
+      }
+      if (hitLineIdxs.length > 0) {
+        const firstL = hitLineIdxs[0];
+        const lastL = hitLineIdxs[hitLineIdxs.length - 1];
+        const lineSrcRange: RangeTuple = [srcLines[firstL][0], srcLines[lastL][1]];
+        const lineDstRange: RangeTuple = [dstLines[firstL][0], dstLines[lastL][1]];
+        if (selLen / Math.max(1, lineSrcRange[1] - lineSrcRange[0]) >= 0.72) {
+          return {
+            ranges: [sanitizeTargetRange(targetText, lineDstRange, lineDstRange)],
+            confidence: 'sentence',
+          };
+        }
+      }
+    }
   }
 
   // Helper: map a single unit array pair via Gale-Church DP and find overlapped target span
@@ -628,6 +781,7 @@ export function resolveTargetWithConfidence(
   let srcBounds: RangeTuple = srcScope;
   let dstBounds: RangeTuple = dstScope;
   let sentOverlappedCount = srcSentences.length;
+  let sentHitPairs: Array<{ src: RangeTuple; dst: RangeTuple }> = [];
 
   if (srcSentences.length > 1 || dstSentences.length > 1) {
     const sentMap = mapViaUnits(srcSentences, dstSentences);
@@ -638,6 +792,73 @@ export function resolveTargetWithConfidence(
       ];
       dstBounds = sentMap.dstSpan;
       sentOverlappedCount = sentMap.overlappedSrc.length;
+
+      const enUnits = sourceLang === 'en' ? srcSentences : dstSentences;
+      const faUnits = sourceLang === 'en' ? dstSentences : srcSentences;
+      const allPairs = alignUnitsDP(enUnits, faUnits);
+      sentHitPairs = allPairs
+        .map((p) => {
+          const sIdxs = sourceLang === 'en' ? p.enIndices : p.faIndices;
+          const dIdxs = sourceLang === 'en' ? p.faIndices : p.enIndices;
+          if (sIdxs.length === 0 || dIdxs.length === 0) return null;
+          const sR: RangeTuple = [
+            srcSentences[sIdxs[0]].start,
+            srcSentences[sIdxs[sIdxs.length - 1]].end,
+          ];
+          const dR: RangeTuple = [
+            dstSentences[dIdxs[0]].start,
+            dstSentences[dIdxs[dIdxs.length - 1]].end,
+          ];
+          return overlapLen(cleanSrcRange, sR) > 0 ? { src: sR, dst: dR } : null;
+        })
+        .filter((x): x is { src: RangeTuple; dst: RangeTuple } => x !== null);
+    }
+  }
+
+  // Composite Multi-Sentence projection: keep full middle sentences intact and
+  // recursively refine ONLY partial first/last edge sentences.
+  if (sentHitPairs.length >= 2) {
+    const first = sentHitPairs[0];
+    const last = sentHitPairs[sentHitPairs.length - 1];
+    const firstClean = trimSelectionNoise(sourceText, first.src);
+    const lastClean = trimSelectionNoise(sourceText, last.src);
+    const firstCov =
+      overlapLen(cleanSrcRange, firstClean) / Math.max(1, firstClean[1] - firstClean[0]);
+    const lastCov =
+      overlapLen(cleanSrcRange, lastClean) / Math.max(1, lastClean[1] - lastClean[0]);
+
+    if (firstCov < 0.78 || lastCov < 0.78) {
+      const startDst =
+        firstCov >= 0.78
+          ? first.dst[0]
+          : first.dst[0] +
+            (resolveTargetWithConfidence(
+              [Math.max(0, cleanSrcRange[0] - first.src[0]), first.src[1] - first.src[0]],
+              sourceLang,
+              undefined,
+              targetText.slice(first.dst[0], first.dst[1]),
+              sourceText.slice(first.src[0], first.src[1]),
+              candidateTranslations,
+            ).ranges[0]?.[0] ?? 0);
+      const endDst =
+        lastCov >= 0.78
+          ? last.dst[1]
+          : last.dst[0] +
+            (resolveTargetWithConfidence(
+              [0, Math.max(1, cleanSrcRange[1] - last.src[0])],
+              sourceLang,
+              undefined,
+              targetText.slice(last.dst[0], last.dst[1]),
+              sourceText.slice(last.src[0], last.src[1]),
+              candidateTranslations,
+            ).ranges.slice(-1)[0]?.[1] ?? last.dst[1] - last.dst[0]);
+
+      if (endDst > startDst) {
+        return {
+          ranges: [sanitizeTargetRange(targetText, [startDst, endDst], dstBounds)],
+          confidence: 'sentence',
+        };
+      }
     }
   }
 
@@ -657,21 +878,22 @@ export function resolveTargetWithConfidence(
     dstBounds = swapped.dstBounds;
   }
 
-  // Layer C: Clause-level drill-down (`;`, `؛`, `–`, `—`, `...`, dialogue `:`)
-  // Automatically activates when sentence counts diverge sharply OR when a single sentence
-  // is very long with semicolons/em-dashes (kills 49x blowups like F946 & F1781!).
+  // Layer C: Clause-level drill-down (`;`, `؛`, `–`, `—`, `...`, dialogue `:`, and `,` for long spans)
+  // Guarded so a swapped dialogue/attribution scope is never overwritten by outer countDivergence.
   const srcSentSpanLen = Math.max(1, srcBounds[1] - srcBounds[0]);
   const dstSentSpanLen = Math.max(1, dstBounds[1] - dstBounds[0]);
   const countDivergence =
+    !swapped &&
     Math.max(srcSentences.length, dstSentences.length) /
       Math.max(1, Math.min(srcSentences.length, dstSentences.length)) >
-    1.8;
+      1.8;
   const isLongMultiClause =
     selLen / srcSentSpanLen < 0.65 && (srcSentSpanLen > 140 || dstSentSpanLen > 140);
 
   if (countDivergence || isLongMultiClause) {
-    const srcClauses = splitIntoClauses(sourceText, srcBounds[0], srcBounds[1], sourceLang);
-    const dstClauses = splitIntoClauses(targetText, dstBounds[0], dstBounds[1], targetLang);
+    const useCommas = isLongMultiClause && srcSentSpanLen > 120 && dstSentSpanLen > 120;
+    const srcClauses = splitIntoClauses(sourceText, srcBounds[0], srcBounds[1], sourceLang, useCommas);
+    const dstClauses = splitIntoClauses(targetText, dstBounds[0], dstBounds[1], targetLang, useCommas);
     if (srcClauses.length > 1 && dstClauses.length > 1) {
       const clauseMap = mapViaUnits(srcClauses, dstClauses);
       if (clauseMap) {
@@ -712,13 +934,6 @@ export function resolveTargetWithConfidence(
 
   const srcWordTokens = tokenizeWordsInRange(sourceText, cleanSrcRange, sourceLang);
   const dstTokens = tokenizeWordsInRange(targetText, dstBounds, targetLang);
-
-  // P1: Genre-aware check (verse/script/list) — keep line-by-line safety ready
-  const genreMode =
-    sourceLang === 'en'
-      ? detectGenreMode(sourceText, targetText)
-      : detectGenreMode(targetText, sourceText);
-  void genreMode;
 
   // P2: Tier 2 — Lexical anchor match (with dialect/colloquial normalization)
   // Searches the DP-scoped sentence first; if no hit, widens to the entire
@@ -816,23 +1031,164 @@ export function resolveTargetWithConfidence(
     }
   }
 
+  // Tier 2.5: Offline Core Lexicon + SVO<->SOV + Persian Light Verb Compound (LVC) expansion
+  // Rescues common verbs/nouns/adjectives (e.g. `opened` <-> `باز کرد`) with zero network calls!
+  // Guarded with token-count caps to keep p99 latency < 2ms, Anti-Collapse expansion around
+  // matched anchors for multi-word selections, and nearby-span merging (gap <= 2 tokens).
+  if (srcWordTokens.length > 0 && srcWordTokens.length <= 6 && dstTokens.length > 0) {
+    const clauseSrcLex = tokenizeLex(sourceText, srcBounds, sourceLang);
+    const clauseDstLex = tokenizeLex(targetText, dstBounds, targetLang);
+    if (
+      clauseSrcLex.length > 0 &&
+      clauseDstLex.length > 0 &&
+      clauseSrcLex.length <= 45 &&
+      clauseDstLex.length <= 50
+    ) {
+      const lexAnchors = buildClauseLexicalAnchors(clauseSrcLex, clauseDstLex, sourceLang);
+      const selLexAnchors = lexAnchors.filter((a) => {
+        const st = clauseSrcLex[a.srcStartIdx];
+        return st && overlapLen(cleanSrcRange, [st.start, st.end]) > 0;
+      });
+      if (selLexAnchors.length > 0) {
+        // Compute selected token index span inside clauseSrcLex for Anti-Collapse sizing
+        let selFirstLex = clauseSrcLex.findIndex((t) => t.end > cleanSrcRange[0]);
+        let selLastLex = selFirstLex;
+        for (let i = clauseSrcLex.length - 1; i >= 0; i--) {
+          if (clauseSrcLex[i].start < cleanSrcRange[1]) {
+            selLastLex = i;
+            break;
+          }
+        }
+        if (selFirstLex === -1) selFirstLex = 0;
+        if (selLastLex < selFirstLex) selLastLex = selFirstLex;
+        const selTokenSpan = Math.max(1, selLastLex - selFirstLex + 1);
+
+        // Sort anchors by destination token order and merge nearby token spans (gap <= 2 tokens)
+        const tokenSpans = selLexAnchors
+          .map((a) => ({
+            s: a.dstStartIdx,
+            e: a.dstEndIdx,
+            srcIdx: a.srcStartIdx,
+          }))
+          .sort((a, b) => a.s - b.s);
+
+        const mergedTokenSpans: Array<{ s: number; e: number }> = [];
+        for (const sp of tokenSpans) {
+          const prev = mergedTokenSpans[mergedTokenSpans.length - 1];
+          if (prev && sp.s <= prev.e + 3) {
+            prev.e = Math.max(prev.e, sp.e);
+          } else {
+            mergedTokenSpans.push({ s: sp.s, e: sp.e });
+          }
+        }
+
+        // Anti-Collapse: if user selected >= 2 words and the merged lexical span is
+        // noticeably shorter than expected, expand around the anchor using leftSrc/rightSrc
+        // offsets (redistributing overflow at either clause edge for EN<->FA reordering).
+        if (selTokenSpan >= 2 && mergedTokenSpans.length === 1) {
+          const only = mergedTokenSpans[0];
+          const primaryAnchor = tokenSpans[0];
+          const coveredDst = only.e - only.s + 1;
+          const needed = Math.min(clauseDstLex.length, selTokenSpan);
+          if (coveredDst < needed) {
+            const leftSrc = Math.max(0, primaryAnchor.srcIdx - selFirstLex);
+            const rightSrc = Math.max(0, selLastLex - primaryAnchor.srcIdx);
+            let outStart = Math.max(0, primaryAnchor.s - leftSrc);
+            let outEnd = Math.min(clauseDstLex.length - 1, primaryAnchor.e + rightSrc);
+            if (outEnd - outStart + 1 < needed) {
+              const missing = needed - (outEnd - outStart + 1);
+              if (outStart > 0) {
+                const takeLeft = Math.min(outStart, missing);
+                outStart -= takeLeft;
+                outEnd = Math.min(clauseDstLex.length - 1, outEnd + (missing - takeLeft));
+              } else {
+                outEnd = Math.min(clauseDstLex.length - 1, outEnd + missing);
+              }
+            }
+            only.s = Math.min(only.s, outStart);
+            only.e = Math.max(only.e, outEnd);
+          }
+        }
+
+        // Clean edges for Persian target spans:
+        // 1) Never expand left onto a leading conjunction (`و`, `که`, `اما`, `ولی`) when EN selection doesn't start with one.
+        // 2) If right edge stops just before a Persian light verb tail (e.g. `زیر و رو کرد`), include it so the idiom stays intact.
+        if (targetLang === 'fa') {
+          const srcStartsConj = /^(?:and|but|or|that)\b/i.test(selectedSource);
+          const FA_LEAD_CONJ = new Set(['و', 'که', 'اما', 'ولی']);
+          const FA_COPULA = new Set(['است', 'بود', 'هست', 'نیست', 'باش', 'باشد']);
+          for (const sp of mergedTokenSpans) {
+            if (!srcStartsConj) {
+              while (sp.s < sp.e && FA_LEAD_CONJ.has(clauseDstLex[sp.s].norm)) {
+                sp.s++;
+              }
+            }
+            // Include trailing Persian light verb (e.g. `و رو کرد` / `کرد`)
+            if (sp.e + 1 < clauseDstLex.length) {
+              const next1 = clauseDstLex[sp.e + 1].norm;
+              if (
+                isPersianLightVerb(next1) &&
+                !FA_COPULA.has(next1) &&
+                sp.e - sp.s <= 6
+              ) {
+                sp.e += 1;
+              } else if (
+                next1 === 'و' &&
+                sp.e + 3 < clauseDstLex.length &&
+                isPersianLightVerb(clauseDstLex[sp.e + 3].norm) &&
+                !FA_COPULA.has(clauseDstLex[sp.e + 3].norm)
+              ) {
+                sp.e += 3;
+              }
+            }
+          }
+        }
+
+        const rawLexRanges = mergedTokenSpans.map(
+          (sp) => [clauseDstLex[sp.s].start, clauseDstLex[sp.e].end] as RangeTuple,
+        );
+        const mergedLex: RangeTuple[] = [];
+        for (const r of rawLexRanges) {
+          const prev = mergedLex[mergedLex.length - 1];
+          if (
+            prev &&
+            (r[0] <= prev[1] ||
+              (r[0] - prev[1] <= 5 && SHORT_BRIDGE_REGEX.test(targetText.slice(prev[1], r[0]))))
+          ) {
+            prev[1] = Math.max(prev[1], r[1]);
+          } else {
+            mergedLex.push([r[0], r[1]]);
+          }
+        }
+        return {
+          ranges: mergedLex.map((r) => sanitizeTargetRange(targetText, r, dstBounds)),
+          confidence: 'anchor',
+        };
+      }
+    }
+  }
+
   // Tier 3: Phonetic consonant-skeleton match WITH Anti-Collapse protection
   // (never collapses a 3-word phrase like "Before George answered" down to just "جورج"!)
+  // Supports 2-consonant capitalized proper nouns (e.g. `Harry` -> `hr`, `Ron` -> `rn`, `Wood` -> `vd`).
   if (srcWordTokens.length > 0 && srcWordTokens.length <= 4 && dstTokens.length > 0) {
     const matchedPins: Array<{ srcIdx: number; dstIdx: number; range: RangeTuple }> = [];
+    const dstSkels = dstTokens.map((t) => extractConsonantSkeleton(t.text, targetLang));
     for (let si = 0; si < srcWordTokens.length; si++) {
       const srcTok = srcWordTokens[si];
+      const isCapEn = sourceLang === 'en' && /^[A-Z]/.test(srcTok.text);
+      const minSkelLen = isCapEn ? 2 : 3;
       const srcSkel = extractConsonantSkeleton(srcTok.text, sourceLang);
-      if (srcSkel.length < 3) continue;
+      if (srcSkel.length < minSkelLen) continue;
 
       let bestIdx = -1;
       let bestSim = 0;
       let bestDist = Infinity;
 
       for (let dj = 0; dj < dstTokens.length; dj++) {
+        const dstSkel = dstSkels[dj];
+        if (dstSkel.length < minSkelLen) continue;
         const dstTok = dstTokens[dj];
-        const dstSkel = extractConsonantSkeleton(dstTok.text, targetLang);
-        if (dstSkel.length < 3) continue;
         const sim = consonantSkeletonSimilarity(srcSkel, dstSkel, levenshteinSimilarity);
         const tokRel = ((dstTok.start + dstTok.end) / 2 - dstBounds[0]) / finalDstLen;
         const dist = Math.abs(tokRel - relCenter);
@@ -844,7 +1200,8 @@ export function resolveTargetWithConfidence(
         }
       }
 
-      if (bestIdx !== -1 && bestSim >= 0.78) {
+      const minSim = srcSkel.length <= 2 ? 0.95 : 0.78;
+      if (bestIdx !== -1 && bestSim >= minSim) {
         matchedPins.push({
           srcIdx: si,
           dstIdx: bestIdx,
@@ -899,6 +1256,7 @@ export function resolveTargetWithConfidence(
   if (srcWordTokens.length > 0 && srcWordTokens.length <= 3 && dstTokens.length >= 3) {
     const clauseSrcTokens = tokenizeWordsInRange(sourceText, srcBounds, sourceLang);
     if (clauseSrcTokens.length >= 3 && clauseSrcTokens.length <= 32 && dstTokens.length <= 36) {
+      const dstSkels = dstTokens.map((t) => extractConsonantSkeleton(t.text, targetLang));
       const clauseAnchors: TokenAnchor[] = [];
       for (let i = 0; i < clauseSrcTokens.length; i++) {
         const st = clauseSrcTokens[i];
@@ -907,7 +1265,7 @@ export function resolveTargetWithConfidence(
         let bestJ = -1;
         let bestSim = 0;
         for (let j = 0; j < dstTokens.length; j++) {
-          const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
+          const dk = dstSkels[j];
           if (dk.length < 4) continue;
           const sim = consonantSkeletonSimilarity(sk, dk, levenshteinSimilarity);
           if (sim > bestSim) {
@@ -962,6 +1320,7 @@ export function resolveTargetWithConfidence(
     const claimedDst = new Set<number>();
     const clauseSrcTokens = tokenizeWordsInRange(sourceText, srcBounds, sourceLang);
     if (clauseSrcTokens.length <= 36 && dstTokens.length <= 40) {
+      const dstSkels = dstTokens.map((t) => extractConsonantSkeleton(t.text, targetLang));
       const selSkel = extractConsonantSkeleton(srcWordTokens[0].text, sourceLang);
       for (let i = 0; i < clauseSrcTokens.length; i++) {
         const st = clauseSrcTokens[i];
@@ -972,7 +1331,7 @@ export function resolveTargetWithConfidence(
         let bestJ = -1;
         let bestSim = 0;
         for (let j = 0; j < dstTokens.length; j++) {
-          const dk = extractConsonantSkeleton(dstTokens[j].text, targetLang);
+          const dk = dstSkels[j];
           if (dk.length < 4) continue;
           const sim = consonantSkeletonSimilarity(sk, dk, levenshteinSimilarity);
           if (sim > bestSim) {
@@ -1009,9 +1368,24 @@ export function resolveTargetWithConfidence(
       }
     }
     if (bestIdx !== -1) {
-      const picked = dstTokens[bestIdx];
+      let startIdx = bestIdx;
+      const endIdx = bestIdx;
+      // Never return a bare Persian light verb (`کرد`, `شد`, `زد`) for a single EN word —
+      // attach its meaningful host word (`سرگرمش کرد`, `باز کرد`).
+      if (targetLang === 'fa' && startIdx > 0 && isPersianLightVerb(dstTokens[startIdx].norm)) {
+        const FA_COPULA = new Set(['است', 'بود', 'هست', 'نیست', 'باش', 'باشد']);
+        if (!FA_COPULA.has(dstTokens[startIdx].norm)) {
+          startIdx -= 1;
+        }
+      }
       return {
-        ranges: [sanitizeTargetRange(targetText, [picked.start, picked.end], dstBounds)],
+        ranges: [
+          sanitizeTargetRange(
+            targetText,
+            [dstTokens[startIdx].start, dstTokens[endIdx].end],
+            dstBounds,
+          ),
+        ],
         confidence: 'approx',
       };
     }

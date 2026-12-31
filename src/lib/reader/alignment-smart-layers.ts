@@ -149,7 +149,7 @@ export function scopeDialogueAndAttribution(
   const faSlice = faText.slice(faS, faE);
 
   // 1. Parse FA leading attribution: `<speaker + verb>: «<quote>»`
-  const faAttrMatch = faSlice.match(/^(\s*[^«]{2,140}?)\s*[:：]\s*(«)/);
+  const faAttrMatch = faSlice.match(/^(\s*[^«]{2,220}?)\s*[:：]\s*(«)/);
   if (!faAttrMatch) return null;
 
   const faAttrStart = faS;
@@ -188,10 +188,28 @@ export function scopeDialogueAndAttribution(
 
   const attrRelStart = closePos + 1 + (enSlice.slice(closePos + 1).length - enSlice.slice(closePos + 1).trimStart().length);
   const restAfterQ = enSlice.slice(attrRelStart);
-  // Stop trailing attribution at the FIRST sentence end (`.`/`!`/`?`) OR second opening quote
-  // so narration sentences after `said Hagrid.` are NEVER swallowed into the speaker tag!
-  const sentEndRel = restAfterQ.search(/[.!?](?=\s|$)/);
+  // Stop trailing attribution at the FIRST sentence end (`.`/`!`/`?`, skipping abbreviations
+  // like `Mr.`/`Mrs.`/`Dr.`/`Prof.`/`St.`) OR second opening quote so narration sentences
+  // after `said Mr. Dursley.` are NEVER swallowed or cut short!
+  let sentEndRel = -1;
+  for (let k = 0; k < restAfterQ.length; k++) {
+    if (!/[.!?]/.test(restAfterQ[k])) continue;
+    if (
+      restAfterQ[k] === '.' &&
+      /(?:^|\s)(?:mr|mrs|ms|dr|prof|st|[a-z])$/i.test(restAfterQ.slice(Math.max(0, k - 6), k))
+    ) {
+      continue;
+    }
+    if (k + 1 >= restAfterQ.length || /\s/.test(restAfterQ[k + 1])) {
+      sentEndRel = k;
+      break;
+    }
+  }
   const nextQuoteRel = restAfterQ.search(/[‘“"]/);
+  // Guard split-quote merged dialogue (`‘A,’ said X, ‘B.’` <-> `X گفت: «A B»`)
+  if (nextQuoteRel > 0 && (sentEndRel === -1 || nextQuoteRel < sentEndRel + 4)) {
+    if ((faSlice.match(/«/g) ?? []).length === 1) return null;
+  }
   let attrSpanLen = restAfterQ.length;
   if (sentEndRel >= 0 && sentEndRel + 1 < attrSpanLen) attrSpanLen = sentEndRel + 1;
   if (nextQuoteRel > 0 && nextQuoteRel < attrSpanLen) attrSpanLen = nextQuoteRel;

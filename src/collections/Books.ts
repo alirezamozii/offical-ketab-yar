@@ -210,7 +210,7 @@ export const booksCollection: CollectionConfig = {
       labels: { singular: 'صفحه', plural: 'صفحات' },
       fields: [
         { name: 'pageNumber', label: 'شماره صفحه', type: 'number', required: true },
-        { name: 'english', label: 'متن انگلیسی صفحه', type: 'textarea', required: true },
+        { name: 'english', label: 'متن انگلیسی صفحه', type: 'textarea' },
         { name: 'farsi', label: 'ترجمه فارسی هم‌تراز', type: 'textarea' },
         {
           name: 'type',

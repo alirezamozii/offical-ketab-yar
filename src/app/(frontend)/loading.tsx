@@ -8,8 +8,8 @@ export default function FrontendLoading() {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-6 lg:px-8" dir="rtl">
       {/* Hero section skeleton */}
-      <section className="grid items-center gap-8 pb-10 pt-4 lg:grid-cols-12 lg:gap-12">
-        <div className="space-y-5 lg:col-span-7">
+      <section className="grid items-center gap-6 pb-10 pt-4 lg:grid-cols-12 lg:gap-8">
+        <div className="space-y-4 lg:col-span-6">
           <Skeleton className="h-7 w-40 rounded-full" />
           <div className="space-y-3">
             <Skeleton className="h-11 w-4/5 sm:h-14" />
@@ -20,12 +20,12 @@ export default function FrontendLoading() {
             <Skeleton className="h-4 w-4/5 max-w-lg" />
           </div>
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Skeleton className="h-12 w-40 rounded-xl" />
-            <Skeleton className="h-12 w-36 rounded-xl" />
+            <Skeleton className="h-11 w-36 rounded-xl sm:h-12 sm:w-40" />
+            <Skeleton className="h-11 w-32 rounded-xl sm:h-12 sm:w-36" />
           </div>
         </div>
-        <div className="hidden lg:col-span-5 lg:flex lg:justify-center">
-          <Skeleton className="aspect-[3/4] w-full max-w-[300px] rounded-3xl" />
+        <div className="flex justify-center lg:col-span-6">
+          <Skeleton className="h-[320px] w-[210px] rounded-3xl sm:h-[380px] sm:w-[250px] lg:h-[460px] lg:w-[290px]" />
         </div>
       </section>
 
@@ -56,18 +56,15 @@ export default function FrontendLoading() {
         </div>
       </section>
 
-      {/* Book of the day skeleton */}
-      <section className="mb-12 grid gap-6 rounded-3xl border border-border/60 bg-card/70 p-6 sm:grid-cols-12 sm:p-8">
-        <div className="flex justify-center sm:col-span-4">
-          <Skeleton className="aspect-[2/3] w-full max-w-[200px] rounded-2xl" />
-        </div>
-        <div className="flex flex-col justify-center space-y-4 sm:col-span-8">
-          <Skeleton className="h-6 w-28 rounded-full" />
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-4 w-full max-w-xl" />
-          <Skeleton className="h-4 w-5/6 max-w-lg" />
-          <div className="pt-2">
-            <Skeleton className="h-11 w-36 rounded-xl" />
+      {/* Book of the day horizontal skeleton */}
+      <section className="mb-12 flex items-center gap-4 rounded-2xl border border-border/60 bg-card/70 p-4 sm:gap-6 sm:rounded-3xl sm:p-6">
+        <Skeleton className="aspect-[2/3] w-[86px] shrink-0 rounded-xl sm:w-[120px]" />
+        <div className="flex min-w-0 flex-1 flex-col space-y-3">
+          <Skeleton className="h-5 w-24 rounded-full" />
+          <Skeleton className="h-7 w-2/3 sm:w-1/2" />
+          <Skeleton className="h-4 w-full max-w-lg" />
+          <div className="pt-1">
+            <Skeleton className="h-9 w-32 rounded-xl" />
           </div>
         </div>
       </section>

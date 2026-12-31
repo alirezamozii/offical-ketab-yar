@@ -11,6 +11,7 @@ import {
   Download,
   Loader2,
   Sparkles,
+  Square,
   Upload,
 } from 'lucide-react'
 import { ALL_AI_PROMPTS, type AIPromptDefinition } from '@/payload/prompts/ai-prompts'
@@ -77,6 +78,7 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
   const [showPromptText, setShowPromptText] = useState(false)
   const [jsonInput, setJsonInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const geminiAbortRef = useRef<AbortController | null>(null)
   const [draggingJson, setDraggingJson] = useState(false)
   const [result, setResult] = useState<DirectImportResult | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -177,6 +179,68 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
     }
   }
 
+  const handleGeminiAutomate = async () => {
+    if (busy) {
+      geminiAbortRef.current?.abort()
+      geminiAbortRef.current = null
+      setBusy(false)
+      setResult({ success: false, message: 'اجرای Gemini Web متوقف شد.' })
+      return
+    }
+    const controller = new AbortController()
+    geminiAbortRef.current = controller
+    setBusy(true)
+    setResult(null)
+    try {
+      const res = await fetch('/api/admin/gemini-automate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ prompt: finalPromptText, model: 'Helium', timeoutSec: 0 }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
+      }
+      const rawOutput = String(data.raw || '')
+      setJsonInput(rawOutput)
+      if (data.validJson && data.data) {
+        if (onApplyToForm) {
+          const msg = onApplyToForm(data.data, activePrompt.id)
+          setResult({
+            success: true,
+            message: msg || 'پاسخ Gemini Web دریافت شد و فیلدهای فرم خودکار پر شدند.',
+          })
+        } else if (onDirectImport) {
+          const importRes = await onDirectImport(rawOutput, activePrompt.id)
+          setResult(importRes)
+          if (importRes.success) setJsonInput('')
+        } else {
+          setResult({
+            success: true,
+            message: 'پاسخ JSON از Gemini Web دریافت شد و در کادر زیر قرار گرفت.',
+          })
+        }
+      } else {
+        setResult({
+          success: false,
+          message: 'پاسخ دریافت شد اما JSON معتبر نبود؛ در کادر زیر قرار گرفت.',
+        })
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return
+      setResult({
+        success: false,
+        message: err?.message || 'خطا در ارتباط با Gemini Web.',
+      })
+    } finally {
+      if (geminiAbortRef.current === controller) {
+        geminiAbortRef.current = null
+      }
+      setBusy(false)
+    }
+  }
+
   return (
     <div
       onDragOver={(e) => {
@@ -215,6 +279,20 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
         </button>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant={busy ? 'destructive' : 'outline'}
+            size="sm"
+            onClick={() => void handleGeminiAutomate()}
+            className="h-7 gap-1.5 rounded-lg px-2.5 text-[11px] font-medium"
+          >
+            {busy ? (
+              <Square className="h-3 w-3 fill-current" />
+            ) : (
+              <Sparkles className="h-3 w-3 text-primary" />
+            )}
+            <span>{busy ? 'توقف' : 'اجرا با Gemini Web'}</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -282,6 +360,15 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
                 className="rounded-md px-2 py-1 font-medium text-primary hover:bg-primary/10"
               >
                 {showPromptText ? 'مخفی کردن متن پرامپت' : 'مشاهده متن پرامپت'}
+              </button>
+              <button
+                type="button"
+                onClick={handleGeminiAutomate}
+                disabled={busy}
+                className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-1 font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                اجرا با Gemini Web
               </button>
               <button
                 type="button"
@@ -356,6 +443,47 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
               onChange={(e) => {
                 setJsonInput(e.target.value)
                 setResult(null)
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text') || ''
+                if (!pasted.trim()) return
+                const cleaned = stripJsonFences(pasted)
+                const check = validateImportedJson(activePrompt.id, cleaned)
+                if (!check.valid) return
+                e.preventDefault()
+                setJsonInput(pasted)
+                setResult(null)
+                if (onApplyToForm) {
+                  try {
+                    const parsed = JSON.parse(cleaned)
+                    const msg = onApplyToForm(parsed, activePrompt.id)
+                    setResult({
+                      success: true,
+                      message:
+                        msg ||
+                        'JSON به‌محض پیست خوانده شد و در فیلدهای فرم قرار گرفت.',
+                    })
+                  } catch (err: any) {
+                    setResult({
+                      success: false,
+                      message: err?.message || 'خواندن داده‌های JSON ناموفق بود.',
+                    })
+                  }
+                } else if (onDirectImport && !busy) {
+                  setBusy(true)
+                  void onDirectImport(pasted, activePrompt.id)
+                    .then((res) => {
+                      setResult(res)
+                      if (res.success) setJsonInput('')
+                    })
+                    .catch((err: any) => {
+                      setResult({
+                        success: false,
+                        message: err?.message || 'خطا در ثبت اطلاعات.',
+                      })
+                    })
+                    .finally(() => setBusy(false))
+                }
               }}
               placeholder='{ ... }'
               className="rounded-lg bg-card font-mono text-xs leading-relaxed"

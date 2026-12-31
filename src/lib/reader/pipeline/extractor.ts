@@ -40,11 +40,6 @@ export function normalizePersianForAlignment(raw: string): string {
     .trim();
 }
 
-/** Strip any leftover stray/malformed numeric XML tags from output text. */
-function stripStrayTags(text: string): string {
-  return text.replace(/<\/?\d+>/g, '');
-}
-
 export function extractPersianAlignment(
   taggedFa: string,
   enChunks: RangeTuple[],
@@ -53,74 +48,70 @@ export function extractPersianAlignment(
   const validTagCount = enChunks.length;
   const faMap = new Map<number, RangeTuple[]>();
   const strayTextRanges: RangeTuple[] = [];
-  const tagRegex = /<(\d+)>([\s\S]*?)<\/\1>/g;
+  const tokenRe = /<(\/?)(\d+)>/g;
+  const stack: number[] = [];
 
   let cleanFa = '';
   let lastIndex = 0;
   let repaired = false;
   let match: RegExpExecArray | null;
 
-  while ((match = tagRegex.exec(normalized)) !== null) {
-    const rawBetween = stripStrayTags(normalized.slice(lastIndex, match.index));
-    if (rawBetween !== normalized.slice(lastIndex, match.index)) {
-      repaired = true;
+  const appendTextSlice = (rawSlice: string, activeTagId: number | null) => {
+    if (!rawSlice) return;
+    if (activeTagId !== null && activeTagId >= 1 && activeTagId <= validTagCount) {
+      const leadingWs = rawSlice.match(/^\s*/)?.[0] ?? '';
+      const trailingWs = rawSlice.match(/\s*$/)?.[0] ?? '';
+      const trimmed = rawSlice.slice(leadingWs.length, rawSlice.length - trailingWs.length);
+      if (leadingWs) cleanFa += leadingWs;
+      const start = cleanFa.length;
+      cleanFa += trimmed;
+      const end = cleanFa.length;
+      if (trailingWs) cleanFa += trailingWs;
+      if (end > start) {
+        if (!faMap.has(activeTagId)) faMap.set(activeTagId, []);
+        const list = faMap.get(activeTagId)!;
+        const prev = list[list.length - 1];
+        if (prev && prev[1] === start) {
+          prev[1] = end;
+        } else {
+          list.push([start, end]);
+        }
+      }
+      return;
     }
 
-    if (rawBetween.length > 0) {
-      const bStart = cleanFa.length;
-      cleanFa += rawBetween;
-      const bEnd = cleanFa.length;
-      // Record non-punctuation, non-whitespace stranded prose for possible auto-repair
-      if (/[\p{L}\p{N}]/u.test(rawBetween)) {
-        strayTextRanges.push([bStart, bEnd]);
+    const bStart = cleanFa.length;
+    cleanFa += rawSlice;
+    const bEnd = cleanFa.length;
+    if (activeTagId !== null && (activeTagId > validTagCount || activeTagId < 1)) {
+      repaired = true;
+    }
+    if (/[\p{L}\p{N}]/u.test(rawSlice)) {
+      strayTextRanges.push([bStart, bEnd]);
+    }
+  };
+
+  while ((match = tokenRe.exec(normalized)) !== null) {
+    const activeId = stack.length > 0 ? stack[stack.length - 1] : null;
+    appendTextSlice(normalized.slice(lastIndex, match.index), activeId);
+
+    const isClose = match[1] === '/';
+    const id = Number(match[2]);
+    if (!isClose) {
+      stack.push(id);
+    } else {
+      const pos = stack.lastIndexOf(id);
+      if (pos !== -1) {
+        stack.splice(pos, 1);
+      } else {
+        repaired = true;
       }
     }
-
-    const id = Number(match[1]);
-    const rawInner = match[2];
-    const cleanInner = stripStrayTags(rawInner);
-    if (cleanInner !== rawInner) {
-      repaired = true;
-    }
-
-    // Trim leading/trailing spaces inside a tag and preserve them outside so
-    // highlight marks don't carry awkward padding whitespace.
-    const leadingWs = cleanInner.match(/^\s*/)?.[0] ?? '';
-    const trailingWs = cleanInner.match(/\s*$/)?.[0] ?? '';
-    const trimmedInner = cleanInner.slice(leadingWs.length, cleanInner.length - trailingWs.length);
-
-    if (leadingWs) cleanFa += leadingWs;
-    const start = cleanFa.length;
-    cleanFa += trimmedInner;
-    const end = cleanFa.length;
-    if (trailingWs) cleanFa += trailingWs;
-
-    if (id >= 1 && id <= validTagCount && end > start) {
-      if (!faMap.has(id)) faMap.set(id, []);
-      faMap.get(id)!.push([start, end]);
-    } else if (id > validTagCount || id < 1) {
-      repaired = true;
-      if (/[\p{L}\p{N}]/u.test(trimmedInner)) {
-        strayTextRanges.push([start, end]);
-      }
-    }
-
-    lastIndex = tagRegex.lastIndex;
+    lastIndex = tokenRe.lastIndex;
   }
 
-  const tailRaw = normalized.slice(lastIndex);
-  const tailClean = stripStrayTags(tailRaw);
-  if (tailClean !== tailRaw) {
-    repaired = true;
-  }
-  if (tailClean.length > 0) {
-    const tStart = cleanFa.length;
-    cleanFa += tailClean;
-    const tEnd = cleanFa.length;
-    if (/[\p{L}\p{N}]/u.test(tailClean)) {
-      strayTextRanges.push([tStart, tEnd]);
-    }
-  }
+  if (stack.length > 0) repaired = true;
+  appendTextSlice(normalized.slice(lastIndex), stack.length > 0 ? stack[stack.length - 1] : null);
 
   // Recompute missing tags before repair
   let missingTagIds: number[] = [];

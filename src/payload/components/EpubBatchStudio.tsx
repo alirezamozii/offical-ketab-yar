@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Save,
   Sparkles,
+  Square,
   UploadCloud,
   X,
 } from 'lucide-react'
@@ -89,6 +90,12 @@ export interface EpubBatchStudioProps {
   hideMetadataCard?: boolean
   /** Books list used to dynamically populate GenreSelector suggestions. */
   availableBooks?: ReadonlyArray<{ genres: unknown; viewCount?: number | null }>
+  /** Auto-start the Gemini Web translation loop when arriving from Step 1 automation. */
+  autoStartGemini?: boolean
+  onAutoStartGeminiHandled?: () => void
+  /** Dedicated Gemini Web CDP tab ID owned by this book (reused across all chapters). */
+  geminiTabId?: string
+  onGeminiTabIdChange?: (tabId: string) => void
 }
 
 interface PageConflict {
@@ -106,6 +113,10 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   bookMetaOverride,
   hideMetadataCard = false,
   availableBooks = [],
+  autoStartGemini = false,
+  onAutoStartGeminiHandled,
+  geminiTabId,
+  onGeminiTabIdChange,
 }) => {
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -136,6 +147,16 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   const [activeConflictIdx, setActiveConflictIdx] = useState(0)
   const [pendingMergedPages, setPendingMergedPages] = useState<any[] | null>(null)
   const [showConflictModal, setShowConflictModal] = useState(false)
+  const [runningGemini, setRunningGemini] = useState(false)
+  const [autoLoopGemini, setAutoLoopGemini] = useState(true)
+  const [geminiLoopTick, setGeminiLoopTick] = useState(0)
+  const geminiAbortRef = useRef<AbortController | null>(null)
+  const geminiLoopActiveRef = useRef(false)
+  const geminiTabIdRef = useRef<string>(geminiTabId || '')
+
+  useEffect(() => {
+    if (geminiTabId) geminiTabIdRef.current = geminiTabId
+  }, [geminiTabId])
 
   // Step 4: metadata & real Reader modal
   const [bookGenres, setBookGenres] = useState<string[]>(
@@ -205,12 +226,25 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         setCoverAccent(initialParsedBook.cover.colors.accent)
       }
     }
-    setStartPage(1)
-    setEndPage((prev) =>
-      initialParsedBook.totalPages ? Math.min(25, initialParsedBook.totalPages) : prev,
-    )
-    if (initialParsedBook.chapters?.[0]?.order) {
-      setSelectedChapterOrder(initialParsedBook.chapters[0].order)
+    const firstUntranslated = findNextUntranslatedRange(initialParsedBook.pages || [], 20)
+    if (firstUntranslated) {
+      setStartPage(firstUntranslated.start)
+      setEndPage(firstUntranslated.end)
+      const chapters = initialParsedBook.chapters || []
+      const matchedCh = chapters.find((ch: any) => {
+        const chStart = Number(ch.startPage || 1)
+        const chEnd = Number(ch.endPage || initialParsedBook.totalPages || chStart)
+        return firstUntranslated.start >= chStart && firstUntranslated.start <= chEnd
+      })
+      setSelectedChapterOrder(matchedCh?.order ?? 'custom')
+    } else {
+      setStartPage(1)
+      setEndPage((prev) =>
+        initialParsedBook.totalPages ? Math.min(25, initialParsedBook.totalPages) : prev,
+      )
+      if (initialParsedBook.chapters?.[0]?.order) {
+        setSelectedChapterOrder(initialParsedBook.chapters[0].order)
+      }
     }
   }, [initialParsedBook])
 
@@ -451,6 +485,70 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     URL.revokeObjectURL(url)
   }
 
+  useEffect(() => {
+    if (!autoStartGemini || runningGemini) return
+    if (!generatedAiPrompt) return
+    geminiLoopActiveRef.current = true
+    setAutoLoopGemini(true)
+    onAutoStartGeminiHandled?.()
+    setGeminiLoopTick((t) => t + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartGemini, generatedAiPrompt])
+
+  useEffect(() => {
+    if (geminiLoopTick === 0 || !geminiLoopActiveRef.current || !autoLoopGemini || runningGemini) return
+    if (!generatedAiPrompt) return
+    const controller = new AbortController()
+    geminiAbortRef.current = controller
+    setRunningGemini(true)
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/gemini-automate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            prompt: generatedAiPrompt,
+            model: 'Helium',
+            timeoutSec: 0,
+            tabId: geminiTabIdRef.current || undefined,
+            imageUrls:
+              copyImagesWithPrompt && selectedContextImages.length > 0
+                ? selectedContextImages.map((img) => img.url).filter(Boolean)
+                : [],
+          }),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
+        }
+        if (data.tabId) {
+          geminiTabIdRef.current = String(data.tabId)
+          onGeminiTabIdChange?.(String(data.tabId))
+        }
+        if (data.raw) {
+          handleIngestPersianJson(String(data.raw))
+        } else {
+          geminiLoopActiveRef.current = false
+          setStatusMessage({ type: 'error', text: 'پاسخ خالی از Gemini Web دریافت شد.' })
+        }
+      } catch (err: any) {
+        geminiLoopActiveRef.current = false
+        if (err?.name === 'AbortError') return
+        setStatusMessage({
+          type: 'error',
+          text: err?.message || 'خطا در ارتباط با Gemini Web.',
+        })
+      } finally {
+        if (geminiAbortRef.current === controller) {
+          geminiAbortRef.current = null
+        }
+        setRunningGemini(false)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geminiLoopTick])
+
   const [pendingMergedChapters, setPendingMergedChapters] = useState<any[] | null>(null)
 
   const applyTranslationsPayload = (payload: unknown) => {
@@ -471,7 +569,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return
     }
 
-    if (result.conflicts.length > 0) {
+    if (result.conflicts.length > 0 && !geminiLoopActiveRef.current) {
       setConflicts(result.conflicts)
       setActiveConflictIdx(0)
       setPendingMergedPages(result.mergedPages)
@@ -490,6 +588,32 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         : prev,
     )
     setPersianJsonInput('')
+    const nextRange = findNextUntranslatedRange(result.mergedPages || [], 20, endPage)
+    if (nextRange) {
+      setStartPage(nextRange.start)
+      setEndPage(nextRange.end)
+      const chapters = parsedBook.chapters || []
+      const nextChapter = chapters.find((ch: any) => {
+        const chStart = Number(ch.startPage || 1)
+        const chEnd = Number(ch.endPage || parsedBook.totalPages || chStart)
+        return nextRange.start >= chStart && nextRange.start <= chEnd
+      })
+      if (nextChapter) {
+        setSelectedChapterOrder(nextChapter.order)
+      } else {
+        setSelectedChapterOrder('custom')
+      }
+      if (geminiLoopActiveRef.current && autoLoopGemini) {
+        setGeminiLoopTick((t) => t + 1)
+      }
+    } else if (geminiLoopActiveRef.current) {
+      geminiLoopActiveRef.current = false
+      setStatusMessage({
+        type: 'success',
+        text: 'ترجمه خودکار همه فصل‌های کتاب با Gemini Web با موفقیت کامل شد.',
+      })
+      return
+    }
     setStatusMessage({
       type: 'success',
       text: `ترجمه ${formatFaNumber(result.matchedPagesCount)} صفحه${
@@ -591,6 +715,11 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     setPendingMergedPages(null)
     setPendingMergedChapters(null)
     setPersianJsonInput('')
+    const nextRange = findNextUntranslatedRange(pendingMergedPages || [], 20, endPage)
+    if (nextRange) {
+      setStartPage(nextRange.start)
+      setEndPage(nextRange.end)
+    }
     setStatusMessage({ type: 'success', text: 'تفاوت‌ها بررسی و روی کتاب اعمال شدند.' })
   }
 
@@ -1373,12 +1502,32 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                       className="h-9 w-full rounded-xl text-xs"
                       options={[
                         { value: 'custom', label: 'بازه سفارشی' },
-                        ...(parsedBook.chapters || []).map((ch: any) => ({
-                          value: String(ch.order),
-                          label: `${ch.order}. ${ch.titleFa || ch.title}`,
-                          subtitle: `از ص ${formatFaNumber(ch.startPage || 1)}`,
-                          keywords: `${ch.order} ${ch.title || ''} ${ch.titleFa || ''}`,
-                        })),
+                        ...(parsedBook.chapters || []).map((ch: any, idx: number, arr: any[]) => {
+                          const chStart = Number(ch.startPage || 1)
+                          const nextCh = arr[idx + 1]
+                          const chEnd = Number(
+                            ch.endPage || (nextCh ? Number(nextCh.startPage || 1) - 1 : parsedBook.totalPages || chStart),
+                          )
+                          const chPages = (parsedBook.pages || []).filter(
+                            (p: any) => p.pageNumber >= chStart && p.pageNumber <= chEnd,
+                          )
+                          const doneCount = chPages.filter(
+                            (p: any) => typeof p.farsi === 'string' && p.farsi.trim().length > 0,
+                          ).length
+                          const totalCount = chPages.length
+                          const statusBadge =
+                            totalCount > 0 && doneCount >= totalCount
+                              ? '✅ کامل'
+                              : doneCount > 0
+                                ? `🟡 ${formatFaNumber(doneCount)}/${formatFaNumber(totalCount)}`
+                                : '⬜ ترجمه‌نشده'
+                          return {
+                            value: String(ch.order),
+                            label: `${statusBadge} · ${ch.order}. ${ch.titleFa || ch.title}`,
+                            subtitle: `ص ${formatFaNumber(chStart)} تا ${formatFaNumber(chEnd)}`,
+                            keywords: `${ch.order} ${ch.title || ''} ${ch.titleFa || ''}`,
+                          }
+                        }),
                       ]}
                     />
                   </div>
@@ -1476,6 +1625,87 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>دانلود .txt</span>
+                      </Button>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={autoLoopGemini}
+                          onChange={(e) => setAutoLoopGemini(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        <span>ادامه خودکار تا پایان</span>
+                      </label>
+                      <Button
+                        type="button"
+                        variant={runningGemini ? 'destructive' : 'outline'}
+                        size="sm"
+                        disabled={!runningGemini && !generatedAiPrompt}
+                        onClick={async () => {
+                          if (runningGemini) {
+                            geminiLoopActiveRef.current = false
+                            geminiAbortRef.current?.abort()
+                            geminiAbortRef.current = null
+                            setRunningGemini(false)
+                            setStatusMessage({ type: 'error', text: 'اجرای خودکار Gemini Web متوقف شد.' })
+                            return
+                          }
+                          if (!generatedAiPrompt) return
+                          geminiLoopActiveRef.current = autoLoopGemini
+                          const controller = new AbortController()
+                          geminiAbortRef.current = controller
+                          setRunningGemini(true)
+                          try {
+                            const res = await fetch('/api/admin/gemini-automate', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              signal: controller.signal,
+                              body: JSON.stringify({
+                                prompt: generatedAiPrompt,
+                                model: 'Helium',
+                                timeoutSec: 0,
+                                tabId: geminiTabIdRef.current || undefined,
+                                imageUrls:
+                                  copyImagesWithPrompt && selectedContextImages.length > 0
+                                    ? selectedContextImages.map((img) => img.url).filter(Boolean)
+                                    : [],
+                              }),
+                            })
+                            const data = await res.json()
+                            if (!res.ok) {
+                              throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
+                            }
+                            if (data.tabId) {
+                              geminiTabIdRef.current = String(data.tabId)
+                              onGeminiTabIdChange?.(String(data.tabId))
+                            }
+                            if (data.raw) {
+                              handleIngestPersianJson(String(data.raw))
+                            } else {
+                              geminiLoopActiveRef.current = false
+                              setStatusMessage({ type: 'error', text: 'پاسخ خالی از Gemini Web دریافت شد.' })
+                            }
+                          } catch (err: any) {
+                            geminiLoopActiveRef.current = false
+                            if (err?.name === 'AbortError') return
+                            setStatusMessage({
+                              type: 'error',
+                              text: err?.message || 'خطا در ارتباط با Gemini Web.',
+                            })
+                          } finally {
+                            if (geminiAbortRef.current === controller) {
+                              geminiAbortRef.current = null
+                            }
+                            setRunningGemini(false)
+                          }
+                        }}
+                        className="h-9 gap-1.5 rounded-xl px-3 text-xs font-semibold"
+                      >
+                        {runningGemini ? (
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-primary" />
+                        )}
+                        <span>{runningGemini ? 'توقف' : 'اجرا با Gemini Web'}</span>
                       </Button>
                       <Button
                         type="button"
@@ -1661,6 +1891,24 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                   dir="ltr"
                   value={persianJsonInput}
                   onChange={(e) => setPersianJsonInput(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData?.getData('text') || ''
+                    if (!pasted.trim()) return
+                    try {
+                      const payload = parseAnyJsonPayload(pasted)
+                      const list = Array.isArray(payload) ? payload : payload?.pages
+                      const chaptersList = !Array.isArray(payload) ? payload?.chapters : undefined
+                      if (
+                        (Array.isArray(list) && list.length > 0) ||
+                        (Array.isArray(chaptersList) && chaptersList.length > 0)
+                      ) {
+                        e.preventDefault()
+                        handleIngestPersianJson(pasted)
+                      }
+                    } catch {
+                      // Leave invalid paste as-is for manual editing
+                    }
+                  }}
                   rows={7}
                   placeholder='{ "pages": [ { "pageNumber": 1, "fa": "...", "blocks": { "c01-b0004": { "ocrLinesFa": ["..."] } } } ] }'
                   className="rounded-xl font-mono text-xs leading-relaxed"

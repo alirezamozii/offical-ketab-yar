@@ -4,6 +4,7 @@ import '@payloadcms/next/css'
 import '@/payload/admin-design-system.css'
 import '@/payload/custom.css'
 import { RootLayout, handleServerFunctions } from '@payloadcms/next/layouts'
+import Script from 'next/script'
 import { importMap } from './importMap'
 
 const serverFunction = async function (args: any) {
@@ -25,7 +26,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       serverFunction={serverFunction}
       htmlProps={{ lang: 'fa', dir: 'rtl', suppressHydrationWarning: true }}
     >
-      <script dangerouslySetInnerHTML={{ __html: ADMIN_THEME_SYNC_SCRIPT }} />
+      <Script id="admin-theme-sync" strategy="beforeInteractive">
+        {ADMIN_THEME_SYNC_SCRIPT}
+      </Script>
       {children}
     </RootLayout>
   )

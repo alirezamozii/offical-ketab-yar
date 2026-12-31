@@ -77,7 +77,12 @@ const QUICK_SHOW = 10
 const MAX_PER_BOOK = 2
 const MAX_RECENT = 6
 
-const POPULAR_SEARCHES = ['Alice', 'Sherlock', 'love', 'Frankenstein', 'poetry', 'آسمان']
+interface PopularChip {
+  label: string
+  query: string
+  type: 'book' | 'author' | 'genre'
+  dir: 'rtl' | 'ltr'
+}
 
 export function HeaderSearchModal({
   open,
@@ -96,6 +101,7 @@ export function HeaderSearchModal({
   const [error, setError] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(-1)
   const [recent, setRecent] = useState<string[]>([])
+  const [popular, setPopular] = useState<PopularChip[]>([])
 
   const abortRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLUListElement>(null)
@@ -103,6 +109,23 @@ export function HeaderSearchModal({
   useEffect(() => {
     setMounted(true)
   }, [])
+
+  // Load real, dynamic popular searches from the catalog DB.
+  useEffect(() => {
+    if (!open || popular.length > 0) return
+    let alive = true
+    fetch('/api/search/popular')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { items?: PopularChip[] } | null) => {
+        if (alive && Array.isArray(data?.items)) {
+          setPopular(data.items)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [open, popular.length])
 
   // Load recent searches (shared with the full search page) when the modal mounts.
   useEffect(() => {
@@ -472,23 +495,25 @@ export function HeaderSearchModal({
                   ))}
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                  <Flame className="h-3.5 w-3.5 text-gold-600 dark:text-gold-400" />
-                  محبوب:
-                </span>
-                {POPULAR_SEARCHES.map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    onClick={() => setQuery(term)}
-                    dir={/[\u0600-\u06FF]/.test(term) ? 'rtl' : 'ltr'}
-                    className="rounded-full border border-gold-500/30 bg-gold-500/5 px-2.5 py-1 text-xs transition-colors hover:border-gold-500/60 hover:bg-gold-500/15"
-                  >
-                    {term}
-                  </button>
-                ))}
-              </div>
+              {popular.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <Flame className="h-3.5 w-3.5 text-gold-600 dark:text-gold-400" />
+                    محبوب:
+                  </span>
+                  {popular.map((item) => (
+                    <button
+                      key={`${item.type}:${item.label}`}
+                      type="button"
+                      onClick={() => setQuery(item.query)}
+                      dir={item.dir}
+                      className="rounded-full border border-gold-500/30 bg-gold-500/5 px-2.5 py-1 text-xs transition-colors hover:border-gold-500/60 hover:bg-gold-500/15"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {tooShort && (

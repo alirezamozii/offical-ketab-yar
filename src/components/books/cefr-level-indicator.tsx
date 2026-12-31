@@ -34,17 +34,18 @@ const LEVEL_LABELS_FA: Record<Level, string> = {
 }
 
 /**
- * Per-level tint. Uses the gold/bronze family — lightest for A1,
- * deepest for C2. All values are Tailwind classes so they survive
- * purge. Kept within the warm-earth palette (no blue/indigo).
+ * Per-level tint. Follows a clear, meaningful CEFR progression:
+ *   A1–A2 (beginner): emerald → teal
+ *   B1–B2 (intermediate): sky → blue
+ *   C1–C2 (advanced/mastery): violet → rose
  */
 const LEVEL_TINTS: Record<Level, string> = {
-  A1: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/40 dark:text-emerald-400',
-  A2: 'bg-teal-500/15 text-teal-700 border-teal-500/40 dark:text-teal-400',
-  B1: 'bg-gold-500/20 text-gold-700 border-gold-500/50 dark:text-gold-400',
-  B2: 'bg-amber-600/20 text-amber-700 border-amber-600/50 dark:text-amber-400',
-  C1: 'bg-orange-700/20 text-orange-800 border-orange-700/50 dark:text-orange-400',
-  C2: 'bg-red-800/20 text-red-800 border-red-800/50 dark:text-red-400',
+  A1: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/45',
+  A2: 'bg-teal-500/15 text-teal-700 border-teal-500/40 dark:bg-teal-500/20 dark:text-teal-300 dark:border-teal-400/45',
+  B1: 'bg-sky-500/15 text-sky-700 border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-400/45',
+  B2: 'bg-blue-500/15 text-blue-700 border-blue-500/45 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-400/50',
+  C1: 'bg-violet-500/15 text-violet-700 border-violet-500/45 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-400/50',
+  C2: 'bg-rose-500/15 text-rose-700 border-rose-500/45 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/50',
 }
 
 /** Inactive level chip — muted, just a reference point. */

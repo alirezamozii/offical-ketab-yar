@@ -76,15 +76,15 @@ export function ShareButton({ bookSlug, bookTitle }: ShareButtonProps) {
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          size="sm"
-          className="gap-2"
+          size="lg"
+          className="h-11 w-11 shrink-0 gap-2 rounded-xl border-border bg-card px-0 text-xs font-bold text-foreground shadow-sm transition-colors hover:border-gold-500/60 hover:bg-accent dark:border-border/90 dark:bg-[#231c15] dark:hover:bg-[#2e251c] sm:w-auto sm:px-4 sm:text-sm"
           aria-label="اشتراک‌گذاری کتاب"
           onClick={(e) => {
             e.preventDefault()
             nativeShare()
           }}
         >
-          <Share2 className="h-4 w-4" />
+          <Share2 className="h-4 w-4 shrink-0 text-gold-600 dark:text-gold-400" />
           <span className="hidden sm:inline">اشتراک‌گذاری</span>
         </Button>
       </PopoverTrigger>

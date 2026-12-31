@@ -31,6 +31,12 @@ import {
 } from '@/components/reader/reader-page-view';
 import { useTTSWordSync } from '@/hooks/tts-provider';
 
+export interface CharacterInfo {
+  name: string;
+  desc: string;
+  farsi?: string;
+}
+
 interface ReaderBlocksProps {
   blocks: ReaderBlock[];
   prefs: ReadingPreferences;
@@ -42,6 +48,7 @@ interface ReaderBlocksProps {
   priority?: boolean;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
+  characterMap?: Map<string, CharacterInfo>;
 }
 
 /** Map image presentation + theme -> exact CSS filter/blend so diagrams NEVER show white boxes. */
@@ -174,15 +181,33 @@ function highlightTextSegment(
   });
 }
 
+function lookupCharacter(
+  text: string,
+  characterMap?: Map<string, CharacterInfo>,
+): CharacterInfo | undefined {
+  if (!characterMap) return undefined;
+  const norm = text
+    .replace(/[,:.;!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  if (!norm || norm.length < 2) return undefined;
+  return characterMap.get(norm);
+}
+
 function RichRuns({
   runs,
   accent,
   onFootnoteClick,
+  characterMap,
+  onCharacterClick,
   targetWordIdx = -1,
 }: {
   runs: InlineRun[];
   accent: string;
-  onFootnoteClick?: (refId: string) => void;
+  onFootnoteClick?: (refId: string, anchorEl?: HTMLElement | null) => void;
+  characterMap?: Map<string, CharacterInfo>;
+  onCharacterClick?: (info: CharacterInfo, anchorEl?: HTMLElement | null) => void;
   targetWordIdx?: number;
 }) {
   const wordState = { wordIdx: -1 };
@@ -196,12 +221,40 @@ function RichRuns({
       {runs.map((run, idx) => {
         const kp = `r${idx}`;
         switch (run.type) {
-          case 'bold':
+          case 'bold': {
+            const charInfo = lookupCharacter(run.text, characterMap);
+            if (charInfo && onCharacterClick) {
+              return (
+                <strong
+                  key={idx}
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCharacterClick(charInfo, e.currentTarget);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onCharacterClick(charInfo, e.currentTarget);
+                    }
+                  }}
+                  className="cursor-pointer font-bold transition-opacity hover:opacity-75"
+                  aria-label={`معرفی شخصیت ${charInfo.name}`}
+                >
+                  {renderText(run.text, kp)}
+                </strong>
+              );
+            }
             return (
               <strong key={idx} className="font-bold">
                 {renderText(run.text, kp)}
               </strong>
             );
+          }
           case 'italic':
             return (
               <em key={idx} className="italic">
@@ -224,10 +277,13 @@ function RichRuns({
                 <sup key={idx}>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onFootnoteClick(run.refId!);
-                    }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onFootnoteClick(run.refId!, e.currentTarget);
+                  }}
                     className="mx-0.5 inline-flex min-w-[1.2em] items-center justify-center rounded-full px-1 text-[0.72em] font-bold transition-opacity hover:opacity-80"
                     style={{
                       background: accent + '26',
@@ -252,6 +308,32 @@ function RichRuns({
                 {run.text}
               </sub>
             );
+          case 'noteRef':
+            if (run.refId && onFootnoteClick) {
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onFootnoteClick(run.refId, e.currentTarget);
+                  }}
+                  className="inline cursor-pointer rounded-sm border-b border-dotted px-0.5 text-inherit transition-colors hover:opacity-85"
+                  style={{
+                    borderColor: accent + 'aa',
+                    background: accent + '12',
+                  }}
+                  aria-label={`یادداشت برای ${run.text}`}
+                  title="نمایش یادداشت و توضیح"
+                >
+                  {renderText(run.text, kp)}
+                </button>
+              );
+            }
+            return <Fragment key={idx}>{renderText(run.text, kp)}</Fragment>;
           case 'link':
             return (
               <a
@@ -286,13 +368,17 @@ function TTSSyncedRichText({
   blockId,
   pageIndex,
   onFootnoteClick,
+  characterMap,
+  onCharacterClick,
 }: {
   text: string;
   runs?: InlineRun[];
   accent: string;
   blockId?: string;
   pageIndex?: number;
-  onFootnoteClick?: (refId: string) => void;
+  onFootnoteClick?: (refId: string, anchorEl?: HTMLElement | null) => void;
+  characterMap?: Map<string, CharacterInfo>;
+  onCharacterClick?: (info: CharacterInfo, anchorEl?: HTMLElement | null) => void;
 }) {
   const tts = useTTSWordSync();
 
@@ -327,6 +413,8 @@ function TTSSyncedRichText({
         runs={runs}
         accent={accent}
         onFootnoteClick={onFootnoteClick}
+        characterMap={characterMap}
+        onCharacterClick={onCharacterClick}
         targetWordIdx={targetWordIdx}
       />
     );
@@ -507,26 +595,69 @@ export function computeOverlayColors(
 }
 
 /**
- * Pure heuristic sizing Persian OCR text cleanly inside its bounding box
- * (allowing up to 2 wrapped lines so longer Persian translations stay readable).
+ * Pure heuristic estimating the English font's equivalent Persian (Vazirmatn)
+ * CSS font-size from the tight OCR ink bounding box.
+ *
+ * Detects ALL-CAPS / descender presence in `enText` so `boxHeightPx` (which
+ * tightly hugs glyph ink, not CSS em-square) maps accurately to the same
+ * perceived visual size in Vazirmatn, with a readable 8px floor.
  */
 export function computeFittedOcrFontSize(
   text: string,
   boxWidthPx: number,
   boxHeightPx: number,
+  enText?: string,
 ): number {
   const len = Math.max(1, text.trim().length);
-  if (boxWidthPx <= 0 || boxHeightPx <= 0) return 11;
-  // Single-line fit estimate (Persian glyph avg width ~0.52em)
-  const oneLineSize = boxWidthPx / (len * 0.56);
-  const maxOneLine = boxHeightPx * 0.76;
-  const candidateOneLine = Math.min(oneLineSize, maxOneLine);
-  if (candidateOneLine >= 10) {
+  if (boxWidthPx <= 0 || boxHeightPx <= 0) return 12;
+
+  const trimmedEn = enText?.trim() || '';
+  const hasDescenders = /[gjpqy]/.test(trimmedEn);
+  const isAllCaps = /[A-Z]/.test(trimmedEn) && !/[a-z]/.test(trimmedEn);
+
+  // Convert tight OCR ink height to optical equivalent Vazirmatn em-size
+  const heightRatio = trimmedEn
+    ? hasDescenders
+      ? 1.06
+      : isAllCaps
+        ? 1.32
+        : 1.24
+    : 1.05;
+  const heightMatched = Math.min(22, boxHeightPx * heightRatio);
+
+  const enLen = trimmedEn.length;
+  const enEstimated =
+    enLen > 0
+      ? Math.min((boxWidthPx / (enLen * 0.5)) * 1.08, heightMatched)
+      : heightMatched;
+
+  // Single-line fit estimate for connected Persian glyphs in Vazirmatn (~0.46em avg)
+  const oneLineSize = boxWidthPx / (len * 0.46);
+  const candidateOneLine = Math.min(oneLineSize, enEstimated, heightMatched);
+  if (candidateOneLine >= 9.5) {
     return Math.round(Math.min(22, candidateOneLine) * 10) / 10;
   }
-  // Two-line wrap fallback
-  const twoLineSize = Math.min((boxWidthPx * 1.9) / (len * 0.58), (boxHeightPx * 0.92) / 1.95);
-  return Math.round(Math.max(8, Math.min(18, twoLineSize)) * 10) / 10;
+
+  // Two-line wrap fallback so longer Persian translations stay legible without clipping
+  const twoLineSize = Math.min(
+    (boxWidthPx * 1.95) / (len * 0.46),
+    (boxHeightPx * 1.35) / 2.15,
+    enEstimated,
+  );
+  return Math.round(Math.max(8, Math.min(20, twoLineSize)) * 10) / 10;
+}
+
+/**
+ * Target optical font-size matching the original English OCR line height,
+ * before width fitting is measured directly in the DOM.
+ */
+function estimateEnglishOpticalFontSize(boxHeightPx: number, enText: string): number {
+  if (boxHeightPx <= 0) return 12;
+  const trimmedEn = enText.trim();
+  const hasDescenders = /[gjpqy]/.test(trimmedEn);
+  const isAllCaps = /[A-Z]/.test(trimmedEn) && !/[a-z]/.test(trimmedEn);
+  const factor = hasDescenders ? 1.06 : isAllCaps ? 1.32 : 1.24;
+  return Math.round(Math.max(8, Math.min(26, boxHeightPx * factor)) * 10) / 10;
 }
 
 /**
@@ -595,6 +726,160 @@ function sampleOcrRegionBackgrounds(
 }
 
 /**
+ * Renders a single Persian OCR replacement label in two exact layers:
+ * 1) A tight eraser mask covering ONLY the original English OCR box pixels.
+ * 2) A DOM-measured Persian text layer centered in the exact same spot, sized
+ *    to match the original English visual height and weight with zero clipping.
+ */
+function OcrPersianLine({
+  line,
+  fa,
+  layerWidth,
+  layerHeight,
+  colors,
+}: {
+  line: OcrLineBox;
+  fa: string;
+  layerWidth: number;
+  layerHeight: number;
+  colors: OverlayColors;
+}) {
+  const spanRef = useRef<HTMLSpanElement>(null);
+
+  const bleedX = 0.35;
+  const bleedY = 0.35;
+  const maskLeft = Math.max(0, line.x - bleedX);
+  const maskTop = Math.max(0, line.y - bleedY);
+  const maskWidth = Math.min(100 - maskLeft, line.w + bleedX * 2);
+  const maskHeight = Math.min(100 - maskTop, line.h + bleedY * 2);
+
+  const tightPxW = layerWidth > 0 ? (line.w / 100) * layerWidth : 0;
+  const tightPxH = layerHeight > 0 ? (line.h / 100) * layerHeight : 0;
+
+  const isAllCaps = /[A-Z]/.test(line.text) && !/[a-z]/.test(line.text);
+  const targetFontSize =
+    tightPxH > 0
+      ? estimateEnglishOpticalFontSize(tightPxH, line.text)
+      : computeFittedOcrFontSize(fa, tightPxW, tightPxH, line.text);
+
+  const [fitted, setFitted] = useState<{ fontSize: number; wrap: boolean }>({
+    fontSize: targetFontSize,
+    wrap: false,
+  });
+
+  useLayoutEffect(() => {
+    const el = spanRef.current;
+    if (!el || tightPxW <= 0 || tightPxH <= 0) {
+      setFitted({ fontSize: targetFontSize, wrap: false });
+      return;
+    }
+
+    // Measure natural single-line width of Vazirmatn at the optical target size
+    const prevWhiteSpace = el.style.whiteSpace;
+    const prevFontSize = el.style.fontSize;
+    el.style.whiteSpace = 'nowrap';
+    el.style.fontSize = `${targetFontSize}px`;
+    const naturalW = el.scrollWidth || el.getBoundingClientRect().width;
+    el.style.whiteSpace = prevWhiteSpace;
+    el.style.fontSize = prevFontSize;
+
+    // Allow a small horizontal tolerance so short translations stay 1:1 with English
+    const comfortMaxW = tightPxW * 1.15;
+    if (naturalW <= 0 || naturalW <= comfortMaxW) {
+      setFitted({ fontSize: targetFontSize, wrap: false });
+      return;
+    }
+
+    // Slightly wider translation: scale down gently (max ~24%) to stay on one crisp line
+    const ratio = comfortMaxW / naturalW;
+    if (ratio >= 0.76 && targetFontSize * ratio >= 8) {
+      setFitted({
+        fontSize: Math.round(targetFontSize * ratio * 10) / 10,
+        wrap: false,
+      });
+      return;
+    }
+
+    // Much longer translation: wrap naturally at word boundaries with zero clipping
+    const wrappedSize = Math.max(
+      8,
+      Math.min(targetFontSize * 0.88, computeFittedOcrFontSize(fa, tightPxW, tightPxH, line.text)),
+    );
+    setFitted({
+      fontSize: Math.round(wrappedSize * 10) / 10,
+      wrap: true,
+    });
+  }, [fa, line.text, targetFontSize, tightPxW, tightPxH]);
+
+  const centerX = line.x + line.w / 2;
+  const centerY = line.y + line.h / 2;
+  const maxWidthPct = Math.min(100, Math.max(line.w, line.w * 1.25 + 3));
+
+  const posStyle: React.CSSProperties =
+    centerX < 22
+      ? {
+          left: `${maskLeft}%`,
+          top: `${centerY}%`,
+          transform: 'translateY(-50%)',
+        }
+      : centerX > 78
+        ? {
+            right: `${Math.max(0, 100 - (maskLeft + maskWidth))}%`,
+            top: `${centerY}%`,
+            transform: 'translateY(-50%)',
+          }
+        : {
+            left: `${centerX}%`,
+            top: `${centerY}%`,
+            transform: 'translate(-50%, -50%)',
+          };
+
+  const halo = `0 0 2.5px ${colors.background}, 0 0 1px ${colors.background}`;
+
+  return (
+    <Fragment>
+      {/* Layer 1: tight eraser mask covering ONLY the English OCR pixels */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute rounded-[2px]"
+        style={{
+          left: `${maskLeft}%`,
+          top: `${maskTop}%`,
+          width: `${maskWidth}%`,
+          height: `${maskHeight}%`,
+          background: colors.background,
+        }}
+      />
+      {/* Layer 2: unclipped, optically matched Persian replacement text */}
+      <div
+        dir="rtl"
+        lang="fa"
+        data-ocr-fa="true"
+        title={line.text}
+        className="pointer-events-auto absolute flex cursor-text select-text items-center justify-center text-center leading-[1.35]"
+        style={{
+          ...posStyle,
+          minWidth: `${maskWidth}%`,
+          maxWidth: fitted.wrap ? `${maxWidthPct}%` : undefined,
+          color: colors.color,
+          fontSize: `${fitted.fontSize}px`,
+          fontWeight: isAllCaps ? 600 : 500,
+          textShadow: halo,
+          fontFamily: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', system-ui, sans-serif",
+        }}
+      >
+        <span
+          ref={spanRef}
+          className={fitted.wrap ? 'break-words' : 'whitespace-nowrap'}
+        >
+          {fa}
+        </span>
+      </div>
+    </Fragment>
+  );
+}
+
+/**
  * In-place Google-Lens-style Persian OCR overlay drawn directly over the exact
  * bounding boxes of translated diagram lines. Hovering reveals the original
  * English line, and text remains selectable/copyable without opening the lightbox.
@@ -638,45 +923,21 @@ function OcrPersianOverlay({
       {lines.map((line, idx) => {
         const fa = line.fa?.trim();
         if (!fa) return null;
-
-        const padX = 0.35;
-        const padY = 0.35;
-        const left = Math.max(0, line.x - padX);
-        const top = Math.max(0, line.y - padY);
-        const width = Math.min(100 - left, line.w + padX * 2);
-        const height = Math.min(100 - top, line.h + padY * 2);
-
-        const boxPxW = size.w > 0 ? (width / 100) * size.w : 0;
-        const boxPxH = size.h > 0 ? (height / 100) * size.h : 0;
-        const fontSize = computeFittedOcrFontSize(fa, boxPxW, boxPxH);
         const colors = computeOverlayColors(
           sampledColors[idx] ?? null,
           theme,
           isTransparent,
           isLightBgMat,
         );
-
         return (
-          <div
+          <OcrPersianLine
             key={idx}
-            dir="rtl"
-            lang="fa"
-            data-ocr-fa="true"
-            title={line.text}
-            className="pointer-events-auto absolute flex cursor-text select-text items-center justify-center overflow-hidden rounded-[2px] px-[2px] text-center font-medium leading-[1.15]"
-            style={{
-              left: `${left}%`,
-              top: `${top}%`,
-              width: `${width}%`,
-              height: `${height}%`,
-              background: colors.background,
-              color: colors.color,
-              fontSize: `${fontSize}px`,
-              fontFamily: "var(--font-vazirmatn), 'Vazirmatn', 'IRANSansX', system-ui, sans-serif",
-            }}
-          >
-            <span className="line-clamp-2 break-words">{fa}</span>
-          </div>
+            line={line}
+            fa={fa}
+            layerWidth={size.w}
+            layerHeight={size.h}
+            colors={colors}
+          />
         );
       })}
     </div>
@@ -729,6 +990,7 @@ function FigureBlock({
 }) {
   const [zoomed, setZoomed] = useState(false);
   const [showGlossary, setShowGlossary] = useState(false);
+  const [diagramLangOverride, setDiagramLangOverride] = useState<'default' | 'fa' | 'en'>('default');
   const [aiBlock, setAiBlock] = useState<Extract<ReaderBlock, { type: 'image' }> | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -750,7 +1012,13 @@ function FigureBlock({
   const isFaPrimary = prefs.language === 'farsi';
   const primaryDir = isFaPrimary ? 'rtl' : 'ltr';
   const secondaryDir = isFaPrimary ? 'ltr' : 'rtl';
-  const showPersianOverlay = prefs.showSubtitles || isFaPrimary;
+  const hasPersianOcr = Boolean(block.ocrLines?.some((l) => l.fa?.trim()));
+  const showPersianOverlay =
+    diagramLangOverride === 'fa'
+      ? true
+      : diagramLangOverride === 'en'
+        ? false
+        : prefs.showSubtitles || isFaPrimary;
 
   // Close zoom lightbox immediately on Escape (capture phase beats focus mode)
   useEffect(() => {
@@ -988,18 +1256,22 @@ function FigureBlock({
           >
             {block.sideLabelsEn!.slice(0, 2).map((lbl, i) => {
               const faPair = block.sideLabelsFa?.[i];
-              return (
-                <div key={i} className="flex flex-col items-center">
-                  <span>{lbl}</span>
-                  {prefs.showSubtitles && faPair && (
+              if (showPersianOverlay && faPair) {
+                return (
+                  <div key={i} className="flex flex-col items-center">
                     <span
-                      className="text-[0.95em] font-medium normal-case tracking-normal opacity-75"
+                      className="text-[0.98em] font-bold normal-case tracking-normal"
                       dir="rtl"
-                      style={{ color: s.muted }}
+                      style={{ color: accent }}
                     >
                       {faPair}
                     </span>
-                  )}
+                  </div>
+                );
+              }
+              return (
+                <div key={i} className="flex flex-col items-center">
+                  <span>{lbl}</span>
                 </div>
               );
             })}
@@ -1182,6 +1454,26 @@ function FigureBlock({
                     {creditSecondary}
                   </p>
                 )}
+              </div>
+            )}
+
+            {/* Dedicated toggle button for switching diagram between Persian translation and original English */}
+            {hasPersianOcr && (
+              <div className="pt-1" dir="rtl">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDiagramLangOverride(() => (showPersianOverlay ? 'en' : 'fa'))
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-80"
+                  style={{
+                    borderColor: showPersianOverlay ? accent + '60' : s.border,
+                    background: showPersianOverlay ? accent + '1a' : 'transparent',
+                    color: showPersianOverlay ? accent : s.muted,
+                  }}
+                >
+                  <span>{showPersianOverlay ? 'نمایش نمودار اصلی (انگلیسی)' : 'ترجمه نمودار (فارسی)'}</span>
+                </button>
               </div>
             )}
 
@@ -1688,12 +1980,27 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
   priority,
   onMouseUp,
   onTouchEnd,
+  characterMap,
 }: ReaderBlocksProps) {
   const s = THEME_STYLES[prefs.theme];
   const isFaPrimary = prefs.language === 'farsi';
   const primaryDir = isFaPrimary ? 'rtl' : 'ltr';
   const secondaryDir = isFaPrimary ? 'ltr' : 'rtl';
   const [activeFootnoteId, setActiveFootnoteId] = useState<string | null>(null);
+  const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
+  const [popoverRect, setPopoverRect] = useState<{
+    top: number;
+    bottom: number;
+    left: number;
+    width: number;
+  } | null>(null);
+  const [popoverShowSecondary, setPopoverShowSecondary] = useState(false);
+  const [zoomedNoteImage, setZoomedNoteImage] = useState<{
+    url: string;
+    caption?: string;
+  } | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const activeAnchorRef = useRef<HTMLElement | null>(null);
 
   // Detect Epigraph / dictionary-definition opener pages (e.g. Atomic Habits'
   // "a·tom·ic / əˈtämik / 1. ... 2. ..." & "hab·it / ˈhabət / 1. ...")
@@ -1739,6 +2046,44 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
     return entries.length > 0 ? entries : null;
   }, [isEpigraph, blocks]);
 
+  const castGroups = useMemo(() => {
+    const isCastPage = Boolean(
+      chapterTitle && /characters in the play|dramatis personae|cast of characters/i.test(chapterTitle),
+    );
+    if (!isCastPage) return null;
+    const groups: Array<{
+      titleEn: string;
+      titleFa?: string;
+      items: Array<{ nameEn: string; descEn?: string; rawFa?: string }>;
+    }> = [];
+    let currentTitleEn = '';
+    let currentTitleFa: string | undefined;
+    for (const b of blocks) {
+      if (b.type === 'heading') {
+        if (b.level === 1) continue;
+        currentTitleEn = b.english;
+        currentTitleFa = b.farsi?.trim() || undefined;
+      } else if (b.type === 'list') {
+        const items = b.itemsEn.map((line, i) => {
+          const splitMatch = line.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+          return {
+            nameEn: splitMatch ? splitMatch[1].trim() : line.trim(),
+            descEn: splitMatch ? splitMatch[2].trim() : undefined,
+            rawFa: b.itemsFa?.[i]?.trim() || undefined,
+          };
+        });
+        groups.push({
+          titleEn: currentTitleEn || b.titleEn || 'Characters',
+          titleFa: currentTitleFa || b.titleFa || undefined,
+          items,
+        });
+        currentTitleEn = '';
+        currentTitleFa = undefined;
+      }
+    }
+    return groups.length > 0 ? groups : null;
+  }, [chapterTitle, blocks]);
+
   const footnotes = useMemo(
     () =>
       blocks.filter((b): b is Extract<ReaderBlock, { type: 'footnote' }> => b.type === 'footnote'),
@@ -1750,9 +2095,168 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
     [priority, bodyBlocks],
   );
 
-  const handleFootnoteClick = (refId: string) => {
-    setActiveFootnoteId((prev) => (prev === refId ? null : refId));
+  const handleFootnoteClick = (refId: string, anchorEl?: HTMLElement | null) => {
+    setPopoverShowSecondary(false);
+    setActiveCharacter(null);
+    if (activeFootnoteId === refId) {
+      activeAnchorRef.current = null;
+      setActiveFootnoteId(null);
+      setPopoverRect(null);
+      return;
+    }
+    if (anchorEl) {
+      activeAnchorRef.current = anchorEl;
+      const r = anchorEl.getBoundingClientRect();
+      setPopoverRect({ top: r.top, bottom: r.bottom, left: r.left, width: r.width });
+    } else {
+      activeAnchorRef.current = null;
+      setPopoverRect(null);
+    }
+    setActiveFootnoteId(refId);
   };
+
+  const handleCharacterClick = (info: CharacterInfo, anchorEl?: HTMLElement | null) => {
+    setPopoverShowSecondary(false);
+    setActiveFootnoteId(null);
+    if (activeCharacter?.name === info.name) {
+      activeAnchorRef.current = null;
+      setActiveCharacter(null);
+      setPopoverRect(null);
+      return;
+    }
+    if (anchorEl) {
+      activeAnchorRef.current = anchorEl;
+      const r = anchorEl.getBoundingClientRect();
+      setPopoverRect({ top: r.top, bottom: r.bottom, left: r.left, width: r.width });
+    } else {
+      activeAnchorRef.current = null;
+      setPopoverRect(null);
+    }
+    setActiveCharacter(info);
+  };
+
+  useEffect(() => {
+    if (!activeFootnoteId && !activeCharacter) return;
+    const anchor = activeAnchorRef.current;
+    const startTop = anchor ? anchor.getBoundingClientRect().top : 0;
+    const close = () => {
+      activeAnchorRef.current = null;
+      setActiveFootnoteId(null);
+      setActiveCharacter(null);
+      setPopoverRect(null);
+      setPopoverShowSecondary(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) return;
+      if (target && activeAnchorRef.current?.contains(target)) return;
+      close();
+    };
+    const onScroll = () => {
+      if (!anchor) return;
+      if (Math.abs(anchor.getBoundingClientRect().top - startTop) > 16) {
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('scroll', onScroll, { capture: true });
+    };
+  }, [activeFootnoteId, activeCharacter]);
+
+  const activeFootnote = useMemo(
+    () => (activeFootnoteId ? footnotes.find((f) => f.refId === activeFootnoteId) || null : null),
+    [activeFootnoteId, footnotes],
+  );
+
+  if (castGroups) {
+    return (
+      <div
+        className="my-4 space-y-7"
+        onMouseUp={onMouseUp}
+        onTouchEnd={onTouchEnd}
+        dir={isFaPrimary && !castGroups.some((g) => g.titleFa) ? 'ltr' : primaryDir}
+      >
+        <div
+          className="border-b pb-3"
+          style={{ borderColor: s.border }}
+        >
+          <h1
+            className="font-bold tracking-tight"
+            style={{ color: accent, fontSize: `${prefs.fontSize + 8}px`, lineHeight: 1.3 }}
+          >
+            {chapterTitle || 'Characters in the Play'}
+          </h1>
+          {prefs.showSubtitles && (
+            <p className="mt-1 text-[0.85em]" dir="rtl" style={{ color: s.muted }}>
+              شخصیت‌های نمایشنامه
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          {castGroups.map((group, gi) => {
+            const hasGroupFa = Boolean(group.titleFa);
+            const gDir = isFaPrimary && hasGroupFa ? 'rtl' : 'ltr';
+            return (
+              <section key={gi} className="space-y-2.5" dir={gDir}>
+                <h2
+                  className="border-b pb-1 text-[0.95em] font-semibold"
+                  style={{ color: s.text, borderColor: s.border }}
+                >
+                  {isFaPrimary && hasGroupFa ? group.titleFa : group.titleEn}
+                </h2>
+                {prefs.showSubtitles && hasGroupFa && (
+                  <p className="-mt-1 text-[0.82em] opacity-75" dir={gDir === 'rtl' ? 'ltr' : 'rtl'} style={{ color: s.muted }}>
+                    {isFaPrimary ? group.titleEn : group.titleFa}
+                  </p>
+                )}
+
+                <ul className="space-y-2.5">
+                  {group.items.map((item, ii) => (
+                    <li
+                      key={ii}
+                      className="text-[0.95em]"
+                      style={{ lineHeight: prefs.lineHeight }}
+                    >
+                      <span
+                        className="font-bold tracking-normal"
+                        style={{ color: s.text }}
+                      >
+                        {item.nameEn}
+                      </span>
+                      {item.descEn && (
+                        <span style={{ color: s.muted }} className="font-normal">
+                          {' — '}
+                          {item.descEn}
+                        </span>
+                      )}
+                      {prefs.showSubtitles && item.rawFa && (
+                        <p
+                          className="mt-0.5 text-[0.88em] opacity-80"
+                          dir="rtl"
+                          style={{ color: s.muted }}
+                        >
+                          {item.rawFa}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   if (epigraphEntries) {
     return (
@@ -1862,6 +2366,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
             const Tag = block.level === 1 ? 'h2' : block.level === 2 ? 'h3' : 'h4';
             const sizeDelta = block.level === 1 ? 8 : block.level === 2 ? 5 : 2;
             const mainText = isFaPrimary ? block.farsi || block.english : block.english;
+            const mainDir = isFaPrimary && !block.farsi ? 'ltr' : primaryDir;
             const subText =
               prefs.showSubtitles && block.farsi
                 ? isFaPrimary
@@ -1870,10 +2375,12 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 : undefined;
 
             return (
-              <div key={block.id} data-block-id={block.id} className="clear-both pt-3" dir={primaryDir}>
+              <div key={block.id} data-block-id={block.id} className="clear-both pt-3" dir={mainDir}>
                 <Tag
                   className="font-bold tracking-tight"
+                  dir={mainDir}
                   style={{
+                    textAlign: mainDir === 'ltr' ? 'left' : undefined,
                     fontSize: `${prefs.fontSize + sizeDelta}px`,
                     lineHeight: 1.35,
                     color: block.level <= 2 ? accent : s.text,
@@ -1881,11 +2388,13 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 >
                   <TTSSyncedRichText
                     text={mainText}
-                    runs={!isFaPrimary ? block.runsEn : block.runsFa}
+                    runs={isFaPrimary && block.farsi ? block.runsFa : block.runsEn}
                     accent={accent}
                     blockId={block.id}
                     pageIndex={pageIndex}
-                    onFootnoteClick={handleFootnoteClick}
+                    onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
+                    characterMap={characterMap}
+                    onCharacterClick={handleCharacterClick}
                   />
                 </Tag>
                 {subText && (
@@ -1925,11 +2434,11 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
 
             // Keep Bookzi's sentence-aligned bilingual ParagraphBlock whenever
             // Persian translation exists OR there are no rich inline runs.
-            const hasSpecialRuns =
-              (!isFaPrimary && block.runsEn && block.runsEn.some((r) => r.type !== 'text')) ||
-              (isFaPrimary && block.runsFa && block.runsFa.some((r) => r.type !== 'text'));
+            const hasFaText = Boolean(block.farsi && block.farsi.trim().length > 0);
+            const activeRuns = isFaPrimary && hasFaText ? block.runsFa : block.runsEn;
+            const hasSpecialRuns = Boolean(activeRuns && activeRuns.some((r) => r.type !== 'text'));
 
-            if (!hasSpecialRuns || (block.farsi && block.farsi.trim().length > 0)) {
+            if (!hasSpecialRuns || hasFaText) {
               return (
                 <div key={block.id} data-block-id={block.id}>
                   <ParagraphBlock
@@ -1957,23 +2466,26 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                   : block.farsi.trim()
                 : undefined;
 
+            const mainRichDir = isFaPrimary && hasFaText ? 'rtl' : 'ltr';
             return (
               <div key={block.id} data-block-id={block.id}>
                 <p
-                  dir={primaryDir}
+                  dir={mainRichDir}
                   className="text-inherit"
                   style={{
-                    textAlign: primaryDir === 'rtl' ? 'right' : 'justify',
+                    textAlign: mainRichDir === 'rtl' ? 'right' : 'left',
                     lineHeight: prefs.lineHeight,
                   }}
                 >
                   <TTSSyncedRichText
                     text={mainRichText}
-                    runs={isFaPrimary ? block.runsFa : block.runsEn}
+                    runs={activeRuns}
                     accent={accent}
                     blockId={block.id}
                     pageIndex={pageIndex}
-                    onFootnoteClick={handleFootnoteClick}
+                    onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
+                    characterMap={characterMap}
+                    onCharacterClick={handleCharacterClick}
                   />
                 </p>
                 {subRichText && (
@@ -2089,7 +2601,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                   ? block.itemsEn
                   : block.itemsFa
                 : undefined;
-            const runsList = !isFaPrimary ? block.itemsRunsEn : block.itemsRunsFa;
+            const runsList = isFaPrimary && block.itemsFa?.length ? block.itemsRunsFa : block.itemsRunsEn;
             return (
               <div key={block.id} className="my-4" dir={primaryDir}>
                 <ListTag
@@ -2102,7 +2614,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                           <RichRuns
                             runs={runsList[idx]}
                             accent={accent}
-                            onFootnoteClick={handleFootnoteClick}
+                            onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
                           />
                         ) : (
                           it
@@ -2162,10 +2674,10 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                         style={{ background: accent }}
                       />
                       <div>
-                        <p>{it}</p>
+                        <p className="whitespace-pre-line">{it}</p>
                         {subItems?.[idx] && (
                           <p
-                            className="mt-1 text-[0.88em] opacity-75"
+                            className="mt-1 whitespace-pre-line text-[0.88em] opacity-75"
                             dir={secondaryDir}
                             style={{ color: s.muted }}
                           >
@@ -2221,41 +2733,373 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
         }
       })}
 
-      {/* Footnotes tray (expanded automatically when a superscript pill is clicked) */}
-      {footnotes.length > 0 && (
-        <div
-          className="clear-both mt-8 space-y-2 border-t pt-4 text-[0.8em]"
-          style={{ borderColor: s.border, color: s.muted }}
-          dir={primaryDir}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {footnotes.map((fn) => {
-            const isHighlighted = activeFootnoteId === fn.refId;
-            const textMain = isFaPrimary ? fn.farsi || fn.english : fn.english;
-            const textSub =
-              prefs.showSubtitles && fn.farsi ? (isFaPrimary ? fn.english : fn.farsi) : undefined;
-            return (
-              <div
-                key={fn.id}
-                className="flex items-start gap-2 rounded-lg px-2.5 py-1.5 transition-colors"
-                style={isHighlighted ? { background: accent + '1c', color: s.text } : undefined}
-              >
-                <span className="font-bold" style={{ color: accent }}>
-                  {fn.label}
-                </span>
-                <div className="space-y-0.5 leading-relaxed">
-                  <p>{textMain}</p>
-                  {textSub && (
-                    <p className="opacity-75" dir={secondaryDir}>
-                      {textSub}
-                    </p>
+      {/* Quiet floating character intro card (opens on clicking bold speaker name — no text highlight) */}
+      {typeof document !== 'undefined' &&
+        activeCharacter &&
+        popoverRect &&
+        (() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const isMobile = vw < 640;
+          const popW = Math.min(340, vw - 24);
+          const showAbove = popoverRect.bottom + 140 > vh && popoverRect.top > 150;
+          const left = Math.max(
+            12,
+            Math.min(popoverRect.left + popoverRect.width / 2 - popW / 2, vw - popW - 12),
+          );
+          const top = showAbove ? Math.max(12, popoverRect.top - 10) : popoverRect.bottom + 10;
+          const hasFa = Boolean(activeCharacter.farsi?.trim());
+          const showingFa = hasFa ? (isFaPrimary ? !popoverShowSecondary : popoverShowSecondary) : false;
+          const displayText = showingFa
+            ? activeCharacter.farsi || activeCharacter.desc
+            : activeCharacter.desc;
+          const closeCard = () => {
+            activeAnchorRef.current = null;
+            setActiveCharacter(null);
+            setPopoverRect(null);
+            setPopoverShowSecondary(false);
+          };
+          const cardPalette =
+            prefs.theme === 'high-contrast'
+              ? { bg: '#141414', border: 'rgba(255,255,255,0.55)', text: '#FFFFFF', title: '#FFD54A' }
+              : prefs.theme === 'dark'
+                ? { bg: '#26231D', border: '#4A4236', text: '#F0ECE3', title: '#DEC9AA' }
+                : prefs.theme === 'sepia'
+                  ? { bg: '#FAF3E4', border: '#C9B38D', text: '#2F2214', title: '#5C3D22' }
+                  : prefs.theme === 'paper'
+                    ? { bg: '#FFFFFF', border: '#B9CBD3', text: '#19232C', title: '#1F5368' }
+                  : { bg: '#FFFFFF', border: '#DED5C0', text: '#231F1A', title: '#66421F' };
+          const surfaceBg = cardPalette.bg;
+
+          const body = (
+            <>
+              {isMobile && (
+                <div className="mb-2.5 flex justify-center" aria-hidden="true">
+                  <span className="h-1 w-10 rounded-full opacity-25" style={{ background: s.text }} />
+                </div>
+              )}
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-bold tracking-wide" style={{ color: cardPalette.title }}>
+                    {activeCharacter.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {prefs.showSubtitles && (
+                    <button
+                      type="button"
+                      disabled={!hasFa}
+                      onClick={() => hasFa && setPopoverShowSecondary((v) => !v)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-opacity',
+                        hasFa ? 'cursor-pointer hover:opacity-80' : 'cursor-not-allowed opacity-45',
+                      )}
+                      style={{
+                        borderColor: cardPalette.title + '66',
+                        color: cardPalette.title,
+                        background: hasFa && popoverShowSecondary ? cardPalette.title + '1f' : 'transparent',
+                      }}
+                    >
+                      <Languages className="h-3 w-3" />
+                      <span>{hasFa ? (showingFa ? 'EN' : 'فارسی') : 'فارسی'}</span>
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={closeCard}
+                    aria-label="بستن معرفی شخصیت"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full opacity-75 transition-opacity hover:opacity-100"
+                    style={{ color: cardPalette.text }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
+              <p
+                className="text-[13px] leading-relaxed"
+                dir={showingFa ? 'rtl' : 'ltr'}
+                style={{ color: cardPalette.text }}
+              >
+                {displayText}
+              </p>
+            </>
+          );
+
+          if (isMobile) {
+            return createPortal(
+              <div
+                className="fixed inset-0 z-[100050] flex items-end bg-black/25 backdrop-blur-[1px]"
+                onClick={closeCard}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div
+                  ref={popoverRef}
+                  role="dialog"
+                  aria-label={`معرفی ${activeCharacter.name}`}
+                  dir={showingFa ? 'rtl' : 'ltr'}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full rounded-t-3xl border-t px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl backdrop-blur-md"
+                  style={{ background: surfaceBg, borderColor: cardPalette.border, color: cardPalette.text }}
+                >
+                  {body}
+                </div>
+              </div>,
+              document.body,
             );
-          })}
-        </div>
-      )}
+          }
+
+          return createPortal(
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label={`معرفی ${activeCharacter.name}`}
+              dir={showingFa ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+                className="fixed z-[100050] rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md"
+                style={{
+                  width: popW,
+                  left,
+                  top,
+                  transform: showAbove ? 'translateY(-100%)' : undefined,
+                  background: surfaceBg,
+                  borderColor: cardPalette.border,
+                  color: cardPalette.text,
+                }}
+            >
+              {body}
+            </div>,
+            document.body,
+          );
+        })()}
+
+      {/* Responsive floating note card (desktop popover / mobile bottom sheet) via portal */}
+      {typeof document !== 'undefined' &&
+        activeFootnote &&
+        popoverRect &&
+        (() => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const isMobile = vw < 640;
+          const popW = Math.min(360, vw - 24);
+          const showAbove = popoverRect.bottom + 180 > vh && popoverRect.top > 180;
+          const left = Math.max(
+            12,
+            Math.min(popoverRect.left + popoverRect.width / 2 - popW / 2, vw - popW - 12),
+          );
+          const top = showAbove ? Math.max(12, popoverRect.top - 10) : popoverRect.bottom + 10;
+          const hasTranslation = Boolean(activeFootnote.farsi?.trim());
+          const showingFa = hasTranslation
+            ? isFaPrimary
+              ? !popoverShowSecondary
+              : popoverShowSecondary
+            : false;
+          const displayText = showingFa
+            ? activeFootnote.farsi || activeFootnote.english
+            : activeFootnote.english;
+          const displayDir = showingFa ? 'rtl' : 'ltr';
+          const isDark = prefs.theme === 'dark' || prefs.theme === 'high-contrast';
+          const closeNote = () => {
+            activeAnchorRef.current = null;
+            setActiveFootnoteId(null);
+            setPopoverRect(null);
+            setPopoverShowSecondary(false);
+          };
+          const notePalette =
+            prefs.theme === 'high-contrast'
+              ? { bg: '#141414', border: 'rgba(255,255,255,0.55)', text: '#FFFFFF', badgeBg: 'rgba(255,213,74,0.18)', badgeText: '#FFD54A' }
+              : prefs.theme === 'dark'
+                ? { bg: '#26231D', border: '#4A4236', text: '#F0ECE3', badgeBg: 'rgba(222,201,170,0.16)', badgeText: '#DEC9AA' }
+                : prefs.theme === 'sepia'
+                  ? { bg: '#FAF3E4', border: '#C9B38D', text: '#2F2214', badgeBg: 'rgba(92,61,34,0.12)', badgeText: '#5C3D22' }
+                  : prefs.theme === 'paper'
+                    ? { bg: '#FFFFFF', border: '#B9CBD3', text: '#19232C', badgeBg: 'rgba(185,58,58,0.10)', badgeText: '#9F2C2C' }
+                  : { bg: '#FFFFFF', border: '#DED5C0', text: '#231F1A', badgeBg: 'rgba(102,66,31,0.10)', badgeText: '#66421F' };
+          const surfaceBg = notePalette.bg;
+
+          const cardContent = (
+            <>
+              {isMobile && (
+                <div className="mb-2.5 flex justify-center" aria-hidden="true">
+                  <span
+                    className="h-1 w-10 rounded-full opacity-25"
+                    style={{ background: s.text }}
+                  />
+                </div>
+              )}
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                  style={{ background: notePalette.badgeBg, color: notePalette.badgeText }}
+                >
+                  <span>یادداشت</span>
+                  <span className="opacity-80">{activeFootnote.label}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {prefs.showSubtitles && (
+                    <button
+                      type="button"
+                      disabled={!hasTranslation}
+                      onClick={() => hasTranslation && setPopoverShowSecondary((v) => !v)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-opacity',
+                        hasTranslation ? 'cursor-pointer hover:opacity-80' : 'cursor-not-allowed opacity-45',
+                      )}
+                      style={{
+                        borderColor: notePalette.badgeText + '66',
+                        color: notePalette.badgeText,
+                        background: hasTranslation && popoverShowSecondary ? notePalette.badgeBg : 'transparent',
+                      }}
+                      title={
+                        !hasTranslation
+                          ? 'ترجمه فارسی این یادداشت هنوز ثبت نشده'
+                          : showingFa
+                            ? 'نمایش متن اصلی انگلیسی'
+                            : 'نمایش ترجمه فارسی'
+                      }
+                    >
+                      <Languages className="h-3 w-3" />
+                      <span>{hasTranslation ? (showingFa ? 'EN' : 'فارسی') : 'فارسی'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closeNote}
+                    aria-label="بستن یادداشت"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full opacity-75 transition-opacity hover:opacity-100"
+                    style={{ color: notePalette.text }}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div
+                className={cn(
+                  'space-y-2.5 overflow-y-auto',
+                  isMobile ? 'max-h-[48vh]' : 'max-h-72',
+                )}
+              >
+                <p
+                  className="text-[13.5px] leading-7"
+                  dir={displayDir}
+                  style={{ color: notePalette.text }}
+                >
+                  {displayText}
+                </p>
+                {activeFootnote.imageUrl && (
+                  <figure className="overflow-hidden rounded-xl border" style={{ borderColor: s.border }}>
+                    <img
+                      src={activeFootnote.imageUrl}
+                      alt={activeFootnote.imageCaption || activeFootnote.label}
+                      onClick={() =>
+                        setZoomedNoteImage({
+                          url: activeFootnote.imageUrl!,
+                          caption:
+                            showingFa && activeFootnote.imageCaptionFa
+                              ? activeFootnote.imageCaptionFa
+                              : activeFootnote.imageCaption,
+                        })
+                      }
+                      className="max-h-48 w-full cursor-zoom-in object-contain bg-white/90 p-1 transition-opacity hover:opacity-95"
+                      loading="lazy"
+                    />
+                    {(activeFootnote.imageCaption || activeFootnote.imageCaptionFa) && (
+                      <figcaption
+                        className="border-t px-2.5 py-1.5 text-[11.5px] leading-snug opacity-85"
+                        dir={showingFa && activeFootnote.imageCaptionFa ? 'rtl' : 'ltr'}
+                        style={{ borderColor: notePalette.border, color: notePalette.text }}
+                      >
+                        {showingFa && activeFootnote.imageCaptionFa
+                          ? activeFootnote.imageCaptionFa
+                          : activeFootnote.imageCaption}
+                      </figcaption>
+                    )}
+                  </figure>
+                )}
+              </div>
+            </>
+          );
+
+          if (isMobile) {
+            return createPortal(
+              <div
+                className="fixed inset-0 z-[100050] flex items-end bg-black/25 backdrop-blur-[1px]"
+                onClick={closeNote}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div
+                  ref={popoverRef}
+                  role="dialog"
+                  aria-label={`یادداشت ${activeFootnote.label}`}
+                  dir={displayDir}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full rounded-t-3xl border-t px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl backdrop-blur-md"
+                  style={{
+                    background: surfaceBg,
+                    borderColor: notePalette.border,
+                    color: notePalette.text,
+                  }}
+                >
+                  {cardContent}
+                </div>
+              </div>,
+              document.body,
+            );
+          }
+
+          return createPortal(
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label={`یادداشت ${activeFootnote.label}`}
+              dir={displayDir}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="fixed z-[100050] rounded-2xl border px-4 py-3.5 shadow-2xl backdrop-blur-md"
+              style={{
+                width: popW,
+                left,
+                top,
+                transform: showAbove ? 'translateY(-100%)' : undefined,
+                background: surfaceBg,
+                borderColor: notePalette.border,
+                color: notePalette.text,
+              }}
+            >
+              {cardContent}
+            </div>,
+            document.body,
+          );
+        })()}
+
+      {/* Fullscreen lightbox when clicking any note illustration (no extra button needed) */}
+      {typeof document !== 'undefined' &&
+        zoomedNoteImage &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label="نمایش تمام‌صفحه تصویر یادداشت"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoomedNoteImage(null);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[100070] flex cursor-zoom-out flex-col items-center justify-center gap-3 bg-black/85 p-4 backdrop-blur-sm"
+          >
+            <img
+              src={zoomedNoteImage.url}
+              alt={zoomedNoteImage.caption || 'تصویر یادداشت'}
+              className="max-h-[82vh] max-w-[92vw] rounded-xl bg-white/95 object-contain p-2 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+            {zoomedNoteImage.caption && (
+              <p className="max-w-lg text-center text-sm text-white/90" dir="auto">
+                {zoomedNoteImage.caption}
+              </p>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 });

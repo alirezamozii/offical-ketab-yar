@@ -13,7 +13,15 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHandle,
+  DrawerTitle,
+} from '@/components/ui/drawer';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
 import {
   ChevronDown,
   Copy,
@@ -98,6 +106,7 @@ export function HighlightsPanel({
   pageNumbers,
 }: HighlightsPanelProps) {
   const s = THEME_STYLES[theme];
+  const isMobile = useIsMobile();
   // Highlight `page` is a paragraph (array) index; the printed page number
   // comes from the book's pages so it matches the reader + DB (pageNumber
   // can start above 1).
@@ -227,25 +236,12 @@ export function HighlightsPanel({
     URL.revokeObjectURL(url);
   };
 
-  return (
-    <>
-      <Sheet
-        open={open}
-        onOpenChange={(o) => {
-          if (!o) onClose();
-        }}
-      >
-        <SheetContent
-          side="left"
-          showCloseButton={false}
-          className="gap-0 border-s-2 p-0 sm:max-w-md"
-          style={{ background: s.bg, color: s.text, borderColor: s.border }}
-        >
-          <SheetTitle className="sr-only">هایلایت‌ها</SheetTitle>
-          <SheetDescription className="sr-only">
-            فهرست متن‌های هایلایت‌شده با یادداشت‌ها — برای پرش به متن اصلی روی هر آیتم کلیک کنید.
-          </SheetDescription>
+  // Keep original return removed (wrapped in panelInner below)
+  const _startSheet = true;
+  void _startSheet;
 
+  const panelInner = (
+    <div className="flex min-h-0 flex-1 flex-col">
           {/* Header */}
           <div
             className="flex shrink-0 items-center justify-between border-b px-5 py-4"
@@ -472,28 +468,40 @@ export function HighlightsPanel({
                                 background: isCurrentPg ? s.accent + '0f' : 'transparent',
                               } as React.CSSProperties;
 
+                              const hlHex = HIGHLIGHT_COLORS[h.color];
                               return (
                                 <div
                                   key={h.id}
-                                  className="rounded-xl border p-3 shadow-sm transition-[colors,border-color,background-color] duration-150 hover:border-[var(--hl-card-hover-border)] hover:bg-[var(--hl-card-hover-bg)]"
-                                  style={cardVars}
+                                  className="rounded-xl border border-s-[3.5px] p-3 shadow-xs transition-all duration-150 hover:border-[var(--hl-card-hover-border)]"
+                                  style={{
+                                    ...cardVars,
+                                    borderInlineStartColor: hlHex,
+                                    background: `${hlHex}14`,
+                                  }}
                                 >
-                                  <div className="mb-1.5 flex items-center justify-between">
-                                    <span className="flex items-center gap-1.5 text-[11px] font-medium opacity-75">
+                                  <div className="mb-2 flex items-center justify-between gap-2">
+                                    <span
+                                      className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                                      style={{
+                                        background: `${hlHex}33`,
+                                        color: s.text,
+                                      }}
+                                    >
                                       <span
-                                        className="h-2.5 w-2.5 rounded-full"
-                                        style={{ background: HIGHLIGHT_COLORS[h.color] }}
+                                        className="h-2 w-2 rounded-full"
+                                        style={{ background: hlHex }}
                                       />
                                       {HIGHLIGHT_LABELS[h.color]}
                                       {h.isCustomAdjusted && (
-                                        <span className="text-[10px] opacity-60">• اصلاح‌شده</span>
+                                        <span className="text-[10px] opacity-70">• اصلاح‌شده</span>
                                       )}
                                     </span>
-                                    <div className="flex gap-0.5">
+                                    <div className="flex items-center gap-1">
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-9 w-9"
+                                        className="h-8 w-8 rounded-lg opacity-75 hover:opacity-100"
+                                        style={{ color: s.text }}
                                         onClick={() => {
                                           if (isEditing) {
                                             onSaveNote(h.id, draftNote);
@@ -526,20 +534,22 @@ export function HighlightsPanel({
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-9 w-9 text-gold-600 hover:text-gold-700 dark:text-gold-400"
+                                        className="h-8 w-8 rounded-lg opacity-80 hover:opacity-100"
+                                        style={{ color: s.accent }}
                                         onClick={() => {
                                           setSelectedHighlight(h);
                                           setStudioOpen(true);
                                         }}
-                                        aria-label="ساخت کارت کاغذی استوری"
-                                        title="ساخت کارت کاغذی استوری"
+                                        aria-label="ساخت کارت استوری"
+                                        title="ساخت کارت استوری"
                                       >
                                         <Palette className="h-3.5 w-3.5" />
                                       </Button>
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-9 w-9"
+                                        className="h-8 w-8 rounded-lg opacity-75 hover:opacity-100"
+                                        style={{ color: s.text }}
                                         onClick={() => onCopy(h.text)}
                                         aria-label="کپی"
                                       >
@@ -548,7 +558,7 @@ export function HighlightsPanel({
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-9 w-9 text-red-500 hover:text-red-600"
+                                        className="h-8 w-8 rounded-lg text-red-500 opacity-80 hover:text-red-600 hover:opacity-100"
                                         onClick={() => onDelete(h.id)}
                                         aria-label="حذف"
                                       >
@@ -559,18 +569,19 @@ export function HighlightsPanel({
                                   <button
                                     type="button"
                                     onClick={() => onJumpToPage(h.page, h.id)}
-                                    className="block w-full cursor-pointer rounded-md p-0.5 text-start transition-opacity hover:opacity-80"
+                                    className="block w-full cursor-pointer rounded-lg p-1 text-start transition-opacity hover:opacity-85"
                                     aria-label="پرش به این هایلایت در متن"
                                   >
                                     <span
                                       className={cn(
-                                        'line-clamp-3 block text-sm leading-relaxed',
+                                        'line-clamp-3 block rounded-md px-2 py-1 text-sm font-medium leading-relaxed',
                                         isPersianText(
                                           h.enText && h.sourceLang === 'en' ? h.enText : h.text,
                                         )
                                           ? 'text-right'
                                           : 'text-left',
                                       )}
+                                      style={{ background: `${hlHex}38` }}
                                       dir={
                                         isPersianText(
                                           h.enText && h.sourceLang === 'en' ? h.enText : h.text,
@@ -585,13 +596,13 @@ export function HighlightsPanel({
                                           ? h.faText
                                           : h.text}
                                     </span>
-                                    {/* Counterpart phrase(s) — discontinuous Persian spans joined with `...` */}
+                                    {/* Counterpart phrase(s) — subtle tinted translation below */}
                                     {(h.sourceLang === 'fa'
                                       ? h.enText || h.mirrorText
                                       : h.faText || h.mirrorText) && (
                                       <span
                                         className={cn(
-                                          'mt-1.5 line-clamp-3 block rounded-md px-2 py-1 text-xs leading-relaxed',
+                                          'mt-1.5 line-clamp-3 block px-2 text-xs leading-relaxed opacity-80',
                                           isPersianText(
                                             (h.sourceLang === 'fa' ? h.enText : h.faText) ||
                                               h.mirrorText ||
@@ -609,7 +620,6 @@ export function HighlightsPanel({
                                             ? 'rtl'
                                             : 'ltr'
                                         }
-                                        style={{ background: HIGHLIGHT_COLORS[h.color] + '55' }}
                                       >
                                         {(h.sourceLang === 'fa' ? h.enText : h.faText) ||
                                           h.mirrorText}
@@ -769,8 +779,77 @@ export function HighlightsPanel({
               </AlertDialog>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+    </div>
+  );
+
+  return (
+    <>
+      {isMobile ? (
+        <Drawer
+          open={open}
+          onOpenChange={(o) => {
+            if (!o) onClose();
+          }}
+        >
+          <DrawerContent
+            className="flex flex-col gap-0 overflow-hidden rounded-t-3xl border-t pb-safe"
+            style={
+              {
+                background: s.bg,
+                color: s.text,
+                borderColor: s.border,
+                '--background': s.bg,
+                '--foreground': s.text,
+                '--primary': s.accent,
+                '--primary-foreground': s.accentFg,
+                '--border': s.border,
+                '--muted-foreground': s.muted,
+                '--ring': s.accent,
+              } as React.CSSProperties
+            }
+          >
+            <DrawerHandle className="opacity-40" style={{ background: s.accent }} />
+            <DrawerTitle className="sr-only">هایلایت‌ها</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              فهرست متن‌های هایلایت‌شده با یادداشت‌ها — برای پرش به متن اصلی روی هر آیتم کلیک کنید.
+            </DrawerDescription>
+            {panelInner}
+          </DrawerContent>
+        </Drawer>
+      ) : (
+        <Sheet
+          open={open}
+          onOpenChange={(o) => {
+            if (!o) onClose();
+          }}
+        >
+          <SheetContent
+            side="left"
+            showCloseButton={false}
+            className="gap-0 border-s-2 p-0 sm:max-w-md"
+            style={
+              {
+                background: s.bg,
+                color: s.text,
+                borderColor: s.border,
+                '--background': s.bg,
+                '--foreground': s.text,
+                '--primary': s.accent,
+                '--primary-foreground': s.accentFg,
+                '--border': s.border,
+                '--muted-foreground': s.muted,
+                '--ring': s.accent,
+              } as React.CSSProperties
+            }
+          >
+            <SheetTitle className="sr-only">هایلایت‌ها</SheetTitle>
+            <SheetDescription className="sr-only">
+              فهرست متن‌های هایلایت‌شده با یادداشت‌ها — برای پرش به متن اصلی روی هر آیتم کلیک کنید.
+            </SheetDescription>
+            {panelInner}
+          </SheetContent>
+        </Sheet>
+      )}
 
       {/* Quote Studio Modal — rendered as sibling (not nested inside SheetContent)
         so its overlay and focus trap never conflict with the Highlights Sheet. */}

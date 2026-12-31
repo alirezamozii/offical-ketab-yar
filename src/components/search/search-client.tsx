@@ -107,16 +107,12 @@ const AUTOCOMPLETE_COUNT = 5;
 const CLIENT_CACHE_TTL_MS = 60_000;
 const CLIENT_CACHE_MAX = 60;
 
-const POPULAR_SEARCHES: { term: string; dir: 'rtl' | 'ltr' }[] = [
-  { term: 'Alice', dir: 'ltr' },
-  { term: 'Sherlock', dir: 'ltr' },
-  { term: 'love', dir: 'ltr' },
-  { term: 'هوش مصنوعی', dir: 'rtl' },
-  { term: 'دوزبانه', dir: 'rtl' },
-  { term: 'آسمان', dir: 'rtl' },
-  { term: 'Frankenstein', dir: 'ltr' },
-  { term: 'poetry', dir: 'ltr' },
-];
+interface PopularChip {
+  label: string;
+  query: string;
+  type: 'book' | 'author' | 'genre';
+  dir: 'rtl' | 'ltr';
+}
 
 const LANG_OPTIONS: { value: Lang; label: string }[] = [
   { value: 'all', label: 'همه زبان‌ها' },
@@ -1339,6 +1335,23 @@ function DiscoveryPanel({
   onClearRecent: () => void;
   minCharHint: boolean;
 }) {
+  const [popular, setPopular] = useState<PopularChip[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/search/popular')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { items?: PopularChip[] } | null) => {
+        if (alive && Array.isArray(data?.items)) {
+          setPopular(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   return (
     <div className="space-y-8 pt-2">
       {minCharHint && (
@@ -1379,25 +1392,27 @@ function DiscoveryPanel({
         </section>
       )}
 
-      <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-          <Flame className="h-3.5 w-3.5 text-gold-600 dark:text-gold-400" aria-hidden="true" />
-          پیشنهادهای محبوب
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          {POPULAR_SEARCHES.map((p) => (
-            <button
-              key={p.term}
-              type="button"
-              onClick={() => onRunChip(p.term)}
-              dir={p.dir}
-              className="h-9 rounded-lg border border-border/70 bg-background px-3 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
-            >
-              {p.term}
-            </button>
-          ))}
-        </div>
-      </section>
+      {popular.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
+            <Flame className="h-3.5 w-3.5 text-gold-600 dark:text-gold-400" aria-hidden="true" />
+            پیشنهادهای محبوب
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {popular.map((p) => (
+              <button
+                key={`${p.type}:${p.label}`}
+                type="button"
+                onClick={() => onRunChip(p.query)}
+                dir={p.dir}
+                className="h-9 rounded-lg border border-border/70 bg-background px-3 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border/50 pt-5 text-xs text-muted-foreground">
         <span>میانبرها:</span>

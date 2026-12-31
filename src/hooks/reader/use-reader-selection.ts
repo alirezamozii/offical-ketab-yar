@@ -83,6 +83,10 @@ export function useReaderSelection({
   const isSnappingRef = useRef(false);
   const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bookPagesRef = useRef(book.pages);
+  useEffect(() => {
+    bookPagesRef.current = book.pages;
+  }, [book.pages]);
 
   // Cancel any pending menu open / snap immediately on a fresh pointerdown
   // so double-clicks can seamlessly evolve into triple-clicks (full paragraph selection)!
@@ -162,7 +166,7 @@ export function useReaderSelection({
 
     const isWordChar = (ch: string) => {
       if (!ch) return false;
-      return !/[\s.,!?;:)"'«»،؛؟\-/\\`~@#$%^&*()_+={}[\]|<>]/u.test(ch);
+      return !/[\s.,!?;:)"'‘’“”–—…«»،؛؟\-/\\`~@#$%^&*()_+={}[\]|<>]/u.test(ch);
     };
 
     // Trim leading/trailing whitespace & punctuation FIRST so browser double-clicks
@@ -404,19 +408,29 @@ export function useReaderSelection({
           const offsets = getSelectionOffsetsInParagraph(el, clamped);
           if (!offsets) continue;
 
-          // Resolve raw EN/FA/alignment from DOM counterpart and book data
+          // Resolve raw EN/FA/alignment scoped to the element's page container (fixes
+          // duplicate IDs like `page-prose-0` in continuous scroll) with book-data fallback
+          // when the second language isn't rendered in the DOM (subtitles off / monolingual).
           const escapedPid =
             typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
               ? CSS.escape(pId)
               : pId.replace(/["\\]/g, '\\$&');
-          const enEl = document.querySelector<HTMLElement>(
+          const elPageNode = el.closest<HTMLElement>('[data-paragraph-index]') ?? pageEl;
+          const root: ParentNode = elPageNode ?? document;
+          const enEl = root.querySelector<HTMLElement>(
             `[data-pid="${escapedPid}"][data-lang="en"]`,
           );
-          const faEl = document.querySelector<HTMLElement>(
+          const faEl = root.querySelector<HTMLElement>(
             `[data-pid="${escapedPid}"][data-lang="fa"]`,
           );
-          const enText = enEl?.textContent ?? '';
-          const faText = faEl?.textContent ?? '';
+          let enText = enEl?.textContent ?? '';
+          let faText = faEl?.textContent ?? '';
+
+          const resolvedPageIdx = (() => {
+            const attr = elPageNode?.getAttribute('data-paragraph-index');
+            const parsed = attr !== null && attr !== undefined ? Number(attr) : NaN;
+            return Number.isFinite(parsed) ? parsed : (pageIndex ?? currentParagraph);
+          })();
 
           let alignment: AlignmentPair[] | undefined;
           const rawAlignJson =
@@ -427,6 +441,29 @@ export function useReaderSelection({
               if (Array.isArray(parsed)) alignment = parsed as AlignmentPair[];
             } catch {
               alignment = undefined;
+            }
+          }
+
+          if (!enText || !faText) {
+            const pageRec = bookPagesRef.current[resolvedPageIdx];
+            const blk = pageRec?.meta?.blocks?.find((b) => b.id === pId);
+            if (blk && 'english' in blk) {
+              enText ||= blk.english;
+              faText ||= blk.farsi ?? '';
+              if (!alignment && 'a' in blk && Array.isArray(blk.a)) {
+                alignment = blk.a;
+              }
+            } else if (pageRec?.items?.length) {
+              const iMatch = pId.match(/-(\d+)$/);
+              const idx = iMatch ? Number(iMatch[1]) : (itemIndex ?? 0);
+              const item = pageRec.items[idx] ?? pageRec.items[0];
+              if (item) {
+                enText ||= item.english ?? '';
+                faText ||= item.farsi ?? '';
+                if (!alignment && Array.isArray(item.a)) {
+                  alignment = item.a;
+                }
+              }
             }
           }
 
@@ -458,6 +495,7 @@ export function useReaderSelection({
           if (
             pData &&
             !pData.a?.length &&
+            computedDraft.confidence === 'approx' &&
             cleanWord.length >= 2 &&
             wordCount >= 1 &&
             wordCount <= 3 &&
@@ -522,9 +560,7 @@ export function useReaderSelection({
               const updatedNow = applyRefinedDraft(computedDraft, cached);
               if (updatedNow) computedDraft = updatedNow;
             } else {
-              // Zero-jump UX: wait for the fast Tier-2 lookup (up to 1500ms on cold Vercel
-              // requests; 0ms once cached) so the user sees ONLY the single best highlight
-              // with ZERO flashing or jumping to a different word afterwards!
+              // Short 450ms budget so users never stall waiting for dictionary refinement
               const ctrl = new AbortController();
               alignRefineAbortRef.current = ctrl;
               const initialDraft = computedDraft;
@@ -535,7 +571,7 @@ export function useReaderSelection({
                   settled = true;
                   setDraftSelection(initialDraft);
                 }
-              }, 1500);
+              }, 450);
 
               void fetch('/api/dictionary?fast=1', {
                 method: 'POST',
@@ -554,14 +590,38 @@ export function useReaderSelection({
                   window.clearTimeout(fallbackTimer);
                   if (ctrl.signal.aborted) return;
                   const cands: string[] = [];
-                  if (data && typeof data.translation === 'string' && data.translation.trim()) {
-                    cands.push(data.translation.trim());
-                  }
-                  if (data && Array.isArray(data.persianMeaningsByPos)) {
-                    for (const grp of data.persianMeaningsByPos) {
-                      for (const tr of grp?.translations || []) {
-                        if (typeof tr?.persian === 'string' && tr.persian.trim()) {
-                          cands.push(tr.persian.trim());
+                  if (srcLang === 'fa') {
+                    // For FA -> EN selections, collect ONLY English target candidates
+                    if (
+                      data &&
+                      typeof data.englishTranslation === 'string' &&
+                      data.englishTranslation.trim()
+                    ) {
+                      cands.push(data.englishTranslation.trim());
+                    }
+                    if (data && typeof data.word === 'string' && /^[A-Za-z]/.test(data.word.trim())) {
+                      cands.push(data.word.trim());
+                    }
+                    if (data && Array.isArray(data.synonyms)) {
+                      for (const syn of data.synonyms) {
+                        if (typeof syn === 'string' && syn.trim()) cands.push(syn.trim());
+                      }
+                    }
+                    if (data && Array.isArray(data.backTranslations)) {
+                      for (const bt of data.backTranslations) {
+                        if (typeof bt === 'string' && bt.trim()) cands.push(bt.trim());
+                      }
+                    }
+                  } else {
+                    if (data && typeof data.translation === 'string' && data.translation.trim()) {
+                      cands.push(data.translation.trim());
+                    }
+                    if (data && Array.isArray(data.persianMeaningsByPos)) {
+                      for (const grp of data.persianMeaningsByPos) {
+                        for (const tr of grp?.translations || []) {
+                          if (typeof tr?.persian === 'string' && tr.persian.trim()) {
+                            cands.push(tr.persian.trim());
+                          }
                         }
                       }
                     }
@@ -618,7 +678,7 @@ export function useReaderSelection({
       setSelectedLocation(null);
       setDraftSelection(null);
     }
-  }, []);
+  }, [currentParagraph]);
 
   // Wait ~260ms on mouseup/touchend before mutating selection & popping the toolbar:
   // if the user is performing a triple-click to select an entire paragraph, the 3rd

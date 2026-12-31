@@ -10,7 +10,6 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
 import { Loader2, Sparkles, Star, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -71,7 +70,6 @@ const RATING_LABELS: Record<number, string> = {
 
 export function ReviewForm({ bookSlug, onSubmitted }: ReviewFormProps) {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
   const [sessionUser, setSessionUser] = useState<SessionUserInfo | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [rating, setRating] = useState(5);
@@ -116,7 +114,7 @@ export function ReviewForm({ bookSlug, onSubmitted }: ReviewFormProps) {
       }
       const effectiveName = activeUser
         ? resolveSessionDisplayName(activeUser)
-        : name.trim() || 'کاربر مهمان';
+        : 'کاربر مهمان';
 
       const res = await fetch('/api/reviews', {
         method: 'POST',
@@ -140,7 +138,6 @@ export function ReviewForm({ bookSlug, onSubmitted }: ReviewFormProps) {
       }
       toast.success('نظر شما ثبت شد. ممنون!');
       setOpen(false);
-      setName('');
       setComment('');
       setRating(5);
       onSubmitted({
@@ -222,23 +219,12 @@ export function ReviewForm({ bookSlug, onSubmitted }: ReviewFormProps) {
         </div>
 
         <div className="min-w-0 space-y-5 px-5 py-5">
-          {sessionUser ? (
+          {sessionUser && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
               <span>ثبت نظر با نام</span>
               <span className="truncate font-semibold text-foreground">{sessionDisplayName}</span>
             </div>
-          ) : sessionChecked ? (
-            <div className="space-y-2">
-              <Label htmlFor="rv-name">نام شما (اختیاری)</Label>
-              <Input
-                id="rv-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="نام شما (پیش‌فرض: کاربر مهمان)"
-                maxLength={60}
-              />
-            </div>
-          ) : null}
+          )}
 
           <div className="space-y-2">
             <Label>امتیاز شما</Label>

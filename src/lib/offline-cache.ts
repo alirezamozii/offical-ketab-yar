@@ -76,15 +76,25 @@ export async function getOfflineLibrarySnapshot(): Promise<OfflineLibrarySnapsho
 // ── Downloaded Book Pages ──────────────────────────────────────────────────
 
 export async function saveOfflineBookPages<T = unknown>(slug: string, pages: T[]): Promise<void> {
-  if (!isBrowser() || !slug || pages.length === 0) return;
+  await saveOfflineBookPagesStrict(slug, pages);
+}
+
+/** Like `saveOfflineBookPages`, but reports whether the IndexedDB write succeeded. */
+export async function saveOfflineBookPagesStrict<T = unknown>(
+  slug: string,
+  pages: T[],
+): Promise<boolean> {
+  if (!isBrowser() || !slug || pages.length === 0) return false;
   try {
     await set(`${BOOK_PAGES_PREFIX}${slug}`, {
       slug,
       pages,
       updatedAt: Date.now(),
     });
+    return true;
   } catch {
-    // Best-effort offline cache
+    // Best-effort offline cache (quota exceeded / private mode)
+    return false;
   }
 }
 

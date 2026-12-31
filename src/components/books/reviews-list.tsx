@@ -13,6 +13,7 @@ import { usePersianLocale } from '@/hooks/use-persian-locale';
 import { cn } from '@/lib/utils';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { compareReviews } from '@/lib/review-sort';
+import { resolveAvatarBackground } from '@/lib/avatar-palette';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -247,27 +248,8 @@ export function ReviewsList({
   );
 }
 
-/** Palette of warm gold/amber/rose/emerald gradient pairs used for the
- *  generated avatars. Stays inside the brand color rule (no indigo/blue). */
-const AVATAR_GRADIENTS = [
-  'from-gold-400 to-gold-600',
-  'from-amber-400 to-orange-600',
-  'from-rose-400 to-pink-600',
-  'from-emerald-400 to-teal-600',
-  'from-yellow-400 to-amber-600',
-  'from-orange-400 to-red-600',
-  'from-teal-400 to-emerald-600',
-  'from-amber-500 to-rose-500',
-];
-
-function pickAvatarGradient(name: string): string {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_GRADIENTS[h % AVATAR_GRADIENTS.length];
-}
-
 function ReviewAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
-  const grad = pickAvatarGradient(name);
+  const bg = resolveAvatarBackground(undefined, name);
   const initial = name.trim().slice(0, 1).toUpperCase() || '؟';
   if (avatarUrl) {
     return (
@@ -286,10 +268,8 @@ function ReviewAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string })
   }
   return (
     <div
-      className={cn(
-        'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-bold text-white shadow-md ring-1 ring-white/20',
-        grad,
-      )}
+      style={{ background: bg }}
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white shadow-md ring-1 ring-white/20"
       aria-hidden="true"
     >
       {initial}

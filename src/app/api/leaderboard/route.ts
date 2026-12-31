@@ -89,7 +89,7 @@ function formatGuestDisplayName(guestId: string): string {
     hash = (hash * 31 + guestId.charCodeAt(i)) >>> 0;
   }
   const code = (hash % 9000) + 1000;
-  return `کاربر مهمان #${code}`;
+  return `مهمان \u2066#${code}\u2069`;
 }
 
 async function getAggregatedPeriodEntries(period: LeaderboardPeriod): Promise<BaseEntry[]> {
@@ -336,11 +336,7 @@ export async function GET(req: NextRequest) {
       currentUserEntryFound = true;
     }
     const displayName = isCurrentUser
-      ? isGuest
-        ? `شما (${fallbackGuestName})`
-        : user?.name
-          ? `${user.name} (شما)`
-          : 'شما'
+      ? user?.name || (isGuest ? fallbackGuestName : 'کاربر بوکزی')
       : b.name;
     return {
       rank,
@@ -382,11 +378,7 @@ export async function GET(req: NextRequest) {
     }
 
     const callerLevel = calculateLevel(callerTotalXP);
-    const displayName = isGuest
-      ? `شما (${fallbackGuestName})`
-      : callerName
-        ? `${callerName} (شما)`
-        : 'شما';
+    const displayName = callerName || (isGuest ? fallbackGuestName : 'خواننده بوکزی');
 
     if (entries.length === 0) {
       // Empty board: return current user with rank 1 (or empty state handled by client if 0 xp)

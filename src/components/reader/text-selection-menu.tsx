@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   HIGHLIGHT_LABELS,
   HIGHLIGHT_SWATCHES,
+  THEME_STYLES,
   type Highlight,
   type ReaderTheme,
 } from '@/lib/reader/types';
@@ -69,6 +70,69 @@ export function TextSelectionMenu({
   onClose,
 }: TextSelectionMenuProps) {
   const dark = theme === 'dark' || theme === 'high-contrast';
+  const s = THEME_STYLES[theme] || THEME_STYLES.light;
+  const menuBg =
+    theme === 'high-contrast'
+      ? '#0a0a0a'
+      : theme === 'dark'
+        ? '#26231d'
+        : theme === 'sepia'
+          ? '#faf3e4'
+          : '#ffffff';
+  const menuBorder =
+    theme === 'high-contrast'
+      ? '#ffffff'
+      : theme === 'dark'
+        ? '#4a4236'
+        : theme === 'sepia'
+          ? '#c9b38d'
+          : theme === 'paper'
+            ? '#b9cbd3'
+            : '#ded5c0';
+  const iconColors =
+    theme === 'high-contrast'
+      ? {
+          speak: '#7dd3fc',
+          dict: '#fde68a',
+          vocab: '#c4b5fd',
+          copy: '#6ee7b7',
+          quote: '#f9a8d4',
+          share: '#93c5fd',
+          bug: '#fda4af',
+          ai: '#ffd54a',
+        }
+      : theme === 'dark'
+        ? {
+            speak: '#7dd3fc',
+            dict: '#dec9aa',
+            vocab: '#c4b5fd',
+            copy: '#6ee7b7',
+            quote: '#f0b88f',
+            share: '#93c5fd',
+            bug: '#fda4af',
+            ai: '#facc15',
+          }
+        : theme === 'paper'
+          ? {
+              speak: '#1f5368',
+              dict: '#2b6cb0',
+              vocab: '#6b46c1',
+              copy: '#047857',
+              quote: '#9f2c2c',
+              share: '#0369a1',
+              bug: '#be123c',
+              ai: '#b45309',
+            }
+          : {
+              speak: '#2b6777',
+              dict: '#734d26',
+              vocab: '#6d4c7d',
+              copy: '#1b6b50',
+              quote: '#9c4a35',
+              share: '#3b6491',
+              bug: '#a8324a',
+              ai: '#8a5a1b',
+            };
   const menuRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ left: number; top: number }>(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
@@ -122,11 +186,7 @@ export function TextSelectionMenu({
     };
   }, [onClose]);
 
-  const dividerClass = dark
-    ? theme === 'high-contrast'
-      ? 'bg-white/25'
-      : 'bg-gold-500/25'
-    : 'bg-gold-500/20';
+  const dividerClass = '';
 
   const actionCount =
     (onSpeak ? 1 : 0) +
@@ -146,25 +206,23 @@ export function TextSelectionMenu({
       exit={{ opacity: 0, scale: 0.94, y: 6 }}
       transition={{ duration: 0.14, ease: 'easeOut' }}
       dir="rtl"
-      className={cn(
-        'no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-sm',
-        dark
-          ? theme === 'high-contrast'
-            ? 'border-white bg-black/95 text-white'
-            : 'border-gold-500/50 bg-[#1c1712]/96 text-amber-50'
-          : 'border-gold-400/80 bg-[#fffaf0]/97 text-[#2c2218]',
-      )}
+      className="no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-sm"
       style={{
         left: `${coords.left}px`,
         top: `${coords.top}px`,
-      }}
+        background: menuBg,
+        borderColor: menuBorder,
+        color: s.text,
+        '--primary': s.accent,
+        '--border': menuBorder,
+        '--accent': dark ? 'rgba(255,255,255,0.1)' : `${s.accent}18`,
+        '--accent-foreground': s.text,
+      } as React.CSSProperties}
     >
       {previewText && (
         <div
-          className={cn(
-            'mx-1.5 mb-1.5 border-b pb-1.5',
-            dark ? 'border-gold-500/20' : 'border-gold-500/15',
-          )}
+          className="mx-1.5 mb-1.5 border-b pb-1.5"
+          style={{ borderColor: menuBorder }}
         >
           <p
             dir={previewDir}
@@ -212,56 +270,45 @@ export function TextSelectionMenu({
       >
         {onSpeak && (
           <IconButton onClick={onSpeak} label="پخش صدای متن انتخاب‌شده">
-            <Volume2
-              className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-amber-700')}
-            />
+            <Volume2 className="h-[19px] w-[19px]" style={{ color: iconColors.speak }} />
           </IconButton>
         )}
         {onShowDictionary && (
           <IconButton onClick={onShowDictionary} label="دیکشنری">
-            <BookOpen
-              className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')}
-            />
+            <BookOpen className="h-[19px] w-[19px]" style={{ color: iconColors.dict }} />
           </IconButton>
         )}
         {onAddToVocabulary && (
           <IconButton onClick={onAddToVocabulary} label="افزودن به واژگان">
-            <BookmarkPlus
-              className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')}
-            />
+            <BookmarkPlus className="h-[19px] w-[19px]" style={{ color: iconColors.vocab }} />
           </IconButton>
         )}
         {onCopy && (
           <IconButton onClick={onCopy} label="کپی">
-            <Copy
-              className={cn('h-[19px] w-[19px]', dark ? 'text-emerald-400' : 'text-emerald-700')}
-            />
+            <Copy className="h-[19px] w-[19px]" style={{ color: iconColors.copy }} />
           </IconButton>
         )}
         {onQuoteStudio && (
           <IconButton onClick={onQuoteStudio} label="ساخت کارت کوت">
-            <Palette
-              className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-amber-700')}
-            />
+            <Palette className="h-[19px] w-[19px]" style={{ color: iconColors.quote }} />
           </IconButton>
         )}
         {onShare && (
           <IconButton onClick={onShare} label="اشتراک‌گذاری">
-            <Share2 className={cn('h-[19px] w-[19px]', dark ? 'text-gold-400' : 'text-gold-700')} />
+            <Share2 className="h-[19px] w-[19px]" style={{ color: iconColors.share }} />
           </IconButton>
         )}
         {onReportMismatch && (
           <IconButton onClick={onReportMismatch} label="کپی گزارش خطای هایلایت (موقت)">
-            <Bug className={cn('h-[18px] w-[18px]', dark ? 'text-rose-400' : 'text-rose-600')} />
+            <Bug className="h-[18px] w-[18px]" style={{ color: iconColors.bug }} />
           </IconButton>
         )}
         <IconButton onClick={onAIChat} label="پرسش از AI">
-          <MessageSquare
-            className={cn('h-[19px] w-[19px]', dark ? 'text-amber-400' : 'text-gold-700')}
-          />
+          <MessageSquare className="h-[19px] w-[19px]" style={{ color: iconColors.ai }} />
           <span
             aria-hidden="true"
-            className="absolute end-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold-500"
+            className="absolute end-1.5 top-1.5 h-1.5 w-1.5 rounded-full"
+            style={{ background: iconColors.ai }}
           />
         </IconButton>
       </div>

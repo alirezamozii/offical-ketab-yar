@@ -22,6 +22,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const SPEEDS = [0.25, 0.5, 1, 1.25, 1.5, 2];
 
@@ -53,12 +54,24 @@ export function ReaderBottomBar() {
     isLastPage,
     scrollToParagraph,
     chromeVisible,
+    setShowChapters,
+    setShowSettings,
+    setShowHighlights,
   } = useReader();
 
   // Real printed page numbers from the DB (pageNumber can start above 1,
   // e.g. 3..84) — never display the array index for these.
   const realPage = book.pages[currentParagraph]?.pageNumber ?? currentParagraph + 1;
   const lastRealPage = book.pages[book.pages.length - 1]?.pageNumber ?? totalPages;
+
+  // Live ticking MM:SS session timer for the mobile bottom bar
+  const [mobileSeconds, setMobileSeconds] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setMobileSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const tts = useTTSContext();
   const audioSpeed = useReaderSettingsStore((state) => state.audioSpeed);
@@ -97,6 +110,10 @@ export function ReaderBottomBar() {
   const readingDir = isRtl ? 'rtl' : 'ltr';
   const isLiveAudio = Boolean(tts.currentText || tts.isPlaying || tts.isPaused || tts.isLoading);
   const [stickyAudioBar, setStickyAudioBar] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [userFreeScroll, setUserFreeScroll] = useState(false);
   const bottomBarRef = useRef<HTMLDivElement>(null);
   const lastAutoScrollAtRef = useRef(0);
@@ -546,20 +563,28 @@ export function ReaderBottomBar() {
     setAudioSpeed(SPEEDS[nextIndex]);
   };
 
-  return (
-    <>
+  const bottomBar = (
       <div
         ref={bottomBarRef}
         className={cn(
-          'no-select fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
-          chromeVisible
+          'no-select pointer-events-auto fixed inset-x-0 bottom-0 z-[100040] border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          chromeVisible || isLiveAudio
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none',
         )}
         style={{
           background: `color-mix(in srgb, ${themeStyle.bg} 94%, transparent)`,
           borderColor: themeStyle.border,
-        }}
+          color: themeStyle.text,
+          '--background': themeStyle.bg,
+          '--foreground': themeStyle.text,
+          '--primary': themeStyle.accent,
+          '--primary-foreground': themeStyle.accentFg,
+          '--border': themeStyle.border,
+          '--muted': themeStyle.border,
+          '--muted-foreground': themeStyle.muted,
+          '--ring': themeStyle.accent,
+        } as React.CSSProperties}
       >
         <div className="mx-auto max-w-3xl px-3 py-2.5 sm:px-5 sm:py-3">
           <>
@@ -620,18 +645,16 @@ export function ReaderBottomBar() {
                 {/* Audio meta row */}
                 <div className="flex items-center justify-between text-[11px]">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="font-bold shrink-0" style={{ color: themeStyle.accent }}>
-                      صوت صفحه {toPersianDigits(realPage)}
-                    </span>
                     <span
-                      className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none"
+                      className="shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-bold leading-none"
                       style={{
                         borderColor: themeStyle.accent + '44',
                         background: themeStyle.accent + '14',
                         color: themeStyle.accent,
                       }}
                     >
-                      {modeBadgeLabel}
+                      صوت صفحه {toPersianDigits(realPage)}
+                      {modeBadgeLabel && modeBadgeLabel !== 'صفحه' ? ` · ${modeBadgeLabel}` : ''}
                     </span>
                     {userFreeScroll && (tts.isPlaying || tts.isLoading) && (
                       <button
@@ -676,7 +699,7 @@ export function ReaderBottomBar() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 tabular-nums font-medium opacity-80">
-                    <span>
+                    <span dir="ltr" className="tabular-nums">
                       {formatTime(tts.elapsedSec)} / {formatTime(tts.durationSec)}
                     </span>
                     {tts.isPlaying && <AudioWaveBars count={3} className="h-3" />}
@@ -779,82 +802,54 @@ export function ReaderBottomBar() {
                    ========================================================= */
               <div key="nav-mode" className="space-y-1.5">
                 {/* Single Clean Meta Info Header — never breaks or collides on long titles */}
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  {activeChapter ? (
-                    <div className="flex min-w-0 max-w-[44%] flex-col leading-tight select-none sm:max-w-[50%]">
-                      <span
-                        className="block truncate text-xs font-bold"
-                        dir="auto"
-                        title={activeChapter.title}
-                        style={{ color: themeStyle.accent }}
-                      >
-                        {activeChapter.title}
-                      </span>
-                      {activeChapter.titleFa && activeChapter.titleFa !== activeChapter.title && (
-                        <span
-                          className="block truncate text-[10px] font-medium opacity-75"
-                          dir="auto"
-                          title={activeChapter.titleFa}
-                        >
-                          {activeChapter.titleFa}
-                        </span>
-                      )}
-                    </div>
-                  ) : null}
-                  <div
-                    className="flex shrink-0 items-center gap-2.5 text-[11px] font-medium whitespace-nowrap sm:gap-3"
-                    style={{ color: themeStyle.text }}
-                  >
-                    {editingPage ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          commitPageJump();
-                        }}
-                        className="inline-flex items-center gap-1"
-                      >
-                        <span className="opacity-75">صفحه</span>
-                        <input
-                          ref={pageInputRef}
-                          type="text"
-                          inputMode="numeric"
-                          value={pageInput}
-                          onChange={(e) => setPageInput(e.target.value)}
-                          onBlur={commitPageJump}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') setEditingPage(false);
-                          }}
-                          autoFocus
-                          aria-label="شماره صفحه دلخواه"
-                          className="h-6 w-12 rounded-md border bg-transparent px-1 text-center text-xs font-bold tabular-nums outline-none focus:ring-1"
-                          style={{ borderColor: themeStyle.accent, color: themeStyle.accent }}
-                        />
-                        <span className="opacity-75">از {toPersianDigits(lastRealPage)}</span>
-                      </form>
-                    ) : (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
+                    {activeChapter ? (
                       <button
                         type="button"
                         onClick={() => {
-                          setPageInput(String(effectiveRealPage));
-                          setEditingPage(true);
+                          setShowChapters(true);
+                          setShowSettings(false);
+                          setShowHighlights(false);
                         }}
-                        title="برای رفتن به صفحه دلخواه کلیک کنید"
-                        className="rounded-md px-1.5 py-0.5 tabular-nums font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap"
-                        style={{ color: themeStyle.accent }}
+                        className="flex min-w-0 max-w-[115px] cursor-pointer flex-col text-start leading-tight transition-opacity hover:opacity-75 sm:max-w-[200px]"
+                        aria-label={`باز کردن فهرست فصل‌ها — ${activeChapter.title}`}
+                        title={activeChapter.title}
                       >
-                        صفحه {toPersianDigits(effectiveRealPage)} از {toPersianDigits(lastRealPage)}
+                        <span
+                          className="block w-full truncate text-[11px] font-bold"
+                          dir={/[\u0600-\u06FF]/.test(activeChapter.title) ? 'rtl' : 'ltr'}
+                          style={{ color: themeStyle.accent }}
+                        >
+                          {activeChapter.title}
+                        </span>
+                        {activeChapter.titleFa && activeChapter.titleFa !== activeChapter.title && (
+                          <span
+                            className="block w-full truncate text-[9.5px] font-medium opacity-75"
+                            dir={/[\u0600-\u06FF]/.test(activeChapter.titleFa) ? 'rtl' : 'ltr'}
+                          >
+                            {activeChapter.titleFa}
+                          </span>
+                        )}
                       </button>
-                    )}
+                    ) : null}
                     <span
-                      className="hidden items-center gap-1 whitespace-nowrap md:inline-flex"
+                      className="inline-flex md:hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums"
+                      style={{ background: themeStyle.accent + '18', color: themeStyle.muted }}
                       title="زمان مطالعه این جلسه"
                     >
                       <Clock className="h-3 w-3 shrink-0" />
-                      {toPersianDigits(sessionMinutes)} دقیقه
+                      <span>{formatTime(Math.max(mobileSeconds, sessionMinutes * 60))}</span>
                     </span>
+                  </div>
+                  {/* End zone: Remaining time + Percent badge */}
+                  <div
+                    className="flex shrink-0 items-center gap-2 text-[11px] font-medium whitespace-nowrap sm:gap-2.5"
+                    style={{ color: themeStyle.text }}
+                  >
                     {remainingMinutes > 0 && (
                       <span
-                        className="hidden items-center gap-1 whitespace-nowrap lg:inline-flex"
+                        className="inline-flex items-center gap-1 whitespace-nowrap text-[10.5px] opacity-80"
                         title="زمان تخمینی باقی‌مانده"
                       >
                         {toPersianDigits(remainingMinutes)} دقیقه باقی‌مانده
@@ -862,7 +857,8 @@ export function ReaderBottomBar() {
                     )}
                     <span
                       suppressHydrationWarning
-                      className="tabular-nums font-bold whitespace-nowrap"
+                      className="rounded-full px-2 py-0.5 text-[11px] tabular-nums font-bold whitespace-nowrap"
+                      style={{ background: themeStyle.accent + '22', color: themeStyle.accent }}
                     >
                       {`${toPersianDigits(effectivePercent)}٪`}
                     </span>
@@ -873,7 +869,7 @@ export function ReaderBottomBar() {
                 <div dir={readingDir} className="flex items-center gap-1.5 sm:gap-2">
                   <Button
                     variant="ghost"
-                    onClick={() => scrollToParagraph(Math.max(currentParagraph - 1, 0), 'auto')}
+                    onClick={() => scrollToParagraph(Math.max(currentParagraph - 1, 0), 'smooth')}
                     disabled={currentParagraph === 0}
                     size="icon"
                     aria-label="صفحه قبل"
@@ -901,7 +897,7 @@ export function ReaderBottomBar() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => scrollToParagraph(0, 'auto')}
+                      onClick={() => scrollToParagraph(0, 'smooth')}
                       className="shrink-0 gap-1.5 px-3"
                       style={{
                         background: themeStyle.accent + '22',
@@ -917,7 +913,7 @@ export function ReaderBottomBar() {
                     <Button
                       variant="ghost"
                       onClick={() =>
-                        scrollToParagraph(Math.min(currentParagraph + 1, totalPages - 1), 'auto')
+                        scrollToParagraph(Math.min(currentParagraph + 1, totalPages - 1), 'smooth')
                       }
                       disabled={currentParagraph === totalPages - 1}
                       size="icon"
@@ -936,11 +932,58 @@ export function ReaderBottomBar() {
                   {/* Audio Listen Trigger Button (انتقال صوت از بالا به نوار پایین) */}
                   <ReaderAudioControls className="size-11 shrink-0" />
                 </div>
+
+                {/* Centered page indicator right below the slider */}
+                <div className="flex justify-center -mt-1 text-[11px]" style={{ color: themeStyle.text }}>
+                  {editingPage ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitPageJump();
+                      }}
+                      className="inline-flex items-center gap-1"
+                    >
+                      <span className="opacity-75">صفحه</span>
+                      <input
+                        ref={pageInputRef}
+                        type="text"
+                        inputMode="numeric"
+                        value={pageInput}
+                        onChange={(e) => setPageInput(e.target.value)}
+                        onBlur={commitPageJump}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setEditingPage(false);
+                        }}
+                        autoFocus
+                        aria-label="شماره صفحه دلخواه"
+                        className="h-6 w-12 rounded-md border bg-transparent px-1 text-center text-xs font-bold tabular-nums outline-none focus:ring-1"
+                        style={{ borderColor: themeStyle.accent, color: themeStyle.accent }}
+                      />
+                      <span className="opacity-75">از {toPersianDigits(lastRealPage)}</span>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPageInput(String(effectiveRealPage));
+                        setEditingPage(true);
+                      }}
+                      title="برای رفتن به صفحه دلخواه کلیک کنید"
+                      className="rounded-md px-2 py-0.5 tabular-nums font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap"
+                      style={{ color: themeStyle.accent }}
+                    >
+                      صفحه {toPersianDigits(effectiveRealPage)} از {toPersianDigits(lastRealPage)}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </>
         </div>
       </div>
-    </>
   );
+
+  // Portal to <body> so the audio player stays above any open overlay
+  // (e.g. the dictionary dialog) while still sharing the reader's TTS state.
+  return mounted ? createPortal(bottomBar, document.body) : bottomBar;
 }

@@ -438,86 +438,226 @@ export function toPersianNumber(value: number): string {
 // ──────────────────────────────────────────────────────────────────────────────
 
 export type ChallengeKind =
+  | 'read-5m'
   | 'read-10m'
   | 'read-20m'
+  | 'read-30m'
+  | 'read-45m'
+  | 'learn-2'
   | 'learn-3'
   | 'learn-5'
+  | 'learn-8'
   | 'play-1'
+  | 'play-2'
+  | 'play-3'
+  | 'read-3p'
   | 'read-5p'
+  | 'read-12p'
+  | 'read-20p'
   | 'streak-check'
   | 'finish-1';
+
+export type ChallengeIconName =
+  | 'clock'
+  | 'book-open'
+  | 'sparkles'
+  | 'graduation-cap'
+  | 'gamepad'
+  | 'file-text'
+  | 'flame'
+  | 'trophy'
+  | 'zap'
+  | 'target';
 
 export interface ChallengeDef {
   id: ChallengeKind;
   title: string;
   description: string;
-  icon: string;
+  icon: ChallengeIconName;
   target: number;
   /** unit displayed in the UI: 'min', 'word', 'game', 'page', 'day', 'book' */
   unit: 'min' | 'word' | 'game' | 'page' | 'day' | 'book';
   reward: number;
+  /** Inclusive level bounds so each reader level unlocks unique challenges. */
+  minLevel?: number;
+  maxLevel?: number;
 }
 
 export const CHALLENGE_POOL: ChallengeDef[] = [
   {
+    id: 'read-5m',
+    title: '۵ دقیقه مطالعه کن',
+    description: 'برای شروع روز، حداقل ۵ دقیقه کتاب بخوان',
+    icon: 'clock',
+    target: 300,
+    unit: 'min',
+    reward: 15,
+    minLevel: 1,
+    maxLevel: 3,
+  },
+  {
     id: 'read-10m',
     title: '۱۰ دقیقه مطالعه کن',
     description: 'امروز حداقل ده دقیقه کتاب بخوان',
-    icon: '⏱️',
+    icon: 'clock',
     target: 600,
     unit: 'min',
     reward: 20,
+    minLevel: 1,
+    maxLevel: 6,
   },
   {
     id: 'read-20m',
-    title: '۲۰ دقیقه مطالعه کن',
-    description: 'امروز حداقل بیست دقیقه کتاب بخوان',
-    icon: '📖',
+    title: '۲۰ دقیقه مطالعه عمیق',
+    description: 'بیست دقیقه مطالعه متمرکز بدون وقفه داشته باش',
+    icon: 'book-open',
     target: 1200,
     unit: 'min',
     reward: 40,
+    minLevel: 2,
+    maxLevel: 12,
+  },
+  {
+    id: 'read-30m',
+    title: '۳۰ دقیقه مطالعه حرفه‌ای',
+    description: 'نیم ساعت غرق در داستان دوزبانه شو',
+    icon: 'zap',
+    target: 1800,
+    unit: 'min',
+    reward: 65,
+    minLevel: 4,
+  },
+  {
+    id: 'read-45m',
+    title: '۴۵ دقیقه ماراتن مطالعه',
+    description: 'رکورد مطالعه امروز را با ۴۵ دقیقه ثبت کن',
+    icon: 'trophy',
+    target: 2700,
+    unit: 'min',
+    reward: 95,
+    minLevel: 7,
+  },
+  {
+    id: 'learn-2',
+    title: '۲ واژه تازه ذخیره کن',
+    description: 'دو واژه جدید از متن کتاب به واژگان‌نامه اضافه کن',
+    icon: 'sparkles',
+    target: 2,
+    unit: 'word',
+    reward: 15,
+    minLevel: 1,
+    maxLevel: 3,
   },
   {
     id: 'learn-3',
     title: '۳ واژه جدید یاد بگیر',
     description: 'سه واژه جدید به واژگان‌نامه اضافه کن',
-    icon: '📝',
+    icon: 'sparkles',
     target: 3,
     unit: 'word',
     reward: 20,
+    minLevel: 1,
+    maxLevel: 6,
   },
   {
     id: 'learn-5',
     title: '۵ واژه جدید یاد بگیر',
     description: 'پنج واژه جدید به واژگان‌نامه اضافه کن',
-    icon: '📗',
+    icon: 'graduation-cap',
     target: 5,
     unit: 'word',
     reward: 35,
+    minLevel: 3,
+    maxLevel: 10,
+  },
+  {
+    id: 'learn-8',
+    title: '۸ واژه پیشرفته شکار کن',
+    description: 'هشت واژه تازه از متن‌های امروز ذخیره کن',
+    icon: 'graduation-cap',
+    target: 8,
+    unit: 'word',
+    reward: 55,
+    minLevel: 6,
   },
   {
     id: 'play-1',
     title: '۱ بازی واژگان انجام بده',
     description: 'یک جلسه بازی واژگان را کامل کن',
-    icon: '🎮',
+    icon: 'gamepad',
     target: 1,
     unit: 'game',
     reward: 25,
+    minLevel: 1,
+    maxLevel: 6,
+  },
+  {
+    id: 'play-2',
+    title: '۲ دور تمرین واژگان',
+    description: 'دو جلسه بازی واژگان را با موفقیت تمام کن',
+    icon: 'gamepad',
+    target: 2,
+    unit: 'game',
+    reward: 50,
+    minLevel: 4,
+  },
+  {
+    id: 'play-3',
+    title: '۳ چالش سرعت واژگان',
+    description: 'سه بار در بازی واژگان شرکت کن و امتیاز بگیر',
+    icon: 'target',
+    target: 3,
+    unit: 'game',
+    reward: 75,
+    minLevel: 8,
+  },
+  {
+    id: 'read-3p',
+    title: '۳ صفحه پیش برو',
+    description: 'امروز حداقل ۳ صفحه جدید بخوان',
+    icon: 'file-text',
+    target: 3,
+    unit: 'page',
+    reward: 15,
+    minLevel: 1,
+    maxLevel: 3,
   },
   {
     id: 'read-5p',
     title: '۵ صفحه بخوان',
-    description: 'امروز پنج صفحه از کتاب‌هايت بخوان',
-    icon: '📄',
+    description: 'امروز پنج صفحه از کتاب‌هایت بخوان',
+    icon: 'file-text',
     target: 5,
     unit: 'page',
     reward: 20,
+    minLevel: 2,
+    maxLevel: 7,
+  },
+  {
+    id: 'read-12p',
+    title: '۱۲ صفحه مطالعه پیوسته',
+    description: 'امروز دوازده صفحه از کتاب فعلی را جلو ببر',
+    icon: 'book-open',
+    target: 12,
+    unit: 'page',
+    reward: 45,
+    minLevel: 4,
+  },
+  {
+    id: 'read-20p',
+    title: '۲۰ صفحه مطالعه قهرمانی',
+    description: 'بیست صفحه کامل را امروز تمام کن',
+    icon: 'book-open',
+    target: 20,
+    unit: 'page',
+    reward: 75,
+    minLevel: 7,
   },
   {
     id: 'streak-check',
     title: 'استمرارت را حفظ کن',
     description: 'امروز هم مطالعه کن تا زنجیره استمرارت پایدار بماند',
-    icon: '🔥',
+    icon: 'flame',
     target: 1,
     unit: 'day',
     reward: 15,
@@ -526,63 +666,61 @@ export const CHALLENGE_POOL: ChallengeDef[] = [
     id: 'finish-1',
     title: 'یک کتاب را تمام کن',
     description: 'امروز یک کتاب را تا انتها برسان',
-    icon: '🏁',
+    icon: 'trophy',
     target: 1,
     unit: 'book',
     reward: 60,
+    minLevel: 2,
   },
 ];
 
 /**
- * Pick 3 challenges for the given date. Deterministic by date so every user
- * sees the same set on a given day. Guarantees at least one "read X min"
- * challenge (unit === 'min') and ensures all 3 picks are distinct kinds.
- *
- * `dateKey` and `hashString` are imported from `@/lib/typography` (the
- * canonical implementation) — see INVEST-3 item C.5 / W1-C.
- *
- * BUGFIX (R2-I tests): the previous LCG step used
- *   `cursor = (cursor * 1103515245 + 12345) & 0x7fffffff`
- * which loses precision once `cursor * 1103515245` exceeds 2^53 (the
- * Number.MAX_SAFE_INTEGER limit). The corrupted cursor would then cycle
- * through a small set of indices, never landing on a fresh challenge kind —
- * producing an infinite loop on certain dates (e.g. 2024-06-04).
- *
- * Fix: use `Math.imul` to keep the multiplication 32-bit (the standard JS
- * pattern for LCGs that need to be deterministic across runs). Also add a
- * hard iteration cap (8 * POOL.length = 64) as defense-in-depth so the
- * function ALWAYS terminates even if the LCG ever degenerates again.
+ * Pick daily challenges for the given date and user level.
+ * Deterministic by date + level so challenges feel unique to each reader tier
+ * while guaranteeing at least one reading-minutes challenge and distinct IDs.
  */
-export function pickDailyChallenges(date: Date = new Date()): ChallengeDef[] {
+export function pickDailyChallenges(
+  date: Date = new Date(),
+  level = 1,
+  count = 3,
+): ChallengeDef[] {
+  const safeLevel = Math.max(1, Math.floor(level));
+  const safeCount = Math.max(1, Math.min(count, CHALLENGE_POOL.length));
   const key = dateKey(date);
-  const seed = hashString(`ky_daily|${key}`);
-  // Always include a reading-minutes challenge (read-10m or read-20m).
-  const readMinutesKinds = CHALLENGE_POOL.filter((c) => c.unit === 'min');
-  const pick0 = readMinutesKinds[seed % readMinutesKinds.length];
+  const seed = hashString(`ky_daily|${key}|lvl:${safeLevel}`);
+
+  const eligible = CHALLENGE_POOL.filter(
+    (c) => (c.minLevel ?? 1) <= safeLevel && (c.maxLevel ?? 999) >= safeLevel,
+  );
+  const activePool = eligible.length >= safeCount ? eligible : CHALLENGE_POOL;
+
+  const readMinutesKinds = activePool.filter((c) => c.unit === 'min');
+  const fallbackReadPool = CHALLENGE_POOL.filter((c) => c.unit === 'min');
+  const minSource = readMinutesKinds.length > 0 ? readMinutesKinds : fallbackReadPool;
+
+  const pick0 = minSource[seed % minSource.length];
   const picks: ChallengeDef[] = [pick0];
-  // Pick two more, distinct ids, from the rest of the pool.
   let cursor = seed >>> 0;
   const usedIds = new Set<string>([pick0.id]);
-  // Hard cap: with 8 pool entries we need ≤7 probes to find 2 fresh kinds
-  // in the worst case. 64 iterations is more than enough headroom while
-  // guaranteeing termination.
-  const MAX_ITER = 8 * CHALLENGE_POOL.length;
+  const usedUnits = new Set<string>([pick0.unit]);
+
+  // First pass: prefer distinct units so the day's challenges feel varied
+  const MAX_ITER = 8 * activePool.length;
   let iter = 0;
-  while (picks.length < 3 && iter < MAX_ITER) {
+  while (picks.length < safeCount && iter < MAX_ITER) {
     cursor = (Math.imul(cursor, 1103515245) + 12345) >>> 0;
-    const idx = cursor % CHALLENGE_POOL.length;
-    const cand = CHALLENGE_POOL[idx];
-    if (!usedIds.has(cand.id)) {
+    const cand = activePool[cursor % activePool.length];
+    if (!usedIds.has(cand.id) && (!usedUnits.has(cand.unit) || iter > activePool.length * 2)) {
       picks.push(cand);
       usedIds.add(cand.id);
+      usedUnits.add(cand.unit);
     }
     iter++;
   }
-  // Fallback: if the LCG somehow degenerated, fill remaining slots by walking
-  // the pool linearly. This guarantees the function always returns 3 picks.
-  if (picks.length < 3) {
-    for (const cand of CHALLENGE_POOL) {
-      if (picks.length >= 3) break;
+
+  if (picks.length < safeCount) {
+    for (const cand of activePool) {
+      if (picks.length >= safeCount) break;
       if (!usedIds.has(cand.id)) {
         picks.push(cand);
         usedIds.add(cand.id);

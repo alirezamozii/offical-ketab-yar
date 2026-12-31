@@ -1,0 +1,1 @@
+Translate this single sentence from "Atomic Habits" into fluent Persian and return ONLY valid JSON in a ```json code block with keys "english" and "farsi": "Changes that seem small and unimportant at first will compound into remarkable results if you are willing to stick with them for years."

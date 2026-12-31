@@ -322,6 +322,7 @@ export const COMMON_GENRE_SUGGESTIONS = [
 export function findNextUntranslatedRange(
   pages: Array<{ pageNumber?: number; english?: string; farsi?: string }>,
   batchSize = 20,
+  afterPage = 0,
 ): { start: number; end: number; remaining: number } | null {
   if (!Array.isArray(pages) || pages.length === 0) return null
   const untranslated = pages
@@ -330,11 +331,13 @@ export function findNextUntranslatedRange(
     .sort((a, b) => a - b)
 
   if (untranslated.length === 0) return null
-  const start = untranslated[0]
+  const forward = afterPage > 0 ? untranslated.filter((n) => n > afterPage) : untranslated
+  const pool = forward.length > 0 ? forward : untranslated
+  const start = pool[0]
   let end = start
-  for (let i = 1; i < untranslated.length && i < batchSize; i++) {
-    if (untranslated[i] <= end + 2) {
-      end = untranslated[i]
+  for (let i = 1; i < pool.length && i < batchSize; i++) {
+    if (pool[i] <= end + 2) {
+      end = pool[i]
     } else {
       break
     }

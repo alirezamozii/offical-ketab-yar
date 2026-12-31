@@ -165,14 +165,14 @@ async function ensureRelated(slug: string, genres: string[]): Promise<BookListIt
 function readingTimeEstimate(pageCount: number): string {
   const minutes = Math.max(1, Math.round(pageCount * 3));
   if (minutes < 60) {
-    return `حدود ${toPersianDigits(minutes)} دقیقه`;
+    return `${toPersianDigits(minutes)} دقیقه`;
   }
   const hours = Math.floor(minutes / 60);
   const rem = minutes % 60;
   if (rem === 0) {
-    return `حدود ${toPersianDigits(hours)} ساعت`;
+    return `${toPersianDigits(hours)} ساعت`;
   }
-  return `حدود ${toPersianDigits(hours)} ساعت و ${toPersianDigits(rem)} دقیقه`;
+  return `${toPersianDigits(hours)} ساعت و ${toPersianDigits(rem)} دق`;
 }
 
 /** A pure number→Persian-digit helper for inline use in JSX. */
@@ -446,8 +446,8 @@ export default async function BookDetailPage({ params }: PageProps) {
 
             {/* Meta */}
             <div className="min-w-0 space-y-5">
-              <div className="space-y-3">
-                <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col items-center space-y-2.5 text-center md:items-end md:text-left">
+                <div className="flex flex-wrap justify-center gap-2 md:justify-start" dir="rtl">
                   {book.genres.map((g) => (
                     <Badge
                       key={g}
@@ -466,7 +466,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                 </div>
 
                 <h1
-                  className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl"
+                  className="w-full text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl md:text-left"
                   dir="ltr"
                 >
                   {book.title}
@@ -474,7 +474,8 @@ export default async function BookDetailPage({ params }: PageProps) {
                 {book.authorSlug ? (
                   <Link
                     href={`/authors/${book.authorSlug}`}
-                    className="inline-flex items-center gap-2.5 text-lg text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400"
+                    dir="ltr"
+                    className="inline-flex items-center gap-2.5 text-base text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400 sm:text-lg"
                   >
                     {book.authorPhotoUrl ? (
                       <img
@@ -490,7 +491,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                     <span>{book.author}</span>
                   </Link>
                 ) : (
-                  <p className="inline-flex items-center gap-2.5 text-lg text-muted-foreground">
+                  <p dir="ltr" className="inline-flex items-center gap-2.5 text-base text-muted-foreground sm:text-lg">
                     {book.authorPhotoUrl ? (
                       <img
                         src={book.authorPhotoUrl}
@@ -505,43 +506,6 @@ export default async function BookDetailPage({ params }: PageProps) {
                     <span>{book.author}</span>
                   </p>
                 )}
-              </div>
-
-              {/* Stats */}
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <Stat
-                  icon={
-                    <Star
-                      className={
-                        totalReviews > 0
-                          ? 'h-4 w-4 fill-gold-500 text-gold-500'
-                          : 'h-4 w-4 text-muted-foreground/60'
-                      }
-                    />
-                  }
-                  value={totalReviews > 0 ? avg.toFixed(1) : '—'}
-                  label={totalReviews > 0 ? `امتیاز (${fa(totalReviews)} نظر)` : 'بدون نظر'}
-                />
-                <Stat
-                  icon={<BookOpen className="h-4 w-4" />}
-                  value={fa(book.pageCount)}
-                  label="صفحه"
-                />
-                <Stat
-                  icon={<Clock className="h-4 w-4" />}
-                  value={readingTime}
-                  label="زمان مطالعه"
-                />
-                <Stat
-                  icon={<Eye className="h-4 w-4" />}
-                  value={formatN(book.viewCount)}
-                  label="بازدید"
-                />
-                <Stat
-                  icon={<Calendar className="h-4 w-4" />}
-                  value={fa(book.publishedYear)}
-                  label="سال نشر"
-                />
               </div>
 
               <Separator />
@@ -574,6 +538,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                     coverAccent: book.coverAccent,
                   }}
                   size="md"
+                  className="rounded-xl border-border bg-card shadow-sm backdrop-blur-none hover:scale-100 hover:border-gold-500/60 hover:bg-accent dark:border-border/90 dark:bg-[#231c15] dark:hover:bg-[#2e251c]"
                 />
                 <DownloadBookButton
                   slug={book.slug}
@@ -619,9 +584,14 @@ export default async function BookDetailPage({ params }: PageProps) {
                 value={readingTime}
               />
               <SpecRow
+                icon={<Eye className="h-4 w-4" />}
+                label="بازدید"
+                value={formatN(book.viewCount)}
+              />
+              <SpecRow
                 icon={<Hash className="h-4 w-4" />}
                 label="کد کتاب"
-                value={`#${book.slug}`}
+                value={<span dir="ltr">#{book.slug}</span>}
               />
             </dl>
             {/* Visual CEFR level indicator — replaces the plain-text level
@@ -640,7 +610,7 @@ export default async function BookDetailPage({ params }: PageProps) {
                       href={`/library?genre=${encodeURIComponent(g)}`}
                       className="inline-flex items-center rounded-full border border-gold-500/30 bg-gold-500/10 px-2.5 py-0.5 text-xs font-medium text-gold-800 transition-colors hover:bg-gold-500/20 dark:text-gold-300"
                     >
-                      {g}
+                      {getGenreLabelFa(g)}
                     </Link>
                   ))}
                 </div>
@@ -655,21 +625,26 @@ export default async function BookDetailPage({ params }: PageProps) {
               امتیاز خوانندگان
             </h2>
             {totalReviews === 0 ? (
-              <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-dashed border-border/80 bg-muted/20 p-4">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-dashed border-border/70 bg-muted/20 p-3.5 sm:flex-row sm:items-center sm:p-4">
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-foreground">
+                  <div className="flex items-center gap-0.5 text-muted-foreground/40" aria-hidden="true">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Star key={i} className="h-3.5 w-3.5" />
+                    ))}
+                  </div>
+                  <p className="text-xs font-semibold text-foreground sm:text-sm">
                     هنوز دیدگاهی ثبت نشده است
                   </p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    اولین نفری باشید که درباره این کتاب نظر و امتیاز خود را ثبت می‌کند تا دیگران هم با تجربه‌ی شما آشنا شوند.
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    اولین نفری باشید که نظر و امتیاز خود را می‌نویسید.
                   </p>
                 </div>
                 <a
                   href="#ky-reviews-anchor"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-semibold text-gold-800 transition-colors hover:bg-gold-500/20 dark:text-gold-300"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gold-500/40 bg-gold-500/10 px-3.5 py-2 text-xs font-bold text-gold-800 transition-colors hover:bg-gold-500/20 dark:text-gold-300"
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
-                  ثبت اولین نظر و امتیاز
+                  ثبت اولین نظر
                 </a>
               </div>
             ) : (
@@ -730,17 +705,6 @@ export default async function BookDetailPage({ params }: PageProps) {
           </div>
         </section>
 
-        {/* Reading insights — quick stats strip (views, time, pages, rating) */}
-        <section className="mt-6">
-          <ReadingInsights
-            viewCount={book.viewCount}
-            pageCount={book.pageCount}
-            readingTimeMinutes={Math.max(1, Math.round(book.pageCount * 3))}
-            reviewCount={totalReviews}
-            averageRating={avg}
-          />
-        </section>
-
         {/* Preview section */}
         {showPreview && (
           <section className="mt-10">
@@ -773,8 +737,8 @@ export default async function BookDetailPage({ params }: PageProps) {
         )}
 
         {/* Reviews */}
-        <section className="mt-14" id="ky-reviews-anchor">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <section className="mt-8" id="ky-reviews-anchor">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="flex items-center gap-2 text-xl font-bold">
               <MessageSquare className="h-5 w-5 text-gold-600 dark:text-gold-400" />
               نظر خوانندگان

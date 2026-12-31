@@ -1,0 +1,259 @@
+{
+  "part": 9,
+  "totalParts": 10,
+  "recordCount": 9,
+  "failures": [
+    {
+      "id": "F54",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:220#5",
+      "direction": "fa->en",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "FULL_PARAGRAPH_TRUNCATED"
+      ],
+      "srcRange": [
+        0,
+        26
+      ],
+      "srcSelected": "«پروفسور، خواهش می‌کنم...»",
+      "dstRanges": [
+        [
+          1,
+          19
+        ]
+      ],
+      "dstSelected": "Professor – please",
+      "lengthRatio": 0.692,
+      "srcCoverage": 1,
+      "dstCoverage": 0.818,
+      "enFull": "‘Professor – please –’",
+      "faFull": "«پروفسور، خواهش می‌کنم...»"
+    },
+    {
+      "id": "F45",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:200#2",
+      "direction": "en->fa",
+      "category": "span_period",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        52,
+        88
+      ],
+      "srcSelected": "said Harry. ‘No wonder Snape’s after",
+      "dstRanges": [
+        [
+          0,
+          7
+        ]
+      ],
+      "dstSelected": "هری گفت",
+      "lengthRatio": 0.194,
+      "srcCoverage": 0.313,
+      "dstCoverage": 0.056,
+      "enFull": "‘A stone that makes gold and stops you ever dying!’ said Harry. ‘No wonder Snape’s after it! Anyone would want it.’",
+      "faFull": "هری گفت: «سنگی که طلا می‌سازه و نمی‌ذاره آدم بمیره! معلومه چرا اسنیپ دنبالش افتاده! هر کسی دلش می‌خواد همچین چیزی داشته باشه.»"
+    },
+    {
+      "id": "F31",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:171#12",
+      "direction": "en->fa",
+      "category": "3w",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_OVER_EXPANSION(6.69x)"
+      ],
+      "srcRange": [
+        5,
+        21
+      ],
+      "srcSelected": "right, all right",
+      "dstRanges": [
+        [
+          1,
+          108
+        ]
+      ],
+      "dstSelected": "باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم",
+      "lengthRatio": 6.688,
+      "srcCoverage": 0.068,
+      "dstCoverage": 0.41,
+      "enFull": "‘All right, all right. Flint nearly kills the Gryffindor Seeker, which could happen to anyone, I’m sure, so a penalty to Gryffindor, taken by Spinnet, who puts it away, no trouble, and we continue play, Gryffindor still in possession.’",
+      "faFull": "«باشه، باشه. فلینت نزدیک بود جست‌وجوگر گریفیندور رو بکشه، البته این اتفاق ممکنه برای هر کسی پیش بیاد، مطمئنم! پس یک ضربهٔ پنالتی به نفع گریفیندور اعلام می‌شه. اسپینت ضربه رو می‌زنه و گل می‌شه، خیلی راحت. بازی ادامه پیدا می‌کنه و کوفل هنوز در اختیار گریفیندوره.»"
+    },
+    {
+      "id": "F63",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "en->fa",
+      "category": "full_paragraph",
+      "confidence": "sentence",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.14x)"
+      ],
+      "srcRange": [
+        0,
+        162
+      ],
+      "srcSelected": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "dstRanges": [
+        [
+          0,
+          23
+        ]
+      ],
+      "dstSelected": "«یه دقیقه بهم وقت بده.»",
+      "lengthRatio": 0.142,
+      "srcCoverage": 1,
+      "dstCoverage": 1,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F59",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "en->fa",
+      "category": "span_period",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.15x)"
+      ],
+      "srcRange": [
+        14,
+        66
+      ],
+      "srcSelected": "the paper several times. Then she walked up and down",
+      "dstRanges": [
+        [
+          1,
+          9
+        ]
+      ],
+      "dstSelected": "یه دقیقه",
+      "lengthRatio": 0.154,
+      "srcCoverage": 0.321,
+      "dstCoverage": 0.348,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F25",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:49#4",
+      "direction": "en->fa",
+      "category": "1w_digit",
+      "confidence": "anchor",
+      "reasons": [
+        "DIGIT_NOT_MATCHED(1)"
+      ],
+      "srcRange": [
+        376,
+        377
+      ],
+      "srcSelected": "1",
+      "dstRanges": [
+        [
+          320,
+          323
+        ]
+      ],
+      "dstSelected": "اول",
+      "lengthRatio": 3,
+      "srcCoverage": 0.002,
+      "dstCoverage": 0.007,
+      "enFull": "HOGWARTS SCHOOL OF WITCHCRAFT AND WIZARDRY Headmaster: Albus Dumbledore (Order of Merlin, First Class, Grand Sorc., Chf. Warlock, Supreme Mugwump, International Confed. of Wizards) Dear Mr Potter, We are pleased to inform you that you have a place at Hogwarts School of Witchcraft and Wizardry. Please find enclosed a list of all necessary books and equipment. Term begins on 1 September. We await your owl by no later than 31 July. Yours sincerely, Minerva McGonagall Deputy Headmistress",
+      "faFull": "مدرسهٔ جادوگری و جادوبازی هاگوارتز. مدیر: آلبوس دامبلدور (نشان مرلین درجه یک، جادوگر بزرگ، رئیس جادوگران، ماگومپ عالی، کنفدراسیون بین‌المللی جادوگران). آقای پاتر عزیز، با خوشحالی به شما اطلاع می‌دهیم که در مدرسهٔ جادوگری و جادوبازی هاگوارتز جایگاهی دارید. لطفاً فهرست تمام کتاب‌ها و تجهیزات لازم را در پیوست ببینید. ترم اول سپتامبر آغاز می‌شود. تا ۳۱ ژوئیه منتظر جغد شما هستیم. با احترام، مینروا مک‌گونگال، معاون مدیر."
+    },
+    {
+      "id": "F61",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:257#14",
+      "direction": "en->fa",
+      "category": "1_sentence_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.19x)"
+      ],
+      "srcRange": [
+        39,
+        130
+      ],
+      "srcSelected": "Then she walked up and down the line of bottles, muttering to herself and pointing at them.",
+      "dstRanges": [
+        [
+          4,
+          21
+        ]
+      ],
+      "dstSelected": "دقیقه بهم وقت بده",
+      "lengthRatio": 0.187,
+      "srcCoverage": 0.562,
+      "dstCoverage": 0.739,
+      "enFull": "Hermione read the paper several times. Then she walked up and down the line of bottles, muttering to herself and pointing at them. At last, she clapped her hands.",
+      "faFull": "«یه دقیقه بهم وقت بده.»"
+    },
+    {
+      "id": "F38",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:193#10",
+      "direction": "fa->en",
+      "category": "1w_random",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        7,
+        17
+      ],
+      "srcSelected": "خانواده‌ام",
+      "dstRanges": [
+        [
+          13,
+          15
+        ]
+      ],
+      "dstSelected": "it",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.256,
+      "dstCoverage": 0.054,
+      "enFull": "‘It – well – it shows me my family –’",
+      "faFull": "«خب... خانواده‌ام رو بهم نشون می‌ده...»"
+    },
+    {
+      "id": "F4",
+      "bookSlug": "harry-potter-and-the-philosophers-stone",
+      "source": "harry-potter-and-the-philosophers-stone:10#2",
+      "direction": "fa->en",
+      "category": "1w_zwnj",
+      "confidence": "approx",
+      "reasons": [
+        "EXTREME_UNDER_EXPANSION(0.20x)"
+      ],
+      "srcRange": [
+        10,
+        25
+      ],
+      "srcSelected": "غافلگیرکننده‌ای",
+      "dstRanges": [
+        [
+          14,
+          17
+        ]
+      ],
+      "dstSelected": "you",
+      "lengthRatio": 0.2,
+      "srcCoverage": 0.326,
+      "dstCoverage": 0.065,
+      "enFull": "‘Fancy seeing you here, Professor McGonagall.’",
+      "faFull": "«چه دیدار غافلگیرکننده‌ای، پروفسور مک‌گونگال.»"
+    }
+  ]
+}

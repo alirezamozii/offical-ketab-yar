@@ -18,7 +18,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { idbStorage } from './storage';
 
-export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'high-contrast';
+export type ReaderTheme = 'light' | 'sepia' | 'paper' | 'dark' | 'high-contrast';
 export type ReaderFontFamily = 'vazirmatn' | 'serif' | 'sans';
 export type ReaderFontWeight = 'thin' | 'normal' | 'bold';
 export type ReaderPageMode = 'paged' | 'scroll';
@@ -96,7 +96,7 @@ export const useReaderSettingsStore = create<ReaderSettingsState>()(
       setTheme: (theme) => set({ theme }),
       toggleTheme: () =>
         set((s) => {
-          const themes: ReaderTheme[] = ['light', 'sepia', 'dark', 'high-contrast'];
+          const themes: ReaderTheme[] = ['light', 'sepia', 'paper', 'dark', 'high-contrast'];
           const idx = themes.indexOf(s.theme);
           return { theme: themes[(idx + 1) % themes.length] };
         }),

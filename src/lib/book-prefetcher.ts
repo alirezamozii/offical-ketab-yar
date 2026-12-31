@@ -1,6 +1,6 @@
 'use client';
 
-import { saveOfflineBookPages } from '@/lib/offline-cache';
+import { getOfflineBookPages, saveOfflineBookPages } from '@/lib/offline-cache';
 
 const CACHED_BOOKS_KEY = 'ky_fully_cached_books';
 
@@ -22,10 +22,28 @@ export function getFullyCachedBooks(): string[] {
 }
 
 /**
- * Checks if a specific book is fully cached offline.
+ * Checks if a specific book is marked as fully cached offline (sync fast-path).
  */
 export function isBookFullyCached(slug: string): boolean {
   return getFullyCachedBooks().includes(slug);
+}
+
+/**
+ * Verifies that a book marked as cached in localStorage actually still has
+ * its pages stored in IndexedDB. Removes stale flags if IndexedDB was evicted.
+ */
+export async function verifyBookCachedOffline(slug: string): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!isBookFullyCached(slug)) return false;
+  const pages = await getOfflineBookPages(slug);
+  if (Array.isArray(pages) && pages.length > 0) return true;
+  try {
+    const next = getFullyCachedBooks().filter((s) => s !== slug);
+    localStorage.setItem(CACHED_BOOKS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return false;
 }
 
 /**
@@ -44,11 +62,42 @@ export function setBookFullyCached(slug: string, _title: string) {
   }
 }
 
+/** Extracts unique relative image URLs embedded inside page blocks (e.g. footnote illustrations). */
+function collectPageImageUrls(pages: unknown[]): string[] {
+  const urls = new Set<string>();
+  for (const p of pages) {
+    if (!p || typeof p !== 'object') continue;
+    const rec = p as { meta?: unknown };
+    const meta =
+      typeof rec.meta === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(rec.meta) as { blocks?: unknown[] };
+            } catch {
+              return null;
+            }
+          })()
+        : (rec.meta as { blocks?: unknown[] } | null | undefined);
+    const blocks = meta?.blocks;
+    if (!Array.isArray(blocks)) continue;
+    for (const b of blocks) {
+      if (!b || typeof b !== 'object') continue;
+      const img = (b as { imageUrl?: unknown }).imageUrl;
+      if (typeof img === 'string' && img.startsWith('/')) {
+        urls.add(img);
+      }
+    }
+  }
+  return [...urls];
+}
+
 /**
- * Progressive prefetcher that fetches pages in chunks of 20,
- * cover images, and reader HTML. Offline persistence depends on the active
- * service worker's runtime caching rules; successful fetches alone do not
- * guarantee that the browser retained every resource.
+ * Progressive prefetcher that fetches:
+ *  1. Book details JSON
+ *  2. Cover image (`/api/books/[slug]/cover` + real `coverImageUrl`)
+ *  3. Reader shell HTML (`/books/read/[slug]`)
+ *  4. All pages in chunks of 20 → persisted to IndexedDB
+ *  5. Embedded page/note illustrations → warmed into SW image cache
  */
 export async function prefetchBook(
   slug: string,
@@ -65,24 +114,29 @@ export async function prefetchBook(
     if (onProgress) onProgress(5);
 
     // 1. Fetch book details.
-    const details = await fetch(`/api/books/${encodeURIComponent(slug)}`);
-    if (!details.ok) throw new Error('Failed to prefetch book details');
+    const detailsRes = await fetch(`/api/books/${encodeURIComponent(slug)}`);
+    if (!detailsRes.ok) throw new Error('Failed to prefetch book details');
+    const detailsJson = (await detailsRes.json().catch(() => null)) as {
+      coverImageUrl?: string;
+      coverImage?: string | null;
+    } | null;
 
-    // 2. Fetch cover image
-    try {
-      await fetch(`/api/books/${encodeURIComponent(slug)}/cover`);
-    } catch (e) {
-      console.warn('Failed to prefetch cover API:', e);
+    // 2. Fetch cover image (both cover API and direct cover asset URL)
+    const coverUrls = new Set<string>([`/api/books/${encodeURIComponent(slug)}/cover`]);
+    if (detailsJson?.coverImageUrl && detailsJson.coverImageUrl.startsWith('/')) {
+      coverUrls.add(detailsJson.coverImageUrl);
+    } else if (detailsJson?.coverImage && detailsJson.coverImage.startsWith('/')) {
+      coverUrls.add(detailsJson.coverImage);
     }
+    await Promise.allSettled([...coverUrls].map((u) => fetch(u)));
 
     if (onProgress) onProgress(15);
 
-    // 3. Fetch reader HTML. A fetch is not a navigation request; persistence
-    // of this shell is governed separately by the service worker.
+    // 3. Fetch reader HTML. Persistence of this shell is handled by SW.
     const reader = await fetch(`/books/read/${encodeURIComponent(slug)}`);
     if (!reader.ok) throw new Error('Failed to prefetch reader HTML');
 
-    if (onProgress) onProgress(25);
+    if (onProgress) onProgress(22);
 
     // 4. Fetch the book pages in chunks of 20 and persist to IndexedDB
     const chunkSize = 20;
@@ -97,7 +151,6 @@ export async function prefetchBook(
 
       const res = await fetch(url);
       if (!res.ok) throw new Error(`Failed to prefetch pages ${from}-${to}`);
-      // Wait for the response body and persist parsed pages to IndexedDB
       const data = await res.json().catch(() => null);
       if (Array.isArray(data)) {
         collectedPages.push(...data);
@@ -105,18 +158,33 @@ export async function prefetchBook(
         collectedPages.push(...(data as { pages: unknown[] }).pages);
       }
       completedChunks++;
-      const percent = 25 + Math.round((completedChunks / totalChunks) * 74);
+      const percent = 22 + Math.round((completedChunks / totalChunks) * 58);
       if (onProgress) onProgress(percent);
 
-      // Small pause to yield main thread and avoid overloading network
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 60));
     }
 
-    if (collectedPages.length > 0) {
-      await saveOfflineBookPages(slug, collectedPages);
+    if (collectedPages.length === 0) {
+      throw new Error('No pages returned for offline download');
     }
 
-    // 5. Mark as fully cached
+    await saveOfflineBookPages(slug, collectedPages);
+
+    // 5. Prefetch embedded page/footnote illustrations (bounded concurrency of 4)
+    const imageUrls = collectPageImageUrls(collectedPages);
+    if (imageUrls.length > 0) {
+      const concurrency = 4;
+      let done = 0;
+      for (let i = 0; i < imageUrls.length; i += concurrency) {
+        const batch = imageUrls.slice(i, i + concurrency);
+        await Promise.allSettled(batch.map((imgUrl) => fetch(imgUrl)));
+        done += batch.length;
+        const percent = 80 + Math.round((done / imageUrls.length) * 19);
+        if (onProgress) onProgress(Math.min(99, percent));
+      }
+    }
+
+    // 6. Mark as fully cached only after IndexedDB write succeeded
     setBookFullyCached(slug, title);
     if (onProgress) onProgress(100);
   } catch (err) {

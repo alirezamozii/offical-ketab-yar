@@ -11,6 +11,26 @@ import { STORAGE_KEYS } from '@/lib/storage-keys'
 
 const KEY = STORAGE_KEYS.readerPrefs
 
+/**
+ * Merge stored prefs over the current defaults. Legacy saved prefs written
+ * before English defaulted to Vazirmatn carry `fontFamilyEn: 'georgia'`
+ * even when the user never touched the font picker — reset those to the new
+ * default while preserving any font the user explicitly chose.
+ */
+function normalizePrefs(raw: unknown): ReadingPreferences {
+  const parsed = (
+    raw && typeof raw === 'object' ? raw : {}
+  ) as Partial<ReadingPreferences>
+  const next = { ...DEFAULT_PREFERENCES, ...parsed }
+  if (!parsed.fontFamilyEnCustom && parsed.fontFamilyEn === 'georgia') {
+    next.fontFamilyEn = DEFAULT_PREFERENCES.fontFamilyEn
+  }
+  if (!parsed.fontFamilyFaCustom && parsed.fontFamilyFa === undefined) {
+    next.fontFamilyFa = DEFAULT_PREFERENCES.fontFamilyFa
+  }
+  return next
+}
+
 export function useReadingPreferences() {
   const [prefs, setPrefs] = useState<ReadingPreferences>(DEFAULT_PREFERENCES)
   const [loaded, setLoaded] = useState(false)
@@ -19,7 +39,12 @@ export function useReadingPreferences() {
     try {
       const raw = localStorage.getItem(KEY)
       if (raw) {
-        setPrefs({ ...DEFAULT_PREFERENCES, ...JSON.parse(raw) })
+        const normalized = normalizePrefs(JSON.parse(raw))
+        setPrefs(normalized)
+        // Persist the migrated prefs so we don't re-evaluate on every load.
+        try {
+          localStorage.setItem(KEY, JSON.stringify(normalized))
+        } catch {}
       }
     } catch {
     } finally {
@@ -31,9 +56,7 @@ export function useReadingPreferences() {
       if (e.key !== KEY) return
       try {
         const raw = e.newValue
-        setPrefs(
-          raw ? { ...DEFAULT_PREFERENCES, ...JSON.parse(raw) } : DEFAULT_PREFERENCES,
-        )
+        setPrefs(raw ? normalizePrefs(JSON.parse(raw)) : DEFAULT_PREFERENCES)
       } catch {
         /* ignore corrupt writes */
       }
@@ -46,6 +69,8 @@ export function useReadingPreferences() {
     <K extends keyof ReadingPreferences>(key: K, value: ReadingPreferences[K]) => {
       setPrefs((prev) => {
         const next = { ...prev, [key]: value }
+        if (key === 'fontFamilyEn') next.fontFamilyEnCustom = true
+        if (key === 'fontFamilyFa') next.fontFamilyFaCustom = true
         try {
           localStorage.setItem(KEY, JSON.stringify(next))
         } catch {}

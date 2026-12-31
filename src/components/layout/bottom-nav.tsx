@@ -3,13 +3,18 @@ import { Feather, Home, Languages, LayoutDashboard, Library, Quote, type LucideI
 import { BottomNavRuntime } from '@/components/layout/bottom-nav-runtime'
 import { BottomNavContinue } from '@/components/layout/bottom-nav-continue'
 
-const ITEMS: Array<{ href: string; label: string; icon: LucideIcon; badge?: boolean }> = [
+const ITEMS: Array<{
+  href: string
+  label: string
+  icon: LucideIcon
+  badgeKind?: 'vocab' | 'dashboard'
+}> = [
   { href: '/', label: 'خانه', icon: Home },
   { href: '/library', label: 'کتاب‌ها', icon: Library },
   { href: '/authors', label: 'نویسندگان', icon: Feather },
-  { href: '/vocabulary', label: 'واژگان', icon: Languages },
+  { href: '/vocabulary', label: 'واژگان', icon: Languages, badgeKind: 'vocab' },
   { href: '/quotes', label: 'کوت‌ها', icon: Quote },
-  { href: '/dashboard', label: 'داشبورد', icon: LayoutDashboard, badge: true },
+  { href: '/dashboard', label: 'داشبورد', icon: LayoutDashboard, badgeKind: 'dashboard' },
 ]
 
 function Item({ item }: { item: (typeof ITEMS)[number] }) {
@@ -21,7 +26,22 @@ function Item({ item }: { item: (typeof ITEMS)[number] }) {
           <span className="relative flex h-7 w-10 items-center justify-center sm:h-8">
             <span aria-hidden="true" className="absolute inset-0 scale-90 rounded-xl bg-primary/0 transition-all duration-300 group-data-[active=true]:scale-100 group-data-[active=true]:bg-primary/15 motion-reduce:transition-none" />
             <Icon aria-hidden="true" className="relative h-[18px] w-[18px] sm:h-5 sm:w-5" />
-            {item.badge && <span id="bottom-nav-due-badge" data-dashboard-badge hidden className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background" />}
+            {item.badgeKind === 'vocab' && (
+              <span
+                id="bottom-nav-vocab-badge"
+                data-vocab-badge
+                hidden
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background"
+              />
+            )}
+            {item.badgeKind === 'dashboard' && (
+              <span
+                id="bottom-nav-due-badge"
+                data-dashboard-badge
+                hidden
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white ring-2 ring-background"
+              />
+            )}
           </span>
           <span className="relative leading-none">{item.label}</span>
         </Link>

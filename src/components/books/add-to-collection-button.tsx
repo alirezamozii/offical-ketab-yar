@@ -144,16 +144,20 @@ export function AddToCollectionButton({
             <Button
               type="button"
               variant="outline"
+              size="lg"
               onClick={handleClick}
               aria-label={`افزودن به پلی‌لیست${memberCount > 0 ? ` (${memberCount} پلی‌لیست)` : ''}`}
               aria-haspopup="menu"
               aria-expanded={open}
-              className={cn('gap-2', className)}
+              className={cn(
+                'h-11 gap-2 rounded-xl border-border bg-card px-3.5 text-xs font-bold text-foreground shadow-sm transition-colors hover:border-gold-500/60 hover:bg-accent dark:border-border/90 dark:bg-[#231c15] dark:hover:bg-[#2e251c] sm:px-4 sm:text-sm',
+                className,
+              )}
             >
-              <Library className="h-4 w-4" />
+              <Library className="h-4 w-4 shrink-0 text-gold-600 dark:text-gold-400" />
               <span>پلی‌لیست</span>
               {memberCount > 0 && (
-                <span className="rounded-full bg-gold-500/20 px-1.5 text-[11px] font-bold text-gold-700 dark:text-gold-300">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-gold-500/20 px-1.5 text-[11px] font-bold tabular-nums text-gold-800 dark:bg-gold-400/20 dark:text-gold-300">
                   {memberCount}
                 </span>
               )}

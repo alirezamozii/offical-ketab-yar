@@ -385,6 +385,26 @@ export function ReaderOverlays() {
               theme={prefs.theme}
               open={showSettings}
               onClose={() => setShowSettings(false)}
+              onOpenHighlights={() => {
+                setShowSettings(false);
+                setShowHighlights(true);
+              }}
+              onOpenDictionary={() => {
+                setShowSettings(false);
+                setShowDictionary(true);
+              }}
+              onOpenChat={() => {
+                setShowSettings(false);
+                setShowChat(true);
+              }}
+              hasNotes={book.pages.some((p) => {
+                const pageBlks = (p.meta as { blocks?: Array<{ type?: string }> } | undefined)?.blocks;
+                if (Array.isArray(pageBlks) && pageBlks.some((b) => b.type === 'footnote')) return true;
+                return p.items.some((it) => {
+                  const blks = (it.meta as { blocks?: Array<{ type?: string }> } | undefined)?.blocks;
+                  return Array.isArray(blks) && blks.some((b) => b.type === 'footnote');
+                });
+              })}
             />
           </Suspense>
         </ErrorBoundary>

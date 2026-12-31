@@ -50,12 +50,14 @@ export function AudioWaveBars({
           <span
             key={i}
             className={cn(
-              'inline-block w-[2.5px] origin-bottom rounded-full bg-gradient-to-t from-gold-500 to-amber-400',
+              'inline-block w-[2px] origin-bottom rounded-full',
               shouldAnimate && 'motion-safe:will-change-transform',
               barClassName,
             )}
             style={{
-              height: shouldAnimate ? 18 : 6,
+              backgroundColor: 'var(--primary, currentColor)',
+              height: shouldAnimate ? 13 : 5,
+              opacity: shouldAnimate ? 0.9 : 0.45,
               animation: shouldAnimate
                 ? 'wavePulse 0.85s ease-in-out infinite alternate'
                 : 'none',
