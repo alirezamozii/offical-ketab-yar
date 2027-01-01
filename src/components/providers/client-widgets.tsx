@@ -2,6 +2,10 @@
 
 import dynamic from 'next/dynamic';
 
+// Capture `beforeinstallprompt` early on every page so the hero button and
+// settings can trigger the native install prompt inside a later click.
+import '@/lib/pwa-install';
+
 import { CommandPaletteLoader } from '@/components/layout/command-palette-loader';
 const OnboardingTrigger = dynamic(
   () => import('@/components/onboarding/onboarding-trigger').then((m) => m.OnboardingTrigger),

@@ -234,6 +234,29 @@ export async function saveOfflineBookPagesStrict<T = unknown>(
   }
 }
 
+/**
+ * Atomically replace all cached pages for a book with a freshly downloaded
+ * full snapshot. Unlike `saveOfflineBookPagesStrict`, this drops stale
+ * trailing pages when an edited book shrinks or has pages removed.
+ */
+export async function replaceOfflineBookPages<T = unknown>(
+  slug: string,
+  pages: T[],
+): Promise<boolean> {
+  if (!isBrowser() || !slug || pages.length === 0) return false;
+  try {
+    const key = `${BOOK_PAGES_PREFIX}${slug}`;
+    await set(key, {
+      slug,
+      pages,
+      updatedAt: Date.now(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function getOfflineBookPages<T = unknown>(slug: string): Promise<T[] | null> {
   if (!isBrowser() || !slug) return null;
   try {

@@ -1003,7 +1003,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
       <DialogContent
         showCloseButton={false}
         // Full-screen on mobile, crisp centered modal on desktop with ZERO horizontal scrollbar.
-        className="fixed inset-0 top-auto left-auto z-[180] flex h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-background p-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[88dvh] sm:w-[min(740px,94vw)] sm:max-w-[740px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border sm:border-gold-500/35 sm:shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
+        className="fixed inset-0 top-auto left-auto flex h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-background p-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[88dvh] sm:w-[min(740px,94vw)] sm:max-w-[740px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border sm:border-gold-500/35 sm:shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
         aria-describedby={undefined}
       >
         {/* Hidden a11y title/description — Radix requires a DialogTitle. */}

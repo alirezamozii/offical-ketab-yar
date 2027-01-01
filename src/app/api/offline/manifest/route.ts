@@ -32,6 +32,7 @@ const BOOK_SELECT = {
   coverBlurhash: true,
   genres: true,
   level: true,
+  language: true,
   rating: true,
   reviewCount: true,
   viewCount: true,
@@ -54,20 +55,47 @@ const BOOK_SELECT = {
 
 function buildBookRevision(book: {
   updatedAt: Date;
+  title?: string;
+  description?: string;
   pageCount: number;
+  level?: string;
+  language?: string;
+  isPremium?: boolean;
+  publishedYear?: number;
+  allowDownload?: boolean;
   coverImageUrl: string;
   coverImage: string | null;
+  coverFrom?: string;
+  coverTo?: string;
+  coverAccent?: string;
   genres: string;
-  author?: { name?: string | null; photoUrl?: string | null } | null;
+  author?: {
+    name?: string | null;
+    nameFa?: string | null;
+    slug?: string | null;
+    photoUrl?: string | null;
+  } | null;
 }): string {
   return sha16(
     [
       book.updatedAt?.toISOString?.() ?? '',
+      book.title ?? '',
+      book.description ?? '',
       book.pageCount ?? 0,
+      book.level ?? '',
+      book.language ?? '',
+      book.isPremium ? '1' : '0',
+      book.publishedYear ?? 0,
+      book.allowDownload === false ? '0' : '1',
       book.coverImageUrl ?? '',
       book.coverImage ?? '',
+      book.coverFrom ?? '',
+      book.coverTo ?? '',
+      book.coverAccent ?? '',
       book.genres ?? '',
       book.author?.name ?? '',
+      book.author?.nameFa ?? '',
+      book.author?.slug ?? '',
       book.author?.photoUrl ?? '',
     ].join('|'),
   );
@@ -107,7 +135,9 @@ export async function GET() {
     }
 
     let books: OfflineManifestBook[];
+    let source: 'db' | 'seed' = 'seed';
     if (rows && (rows.length > 0 || !isDbOffline())) {
+      source = 'db';
       books = rows.map((b) => {
         const authorPhotoUrl = b.author?.photoUrl || '';
         const authorSlug = b.author?.slug || slugify(b.author?.name || 'author');
@@ -145,9 +175,19 @@ export async function GET() {
           updatedAt: b.updatedAt?.toISOString?.() ?? new Date(0).toISOString(),
           revision: buildBookRevision({
             updatedAt: b.updatedAt ?? new Date(0),
+            title: b.title,
+            description: b.description,
             pageCount: b.pageCount ?? 0,
+            level: b.level,
+            language: b.language,
+            isPremium: b.isPremium,
+            publishedYear: b.publishedYear,
+            allowDownload: b.allowDownload,
             coverImageUrl: b.coverImageUrl ?? '',
             coverImage: b.coverImage ?? null,
+            coverFrom: b.coverFrom,
+            coverTo: b.coverTo,
+            coverAccent: b.coverAccent,
             genres: b.genres ?? '',
             author: b.author,
           }),
@@ -246,6 +286,7 @@ export async function GET() {
     const manifest: OfflineManifest = {
       revision,
       generatedAt: new Date().toISOString(),
+      source,
       books,
       authors,
       genres,

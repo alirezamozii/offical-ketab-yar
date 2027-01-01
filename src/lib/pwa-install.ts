@@ -7,6 +7,11 @@
  * mounts). Capturing it once at module scope lets any UI — the offline
  * download button, settings, install banner — trigger the native install
  * prompt later, without each component racing for the single event.
+ *
+ * Note: a browser tab cannot programmatically launch an installed PWA, so
+ * "installed" is only reliable while actually running inside the standalone
+ * app. We deliberately do not persist an "installed" flag in localStorage:
+ * a stale flag would show an "open app" button even when the app is gone.
  */
 
 interface BeforeInstallPromptEvent extends Event {
@@ -14,26 +19,16 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform?: string }>;
 }
 
-const PWA_INSTALLED_KEY = 'bz:pwa-installed:v1';
+export const PWA_INSTALL_STATE_EVENT = 'bookzi:pwa-install-state';
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedThisSession = false;
 let captureBound = false;
 
-function readInstalledFlag(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(PWA_INSTALLED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function rememberInstalled(): void {
-  installedThisSession = true;
+function emitInstallStateChange(): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(PWA_INSTALLED_KEY, '1');
+    window.dispatchEvent(new CustomEvent(PWA_INSTALL_STATE_EVENT));
   } catch {
     // ignore
   }
@@ -42,42 +37,54 @@ function rememberInstalled(): void {
 export function isPwaStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   if (typeof window.matchMedia === 'function') {
-    try {
-      if (window.matchMedia('(display-mode: standalone)').matches) return true;
-      if (window.matchMedia('(display-mode: minimal-ui)').matches) return true;
-    } catch {
-      // ignore
+    // Cover every installed window mode. `display_override` in our manifest
+    // prefers `window-controls-overlay` on desktop PWAs, where matching only
+    // `standalone` / `minimal-ui` returns false inside the installed app.
+    const modes = ['standalone', 'minimal-ui', 'window-controls-overlay', 'fullscreen'];
+    for (const mode of modes) {
+      try {
+        if (window.matchMedia(`(display-mode: ${mode})`).matches) return true;
+      } catch {
+        // ignore
+      }
     }
   }
   // iOS Safari standalone flag
   if ((window.navigator as Navigator & { standalone?: boolean }).standalone === true) return true;
+  // Android TWA / WebAPK referrer fallback
+  try {
+    if (typeof document !== 'undefined' && document.referrer.startsWith('android-app://')) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
   return false;
 }
 
 export function initPwaInstallCapture(): void {
   if (typeof window === 'undefined' || captureBound) return;
   captureBound = true;
-  if (isPwaStandalone()) rememberInstalled();
+  if (isPwaStandalone()) installedThisSession = true;
 
   window.addEventListener('beforeinstallprompt', (event) => {
     // Keep the browser's mini-infobar suppressed — we decide when to prompt.
     event.preventDefault();
     deferredPrompt = event as BeforeInstallPromptEvent;
+    // A fresh prompt means the browser considers the app installable right
+    // now (e.g. user uninstalled it), so forget any previous session install.
+    installedThisSession = false;
+    emitInstallStateChange();
   });
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
-    rememberInstalled();
+    installedThisSession = true;
+    emitInstallStateChange();
   });
 }
 
-export function canPromptPwaInstall(): boolean {
-  // Do not gate on the persisted flag: if the user uninstalled the app the
-  // browser fires a fresh `beforeinstallprompt`, and we should allow it.
-  return Boolean(deferredPrompt) && !isPwaStandalone() && !installedThisSession;
-}
-
-export function isPwaInstalled(): boolean {
-  return installedThisSession || readInstalledFlag() || isPwaStandalone();
+export function isPwaInstalledThisSession(): boolean {
+  return installedThisSession;
 }
 
 /**
@@ -91,13 +98,17 @@ export async function promptPwaInstall(): Promise<'accepted' | 'dismissed' | 'un
   try {
     await evt.prompt();
     const choice = await evt.userChoice;
-    deferredPrompt = null;
+    if (deferredPrompt === evt) deferredPrompt = null;
     if (choice?.outcome === 'accepted') {
-      rememberInstalled();
+      installedThisSession = true;
+      emitInstallStateChange();
       return 'accepted';
     }
+    emitInstallStateChange();
     return 'dismissed';
   } catch {
+    if (deferredPrompt === evt) deferredPrompt = null;
+    emitInstallStateChange();
     return 'unavailable';
   }
 }

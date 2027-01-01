@@ -28,7 +28,7 @@ import {
   getExcludedOfflineBooks,
   getWantedOfflineBooks,
   removeOfflineBookPages,
-  saveOfflineBookPagesStrict,
+  replaceOfflineBookPages,
   saveOfflineLibrarySnapshot,
 } from '@/lib/offline-cache';
 import { setBookFullyCached } from '@/lib/book-prefetcher';
@@ -747,7 +747,7 @@ async function downloadBookPages(
     throw new Error('No pages returned for offline download');
   }
 
-  const saved = await saveOfflineBookPagesStrict(slug, collected);
+  const saved = await replaceOfflineBookPages(slug, collected);
   if (!saved) {
     throw new Error('Offline storage is full; could not save book pages');
   }
@@ -780,6 +780,71 @@ function authorRoutePath(slug: string): string {
 
 function blogRoutePath(slug: string): string {
   return `/blog/${encodeURIComponent(slug)}`;
+}
+
+/**
+ * Remove stale Service Worker Cache Storage entries for a single book across
+ * pages, detail/reader HTML, RSC payloads, public API, and cover JSON caches.
+ * Called whenever a book is deleted/unpublished or replaced by a newer revision.
+ */
+async function evictBookCaches(slug: string): Promise<void> {
+  if (typeof caches === 'undefined' || !slug) return;
+  const encoded = encodeURIComponent(slug);
+  const apiPrefix = `/api/books/${encoded}`;
+  const detailPath = `/books/${encoded}`;
+  const readerPath = `/books/read/${encoded}`;
+  const matchers: Array<[string, (pathname: string) => boolean]> = [
+    ['bookzi-book-content', (p) => p === `${apiPrefix}/pages` || p.startsWith(`${apiPrefix}/pages/`)],
+    [
+      PUBLIC_API_CACHE,
+      (p) =>
+        p === apiPrefix ||
+        p === `${apiPrefix}/cover` ||
+        p === `${apiPrefix}/pages` ||
+        p.startsWith(`${apiPrefix}/pages/`),
+    ],
+    [IMAGE_CACHE, (p) => p === `${apiPrefix}/cover`],
+    [NAV_CACHE, (p) => p === detailPath || p === readerPath],
+    ['bookzi-rsc', (p) => p === detailPath || p === readerPath],
+  ];
+
+  await Promise.all(
+    matchers.map(async ([cacheName, shouldDelete]) => {
+      try {
+        const cache = await caches.open(cacheName);
+        const reqs = await cache.keys();
+        await Promise.all(
+          reqs
+            .filter((req) => {
+              try {
+                return shouldDelete(new URL(req.url).pathname);
+              } catch {
+                return false;
+              }
+            })
+            .map((req) => cache.delete(req)),
+        );
+      } catch {
+        // Cache Storage unavailable — best effort.
+      }
+    }),
+  );
+}
+
+function unmarkFullyCachedBook(slug: string): void {
+  try {
+    const raw = localStorage.getItem(FULLY_CACHED_KEY);
+    if (!raw) return;
+    const list = JSON.parse(raw);
+    if (Array.isArray(list)) {
+      localStorage.setItem(
+        FULLY_CACHED_KEY,
+        JSON.stringify(list.filter((item: unknown) => item !== slug)),
+      );
+    }
+  } catch {
+    // ignore
+  }
 }
 
 // ── Core download / delta-sync engine ───────────────────────────────────────
@@ -825,7 +890,7 @@ async function runPackageOperation(
       manifest = await fetchManifest();
     } catch (err) {
       if (opts?.silent) {
-        return { updated: false, downloadedBooks: 0, error: undefined } as OfflinePackageSyncResult;
+        return { updated: false, downloadedBooks: 0 };
       }
       throw err;
     }
@@ -840,6 +905,7 @@ async function runPackageOperation(
       ...collectUserRelevantBookSlugs(),
       ...Object.keys(state.books),
     ]);
+    const manifestBySlug = new Map(manifest.books.map((b) => [b.slug, b]));
     const relevantBooks = manifest.books.filter((b) => relevantSlugs.has(b.slug));
 
     const nextBooks: Record<string, OfflineBookRecord> = { ...state.books };
@@ -848,11 +914,27 @@ async function runPackageOperation(
       if (relevantSlugs.has(slug)) nextFailed[slug] = msg;
     }
 
+    // Prune books deleted or unpublished on the server ONLY when the manifest
+    // comes from the live database (never during seed fallback).
+    let prunedAny = false;
+    if (manifest.source === 'db') {
+      for (const slug of Object.keys(nextBooks)) {
+        if (!manifestBySlug.has(slug)) {
+          delete nextBooks[slug];
+          delete nextFailed[slug];
+          unmarkFullyCachedBook(slug);
+          await removeOfflineBookPages(slug);
+          await evictBookCaches(slug);
+          prunedAny = true;
+        }
+      }
+    }
+
     const pendingBooks = relevantBooks.filter((book) => {
       const existing = nextBooks[book.slug];
       return !existing || existing.revision !== book.revision;
     });
-    const needsWork = isFull || revisionChanged || pendingBooks.length > 0;
+    const needsWork = isFull || revisionChanged || pendingBooks.length > 0 || prunedAny;
 
     const totalPages = relevantBooks.reduce(
       (sum, b) => sum + (Number.isFinite(b.pageCount) && b.pageCount > 0 ? b.pageCount : 0),
@@ -970,6 +1052,12 @@ async function runPackageOperation(
         });
 
         try {
+          // If this book existed previously with an older revision, purge stale
+          // SW caches before writing the fresh copy.
+          if (state.books[book.slug] && state.books[book.slug].revision !== book.revision) {
+            await evictBookCaches(book.slug);
+          }
+
           // Book detail HTML shell
           await cacheRouteHtml(bookRoutePaths(book.slug)[0]);
 
@@ -1200,23 +1288,18 @@ export async function removeOfflineBook(slug: string): Promise<void> {
   const state = await loadOfflinePackageState();
   excludeOfflineBook(slug);
   await removeOfflineBookPages(slug);
-  try {
-    const raw = localStorage.getItem(FULLY_CACHED_KEY);
-    if (raw) {
-      const list = JSON.parse(raw);
-      if (Array.isArray(list)) {
-        localStorage.setItem(
-          FULLY_CACHED_KEY,
-          JSON.stringify(list.filter((item: unknown) => item !== slug)),
-        );
-      }
-    }
-  } catch {
-    // ignore
-  }
+  await evictBookCaches(slug);
+  unmarkFullyCachedBook(slug);
   const books = { ...state.books };
   delete books[slug];
-  await commitState({ ...state, books });
+  const failed = { ...state.failed };
+  delete failed[slug];
+  const totalBooks = Object.keys(books).length;
+  const totalPages = Object.values(books).reduce(
+    (sum, rec) => sum + (Number.isFinite(rec.pages) && rec.pages > 0 ? rec.pages : 0),
+    0,
+  );
+  await commitState({ ...state, books, failed, totalBooks, totalPages });
 }
 
 export async function getOfflineStorageInfo(): Promise<{

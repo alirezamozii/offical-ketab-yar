@@ -38,6 +38,8 @@ export interface OfflineManifestBlogPost {
 export interface OfflineManifest {
   revision: string;
   generatedAt: string;
+  /** Origin of the catalog payload. Deletion pruning only runs for `'db'`. */
+  source?: 'db' | 'seed';
   books: OfflineManifestBook[];
   authors: OfflineManifestAuthor[];
   genres: GenreInfo[];

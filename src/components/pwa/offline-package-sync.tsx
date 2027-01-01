@@ -171,8 +171,9 @@ export function OfflinePackageSync() {
       });
     };
 
-    // When the user opens a new book or starts reading, quietly pull that
-    // book's full content into the offline package (debounced).
+    // When the user opens a new book, starts reading, favorites a book, or
+    // updates a collection, quietly pull the book's full content into the
+    // offline package (debounced).
     let wantedTimer: ReturnType<typeof setTimeout> | undefined;
     const onBookActivity = () => {
       if (wantedTimer) clearTimeout(wantedTimer);
@@ -185,6 +186,12 @@ export function OfflinePackageSync() {
           reconcileForce: false,
         });
       }, 3500);
+    };
+    const onStorageChange = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      if (key === 'ky_favorites' || key === 'ky_collections') {
+        onBookActivity();
+      }
     };
 
     // Initial idle run on mount (online only).
@@ -203,6 +210,7 @@ export function OfflinePackageSync() {
     window.addEventListener('bookzi:reconnected', onReconnected);
     window.addEventListener('bookzi:offline-book-wanted', onBookActivity);
     window.addEventListener('ky:progress-updated', onBookActivity);
+    window.addEventListener('ky:storage', onStorageChange);
     document.addEventListener('visibilitychange', onVisible);
 
     const periodicTimer = setInterval(() => {
@@ -226,6 +234,7 @@ export function OfflinePackageSync() {
       window.removeEventListener('bookzi:reconnected', onReconnected);
       window.removeEventListener('bookzi:offline-book-wanted', onBookActivity);
       window.removeEventListener('ky:progress-updated', onBookActivity);
+      window.removeEventListener('ky:storage', onStorageChange);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);

@@ -567,7 +567,8 @@ export function ReaderBottomBar() {
       <div
         ref={bottomBarRef}
         className={cn(
-          'no-select pointer-events-auto fixed inset-x-0 bottom-0 z-[100040] border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          'no-select pointer-events-auto fixed inset-x-0 bottom-0 border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
+          isAudioActive ? 'z-[100040]' : 'z-[100025]',
           chromeVisible || isLiveAudio
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none',

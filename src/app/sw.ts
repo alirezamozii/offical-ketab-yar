@@ -104,7 +104,6 @@ const IMAGES_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
     if (url.pathname.startsWith('/_next/image')) return true;
     if (url.pathname.startsWith('/uploads/')) return true;
     if (url.pathname.startsWith('/covers/')) return true;
-    if (/^\/api\/books\/[^/]+\/cover/.test(url.pathname)) return true;
     return false;
   }
   // Cross-origin user avatars / remote covers (https only). Opaque no-cors
@@ -311,7 +310,12 @@ async function handlePackageFetch(request: Request): Promise<Response> {
         ? 'bookzi-user-api'
         : 'bookzi-public-api';
     const cache = await caches.open(cacheName);
-    const key = new Request(url.toString(), { method: 'GET' });
+    const keyUrl = new URL(url.toString());
+    if (isHtml) {
+      keyUrl.search = '';
+      keyUrl.hash = '';
+    }
+    const key = new Request(keyUrl.toString(), { method: 'GET' });
 
     if (response.type === 'opaque') {
       await cache.put(key, response.clone());

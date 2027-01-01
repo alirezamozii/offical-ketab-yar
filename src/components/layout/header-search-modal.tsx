@@ -274,7 +274,7 @@ export function HeaderSearchModal({
       aria-label="جستجو"
       data-state={open ? 'open' : 'closed'}
       className={cn(
-        'fixed inset-0 z-[9999] flex items-start justify-center bg-black/60 backdrop-blur-md p-4 sm:p-6',
+        'fixed inset-0 z-[100032] flex items-start justify-center bg-black/60 backdrop-blur-md p-4 sm:p-6',
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         'data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0',
         'duration-200 ease-out motion-reduce:transition-none',

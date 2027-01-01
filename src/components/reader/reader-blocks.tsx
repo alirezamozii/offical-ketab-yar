@@ -1535,7 +1535,7 @@ function FigureBlock({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[99999] flex cursor-zoom-out items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20 backdrop-blur-md"
+            className="fixed inset-0 z-[100070] flex cursor-zoom-out items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20 backdrop-blur-md"
             style={{ background: s.bg + 'f2', color: s.text }}
             role="dialog"
             aria-modal="true"
@@ -1555,7 +1555,7 @@ function FigureBlock({
                 setZoomed(false);
               }}
               aria-label="بستن"
-              className="fixed end-4 top-4 z-[100000] flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-bold shadow-lg transition-transform hover:scale-105 active:scale-95"
+              className="fixed end-4 top-4 z-[100071] flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-bold shadow-lg transition-transform hover:scale-105 active:scale-95"
               style={{
                 borderColor: s.border,
                 background: s.bg,

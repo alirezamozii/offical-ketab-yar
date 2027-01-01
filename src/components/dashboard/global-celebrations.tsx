@@ -239,7 +239,7 @@ export function GlobalCelebrations() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-[225] flex h-[100dvh] w-screen items-center justify-center p-4"
+          className="fixed inset-0 z-[100060] flex h-[100dvh] w-screen items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={
