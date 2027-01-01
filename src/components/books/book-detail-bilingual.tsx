@@ -150,7 +150,6 @@ export function BookDetailHeaderMeta({
           className="inline-flex items-center gap-2.5 text-base text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400 sm:text-lg"
         >
           {authorPhotoUrl ? (
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={authorPhotoUrl}
               alt={displayAuthor}
@@ -169,7 +168,6 @@ export function BookDetailHeaderMeta({
           className="inline-flex items-center gap-2.5 text-base text-muted-foreground sm:text-lg"
         >
           {authorPhotoUrl ? (
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={authorPhotoUrl}
               alt={displayAuthor}

@@ -85,7 +85,6 @@ export function QuoteOfTheDay({ quote, book }: QuoteOfTheDayProps) {
                 <span className="text-muted-foreground" aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground" dir="ltr">
                   {book?.authorPhotoUrl ? (
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={book.authorPhotoUrl}
                       alt={quote.bookAuthor}

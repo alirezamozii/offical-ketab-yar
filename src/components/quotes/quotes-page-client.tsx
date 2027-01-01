@@ -1422,7 +1422,6 @@ function QuoteCard({
             </Link>
             <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground" dir="ltr">
               {book?.authorPhotoUrl ? (
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={book.authorPhotoUrl}
                   alt={quote.bookAuthor}
