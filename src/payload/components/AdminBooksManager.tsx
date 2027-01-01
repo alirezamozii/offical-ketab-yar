@@ -921,10 +921,10 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">حذف کتاب</DialogTitle>
+            <DialogTitle className="text-base font-bold">انتقال کتاب به آرشیو</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              آیا از حذف کامل کتاب «{deleteTarget?.title}» اطمینان دارید؟ این عملیات قابل بازگشت
-              نیست.
+              کتاب «{deleteTarget?.title}» از سایت و همه بخش‌ها حذف و به آرشیو منتقل می‌شود. بعداً
+              می‌توانید از بخش «آرشیو» آن را بازگردانید یا برای همیشه حذف کنید.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
@@ -944,7 +944,7 @@ export const AdminBooksManager: React.FC<AdminBooksManagerProps> = ({
               className="rounded-lg"
             >
               {busyId && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
-              حذف نهایی
+              انتقال به آرشیو
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -12,7 +12,16 @@ import { ParagraphBlock } from '@/components/reader/reader-page-view';
 import { hydrateBlocksWithPageProse } from '@/lib/reader/page-meta';
 
 import { Sparkles } from 'lucide-react';
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 
 const ReaderAdminEditor = lazy(() =>
   import('@/components/reader/reader-admin-editor').then((m) => ({
@@ -152,6 +161,30 @@ export const ReaderContent = memo(function ReaderContent() {
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, [scrollRef, paragraphRefs]);
+
+  // Keep the viewport anchored on the same paragraph when the windowed page
+  // range changes (pages mount/unmount with different heights than their
+  // placeholders). Without this, scrolling could suddenly jump once a page
+  // entered or left the mounted window.
+  const prevWindowKeyRef = useRef(`${windowStart}:${windowEnd}`);
+  useLayoutEffect(() => {
+    const key = `${windowStart}:${windowEnd}`;
+    if (prevWindowKeyRef.current === key) return;
+    prevWindowKeyRef.current = key;
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    // Programmatic jumps move `currentParagraph` far away from the old anchor;
+    // never fight that jump by restoring the stale pre-jump position.
+    if (Math.abs(anchor.idx - currentParagraph) > 2) return;
+    const el = scrollRef.current;
+    const node = paragraphRefs.current[anchor.idx];
+    if (!el || !node) return;
+    const elTop = el.getBoundingClientRect().top;
+    const target = el.scrollTop + (node.getBoundingClientRect().top - elTop - anchor.viewportOffset);
+    if (Math.abs(target - el.scrollTop) > 1) {
+      el.scrollTop = Math.max(0, target);
+    }
+  }, [windowStart, windowEnd, currentParagraph, scrollRef, paragraphRefs]);
 
   const prevLayoutKey = useRef('');
   const layoutKey = [

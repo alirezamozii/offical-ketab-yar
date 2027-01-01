@@ -1,6 +1,8 @@
 import { ConditionalLayout } from '@/components/layout/conditional-layout';
 import { safeJsonLd } from '@/lib/json-ld';
 import { SkipLink } from '@/components/layout/skip-link';
+import { CustomCursorLoader } from '@/components/layout/custom-cursor-loader';
+import { SmoothScrollProvider } from '@/components/providers/smooth-scroll-provider';
 import { RegisterSW } from '@/components/pwa/register-sw';
 import { SITE } from '@/lib/site';
 import type { Metadata, Viewport } from 'next';
@@ -217,6 +219,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <link
           rel="stylesheet"
+          crossOrigin="anonymous"
           href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=Harmattan:wght@400;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;0,7..72,700;1,7..72,400&family=Markazi+Text:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap"
         />
         <style
@@ -255,6 +258,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             gates): nothing renders, and without it the app cannot work
             offline on the first minutes of a fresh visit. */}
         <RegisterSW />
+        <CustomCursorLoader />
+        <SmoothScrollProvider />
         <ConditionalLayout>{children}</ConditionalLayout>
         {process.env.NEXT_PUBLIC_SENTRY_DSN ? <WebVitals /> : null}
       </body>

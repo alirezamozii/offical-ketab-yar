@@ -49,6 +49,9 @@ export interface OfflineManifest {
 /** Custom request header used by the service worker for cache-bypassing fetches. */
 export const BYPASS_CACHE_HEADER = 'X-Bookzi-Bypass-Cache';
 
+/** Custom request header asking the SW to fetch + store a clean copy in the matching stable cache. */
+export const PREFETCH_HEADER = 'X-Bookzi-Prefetch';
+
 /**
  * Static app routes that should always be reachable offline once the full
  * offline package has been downloaded.

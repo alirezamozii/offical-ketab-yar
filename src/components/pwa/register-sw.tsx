@@ -18,6 +18,7 @@
  */
 
 import { useEffect } from 'react';
+import { initPwaInstallCapture } from '@/lib/pwa-install';
 
 const CORE_ROUTES = ['/library', '/library/genres', '/authors', '/quotes', '/vocabulary'];
 
@@ -58,6 +59,7 @@ async function runGentleWarming(isCancelled: () => boolean) {
 
 export function RegisterSW() {
   useEffect(() => {
+    initPwaInstallCapture();
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
     if (process.env.NODE_ENV !== 'production') {

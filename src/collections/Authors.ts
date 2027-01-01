@@ -12,6 +12,8 @@ import { canDeleteContent } from '../payload/access'
 
 export const authorsCollection: CollectionConfig = {
   slug: 'authors',
+  // Deleting moves an author to the Archive (trash) instead of erasing it.
+  trash: true,
   labels: {
     singular: 'نویسنده',
     plural: 'نویسندگان',
@@ -172,16 +174,42 @@ export const authorsCollection: CollectionConfig = {
       },
     ],
     afterChange: [
-      async ({ doc, operation }) => {
-        const { syncAuthorToPrisma } = await import('../payload/sync')
+      async ({ doc, operation, req }) => {
+        const { archiveBooksByAuthor, syncAuthorToPrisma } = await import('../payload/sync')
+        // When an author is moved to the archive, archive their active books too
+        // so nothing stays visible on the site referencing a hidden author.
+        if (doc.deletedAt) {
+          await archiveBooksByAuthor(doc, req)
+        }
         await syncAuthorToPrisma(doc, operation)
         return doc
       },
     ],
+    beforeDelete: [
+      async ({ id, req }) => {
+        // Books.author is required, so the database FK (ON DELETE SET NULL)
+        // cannot null it out. Block deletion with a clear message instead of
+        // surfacing a raw constraint error.
+        const { totalDocs } = await req.payload.count({
+          collection: 'books',
+          where: { author: { equals: id } },
+          req,
+        })
+        if (totalDocs > 0) {
+          throw new Error(
+            `این نویسنده به ${totalDocs} کتاب متصل است. برای حذف نویسنده، ابتدا کتاب‌های او را حذف یا به نویسنده دیگری منتقل کنید.`,
+          )
+        }
+      },
+    ],
     afterDelete: [
-      async ({ id }) => {
+      async ({ id, doc }) => {
         const { deleteAuthorFromPrisma } = await import('../payload/sync')
-        await deleteAuthorFromPrisma(id)
+        await deleteAuthorFromPrisma({
+          id,
+          slug: (doc as { slug?: string } | undefined)?.slug,
+          name: (doc as { name?: string } | undefined)?.name,
+        })
       },
     ],
   },

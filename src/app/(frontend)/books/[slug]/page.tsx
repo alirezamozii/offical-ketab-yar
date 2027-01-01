@@ -429,7 +429,7 @@ export default async function BookDetailPage({ params }: PageProps) {
           <div className="grid gap-8 md:grid-cols-[280px_1fr] lg:gap-12">
             {/* Cover (top on mobile; in RTL desktop, first grid cell lands on the right) */}
             <div className="mx-auto w-full max-w-[220px] sm:max-w-[260px] md:max-w-[280px]">
-              <div className="aspect-[2/3] overflow-hidden rounded-2xl shadow-2xl shadow-gold-500/20 ring-1 ring-border transition-transform duration-500 ease-out-expo hover:-translate-y-1 hover:rotate-1">
+              <div className="aspect-[2/3] overflow-hidden rounded-[8px] shadow-2xl shadow-gold-500/20 transition-transform duration-500 ease-out-expo hover:-translate-y-1 hover:rotate-1">
                 <BookCover
                   title={book.title}
                   author={book.author}

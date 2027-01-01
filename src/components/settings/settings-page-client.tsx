@@ -101,6 +101,7 @@ import {
   useSettings,
 } from '@/lib/settings';
 import { SITE } from '@/lib/site';
+import { OfflinePackageCard } from '@/components/pwa/offline-package-card';
 import { resetOnboarding } from '@/lib/onboarding';
 import {
   getNotificationPermission,
@@ -1535,6 +1536,14 @@ function DataSection() {
             {sizeLabel} استفاده شده
           </Badge>
         </div>
+      </SettingCard>
+
+      {/* Full offline package */}
+      <SettingCard
+        title="بسته آفلاین کامل"
+        description="دانلود کامل کتابخانه، متن‌ها و ترجمه‌ها، تصاویر و همه بخش‌ها برای استفاده همیشگی بدون اینترنت."
+      >
+        <OfflinePackageCard />
       </SettingCard>
 
       {/* Export / Import */}

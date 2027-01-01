@@ -65,6 +65,21 @@ export function getLocalProgressFor(slug: string): ProgressEntry | undefined {
   return getLocalProgress()[slug]
 }
 
+/** Replace the entire local progress map (used by bidirectional sync). */
+export function replaceLocalProgress(map: ProgressMap) {
+  if (typeof window === 'undefined') return
+  cachedProgressMap = { ...map }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cachedProgressMap))
+    window.dispatchEvent(
+      new CustomEvent('ky:storage', { detail: { key: KEY, value: cachedProgressMap } }),
+    )
+    notifyProgressUpdated()
+  } catch {
+    /* ignore quota / private-mode errors */
+  }
+}
+
 function notifyProgressUpdated() {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('ky:progress-updated'))

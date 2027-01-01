@@ -25,17 +25,25 @@ export function useAutoScroll({ intervalSeconds, onTick }: AutoScrollOptions) {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const onTickRef = useRef(onTick)
   const intervalRef2 = useRef(intervalSeconds)
+  const remainingRef = useRef(intervalSeconds)
+  const activeRef = useRef(false)
 
   useEffect(() => {
     onTickRef.current = onTick
   }, [onTick])
+
   useEffect(() => {
     intervalRef2.current = intervalSeconds
-    if (active) setRemaining(intervalSeconds)
-  }, [intervalSeconds, active])
+    if (activeRef.current) {
+      remainingRef.current = intervalSeconds
+      setRemaining(intervalSeconds)
+    }
+  }, [intervalSeconds])
 
   const stop = useCallback(() => {
+    activeRef.current = false
     setActive(false)
+    remainingRef.current = intervalRef2.current
     setRemaining(intervalRef2.current)
     if (intervalRef.current) {
       clearInterval(intervalRef.current)
@@ -44,14 +52,16 @@ export function useAutoScroll({ intervalSeconds, onTick }: AutoScrollOptions) {
   }, [])
 
   const start = useCallback(() => {
-    setActive(true)
+    activeRef.current = true
+    remainingRef.current = intervalRef2.current
     setRemaining(intervalRef2.current)
+    setActive(true)
   }, [])
 
   const toggle = useCallback(() => {
-    if (active) stop()
+    if (activeRef.current) stop()
     else start()
-  }, [active, start, stop])
+  }, [start, stop])
 
   useEffect(() => {
     if (!active) return
@@ -62,23 +72,24 @@ export function useAutoScroll({ intervalSeconds, onTick }: AutoScrollOptions) {
     document.addEventListener('visibilitychange', onVisibility)
 
     intervalRef.current = setInterval(() => {
-      setRemaining((r) => {
-        if (r <= 1) {
-          const keepGoing = onTickRef.current()
-          if (!keepGoing) {
-            // schedule stop outside the state updater
-            queueMicrotask(stop)
-            return 0
-          }
-          return intervalRef2.current
+      remainingRef.current -= 1
+      if (remainingRef.current <= 0) {
+        const keepGoing = onTickRef.current()
+        if (!keepGoing) {
+          stop()
+          return
         }
-        return r - 1
-      })
+        remainingRef.current = intervalRef2.current
+      }
+      setRemaining(Math.max(0, remainingRef.current))
     }, 1000)
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
-      if (intervalRef.current) clearInterval(intervalRef.current)
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current)
+        intervalRef.current = null
+      }
     }
   }, [active, stop])
 

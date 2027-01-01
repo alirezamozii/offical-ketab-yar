@@ -3,7 +3,7 @@ import { ArrowLeft, BookOpen, Brain, ShieldCheck, Sparkles, Trophy, Languages } 
 import Link from 'next/link';
 import { Magnetic } from '@/components/home/magnetic';
 import { AnimatedGlowBorder } from '@/components/ui/animated-glow-border';
-import { RandomBookButton } from '@/components/home/random-book-button';
+import { OfflineDownloadButton } from '@/components/home/offline-download-button';
 import { HeroMascot } from '@/components/home/hero-mascot';
 
 const VALUE_PILLS = [
@@ -88,12 +88,12 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
                 <div className="group/cta relative w-full sm:w-auto">
                   <span
                     aria-hidden="true"
-                    className="absolute -inset-1 rounded-xl bg-gold-500/25 opacity-40 blur-md transition-opacity duration-300 group-hover/cta:opacity-80"
+                    className="absolute -inset-1 rounded-[9px] bg-gold-500/25 opacity-40 blur-md transition-opacity duration-300 group-hover/cta:opacity-80"
                   />
                   <Button
                     asChild
                     variant="glow"
-                    className="relative h-11 w-full overflow-hidden rounded-xl px-5 text-sm font-bold sm:h-12 sm:rounded-2xl sm:px-7 sm:text-base sm:w-auto shadow-md transition-all active:scale-95 hover:shadow-xl"
+                    className="relative h-11 w-full overflow-hidden rounded-[7px] px-5 text-sm font-bold sm:h-12 sm:rounded-[8px] sm:px-7 sm:text-base sm:w-auto shadow-md transition-all active:scale-95 hover:shadow-xl"
                   >
                     <Link
                       href="/library"
@@ -119,7 +119,7 @@ export function HeroSection(_props: { booksCount?: number } = {}) {
               </Magnetic>
 
               <Magnetic strength={10} className="w-full sm:w-auto">
-                <RandomBookButton className="h-11 w-full rounded-xl text-xs font-semibold sm:h-12 sm:rounded-2xl sm:text-sm sm:w-auto" />
+                <OfflineDownloadButton className="h-11 w-full rounded-[7px] text-xs font-semibold sm:h-12 sm:rounded-[8px] sm:text-sm sm:w-auto" />
               </Magnetic>
             </div>
 

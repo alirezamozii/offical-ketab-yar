@@ -40,8 +40,45 @@ function parseArgs(argv) {
     else if (k === '--images') args.images = (argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (k === '--new-tab') args.newTab = true;
     else if (k === '--tab-id') args.tabId = argv[++i];
+    else if (k === '--prefer-adjacent-tab') args.preferAdjacentTab = true;
+    else if (k === '--admin-url') args.adminUrl = argv[++i];
   }
   return args;
+}
+
+function isGeminiPage(target) {
+  if (!target || target.type !== 'page') return false;
+  return String(target.url || '').toLowerCase().includes('gemini.google.com');
+}
+
+function findAdjacentGeminiTab(targets, adminUrl) {
+  const pages = targets.filter((t) => t.type === 'page');
+  let adminIdx = -1;
+  if (adminUrl) {
+    const normalized = adminUrl.replace(/#.*$/, '');
+    adminIdx = pages.findIndex((t) => String(t.url || '').replace(/#.*$/, '') === normalized);
+    if (adminIdx === -1) {
+      try {
+        const u = new URL(adminUrl);
+        const prefix = `${u.origin}${u.pathname}`;
+        adminIdx = pages.findIndex((t) => String(t.url || '').startsWith(prefix));
+      } catch {
+        // ignore invalid URL
+      }
+    }
+  }
+  if (adminIdx === -1) {
+    adminIdx = pages.findIndex((t) => String(t.url || '').includes('/admin'));
+  }
+  if (adminIdx === -1) return null;
+
+  const nextTab = pages[adminIdx + 1];
+  if (isGeminiPage(nextTab)) return nextTab;
+
+  const prevTab = pages[adminIdx - 1];
+  if (isGeminiPage(prevTab)) return prevTab;
+
+  return null;
 }
 
 function extractJsonBlock(text) {
@@ -142,17 +179,91 @@ async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+const SEND_BUTTON_SELECTORS = [
+  'button[aria-label*="Send message" i]',
+  'button[aria-label*="Send" i]',
+  'button[aria-label*="ارسال"]',
+  'button.send-button',
+  '.send-button-container button',
+  'button[mattooltip*="Send" i]',
+];
+
+const INPUT_SELECTOR = 'div[contenteditable="true"], textarea';
+
+/** Click a real element with trusted CDP mouse events (Angular ignores DOM .click()). */
+async function realClickSelector(client, selectors) {
+  const found = await client.evaluate(`(() => {
+    const selectors = ${JSON.stringify(selectors)};
+    for (const sel of selectors) {
+      const btn = document.querySelector(sel);
+      if (!btn) continue;
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') continue;
+      btn.scrollIntoView({ block: 'center', inline: 'center' });
+      const rect = btn.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue;
+      return { sel, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    }
+    return null;
+  })()`);
+  if (!found) return '';
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: found.x,
+    y: found.y,
+  });
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: found.x,
+    y: found.y,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  });
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: found.x,
+    y: found.y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+  return found.sel;
+}
+
+/** Trusted Enter key press via CDP (no newline character injection). */
+async function pressEnter(client) {
+  await client.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(INPUT_SELECTOR)});
+    if (el) el.focus();
+  })()`);
+  await client.send('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+    nativeVirtualKeyCode: 13,
+  });
+  await client.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+    nativeVirtualKeyCode: 13,
+  });
+}
+
 async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
   const client = createCdpClient(tab.webSocketDebuggerUrl);
   try {
     // Run in the background without stealing OS window focus or jumping the user's screen
 
-    // Wait until Gemini input editor appears (no artificial cutoff on slow networks)
+    // Wait until Gemini input editor appears (bounded so a logged-out tab can't hang forever).
     let hasInput = false;
-    while (true) {
-      hasInput = await client.evaluate(`
-        Boolean(document.querySelector('div[contenteditable="true"], textarea'))
-      `).catch(() => false);
+    const inputDeadline = Date.now() + 30_000;
+    while (Date.now() < inputDeadline) {
+      hasInput = await client
+        .evaluate(`Boolean(document.querySelector(${JSON.stringify(INPUT_SELECTOR)}))`)
+        .catch(() => false);
       if (hasInput) break;
       await sleep(1000);
     }
@@ -184,7 +295,7 @@ async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
     }
 
     const beforeCount = (await client.evaluate(`
-      document.querySelectorAll('message-content, model-response').length
+      document.querySelectorAll('message-content').length
     `)) || 0;
 
     if (Array.isArray(imagePaths) && imagePaths.length > 0) {
@@ -230,94 +341,59 @@ async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
 
     if (!inserted) throw new Error('درج متن پرامپت در کادر جمنای ناموفق بود.');
 
-    // Wait intelligently for Gemini's Angular Send button to appear/enable (up to 15s on slow networks)
-    let sentMethod = '';
-    for (let attempt = 0; attempt < 50; attempt++) {
-      await sleep(300);
-      const clicked = await client.evaluate(`(() => {
-        const selectors = [
-          'button[aria-label*="Send message" i]',
-          'button[aria-label*="Send" i]',
-          'button[aria-label*="ارسال"]',
-          'button.send-button',
-          '.send-button-container button',
-          'button[mattooltip*="Send" i]',
-        ];
-        for (const sel of selectors) {
-          const btn = document.querySelector(sel);
-          if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
-            btn.click();
-            return sel;
-          }
-        }
-        return '';
+    // Send via trusted CDP mouse click on the real Send button. Angular ignores
+    // plain DOM .click(), which previously left the prompt sitting in the editor.
+    const readInputState = () =>
+      client.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(INPUT_SELECTOR)});
+        const editorText = el ? ((el.tagName === 'TEXTAREA' ? el.value : el.innerText) || '') : '';
+        const assistantCount = document.querySelectorAll('message-content').length;
+        const stopBtn = Boolean(
+          document.querySelector('button[aria-label*="Stop" i], button[aria-label*="توقف"]')
+        );
+        return { editorText, assistantCount, stopBtn, hasEditor: Boolean(el) };
       })()`);
-      if (clicked) {
-        sentMethod = `button:${clicked}`;
+
+    let sentMethod = '';
+    let sent = false;
+    for (let attempt = 0; attempt < 40 && !sent; attempt++) {
+      const clicked = await realClickSelector(client, SEND_BUTTON_SELECTORS);
+      await sleep(400);
+      const st = await readInputState();
+      const promptStillTyped =
+        st.editorText.trim().length > 20 &&
+        st.editorText.trim().slice(0, 80) === item.prompt.trim().slice(0, 80);
+      if (st.assistantCount > beforeCount || st.stopBtn || !promptStillTyped) {
+        if (clicked) sentMethod = `button:${clicked}`;
+        sent = true;
         break;
       }
+      if (!clicked && attempt % 4 === 3) {
+        await pressEnter(client);
+        await sleep(500);
+        const st2 = await readInputState();
+        const stillTyped2 =
+          st2.editorText.trim().length > 20 &&
+          st2.editorText.trim().slice(0, 80) === item.prompt.trim().slice(0, 80);
+        if (st2.assistantCount > beforeCount || st2.stopBtn || !stillTyped2) {
+          sentMethod = 'cdp-enter';
+          sent = true;
+          break;
+        }
+      }
+      await sleep(250);
     }
 
-    // Fallback: send a real, trusted Enter keypress via CDP Input.dispatchKeyEvent
-    if (!sentMethod) {
-      await client.evaluate(`(() => {
-        const el = document.querySelector('div[contenteditable="true"], textarea');
-        if (el) el.focus();
-      })()`);
-      await client.send('Input.dispatchKeyEvent', {
-        type: 'keyDown',
-        key: 'Enter',
-        code: 'Enter',
-        windowsVirtualKeyCode: 13,
-        nativeVirtualKeyCode: 13,
-        text: '\r',
-        unmodifiedText: '\r',
-      });
-      await client.send('Input.dispatchKeyEvent', {
-        type: 'keyUp',
-        key: 'Enter',
-        code: 'Enter',
-        windowsVirtualKeyCode: 13,
-        nativeVirtualKeyCode: 13,
-      });
-      sentMethod = 'cdp-enter';
+    if (!sent) {
+      throw new Error('ارسال پرامپت به جمنای ناموفق بود (دکمه ارسال پاسخ نداد).');
     }
 
-    // Verify submission: if the prompt is still sitting in the editor after 1.2s and no Stop button appeared, retry real Enter once
-    await sleep(1200);
-    const stillUnsent = await client.evaluate(`(() => {
-      const stopBtn = Boolean(
-        document.querySelector('button[aria-label*="Stop" i], button[aria-label*="توقف"]')
-      );
-      if (stopBtn) return false;
-      const el = document.querySelector('div[contenteditable="true"], textarea');
-      if (!el) return false;
-      const text = (el.tagName === 'TEXTAREA' ? el.value : el.innerText) || '';
-      return text.trim().length > 20;
-    })()`);
-    if (stillUnsent) {
-      await client.send('Input.dispatchKeyEvent', {
-        type: 'keyDown',
-        key: 'Enter',
-        code: 'Enter',
-        windowsVirtualKeyCode: 13,
-        nativeVirtualKeyCode: 13,
-        text: '\r',
-        unmodifiedText: '\r',
-      });
-      await client.send('Input.dispatchKeyEvent', {
-        type: 'keyUp',
-        key: 'Enter',
-        code: 'Enter',
-        windowsVirtualKeyCode: 13,
-        nativeVirtualKeyCode: 13,
-      });
-      sentMethod += '+retry-enter';
-    }
+    console.log(`[${item.id}] پرامپت ارسال شد (${sentMethod || 'send'})، منتظر پاسخ جمنای...`);
 
-    console.log(`[${item.id}] پرامپت ارسال شد (${sentMethod})، منتظر پاسخ جمنای...`);
-
-    const deadline = timeoutSec > 0 ? Date.now() + timeoutSec * 1000 : Infinity;
+    // Never cut off a response mid-stream: wait until the message is no longer
+    // busy/animating AND its text has been stable for a few consecutive ticks.
+    const maxWaitMs = timeoutSec > 0 ? timeoutSec * 1000 : 20 * 60 * 1000;
+    const deadline = Date.now() + maxWaitMs;
     let lastText = '';
     let stableTicks = 0;
 
@@ -325,36 +401,41 @@ async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
       await sleep(1500);
       const state = await client.evaluate(`(() => {
         try {
-          const nodes = document.querySelectorAll('message-content, model-response');
+          const nodes = document.querySelectorAll('message-content');
           const count = nodes.length;
           const container = count > 0 ? nodes[count - 1] : null;
           let last = '';
           if (container) {
-            const codeBtn = container.querySelector('gem-segmented-button[data-value="code"] button');
-            if (codeBtn && codeBtn.getAttribute('aria-pressed') !== 'true') {
-              codeBtn.click();
-            }
             const codeEl = container.querySelector('pre code, code-block code, code');
             last = codeEl && codeEl.innerText ? codeEl.innerText : (container.innerText || '');
           }
           const stopBtn = Boolean(
             document.querySelector('button[aria-label*="Stop" i], button[aria-label*="توقف"]')
           );
-          return { count, last, stopBtn };
+          const busy = Boolean(
+            (container && container.querySelector('[aria-busy="true"], .animating, .typing')) ||
+              document.querySelector('model-response [aria-busy="true"]')
+          );
+          return { count, last, stopBtn, busy };
         } catch (e) {
-          return { count: 0, last: '', stopBtn: true };
+          return { count: 0, last: '', stopBtn: true, busy: true };
         }
       })()`);
 
       if (!state || state.count <= beforeCount || !state.last.trim()) continue;
-      if (state.stopBtn) {
+      if (state.stopBtn || state.busy) {
         stableTicks = 0;
         lastText = state.last;
         continue;
       }
       if (state.last === lastText) {
         stableTicks++;
-        if (stableTicks >= 2) break;
+        // If the text looks like truncated JSON, keep waiting longer before
+        // accepting it — Gemini can pause briefly while streaming code blocks.
+        const parsed = extractJsonBlock(state.last);
+        const needsMore = !parsed.ok;
+        const neededTicks = needsMore ? 5 : 2;
+        if (stableTicks >= neededTicks) break;
       } else {
         stableTicks = 0;
         lastText = state.last;
@@ -423,13 +504,21 @@ async function main() {
 
   const geminiTabs = [];
   const needed = Math.min(args.tabs, queue.length);
-  if (args.tabId) {
+  if (args.preferAdjacentTab) {
+    const adjacentTab = findAdjacentGeminiTab(targets, args.adminUrl);
+    if (adjacentTab) {
+      console.log(`استفاده از تب جمنایِ کنار ادمین: ${adjacentTab.id}`);
+      geminiTabs.push(adjacentTab);
+    }
+  }
+  if (geminiTabs.length === 0 && args.tabId) {
     const matchedTab = targets.find((t) => t.type === 'page' && t.id === args.tabId);
     if (matchedTab) {
       geminiTabs.push(matchedTab);
     }
-  } else if (!args.newTab) {
-    const existing = targets.filter((t) => t.type === 'page' && String(t.url || '').includes('gemini.google.com'));
+  }
+  if (geminiTabs.length === 0 && !args.newTab) {
+    const existing = targets.filter((t) => isGeminiPage(t));
     geminiTabs.push(...existing);
   }
   while (geminiTabs.length < needed) {

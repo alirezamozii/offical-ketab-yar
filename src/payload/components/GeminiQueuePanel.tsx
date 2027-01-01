@@ -13,6 +13,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
+import { runGeminiAutomation } from './gemini-automation-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -86,20 +87,14 @@ export const GeminiQueuePanel: React.FC = () => {
           prev.map((it) => (it.id === current.id ? { ...it, status: 'running', error: undefined } : it)),
         )
         try {
-          const res = await fetch('/api/admin/gemini-automate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
+          const data = await runGeminiAutomation(
+            {
               prompt: current.prompt,
               model: 'Helium',
               timeoutSec: 0,
-            }),
-          })
-          const data = await res.json()
-          if (!res.ok) {
-            throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
-          }
+            },
+            { signal: controller.signal },
+          )
           setItems((prev) =>
             prev.map((it) =>
               it.id === current.id

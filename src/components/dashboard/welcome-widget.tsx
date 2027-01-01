@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOnboarding } from '@/lib/onboarding'
 import type { BookListItem } from '@/lib/data'
+import { fetchBooksBySlugsResilient } from '@/lib/offline-books'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowLeft, BookOpen, Sparkles, X } from 'lucide-react'
@@ -70,8 +71,7 @@ export function WelcomeWidget() {
     if (!shouldShow || !state.firstBookSlug) return
     let alive = true
     setLoadingBook(true)
-    fetch(`/api/books?slugs=${encodeURIComponent(state.firstBookSlug)}`)
-      .then((r) => (r.ok ? r.json() : []))
+    fetchBooksBySlugsResilient([state.firstBookSlug])
       .then((data: BookListItem[]) => {
         if (alive && data.length > 0) setBook(data[0])
       })

@@ -13,6 +13,7 @@
 
 import { useState } from 'react'
 import { errorMessage } from '@/lib/error'
+import { navigateOfflineSafe } from '@/lib/offline-nav'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { toast } from 'sonner'
@@ -112,7 +113,7 @@ function OnboardingContent() {
       // Refresh the session so the JWT picks up onboardingCompleted
       await update({ username, onboardingCompleted: true, englishLevel: level })
       toast.success('خوش آمدید! آماده شروع هستید.')
-      router.push('/dashboard')
+      navigateOfflineSafe(router, '/dashboard')
       router.refresh()
     } catch (e: unknown) {
       toast.error(errorMessage(e, 'ذخیره ناموفق'))

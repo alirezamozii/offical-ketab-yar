@@ -28,6 +28,7 @@ import { useRouter } from 'next/navigation'
 import { BookCover } from '@/components/books/book-cover'
 import { Button } from '@/components/ui/button'
 import { usePersianLocale } from '@/hooks/use-persian-locale'
+import { navigateOfflineSafe } from '@/lib/offline-nav'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { cn } from '@/lib/utils'
 
@@ -225,7 +226,7 @@ export function HeaderSearchModal({
   const openHit = (hit: SearchHit) => {
     saveRecent(trimmed)
     onClose()
-    router.push(`/books/read/${hit.bookSlug}`)
+    navigateOfflineSafe(router, `/books/read/${hit.bookSlug}`)
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

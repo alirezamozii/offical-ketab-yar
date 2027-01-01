@@ -57,6 +57,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { usePersianLocale } from '@/hooks/use-persian-locale';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { completeOnboarding, skipOnboarding, type OnboardingState } from '@/lib/onboarding';
 import { cefrToDifficulty } from '@/lib/gamification';
 import type { BookListItem } from '@/lib/data';
@@ -935,7 +936,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
     setOpen(false);
     onClose?.();
     // Navigate to the reader for the chosen book.
-    router.push(`/books/${slug}`);
+    navigateOfflineSafe(router, `/books/${slug}`);
   }
 
   async function handleSkipToReady() {
@@ -952,7 +953,7 @@ export function OnboardingFlow({ onClose }: OnboardingFlowProps) {
   function handleGoToDashboard() {
     setOpen(false);
     onClose?.();
-    router.push('/dashboard');
+    navigateOfflineSafe(router, '/dashboard');
   }
 
   // Step content renderer

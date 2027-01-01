@@ -135,6 +135,18 @@ async function main() {
       err?.message || err,
     );
   }
+
+  // 3. Mirror the Prisma catalog into Payload CMS tables so books present on
+  //    the public site (e.g. newly imported catalog entries) also appear in /admin.
+  try {
+    const { syncPrismaCatalogToPayload } = await import('./sync-prisma-to-payload-db.mjs');
+    await syncPrismaCatalogToPayload();
+  } catch (err) {
+    console.warn(
+      '[auto-db] Prisma -> Payload sync skipped (Payload tables not ready):',
+      err?.message || err,
+    );
+  }
 }
 
 main().catch((err) => {

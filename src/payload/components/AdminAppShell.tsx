@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
+  Archive,
   BarChart3,
   BookOpen,
   ExternalLink,
@@ -20,7 +21,7 @@ import {
 import { useThemeToggle } from '@/hooks/use-theme-toggle'
 import { cn } from '@/lib/utils'
 
-export type AdminShellTab = 'stats' | 'books' | 'authors' | 'quotes' | 'blog' | 'users'
+export type AdminShellTab = 'stats' | 'books' | 'authors' | 'quotes' | 'blog' | 'users' | 'archive'
 
 const NAV_TABS: Array<{
   id: AdminShellTab
@@ -33,6 +34,7 @@ const NAV_TABS: Array<{
   { id: 'quotes', label: 'نقل‌قول‌ها', icon: Quote },
   { id: 'blog', label: 'مقالات', icon: FileText },
   { id: 'users', label: 'کاربران', icon: Users },
+  { id: 'archive', label: 'آرشیو', icon: Archive },
 ]
 
 export interface AdminAppShellProps {

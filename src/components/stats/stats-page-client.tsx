@@ -1058,9 +1058,9 @@ export function StatsPageClient() {
       const slugs = Object.keys(progress)
       if (slugs.length > 0) {
         // Fetch book metadata for these slugs.
-        fetch(`/api/books?slugs=${encodeURIComponent(slugs.join(','))}`)
-          .then((r) => (r.ok ? r.json() : []))
-          .then((books: BookListItem[] | { error?: string }) => {
+        import('@/lib/offline-books')
+          .then(({ fetchBooksBySlugsResilient }) => fetchBooksBySlugsResilient(slugs))
+          .then((books) => {
             if (cancelled || !Array.isArray(books)) return
             const booksMeta: BookMeta[] = books.map((b) => ({
               slug: b.slug,

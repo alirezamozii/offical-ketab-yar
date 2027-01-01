@@ -16,8 +16,78 @@ export interface OfflineVocabEntry {
 }
 
 const STORAGE_KEY = 'bz:offline:vocab:v1';
+/** Remote word ids deleted while offline (replayed on reconnect). */
+const PENDING_DELETES_KEY = 'bz:offline:vocab-deletes:v1';
 
 export const VOCAB_CHANGED_EVENT = 'ky:vocab-changed';
+
+export function getPendingVocabDeleteIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(PENDING_DELETES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingVocabDeleteIds(ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const unique = Array.from(new Set(ids.filter(Boolean)));
+    if (unique.length === 0) localStorage.removeItem(PENDING_DELETES_KEY);
+    else localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(unique));
+  } catch {
+    // ignore quota
+  }
+}
+
+export function addPendingVocabDelete(id: string): void {
+  if (!id || id.startsWith('local-')) return;
+  const current = getPendingVocabDeleteIds();
+  if (current.includes(id)) return;
+  current.push(id);
+  writePendingVocabDeleteIds(current);
+}
+
+export function addPendingVocabDeletes(ids: string[]): void {
+  const remote = ids.filter((id) => id && !id.startsWith('local-'));
+  if (remote.length === 0) return;
+  const current = getPendingVocabDeleteIds();
+  let changed = false;
+  for (const id of remote) {
+    if (!current.includes(id)) {
+      current.push(id);
+      changed = true;
+    }
+  }
+  if (changed) writePendingVocabDeleteIds(current);
+}
+
+export function removePendingVocabDelete(id: string): void {
+  const current = getPendingVocabDeleteIds();
+  const next = current.filter((x) => x !== id);
+  if (next.length !== current.length) writePendingVocabDeleteIds(next);
+}
+
+/** Remove several local-only vocab entries with a single change event. */
+export function removeOfflineVocabMany(ids: string[]): void {
+  if (ids.length === 0) return;
+  const removeSet = new Set(ids);
+  const existing = getOfflineVocab();
+  const removedSlugs = existing
+    .filter((w) => removeSet.has(w.id))
+    .map((w) => w.bookSlug)
+    .filter(Boolean);
+  const next = existing.filter((w) => !removeSet.has(w.id));
+  writeOfflineVocab(next);
+  dispatchVocabChanged(removedSlugs[0]);
+}
 
 export function dispatchVocabChanged(bookSlug?: string): void {
   if (typeof window === 'undefined') return;
@@ -135,16 +205,30 @@ export function seedSampleOfflineVocab(): OfflineVocabEntry[] {
   return next;
 }
 
-export function mergeVocabLists<T extends { word: string }>(apiWords: T[], localWords: T[]): T[] {
+export function mergeVocabLists<T extends { word: string }>(
+  apiWords: T[],
+  localWords: T[],
+  excludeIds?: ReadonlySet<string>,
+): T[] {
+  const pendingDeletes = new Set<string>(getPendingVocabDeleteIds());
+  if (excludeIds) {
+    for (const id of excludeIds) pendingDeletes.add(id);
+  }
+  const isPendingDelete = (w: T): boolean => {
+    const id = (w as { id?: unknown }).id;
+    return typeof id === 'string' && pendingDeletes.has(id);
+  };
   const seen = new Set<string>();
   const merged: T[] = [];
   for (const w of apiWords) {
+    if (isPendingDelete(w)) continue;
     const k = (w.word || '').trim().toLowerCase();
     if (!k || seen.has(k)) continue;
     seen.add(k);
     merged.push(w);
   }
   for (const w of localWords) {
+    if (isPendingDelete(w)) continue;
     const k = (w.word || '').trim().toLowerCase();
     if (!k || seen.has(k)) continue;
     seen.add(k);

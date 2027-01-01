@@ -98,7 +98,7 @@ function seedManifestBooks(): OfflineManifestBook[] {
  */
 export async function GET() {
   try {
-    let rows: Awaited<ReturnType<typeof queryBooks>> = null;
+    let rows: Awaited<ReturnType<typeof queryBooks>> | null = null;
     try {
       rows = await queryBooks();
     } catch (err) {

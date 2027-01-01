@@ -216,6 +216,14 @@ export function useReaderSelection({
 
   // ---- Text selection (debounced so triple-click paragraph selection works 100% natively!) ----
   const processSelection = useCallback(() => {
+    // A new selection supersedes any in-flight Tier-2 refinement from the
+    // previous selection (otherwise the old response could later overwrite
+    // the new draft preview / highlight spans).
+    alignRefineAbortRef.current?.abort();
+    alignRefineAbortRef.current = null;
+    // Never let a stale draft from the previous selection apply to the new one.
+    setDraftSelection(null);
+
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) {
       setShowTextMenu(false);
@@ -477,8 +485,6 @@ export function useReaderSelection({
 
         // Live Tier-2 Dictionary Refinement (bidirectional EN <-> FA for 1-3 word selections without data.a):
         // Uses fast `?fast=1` endpoint so exact word matches snap cleanly on first paint!
-        alignRefineAbortRef.current?.abort();
-        alignRefineAbortRef.current = null;
         if (computedDraft && slices.length === 1) {
           const singleSlice = slices[0];
           const pData = paraMap.get(singleSlice.pId);
@@ -646,7 +652,9 @@ export function useReaderSelection({
                     setDraftSelection(initialDraft);
                   }
                 });
-              // Skip immediate initial setDraftSelection — handled cleanly above
+              // Paint the base draft immediately (so a fast highlight click
+              // always sees the current selection), then upgrade it async.
+              setDraftSelection(initialDraft);
               computedDraft = null;
             }
           }
@@ -709,7 +717,7 @@ export function useReaderSelection({
   // ---- Dictionary ----
   const handleShowDictionary = useCallback(() => {
     const raw = selectedText.trim();
-    const clean = raw.replace(/^['"“«(]+|[.,!?;:)'"»]+$/g, '');
+    const clean = raw.replace(/^['"“«(]+|[.,!?;:)'"»’]+$/g, '');
     if (clean) {
       const asEl = (n: Node | null): HTMLElement | null =>
         n ? (n.nodeType === Node.ELEMENT_NODE ? (n as HTMLElement) : n.parentElement) : null;

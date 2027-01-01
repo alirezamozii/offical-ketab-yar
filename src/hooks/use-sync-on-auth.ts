@@ -2,13 +2,15 @@
 
 import { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
-import { getLocalProgress } from '@/hooks/reader/use-local-progress'
+import { getLocalProgress, replaceLocalProgress } from '@/hooks/reader/use-local-progress'
 import { readCollections, writeCollections, DEFAULT_COLLECTIONS, type Collection } from '@/lib/collections'
-import { readReadingHistory, type ReadingHistoryDay } from '@/lib/goals'
+import { readReadingHistory, type GoalsConfig, type ReadingHistoryDay } from '@/lib/goals'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { mergeServerProgress, parseStoredArray, type ServerProgress } from '@/lib/sync-data'
 import { getQueryClient } from '@/components/providers/query-provider'
 import { queryKeys } from '@/lib/api/queries'
+import { getOfflineVocab, mergeVocabLists } from '@/lib/offline-vocab'
+import { reconcileOfflineData, recordGoalsSyncSnapshot } from '@/lib/offline-reconcile'
 
 interface SyncPayload {
   settings: Record<string, unknown> | string | null
@@ -20,8 +22,12 @@ interface SyncPayload {
 }
 
 function persist(key: string, value: unknown) {
-  localStorage.setItem(key, JSON.stringify(value))
-  window.dispatchEvent(new CustomEvent('ky:storage', { detail: { key, value } }))
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+    window.dispatchEvent(new CustomEvent('ky:storage', { detail: { key, value } }))
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
 /** Hydrate the actual storage used by each feature; cancel stale account fetches. */
@@ -33,8 +39,22 @@ export function useSyncOnAuth() {
     if (status !== 'authenticated' || !userId) return
     const controller = new AbortController()
     async function sync() {
+      // Offline: nothing to fetch — reconcile runs on the next reconnect.
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return
       try {
-        const response = await fetch('/api/sync/full', { cache: 'no-store', signal: controller.signal })
+        // Push local offline changes first so the full snapshot we pull below
+        // already contains them (and server-side LWW merges are respected).
+        try {
+          await reconcileOfflineData()
+        } catch {
+          /* best-effort — never block the pull */
+        }
+        if (controller.signal.aborted) return
+
+        const response = await fetch('/api/sync/full', {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
         if (!response.ok) throw new Error('Sync failed: ' + response.status)
         const data: SyncPayload = await response.json()
         if (controller.signal.aborted) return
@@ -64,7 +84,15 @@ export function useSyncOnAuth() {
         } catch {
           localGoals = {}
         }
-        persist(STORAGE_KEYS.goals, { ...localGoals, ...(data.goals || {}) })
+        const mergedGoals = { ...localGoals, ...(data.goals || {}) }
+        persist(STORAGE_KEYS.goals, mergedGoals)
+        if (
+          mergedGoals.daily &&
+          mergedGoals.weekly &&
+          mergedGoals.monthly
+        ) {
+          recordGoalsSyncSnapshot(mergedGoals as unknown as GoalsConfig)
+        }
 
         const history = new Map(readReadingHistory().map(day => [day.date, day]))
         for (const row of data.history) {
@@ -89,10 +117,27 @@ export function useSyncOnAuth() {
             /* retain valid local settings */
           }
         }
-        persist(STORAGE_KEYS.progress, mergeServerProgress(getLocalProgress(), data.progress))
-        getQueryClient().setQueryData(queryKeys.vocabulary, data.vocabulary)
+        // Use replaceLocalProgress so the module-level progress cache is
+        // invalidated + same-tab listeners are notified (mergeServerProgress
+        // converts API 1-based pages to the reader's 0-based index).
+        replaceLocalProgress(mergeServerProgress(getLocalProgress(), data.progress))
+        const localOfflineWords = getOfflineVocab() as unknown as Array<{ word: string; id?: string }>
+        const mergedVocabulary = mergeVocabLists(
+          Array.isArray(data.vocabulary) ? (data.vocabulary as Array<{ word: string; id?: string }>) : [],
+          localOfflineWords,
+        )
+        try {
+          getQueryClient().setQueryData(queryKeys.vocabulary, mergedVocabulary)
+        } catch {
+          /* QueryClient not ready */
+        }
       } catch (error) {
-        if (!controller.signal.aborted) console.error('[Sync] Failed; local data retained.', error)
+        if (
+          !controller.signal.aborted &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          console.warn('[Sync] Failed; local data retained.', error)
+        }
       }
     }
     void sync()

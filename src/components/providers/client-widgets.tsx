@@ -24,6 +24,10 @@ const OfflineBanner = dynamic(
   () => import('@/components/pwa/offline-banner').then((m) => m.OfflineBanner),
   { ssr: false },
 );
+const OfflinePackageSync = dynamic(
+  () => import('@/components/pwa/offline-package-sync').then((m) => m.OfflinePackageSync),
+  { ssr: false },
+);
 const GlobalCelebrations = dynamic(
   () => import('@/components/dashboard/global-celebrations').then((m) => m.GlobalCelebrations),
   { ssr: false },
@@ -46,6 +50,7 @@ export function ClientWidgets() {
       />
       <InstallPrompt />
       <OfflineBanner />
+      <OfflinePackageSync />
       <OnboardingTrigger />
       <NotificationsProvider />
       <GlobalCelebrations />

@@ -9,6 +9,7 @@ import Link from 'next/link'
 import { useEffect, useId, useState } from 'react'
 import type { BookListItem } from '@/lib/data'
 import { getLocalProgress, type ProgressEntry } from '@/hooks/reader/use-local-progress'
+import { fetchBooksBySlugsResilient } from '@/lib/offline-books'
 import {
   calculateRingDashOffset,
   formatReadingPercent,
@@ -36,8 +37,7 @@ export function ResumeCard() {
     }
     const [slug, p] = entries[0]
     setProgress(p)
-    fetch(`/api/books?slugs=${encodeURIComponent(slug)}`)
-      .then((r) => (r.ok ? r.json() : []))
+    fetchBooksBySlugsResilient([slug])
       .then((data: BookListItem[]) => {
         if (alive && data.length > 0) setBook(data[0])
       })

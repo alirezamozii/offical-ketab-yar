@@ -123,11 +123,11 @@ export function WordDetailDialog({
       return;
     }
     let cancelled = false;
-    fetch(`/api/books?slugs=${encodeURIComponent(word.bookSlug)}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((arr: BookInfo[]) => {
+    import('@/lib/offline-books')
+      .then(({ fetchBooksBySlugsResilient }) => fetchBooksBySlugsResilient([word.bookSlug!]))
+      .then((arr) => {
         if (cancelled) return;
-        const b = arr[0] ?? null;
+        const b = (arr[0] as unknown as BookInfo) ?? null;
         setBook(b);
         if (b) meta.ensureBookCategory(word.bookSlug, b.title);
       })

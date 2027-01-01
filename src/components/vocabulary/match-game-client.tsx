@@ -29,6 +29,7 @@ import { useVocabSounds } from '@/components/vocabulary/use-vocab-sounds';
 import { recordVocabReview } from '@/components/vocabulary/use-vocab-activity';
 import { useSrs } from '@/hooks/reader/use-srs';
 import { postXP } from '@/lib/xp-events';
+import { getOfflineVocab, mergeVocabLists } from '@/lib/offline-vocab';
 import { GAME_XP_MAX_PER_ROUND } from '@/lib/gamification';
 import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
@@ -177,13 +178,16 @@ export function MatchGameClient() {
         if (!p.soundEnabled) soundRef.current.setEnabled(false);
       } catch {}
     }
+    const localWords = getOfflineVocab() as unknown as VocabWord[];
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
       .then((d: VocabWord[]) => {
-        if (!cancelled) setWords(d);
+        if (!cancelled) {
+          setWords(mergeVocabLists(Array.isArray(d) ? d : [], localWords));
+        }
       })
       .catch(() => {
-        if (!cancelled) setWords([]);
+        if (!cancelled) setWords(localWords);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

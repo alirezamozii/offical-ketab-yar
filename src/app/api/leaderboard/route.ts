@@ -4,6 +4,7 @@ import { db, isDbOffline, safeQuery, tripDbOffline } from '@/lib/db';
 import { getOrCreateGuestId } from '@/lib/session';
 import { getCurrentUser } from '@/lib/auth-session';
 import { BASE_XP_PER_PAGE, calculateLevel, getLevelTitle } from '@/lib/gamification';
+import { loadCustomLeaderboard } from '@/lib/leaderboard-custom';
 import { startOfMonth, startOfYear } from 'date-fns-jalali';
 
 type LeaderboardPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'alltime';
@@ -13,6 +14,10 @@ interface LeaderboardEntry {
   ownerId: string;
   name: string;
   avatar: string;
+  avatarImage?: string;
+  image?: string;
+  ringColor?: string;
+  username?: string;
   xpGained: number;
   pagesRead: number;
   totalXP: number;
@@ -34,6 +39,10 @@ interface BaseEntry {
   ownerId: string;
   name: string;
   avatar: string;
+  avatarImage?: string;
+  image?: string;
+  ringColor?: string;
+  username?: string;
   xpGained: number;
   pagesRead: number;
   totalXP: number;
@@ -317,12 +326,77 @@ export async function GET(req: NextRequest) {
   const period: LeaderboardPeriod = periodParse.data.period;
 
   // Fast retrieval: uses in-memory cached base entries (0ms) or bounded safeQuery
-  const baseEntries = await getAggregatedPeriodEntries(period);
+  const dbEntries = await getAggregatedPeriodEntries(period);
+
+  // Merge custom leaderboard names/photos/XP edited via the visual editor.
+  // Those edits are the "source of truth" for matching users; real DB/guest
+  // entries that aren't in the custom list are kept after them so genuine
+  // activity never disappears from the board.
+  const customFile = loadCustomLeaderboard();
+  const customList = Array.isArray(customFile?.entries) ? (customFile.entries ?? []) : [];
+  const customId = (entry: (typeof customList)[number], idx: number) =>
+    String(entry.id ?? entry.ownerId ?? `u_${idx + 1}`);
+
+  let baseEntries: BaseEntry[] = dbEntries;
+  let customActive = false;
+  let customMeOwnerId: string | null = null;
+  if (dbEntries.length > 0 && customList.length > 0) {
+    const customEntries: BaseEntry[] = customList.map((c, idx) => {
+      const name = String(c.name || '');
+      const avatar = String(c.avatar || Array.from(name)[0] || '?');
+      const totalXP = Number(c.totalXP) || 0;
+      const level = Number(c.level) || calculateLevel(totalXP);
+      return {
+        ownerId: customId(c, idx),
+        name,
+        avatar,
+        avatarImage: c.avatarImage ? String(c.avatarImage) : undefined,
+        image: c.image ? String(c.image) : c.avatarImage ? String(c.avatarImage) : undefined,
+        ringColor: c.ringColor ? String(c.ringColor) : undefined,
+        username: c.username ? String(c.username) : undefined,
+        xpGained: Number(c.xpGained) || 0,
+        pagesRead: Number(c.pagesRead) || 0,
+        totalXP,
+        level,
+        levelTitle: String(c.levelTitle || getLevelTitle(level)),
+        rankChange: Number(c.rankChange) || 0,
+      };
+    });
+    const dbById = new Map(dbEntries.map((b) => [b.ownerId, b]));
+    const customIds = new Set(customEntries.map((e) => e.ownerId));
+    // Keep the editor's custom ordering/names as the base board, enriching
+    // matched entries with live DB data (and falling back to the custom value
+    // where the custom file intentionally overrides it).
+    const merged = customEntries.map((c) => {
+      const dbEntry = dbById.get(c.ownerId);
+      if (!dbEntry) return c;
+      return {
+        ...dbEntry,
+        ...c,
+        // keep live rank-change when custom file didn't define one
+        rankChange: c.rankChange || dbEntry.rankChange,
+      };
+    });
+    const extraFromDb = dbEntries.filter((b) => !customIds.has(b.ownerId));
+    baseEntries = [...merged, ...extraFromDb];
+    customActive = true;
+    customMeOwnerId =
+      customList
+        .map((entry, idx) => ({ entry, ownerId: customId(entry, idx) }))
+        .find(({ entry }) => Boolean(entry.isCurrentUser))?.ownerId ?? null;
+  }
 
   const isGuest = !userId;
   const fallbackGuestName = isGuest
     ? formatGuestDisplayName(guestId || ownerId)
     : user?.name || 'کاربر بوکزی';
+
+  // If a signed-in user isn't present in the real DB entries and custom data
+  // is active, let the custom "current user" entry represent them (matches
+  // the trailer preview). Guests on an empty DB keep the normal empty flow.
+  const realUserInEntries = baseEntries.some((b) => b.ownerId === ownerId);
+  const syntheticMeOwnerId =
+    customActive && !realUserInEntries && !userId ? customMeOwnerId : null;
 
   // Find if current user is already in top entries
   let currentUserRank: number | null = null;
@@ -330,19 +404,24 @@ export async function GET(req: NextRequest) {
 
   const entries: LeaderboardEntry[] = baseEntries.map((b, idx) => {
     const rank = idx + 1;
-    const isCurrentUser = b.ownerId === ownerId;
+    const isRealMe = b.ownerId === ownerId;
+    const isCurrentUser = isRealMe || (syntheticMeOwnerId !== null && b.ownerId === syntheticMeOwnerId);
     if (isCurrentUser) {
       currentUserRank = rank;
       currentUserEntryFound = true;
     }
-    const displayName = isCurrentUser
-      ? user?.name || (isGuest ? fallbackGuestName : 'کاربر بوکزی')
+    const displayName = isRealMe
+      ? user?.name || b.name || (isGuest ? fallbackGuestName : 'کاربر بوکزی')
       : b.name;
     return {
       rank,
       ownerId: b.ownerId,
       name: displayName,
       avatar: b.avatar,
+      avatarImage: b.avatarImage,
+      image: b.image,
+      ringColor: b.ringColor,
+      username: b.username,
       xpGained: b.xpGained,
       pagesRead: b.pagesRead,
       totalXP: b.totalXP,
@@ -419,8 +498,8 @@ export async function GET(req: NextRequest) {
     period,
     entries,
     currentUserRank,
-    currentUserRankChange: 0,
-    totalUsers: entries.length,
+    currentUserRankChange: entries.find((e) => e.isCurrentUser)?.rankChange ?? 0,
+    totalUsers: Math.max(entries.length, Number(customFile?.settings?.totalUsers) || 0),
   };
 
   return NextResponse.json(payload, {

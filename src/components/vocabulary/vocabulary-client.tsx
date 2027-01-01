@@ -61,10 +61,13 @@ import {
 import Link from 'next/link';
 import { fetchVocabulary } from '@/lib/api/queries';
 import {
+  VOCAB_CHANGED_EVENT,
   addOfflineVocab,
+  addPendingVocabDelete,
   getOfflineVocab,
   mergeVocabLists,
   removeOfflineVocab,
+  removeOfflineVocabMany,
   seedSampleOfflineVocab,
 } from '@/lib/offline-vocab';
 import { cn } from '@/lib/utils';
@@ -135,6 +138,20 @@ export function VocabularyClient() {
     void reloadVocabulary();
   }, [reloadVocabulary]);
 
+  // Refresh silently when vocab changes elsewhere (reader add, offline sync)
+  // or when connectivity returns and reconciliation finishes.
+  useEffect(() => {
+    const onChanged = () => {
+      void reloadVocabulary();
+    };
+    window.addEventListener(VOCAB_CHANGED_EVENT, onChanged);
+    window.addEventListener('bookzi:reconnected', onChanged);
+    return () => {
+      window.removeEventListener(VOCAB_CHANGED_EVENT, onChanged);
+      window.removeEventListener('bookzi:reconnected', onChanged);
+    };
+  }, [reloadVocabulary]);
+
   // Resolve clean book titles once for any bookSlugs present in saved words.
   useEffect(() => {
     const missing = Array.from(
@@ -147,9 +164,9 @@ export function VocabularyClient() {
     if (missing.length === 0) return;
 
     let cancelled = false;
-    fetch(`/api/books?slugs=${encodeURIComponent(missing.join(','))}`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((books: Array<{ slug?: string; title?: string }>) => {
+    import('@/lib/offline-books')
+      .then(({ fetchBooksBySlugsResilient }) => fetchBooksBySlugsResilient(missing))
+      .then((books) => {
         if (cancelled || !Array.isArray(books)) return;
         setBookTitles((prev) => {
           const next = { ...prev };
@@ -247,71 +264,80 @@ export function VocabularyClient() {
       notify('success', 'واژه حذف شد');
       return;
     }
-    fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    // Optimistic removal: hide immediately, then sync. Offline/5xx deletes are
+    // queued as tombstones and replayed on reconnect — never an error toast.
+    setWords((prev) => prev.filter((w) => w.id !== id));
+    srs.resetWord(id);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    void fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       .then(async (res) => {
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(
-            typeof errBody?.error === 'string' && errBody.error.trim()
-              ? errBody.error
-              : 'خطا در حذف واژه',
-          );
+        if (res.ok) {
+          notify('success', 'حذف شد');
+          return;
         }
-        setWords((prev) => prev.filter((w) => w.id !== id));
-        srs.resetWord(id);
-        setSelected((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-        notify('success', 'حذف شد');
+        if (res.status >= 500 || res.status === 429) {
+          addPendingVocabDelete(id);
+          notify('success', 'حذف شد و در اولین اتصال همگام می‌شود');
+          return;
+        }
+        const errBody = await res.json().catch(() => ({}));
+        notify(
+          'error',
+          typeof errBody?.error === 'string' && errBody.error.trim()
+            ? errBody.error
+            : 'خطا در حذف واژه',
+        );
+        void reloadVocabulary();
       })
-      .catch((err) =>
-        notify('error', err instanceof Error && err.message ? err.message : 'خطا در حذف واژه'),
-      );
+      .catch(() => {
+        addPendingVocabDelete(id);
+        notify('success', 'حذف شد و در اولین اتصال همگام می‌شود');
+      });
   }
 
   function removeManyConfirmed(ids: string[]) {
     if (ids.length === 0) return;
     const localIds = ids.filter((id) => id.startsWith('local-'));
     const remoteIds = ids.filter((id) => !id.startsWith('local-'));
-    for (const lid of localIds) removeOfflineVocab(lid);
+    if (localIds.length > 0) removeOfflineVocabMany(localIds);
+    const removeAll = new Set(ids);
+    setWords((prev) => prev.filter((w) => !removeAll.has(w.id)));
+    for (const id of ids) srs.resetWord(id);
+    setSelected(new Set());
     if (remoteIds.length === 0) {
-      setWords((prev) => prev.filter((w) => !localIds.includes(w.id)));
-      for (const lid of localIds) srs.resetWord(lid);
-      setSelected(new Set());
       notify('success', `${toPersianDigits(localIds.length)} واژه حذف شد`);
       return;
     }
     Promise.all(
-      remoteIds.map((id) =>
-        fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).then((res) => ({
-          id,
-          ok: res.ok,
-        })),
-      ),
-    )
-      .then((results) => {
-        const deletedIds = results.filter((r) => r.ok).map((r) => r.id);
-        if (deletedIds.length === 0) {
-          notify('error', 'خطا در حذف');
-          return;
+      remoteIds.map(async (id) => {
+        try {
+          const res = await fetch(`/api/vocabulary?id=${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) return { id, ok: true };
+          if (res.status >= 500 || res.status === 429) {
+            addPendingVocabDelete(id);
+            return { id, ok: true };
+          }
+          return { id, ok: false };
+        } catch {
+          addPendingVocabDelete(id);
+          return { id, ok: true };
         }
-        const deletedSet = new Set(deletedIds);
-        setWords((prev) => prev.filter((w) => !deletedSet.has(w.id)));
-        deletedIds.forEach((id) => srs.resetWord(id));
-        setSelected((prev) => {
-          const next = new Set(prev);
-          deletedIds.forEach((id) => next.delete(id));
-          return next;
-        });
-        if (deletedIds.length < ids.length) {
-          notify('error', 'برخی واژگان حذف نشدند');
-        } else {
-          notify('success', `${toPersianDigits(deletedIds.length)} واژه حذف شد`);
-        }
-      })
-      .catch(() => notify('error', 'خطا در حذف'));
+      }),
+    ).then((results) => {
+      const failedIds = results.filter((r) => !r.ok).map((r) => r.id);
+      if (failedIds.length > 0) {
+        notify('error', 'برخی واژگان حذف نشدند');
+        void reloadVocabulary();
+        return;
+      }
+      notify('success', `${toPersianDigits(ids.length)} واژه حذف شد`);
+    });
   }
 
   // High-quality TTS pronunciation via /api/tts (z-ai-web-dev-sdk).

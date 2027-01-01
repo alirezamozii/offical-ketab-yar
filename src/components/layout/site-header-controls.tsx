@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Moon, Search, Sun } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { SiteHeaderAuth } from '@/components/layout/site-header-auth';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { useThemeToggle } from '@/hooks/use-theme-toggle';
 
 const HeaderSearchModal = lazy(() =>
@@ -43,7 +44,7 @@ export function SiteHeaderControls() {
     const value = query.trim();
     if (value) {
       setSearchOpen(false);
-      router.push(`/search?q=${encodeURIComponent(value)}`);
+      navigateOfflineSafe(router, `/search?q=${encodeURIComponent(value)}`);
     }
   };
 

@@ -71,7 +71,7 @@ async function syncAll() {
   console.log('📖 Syncing Books, Chapters, and Pages...')
   const books = await db.book.findMany({
     include: {
-      authorRel: true,
+      author: true,
       chapters: { orderBy: { order: 'asc' } },
       pages: { orderBy: { pageNumber: 'asc' } },
     },
@@ -81,7 +81,7 @@ async function syncAll() {
     const bookSlug = book.slug || slugify(book.title)
     const authorId =
       authorPayloadIdMap.get(book.authorId) ||
-      authorPayloadIdMap.get(book.authorRel?.slug || '') ||
+      authorPayloadIdMap.get(book.author?.slug || '') ||
       Array.from(authorPayloadIdMap.values())[0]
 
     let parsedGenres: string[] = ['Classic']

@@ -13,17 +13,28 @@
  *     routes instead of dying with a router error.
  *   • /api/books/<slug>/pages     StaleWhileRevalidate → bookzi-book-content (90d)
  *     The offline-reading workhorse — filled by the prefetcher/download flow.
- *   • Public catalog /api GETs    StaleWhileRevalidate → bookzi-public-api (7d)
+ *   • Public catalog /api GETs    NetworkFirst(2s) → bookzi-public-api (180d)
  *     Only explicitly allowlisted public content routes (/api/books, /api/authors,
  *     /api/genres, /api/quotes, /api/blog, /api/reviews, /api/recommendations).
- *     Private user, sync, auth, health, and admin APIs are NEVER cached.
+ *     Sync, auth, health, offline-manifest, and admin APIs are NEVER cached.
+ *   • User dashboard GET APIs      NetworkFirst(2s) → bookzi-user-api
+ *     Allowlisted read-only personal data (/api/xp, /api/achievements, /api/stats,
+ *     /api/goals, /api/activity, /api/leaderboard, /api/vocabulary, /api/reading,
+ *     /api/collections, /api/notifications, /api/settings) so dashboard, stats,
+ *     achievements and vocabulary keep working offline. This cache is purged on
+ *     sign-out (clearPrivateClientCaches) and never holds non-GET mutations.
  *   • Static assets               CacheFirst → bookzi-static (dev: NetworkFirst)
+ *   • Images (same + cross-origin) CacheFirst → bookzi-images
  *   • Dictionary (POST)           StaleWhileRevalidate → bookzi-dictionary
  *   • OG images                   StaleWhileRevalidate → bookzi-og
+ *   • Package prefetch requests   NetworkOnly + clean Cache Storage write
+ *     (`X-Bookzi-Prefetch: 1` bypasses runtime handlers and stores a clean
+ *     response, with `Vary` stripped, under the plain GET URL so offline hard
+ *     navigations match. `X-Bookzi-Bypass-Cache: 1` is a pure network pass-through.)
  *
  * Account mutations (POST/PUT/PATCH/DELETE) bypass caching entirely and are
  * never replayed in the background — they simply fail offline and the app
- * re-syncs through normal usage when connectivity returns.
+ * re-syncs through appropriate sync endpoints when connectivity returns.
  */
 
 import {
@@ -40,14 +51,14 @@ const isDev =
   typeof self !== 'undefined' &&
   (self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1');
 
-// The precache manifest is injected by @serwist/next at build time (the
-// placeholder below is replaced with the actual asset list). It's not a
-// real global at type-check time, so we declare it locally.
+// The precache manifest + build revision are injected by scripts/build-sw.mjs
+// at build time (esbuild `define`). They are not real globals at type-check
+// time, so we declare them locally. Includes every `.next/static/**` file so
+// cached route HTML works offline with all of its JS/CSS/font assets.
 declare const __BUILD_REVISION__: string;
+declare const __SW_MANIFEST__: (PrecacheEntry | string)[];
 
-declare const self: ServiceWorkerGlobalScope & {
-  __SW_MANIFEST?: (PrecacheEntry | string)[];
-};
+declare const self: ServiceWorkerGlobalScope;
 
 // ---------------------------------------------------------------------------
 // Precache — build-injected assets + the hard-coded "must-work-offline" app
@@ -60,9 +71,13 @@ const HARDCODED_PRECACHE: PrecacheEntry[] = [
   // app offline; there is no separate "offline" interstitial page.
   { url: '/', revision: __BUILD_REVISION__ },
   { url: '/manifest.json', revision: __BUILD_REVISION__ },
+  { url: '/highlights.css', revision: __BUILD_REVISION__ },
   { url: '/icons/brand-icon.webp', revision: __BUILD_REVISION__ },
   { url: '/icons/icon-192.png', revision: __BUILD_REVISION__ },
   { url: '/icons/icon-512.png', revision: __BUILD_REVISION__ },
+  { url: '/icons/icon-maskable-512.png', revision: __BUILD_REVISION__ },
+  { url: '/favicon-32.png', revision: __BUILD_REVISION__ },
+  { url: '/apple-touch-icon.png', revision: __BUILD_REVISION__ },
 ];
 
 // ---------------------------------------------------------------------------
@@ -84,12 +99,19 @@ const STATIC_ASSETS_MATCHER = ({ url, request }: { url: URL; request: Request })
 };
 
 const IMAGES_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
-  if (url.origin !== self.location.origin) return false;
+  if (url.origin === self.location.origin) {
+    if (request.destination === 'image') return true;
+    if (url.pathname.startsWith('/_next/image')) return true;
+    if (url.pathname.startsWith('/uploads/')) return true;
+    if (url.pathname.startsWith('/covers/')) return true;
+    if (/^\/api\/books\/[^/]+\/cover/.test(url.pathname)) return true;
+    return false;
+  }
+  // Cross-origin user avatars / remote covers (https only). Opaque no-cors
+  // responses are cacheable and replayed offline.
+  if (url.protocol !== 'https:') return false;
   if (request.destination === 'image') return true;
-  if (url.pathname.startsWith('/_next/image')) return true;
-  if (url.pathname.startsWith('/uploads/')) return true;
-  if (/^\/api\/books\/[^/]+\/cover/.test(url.pathname)) return true;
-  return false;
+  return /\.(?:avif|webp|png|jpe?g|gif|svg)(?:$|[?#])/i.test(url.pathname);
 };
 
 const BOOK_CONTENT_MATCHER = ({ url }: { url: URL }) =>
@@ -116,7 +138,11 @@ const BYPASS_SW_PREFIXES = [
   '/api/auth',
   '/api/health',
   '/api/sync',
+  '/api/offline',
 ];
+
+const PREFETCH_HEADER = 'X-Bookzi-Prefetch';
+const BYPASS_CACHE_HEADER = 'X-Bookzi-Bypass-Cache';
 
 const isBypassedPath = (pathname: string): boolean =>
   BYPASS_SW_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -160,6 +186,35 @@ const PUBLIC_API_MATCHER = ({ url }: { url: URL }) => {
 };
 
 /**
+ * Read-only personal GET APIs cached per-device for offline use. Kept in a
+ * dedicated cache purged on sign-out so account data never leaks between users.
+ * Must stay in sync with the client warm list in `src/lib/offline-package.ts`.
+ */
+const PRIVATE_API_PREFIXES = [
+  '/api/xp',
+  '/api/achievements',
+  '/api/stats',
+  '/api/goals',
+  '/api/activity',
+  '/api/leaderboard',
+  '/api/vocabulary',
+  '/api/reading',
+  '/api/collections',
+  '/api/notifications',
+  '/api/settings',
+];
+
+const PRIVATE_API_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
+  if (url.origin !== self.location.origin) return false;
+  if (request.method !== 'GET') return false;
+  if (isBypassedPath(url.pathname)) return false;
+  if (url.pathname.endsWith('/clear')) return false;
+  return PRIVATE_API_PREFIXES.some(
+    (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+  );
+};
+
+/**
  * Build a synthetic GET cache key for POST /api/dictionary BEFORE `fetch()`
  * consumes the request body (avoids `Request body is already used` errors
  * during Workbox/Serwist `cachePut` cloning).
@@ -183,6 +238,103 @@ async function buildDictionaryCacheRequest(request: Request): Promise<Request | 
   } catch {
     return null;
   }
+}
+
+/**
+ * Session endpoint (`/api/auth/session`) — cached in the private user cache so
+ * the signed-in UI survives an offline hard reload. Purged on sign-out with
+ * the rest of `bookzi-user-api`. All other `/api/auth/*` routes stay bypassed.
+ */
+const SESSION_MATCHER = ({ url, request }: { url: URL; request: Request }) =>
+  url.origin === self.location.origin &&
+  request.method === 'GET' &&
+  url.pathname === '/api/auth/session';
+
+/**
+ * Normalize navigation cache keys by dropping the query string + hash. Route
+ * HTML shells (cached by the offline package or a previous visit) are
+ * identical per pathname; without this, offline `/library?status=reading`
+ * would miss the cached `/library` shell and drop to the home fallback.
+ */
+const IGNORE_SEARCH_KEY_PLUGIN = {
+  cacheKeyWillBeUsed: async ({ request }: { request: Request }) => {
+    try {
+      const u = new URL(request.url);
+      u.search = '';
+      u.hash = '';
+      return new Request(u.toString(), { method: 'GET' });
+    } catch {
+      return request;
+    }
+  },
+};
+
+const PACKAGE_FETCH_MATCHER = ({ url, request }: { url: URL; request: Request }) => {
+  if (url.origin !== self.location.origin) return false;
+  if (request.method !== 'GET') return false;
+  if (isBypassedPath(url.pathname)) return false;
+  return (
+    request.headers.get(PREFETCH_HEADER) === '1' ||
+    request.headers.get(BYPASS_CACHE_HEADER) === '1'
+  );
+};
+
+/**
+ * Package-manager fetch handler:
+ *   • `X-Bookzi-Bypass-Cache: 1`  → pure network fetch (no runtime cache read/write).
+ *   • `X-Bookzi-Prefetch: 1`      → network fetch, then store a clean copy (Vary
+ *     stripped) in the stable runtime cache under the plain GET URL so offline
+ *     hard navigations and API calls match it regardless of request headers.
+ */
+async function handlePackageFetch(request: Request): Promise<Response> {
+  if (request.headers.get(BYPASS_CACHE_HEADER) === '1') {
+    return fetch(request);
+  }
+
+  const response = await fetch(request);
+  if (!response || !response.ok) return response;
+
+  try {
+    const accept = request.headers.get('Accept') || '';
+    const url = new URL(request.url);
+    const isHtml =
+      accept.includes('text/html') ||
+      (!url.pathname.startsWith('/api/') && !accept.includes('application/json'));
+    const isPrivateApi =
+      url.pathname.startsWith('/api/') &&
+      PRIVATE_API_PREFIXES.some(
+        (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+      );
+    const cacheName = isHtml
+      ? 'bookzi-nav'
+      : isPrivateApi
+        ? 'bookzi-user-api'
+        : 'bookzi-public-api';
+    const cache = await caches.open(cacheName);
+    const key = new Request(url.toString(), { method: 'GET' });
+
+    if (response.type === 'opaque') {
+      await cache.put(key, response.clone());
+    } else {
+      const body = await response.clone().arrayBuffer();
+      const headers = new Headers(response.headers);
+      headers.delete('vary');
+      headers.delete('content-length');
+      headers.delete('content-encoding');
+      await cache.put(
+        key,
+        new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        }),
+      );
+    }
+  } catch {
+    // Cache Storage quota/unavailable — still return the network response.
+  }
+
+  return response;
 }
 
 async function handleDictionaryPost(
@@ -263,7 +415,10 @@ self.addEventListener('activate', (event) => {
 });
 
 const serwist = new Serwist({
-  precacheEntries: [...(self.__SW_MANIFEST || []), ...HARDCODED_PRECACHE],
+  precacheEntries: [
+    ...(typeof __SW_MANIFEST__ !== 'undefined' ? __SW_MANIFEST__ : []),
+    ...HARDCODED_PRECACHE,
+  ],
   skipWaiting: true,
   clientsClaim: true,
   // Navigation preload makes the first navigation snappy: the browser
@@ -272,6 +427,12 @@ const serwist = new Serwist({
   navigationPreload: true,
   disableDevLogs: true,
   runtimeCaching: [
+    // ─── Package manager pass-through / clean prefetch cache writer ──────
+    {
+      matcher: PACKAGE_FETCH_MATCHER,
+      method: 'GET',
+      handler: ({ request }) => handlePackageFetch(request),
+    },
     // ─── CacheFirst: immutable static assets (NetworkFirst in development to avoid stale dev content) ───
     {
       matcher: STATIC_ASSETS_MATCHER,
@@ -281,7 +442,7 @@ const serwist = new Serwist({
             networkTimeoutSeconds: 3,
             plugins: [
               new ExpirationPlugin({
-                maxEntries: 200,
+                maxEntries: 400,
                 maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
               }),
             ],
@@ -290,7 +451,7 @@ const serwist = new Serwist({
             cacheName: 'bookzi-static',
             plugins: [
               new ExpirationPlugin({
-                maxEntries: 200,
+                maxEntries: 400,
                 maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
               }),
             ],
@@ -305,8 +466,8 @@ const serwist = new Serwist({
         cacheName: 'bookzi-images',
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 500,
-            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
+            maxEntries: 1500,
+            maxAgeSeconds: 60 * 60 * 24 * 365, // 365 days
           }),
         ],
       }),
@@ -359,6 +520,22 @@ const serwist = new Serwist({
         ],
       }),
     },
+    // ─── NetworkFirst: signed-in session (offline hard reload) ──────────
+    {
+      matcher: SESSION_MATCHER,
+      method: 'GET',
+      handler: new NetworkFirst({
+        cacheName: 'bookzi-user-api',
+        networkTimeoutSeconds: 2,
+        plugins: [
+          IGNORE_SEARCH_KEY_PLUGIN,
+          new ExpirationPlugin({
+            maxEntries: 20,
+            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+          }),
+        ],
+      }),
+    },
     // ─── NetworkFirst: reader pages (HTML + the prefetcher's plain GET) ─
     // Stable cache name — this is what keeps downloaded books readable
     // across deploys (the old per-revision name stranded them).
@@ -369,8 +546,9 @@ const serwist = new Serwist({
         cacheName: 'bookzi-nav',
         networkTimeoutSeconds: 2,
         plugins: [
+          IGNORE_SEARCH_KEY_PLUGIN,
           new ExpirationPlugin({
-            maxEntries: 250,
+            maxEntries: 1000,
             maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
@@ -385,22 +563,40 @@ const serwist = new Serwist({
         networkTimeoutSeconds: 2,
         plugins: [
           new ExpirationPlugin({
-            maxEntries: 250,
+            maxEntries: 1000,
             maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],
       }),
     },
-    // ─── StaleWhileRevalidate: public catalog/content GET APIs only ─────
+    // ─── NetworkFirst: public catalog/content GET APIs only ─────────────
+    // Network-first keeps catalog data fresh while offline falls back to the
+    // package-manager cached copy. Timeout keeps slow networks responsive.
     {
       matcher: PUBLIC_API_MATCHER,
       method: 'GET',
-      handler: new StaleWhileRevalidate({
+      handler: new NetworkFirst({
         cacheName: 'bookzi-public-api',
+        networkTimeoutSeconds: 2,
         plugins: [
           new ExpirationPlugin({
             maxEntries: 400,
             maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
+          }),
+        ],
+      }),
+    },
+    // ─── NetworkFirst: personal read-only GET APIs (offline dashboard) ──
+    {
+      matcher: PRIVATE_API_MATCHER,
+      method: 'GET',
+      handler: new NetworkFirst({
+        cacheName: 'bookzi-user-api',
+        networkTimeoutSeconds: 2,
+        plugins: [
+          new ExpirationPlugin({
+            maxEntries: 150,
+            maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
           }),
         ],
       }),
@@ -416,8 +612,9 @@ const serwist = new Serwist({
         cacheName: 'bookzi-nav',
         networkTimeoutSeconds: 2,
         plugins: [
+          IGNORE_SEARCH_KEY_PLUGIN,
           new ExpirationPlugin({
-            maxEntries: 250,
+            maxEntries: 1000,
             maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
         ],

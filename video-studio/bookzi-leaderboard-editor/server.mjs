@@ -425,6 +425,23 @@ function syntaxCheckFile(filePath) {
   return { ok: res.status === 0, stderr: (res.stderr || '').trim() };
 }
 
+function appCustomJsonPath(studioDir) {
+  // studioDir points at <repo>/video-studio → app copy lives at <repo>/src/data/
+  const repoRoot = path.resolve(studioDir, '..');
+  return path.join(repoRoot, 'src', 'data', 'leaderboard-custom.json');
+}
+
+function syncAppCustomJson(studioDir, config) {
+  try {
+    const target = appCustomJsonPath(studioDir);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify(config, null, 2), 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function applyToStudio(config, studioDirInput) {
   const info = inspectStudioDir(studioDirInput);
   if (!info.hasMockData) throw new Error(info.reason || 'پوشه‌ی معتبر video-studio پیدا نشد.');
@@ -432,6 +449,9 @@ function applyToStudio(config, studioDirInput) {
 
   fs.writeFileSync(info.customJsonPath, JSON.stringify(config, null, 2), 'utf8');
   results.updated.push('projects/bookzi/leaderboard-custom.json');
+  if (syncAppCustomJson(info.studioDir, config)) {
+    results.updated.push('src/data/leaderboard-custom.json');
+  }
 
   const mockBak = info.mockDataPath + '.lb-bak';
   const origMock = fs.readFileSync(info.mockDataPath, 'utf8');
@@ -583,6 +603,7 @@ const server = http.createServer(async (req, res) => {
       let jsonSynced = false;
       if (cfg.settings.autoSyncJson && status.hasMockData) {
         fs.writeFileSync(status.customJsonPath, JSON.stringify(cfg, null, 2), 'utf8');
+        syncAppCustomJson(status.studioDir, cfg);
         jsonSynced = true;
       }
       return sendJson(res, 200, { ok: true, config: cfg, jsonSynced, studioStatus: inspectStudioDir(settings.studioDir) });

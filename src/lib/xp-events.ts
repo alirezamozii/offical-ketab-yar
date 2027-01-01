@@ -143,11 +143,19 @@ export function onXPUpdate(callback: (data: XPUpdateEvent) => void): () => void 
  * calls scattered across reader + vocab + dashboard code.
  */
 export async function postXP(body: XPPostBody): Promise<Response> {
-  const res = await fetch('/api/xp', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/xp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    // Offline (or transient network failure): queue locally and replay on
+    // reconnect so reading/vocab-game XP and stats stay in sync across devices.
+    enqueueOfflineXP(body);
+    throw err;
+  }
   if (res.ok) {
     try {
       // Clone so the caller can still read the body if it wants to.
@@ -157,6 +165,97 @@ export async function postXP(body: XPPostBody): Promise<Response> {
     } catch {
       // never let observation break the caller
     }
+  } else if (res.status >= 500) {
+    enqueueOfflineXP(body);
   }
   return res;
+}
+
+// ── Offline XP queue (replayed on reconnect / sync) ─────────────────────────
+
+const OFFLINE_XP_QUEUE_KEY = 'ky_xp_offline_queue';
+const MAX_OFFLINE_XP_QUEUE = 500;
+
+interface QueuedXP {
+  body: XPPostBody;
+  queuedAt: number;
+}
+
+function readOfflineXPQueue(): QueuedXP[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OFFLINE_XP_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is QueuedXP =>
+        Boolean(item) && typeof item === 'object' && Boolean((item as QueuedXP).body),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeOfflineXPQueue(queue: QueuedXP[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (queue.length === 0) localStorage.removeItem(OFFLINE_XP_QUEUE_KEY);
+    else localStorage.setItem(OFFLINE_XP_QUEUE_KEY, JSON.stringify(queue.slice(-MAX_OFFLINE_XP_QUEUE)));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+export function enqueueOfflineXP(body: XPPostBody): void {
+  if (typeof window === 'undefined') return;
+  const queue = readOfflineXPQueue();
+  queue.push({ body, queuedAt: Date.now() });
+  writeOfflineXPQueue(queue);
+}
+
+export function getOfflineXPQueueLength(): number {
+  return readOfflineXPQueue().length;
+}
+
+/**
+ * Replay queued offline XP events sequentially. Stops early on network
+ * failure / rate-limit so remaining events stay queued for the next sync.
+ */
+export async function flushOfflineXP(): Promise<void> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined' || !navigator.onLine) {
+    return;
+  }
+  const queue = readOfflineXPQueue();
+  if (queue.length === 0) return;
+
+  const remaining: QueuedXP[] = [];
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    try {
+      const res = await fetch('/api/xp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(item.body),
+      });
+      if (res.ok) {
+        try {
+          const response = (await res.clone().json().catch(() => ({}))) as XPPostResponse;
+          notifyXPUpdate({ body: item.body, response });
+        } catch {
+          /* ignore */
+        }
+        continue;
+      }
+      if (res.status === 429 || res.status >= 500) {
+        remaining.push(...queue.slice(i));
+        break;
+      }
+      // Other 4xx: invalid/expired event — drop it.
+    } catch {
+      remaining.push(...queue.slice(i));
+      break;
+    }
+  }
+  writeOfflineXPQueue(remaining);
 }

@@ -99,8 +99,10 @@ const STATIC_KEYS = {
   pendingCelebrations: 'ky_pending_celebrations',
   /** DashboardNotificationItem[] — clear, dismissible notification center entries surfaced on /dashboard & menu. */
   dashboardNotifications: 'ky_dashboard_notifications',
-  /** { dateKey: string; ackCount: number } — suppresses today's SRS badge reminder once dismissed on /dashboard. */
+  /** { dateKey: string; ackCount: number } - suppresses today's SRS badge reminder once dismissed on /dashboard. */
   srsBadgeAck: 'ky_srs_badge_ack',
+  /** Record<bookSlug, ISO timestamp> - per-book last-write-wins clock for highlights/bookmarks sync. */
+  annotationsSyncMeta: 'ky_sync_meta_annotations',
 } as const
 
 // ---------------------------------------------------------------------------

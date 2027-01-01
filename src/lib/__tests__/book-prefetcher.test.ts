@@ -8,7 +8,18 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  fetchMock.mockReset().mockImplementation(async () => new Response('{}'))
+  fetchMock.mockReset().mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes('/pages?')) {
+      const parsed = new URL(url, 'http://localhost')
+      const from = Number(parsed.searchParams.get('from'))
+      const to = Number(parsed.searchParams.get('to'))
+      const pages = []
+      for (let n = from; n <= to; n++) pages.push({ pageNumber: n })
+      return new Response(JSON.stringify({ pages }))
+    }
+    return new Response('{}')
+  })
 })
 
 afterEach(() => {

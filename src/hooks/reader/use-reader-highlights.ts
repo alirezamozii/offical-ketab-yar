@@ -30,6 +30,7 @@
 import type { ReaderEmit } from '@/hooks/reader/use-reader-events';
 import { resolveBilingualCounterpart } from '@/lib/reader/bilingual-pair';
 import { getStorageKey } from '@/lib/storage-keys';
+import { ANNOTATIONS_SYNC_EVENT, recordAnnotationChange } from '@/lib/highlights-sync';
 import type {
   AlignmentPair,
   DraftSelectionPreview,
@@ -146,6 +147,8 @@ export function useReaderHighlights({
   const [hoveredQuoteId, setHoveredQuoteId] = useState<string | null>(null);
   const hydratedBookRef = useRef<string | null>(null);
   const idSeqRef = useRef(0);
+  const lastPersistedHlRef = useRef<string | null>(null);
+  const lastPersistedBmRef = useRef<string | null>(null);
 
   // ---- Load saved highlights + bookmarks ----
   useEffect(() => {
@@ -170,26 +173,65 @@ export function useReaderHighlights({
           : [];
       }
     } catch {}
+    lastPersistedHlRef.current = JSON.stringify(nextHighlights);
+    lastPersistedBmRef.current = JSON.stringify(nextBookmarks);
     hydratedBookRef.current = book.slug;
     setHighlights(nextHighlights);
     setBookmarks(nextBookmarks);
   }, [book.slug, totalPages]);
 
-  // ---- Persist highlights ----
+  // ---- Persist highlights (bump per-book sync clock only on real changes) ----
   useEffect(() => {
     if (!book.slug || hydratedBookRef.current !== book.slug) return;
+    const serialized = JSON.stringify(highlights);
+    if (lastPersistedHlRef.current === serialized) return;
+    lastPersistedHlRef.current = serialized;
     try {
-      localStorage.setItem(getStorageKey('highlights', book.slug), JSON.stringify(highlights));
+      localStorage.setItem(getStorageKey('highlights', book.slug), serialized);
+      recordAnnotationChange(book.slug);
     } catch {}
   }, [highlights, book.slug]);
 
-  // ---- Persist bookmarks ----
+  // ---- Persist bookmarks (bump per-book sync clock only on real changes) ----
   useEffect(() => {
     if (!book.slug || hydratedBookRef.current !== book.slug) return;
+    const serialized = JSON.stringify(bookmarks);
+    if (lastPersistedBmRef.current === serialized) return;
+    lastPersistedBmRef.current = serialized;
     try {
-      localStorage.setItem(getStorageKey('bookmarks', book.slug), JSON.stringify(bookmarks));
+      localStorage.setItem(getStorageKey('bookmarks', book.slug), serialized);
+      recordAnnotationChange(book.slug);
     } catch {}
   }, [bookmarks, book.slug]);
+
+  // ---- React to cross-device sync updates while this book is open ----
+  useEffect(() => {
+    if (!book.slug) return;
+    const onSynced = (e: Event) => {
+      const detail = (e as CustomEvent<{ slug?: string }>).detail;
+      if (detail?.slug !== book.slug) return;
+      try {
+        const hRaw = localStorage.getItem(getStorageKey('highlights', book.slug));
+        const parsedH: Highlight[] = hRaw ? JSON.parse(hRaw) : [];
+        const nextHighlights = Array.isArray(parsedH)
+          ? parsedH.filter((h) => typeof h.page === 'number' && h.page >= 0 && h.page < totalPages)
+          : [];
+        const bmRaw = localStorage.getItem(getStorageKey('bookmarks', book.slug));
+        const parsedB: ReaderBookmark[] = bmRaw ? JSON.parse(bmRaw) : [];
+        const nextBookmarks = Array.isArray(parsedB)
+          ? parsedB.filter((b) => typeof b.page === 'number' && b.page >= 0 && b.page < totalPages)
+          : [];
+        lastPersistedHlRef.current = JSON.stringify(nextHighlights);
+        lastPersistedBmRef.current = JSON.stringify(nextBookmarks);
+        setHighlights(nextHighlights);
+        setBookmarks(nextBookmarks);
+      } catch {
+        // ignore malformed storage
+      }
+    };
+    window.addEventListener(ANNOTATIONS_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(ANNOTATIONS_SYNC_EVENT, onSynced);
+  }, [book.slug, totalPages]);
 
   // ---- Restore highlights across the whole continuous column ----
   // Uses the native CSS Custom Highlight API (`CSS.highlights`) whenever
@@ -247,23 +289,88 @@ export function useReaderHighlights({
       const buckets = new Map<Highlight['color'], Range[]>();
       for (const c of colors) buckets.set(c, []);
 
-      highlights.forEach((hl) => {
-        // Span-based highlights are rendered cleanly via React `<mark data-quote-ids="...">`
-        // (supports linked hover, click-to-edit, split Persian verbs, and Safari/iOS).
-        if ((hl.enSpans && hl.enSpans.length > 0) || (hl.faSpans && hl.faSpans.length > 0)) {
-          return;
+      const rangeFromOffsets = (scopeEl: Element, start: number, end: number): Range | null => {
+        if (end <= start) return null;
+        const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT);
+        const segments: Array<{ node: Text; start: number; end: number }> = [];
+        let combined = '';
+        let n: Node | null;
+        while ((n = walker.nextNode())) {
+          const tn = n as Text;
+          const len = tn.textContent?.length ?? 0;
+          if (len === 0) continue;
+          segments.push({ node: tn, start: combined.length, end: combined.length + len });
+          combined += tn.textContent || '';
         }
+        if (!combined) return null;
+        const clampedStart = Math.max(0, Math.min(combined.length, start));
+        const clampedEnd = Math.max(clampedStart, Math.min(combined.length, end));
+        if (clampedEnd <= clampedStart) return null;
+        const startSeg = segments.find((s) => clampedStart >= s.start && clampedStart < s.end);
+        const endSeg = segments.find((s) => clampedEnd > s.start && clampedEnd <= s.end);
+        if (!startSeg || !endSeg) return null;
+        try {
+          const r = document.createRange();
+          r.setStart(startSeg.node, clampedStart - startSeg.start);
+          r.setEnd(endSeg.node, clampedEnd - endSeg.start);
+          return r;
+        } catch {
+          return null;
+        }
+      };
+
+      highlights.forEach((hl) => {
         if (hl.page < 0 || hl.page >= totalPages) return;
         const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
         if (!paraEl) return;
+
+        // React-rendered <mark> segments already paint this highlight (with
+        // linked hover + live preview). Only fall back to CSS ranges when no
+        // mark exists — e.g. sentence mode, headings/quotes, TTS word spans,
+        // or blocks rendered by the rich-text fallback.
+        if (paraEl.querySelector(`mark[data-quote-ids~="${escapeAttr(hl.id)}"]`)) {
+          return;
+        }
+
         const scopeEl = resolveScopeEl(paraEl, hl.blockId, hl.itemIndex);
-        const range = findRangeAcrossNodes(scopeEl, hl.text);
-        if (range) {
-          buckets.get(hl.color)?.push(range);
+        const bucket = buckets.get(hl.color);
+        if (!bucket) return;
+        let painted = false;
+
+        // Exact overlay spans (preferred): preserves the exact occurrence and
+        // covers BOTH EN & FA sides from one saved highlight.
+        const spanSpecs = [
+          ...(hl.enSpans ?? []).map((sp) => ({ ...sp, lang: 'en' as const })),
+          ...(hl.faSpans ?? []).map((sp) => ({ ...sp, lang: 'fa' as const })),
+        ];
+        if (spanSpecs.length > 0) {
+          const seen = new Set<string>();
+          for (const sp of spanSpecs) {
+            const selector = `[data-pid="${escapeAttr(sp.pId)}"][data-lang="${sp.lang}"]`;
+            const el = paraEl.querySelector(selector) ?? root.querySelector(selector);
+            if (!el) continue;
+            const r = rangeFromOffsets(el, sp.start, sp.end);
+            if (!r) continue;
+            const key = `${sp.lang}:${sp.pId}:${sp.start}:${sp.end}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            bucket.push(r);
+            painted = true;
+          }
+        }
+
+        if (!painted) {
+          const range = findRangeAcrossNodes(scopeEl, hl.text);
+          if (range) {
+            bucket.push(range);
+            painted = true;
+          }
         }
 
         // Mirror counterpart sentences in the OTHER language via Range (zero DOM mutation!)
-        if (hl.pairIds && hl.pairIds.length > 0) {
+        // Span-based highlights already include both language sides above.
+        if (!spanSpecs.length && hl.pairIds && hl.pairIds.length > 0) {
+          const range = bucket[bucket.length - 1];
           const anchorEl =
             range?.startContainer.nodeType === Node.ELEMENT_NODE
               ? (range.startContainer as Element)
@@ -282,7 +389,7 @@ export function useReaderHighlights({
                 try {
                   const mr = document.createRange();
                   mr.selectNodeContents(el);
-                  buckets.get(hl.color)?.push(mr);
+                  bucket.push(mr);
                 } catch {}
               });
           }
@@ -324,12 +431,10 @@ export function useReaderHighlights({
 
     if (highlights.length === 0) return;
     highlights.forEach((hl) => {
-      if ((hl.enSpans && hl.enSpans.length > 0) || (hl.faSpans && hl.faSpans.length > 0)) {
-        return;
-      }
       if (hl.page < 0 || hl.page >= totalPages) return;
       const paraEl = root.querySelector(`[data-paragraph-index="${hl.page}"]`);
       if (!paraEl) return;
+      if (paraEl.querySelector(`mark[data-quote-ids~="${escapeAttr(hl.id)}"]`)) return;
       const scopeEl = resolveScopeEl(paraEl, hl.blockId, hl.itemIndex);
       // Never mutate a block actively rendering per-word TTS spans in React
       if (scopeEl.querySelector('[data-tts-active-word="true"]')) return;
@@ -384,6 +489,32 @@ export function useReaderHighlights({
   useEffect(() => {
     restoreHighlightsRef.current = restoreHighlights;
   }, [restoreHighlights, restoreHighlightsRef]);
+
+  // Windowed pages mount/unmount while scrolling and TTS re-renders text nodes;
+  // repaint CSS highlights when the reader DOM changes so highlights never
+  // silently disappear on newly mounted pages or non-phrase blocks.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const supportsCssHighlights =
+      typeof CSS !== 'undefined' &&
+      'highlights' in CSS &&
+      typeof (globalThis as { Highlight?: unknown }).Highlight === 'function';
+    if (!supportsCssHighlights) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new MutationObserver(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        restoreHighlightsRef.current();
+      }, 180);
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, [scrollRef, restoreHighlightsRef]);
 
   // Re-restore on language/subtitle toggle (paragraph DOM may have changed).
   useEffect(() => {

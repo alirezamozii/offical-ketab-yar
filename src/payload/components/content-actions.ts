@@ -908,10 +908,28 @@ export async function syncPrismaToPayloadAction(): Promise<{
         meta: p.meta || '{}',
       }));
 
+      // Link the existing Payload media row for this cover (if any) so the
+      // admin shows the same cover image as the public site.
+      let coverImageId: string | number | undefined;
+      if (book.coverImageUrl) {
+        const coverFilename = decodeURIComponent(
+          String(book.coverImageUrl).split('?')[0].split('/').pop() || '',
+        );
+        if (coverFilename) {
+          const mediaRes = await payload.find({
+            collection: 'media',
+            where: { filename: { equals: coverFilename } },
+            limit: 1,
+          });
+          if (mediaRes.docs.length > 0) coverImageId = mediaRes.docs[0].id;
+        }
+      }
+
       const bookData: any = {
         title: book.title,
         slug: bookSlug,
         author: authorId,
+        ...(coverImageId ? { coverImage: coverImageId } : {}),
         description: book.description || '',
         level: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(book.level) ? book.level : 'B1',
         genres: parsedGenres,

@@ -232,6 +232,8 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
   const [authorFeatured, setAuthorFeatured] = useState(Boolean(initialExistingAuthor?.featured))
 
   const epubInputRef = useRef<HTMLInputElement | null>(null)
+  const coverEpubInputRef = useRef<HTMLInputElement | null>(null)
+  const [draggingCoverEpub, setDraggingCoverEpub] = useState(false)
   const lastLoadedAuthorIdRef = useRef<string | null>(initialExistingAuthor?.id ?? null)
 
   const selectedAuthor = useMemo(
@@ -791,6 +793,14 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         if (d.cover.colors.to) setCoverTo(d.cover.colors.to)
         if (d.cover.colors.accent) setCoverAccent(d.cover.colors.accent)
       }
+      // When the EPUB ships a cover, show/use it in the cover section right away
+      // instead of keeping a previously selected manual cover.
+      if (d.cover?.url) {
+        setCoverImageUrl('')
+        setCoverImageId('')
+        setCoverBlurhash(typeof d.cover.blurhash === 'string' ? d.cover.blurhash : '')
+        setCoverDirty(false)
+      }
 
       const rawAuthorName =
         typeof d.author === 'string'
@@ -1082,12 +1092,17 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
     if (loadedContentSlugRef.current === savedBook.slug) return
 
     let cancelled = false
-    loadedContentSlugRef.current = savedBook.slug
+    const bookSlug = savedBook.slug
     setLoadingExistingContent(true)
 
-    getBookContentForEditingAction(savedBook.slug)
+    getBookContentForEditingAction(bookSlug)
       .then((content) => {
-        if (cancelled || !content || !Array.isArray(content.pages) || content.pages.length === 0) {
+        if (cancelled) return
+        // Mark as loaded only after a successful response. In React Strict Mode
+        // (dev) the first effect run is cancelled immediately; marking the ref up
+        // front made the second run skip the fetch and left the spinner forever.
+        loadedContentSlugRef.current = bookSlug
+        if (!content || !Array.isArray(content.pages) || content.pages.length === 0) {
           return
         }
         const formatted = {
@@ -1122,7 +1137,12 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
         setEpubData(formatted)
       })
       .catch((err) => {
+        if (cancelled) return
         console.error('Failed to load existing book content for Step 2:', err)
+        setFeedback({
+          type: 'error',
+          text: 'بارگذاری فصل‌ها و صفحات کتاب ناموفق بود. دوباره تلاش کنید.',
+        })
       })
       .finally(() => {
         if (!cancelled) setLoadingExistingContent(false)
@@ -2235,6 +2255,57 @@ export const AdminBookWizard: React.FC<AdminBookWizardProps> = ({
                   setCoverDirty(true)
                 }}
               />
+
+              {/* EPUB drop/upload directly in the cover section: extracts artwork + metadata */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDraggingCoverEpub(true)
+                }}
+                onDragLeave={() => setDraggingCoverEpub(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDraggingCoverEpub(false)
+                  const f = e.dataTransfer.files?.[0]
+                  if (f) void handleEpubUpload(f)
+                }}
+                className={cn(
+                  'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-3 py-2.5 transition-colors',
+                  draggingCoverEpub
+                    ? 'border-primary bg-primary/8'
+                    : 'border-border/70 bg-muted/20',
+                )}
+              >
+                <input
+                  ref={coverEpubInputRef}
+                  type="file"
+                  accept=".epub"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) void handleEpubUpload(f)
+                    e.target.value = ''
+                  }}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  یا فایل EPUB را اینجا رها کنید تا جلد و مشخصات کتاب از آن پر شود.
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={parsingEpub}
+                  onClick={() => coverEpubInputRef.current?.click()}
+                  className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-[11px] font-medium"
+                >
+                  {parsingEpub ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileUp className="h-3.5 w-3.5" />
+                  )}
+                  <span>{epubData ? 'تغییر EPUB' : 'آپلود EPUB'}</span>
+                </Button>
+              </div>
 
               <div className="grid grid-cols-3 gap-1.5 pt-1">
                 {BOOK_COVER_PRESETS.map((preset) => (

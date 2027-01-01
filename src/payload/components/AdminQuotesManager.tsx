@@ -1091,9 +1091,10 @@ export const AdminQuotesManager: React.FC<AdminQuotesManagerProps> = ({
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">حذف نقل‌قول</DialogTitle>
+            <DialogTitle className="text-base font-bold">انتقال نقل‌قول به آرشیو</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              آیا از حذف این نقل‌قول اطمینان دارید؟
+              این نقل‌قول از سایت و همه بخش‌ها حذف و به آرشیو منتقل می‌شود. بعداً می‌توانید از بخش
+              «آرشیو» آن را بازگردانید یا برای همیشه حذف کنید.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">

@@ -80,6 +80,33 @@ function exportNodeFilter(node: HTMLElement): boolean {
   return node?.dataset?.exportIgnore !== 'true';
 }
 
+/**
+ * Checks whether any loaded stylesheet blocks `cssRules` access (e.g. an
+ * extension-injected or non-CORS external stylesheet), which causes
+ * `html-to-image` to log a `SecurityError` while embedding webfonts.
+ */
+function hasInaccessibleStylesheets(): boolean {
+  if (typeof document === 'undefined') return false;
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      void sheet.cssRules;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getExportOptions(pixelRatio: number, quality?: number) {
+  return {
+    cacheBust: true,
+    pixelRatio,
+    ...(quality != null ? { quality } : {}),
+    filter: exportNodeFilter,
+    ...(hasInaccessibleStylesheets() ? { skipFonts: true } : {}),
+  };
+}
+
 const AVAILABLE_PAPERS: PaperStyle[] = [
   'kraft',
   'white',
@@ -241,12 +268,7 @@ export function QuoteStudioModal({
       }
       await new Promise((r) => setTimeout(r, 150));
 
-      const dataUrl = await toPng(cardRef.current, {
-        cacheBust: true,
-        pixelRatio: 2.5,
-        quality: 0.98,
-        filter: exportNodeFilter,
-      });
+      const dataUrl = await toPng(cardRef.current, getExportOptions(2.5, 0.98));
 
       const link = document.createElement('a');
       link.download = getExportFilename();
@@ -272,11 +294,7 @@ export function QuoteStudioModal({
         await document.fonts.ready;
       }
       await new Promise((r) => setTimeout(r, 150));
-      const blob = await toBlob(cardRef.current, {
-        cacheBust: true,
-        pixelRatio: 2.5,
-        filter: exportNodeFilter,
-      });
+      const blob = await toBlob(cardRef.current, getExportOptions(2.5));
 
       if (blob && typeof ClipboardItem !== 'undefined') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -322,11 +340,7 @@ export function QuoteStudioModal({
         if (typeof document !== 'undefined' && document.fonts) {
           await document.fonts.ready;
         }
-        const blob = await toBlob(cardRef.current, {
-          cacheBust: true,
-          pixelRatio: 2,
-          filter: exportNodeFilter,
-        });
+        const blob = await toBlob(cardRef.current, getExportOptions(2));
         if (blob) {
           const file = new File([blob], getExportFilename(), { type: 'image/png' });
           if (navigator.canShare({ files: [file] })) {

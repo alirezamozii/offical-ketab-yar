@@ -43,6 +43,7 @@ import {
 import { ProfessionalReader } from '@/components/reader/professional-reader'
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { runGeminiAutomation } from './gemini-automation-client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -105,6 +106,25 @@ interface PageConflict {
   action: 'pending' | 'overwrite' | 'keep'
 }
 
+/** Resolve the real [startPage, endPage] range of a chapter from parsed EPUB data. */
+function getChapterRange(
+  book: any,
+  chapter: any,
+  chapterIndex: number,
+): { start: number; end: number } {
+  const totalPages = Math.max(1, Number(book?.totalPages) || 1)
+  const chapters = Array.isArray(book?.chapters) ? book.chapters : []
+  const nextChapter = chapters[chapterIndex + 1]
+  const rawStart = Number(chapter?.startPage) || 1
+  const start = Math.max(1, Math.min(totalPages, rawStart))
+  const rawEnd =
+    Number(chapter?.endPage) ||
+    (nextChapter ? (Number(nextChapter.startPage) || 1) - 1 : totalPages) ||
+    totalPages
+  const end = Math.max(start, Math.min(totalPages, rawEnd))
+  return { start, end }
+}
+
 export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   initialParsedBook = null,
   onParsedBookChange,
@@ -125,12 +145,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   const [actualPageCountInput, setActualPageCountInput] = useState('')
 
   // Step 2: selection & prompt
+  const initialFirstChapter = initialParsedBook?.chapters?.[0]
+  const initialChapterRange = initialFirstChapter
+    ? getChapterRange(initialParsedBook, initialFirstChapter, 0)
+    : null
   const [selectedChapterOrder, setSelectedChapterOrder] = useState<number | 'custom'>(
-    initialParsedBook?.chapters?.[0]?.order || 'custom',
+    initialFirstChapter?.order ?? 'custom',
   )
-  const [startPage, setStartPage] = useState(1)
+  const [startPage, setStartPage] = useState(initialChapterRange?.start ?? 1)
   const [endPage, setEndPage] = useState(
-    initialParsedBook?.totalPages ? Math.min(25, initialParsedBook.totalPages) : 20,
+    initialChapterRange?.end ??
+      (initialParsedBook?.totalPages ? Math.max(1, initialParsedBook.totalPages) : 20),
   )
   const [includeRules, setIncludeRules] = useState(true)
   const [copyImagesWithPrompt, setCopyImagesWithPrompt] = useState(true)
@@ -149,6 +174,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
   const [showConflictModal, setShowConflictModal] = useState(false)
   const [runningGemini, setRunningGemini] = useState(false)
   const [autoLoopGemini, setAutoLoopGemini] = useState(true)
+  const [preferAdjacentGeminiTab, setPreferAdjacentGeminiTab] = useState(true)
   const [geminiLoopTick, setGeminiLoopTick] = useState(0)
   const geminiAbortRef = useRef<AbortController | null>(null)
   const geminiLoopActiveRef = useRef(false)
@@ -226,25 +252,18 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         setCoverAccent(initialParsedBook.cover.colors.accent)
       }
     }
-    const firstUntranslated = findNextUntranslatedRange(initialParsedBook.pages || [], 20)
-    if (firstUntranslated) {
-      setStartPage(firstUntranslated.start)
-      setEndPage(firstUntranslated.end)
-      const chapters = initialParsedBook.chapters || []
-      const matchedCh = chapters.find((ch: any) => {
-        const chStart = Number(ch.startPage || 1)
-        const chEnd = Number(ch.endPage || initialParsedBook.totalPages || chStart)
-        return firstUntranslated.start >= chStart && firstUntranslated.start <= chEnd
-      })
-      setSelectedChapterOrder(matchedCh?.order ?? 'custom')
+    const firstChapter = initialParsedBook.chapters?.[0]
+    if (firstChapter) {
+      const range = getChapterRange(initialParsedBook, firstChapter, 0)
+      setStartPage(range.start)
+      setEndPage(range.end)
+      setSelectedChapterOrder(firstChapter.order)
     } else {
       setStartPage(1)
       setEndPage((prev) =>
-        initialParsedBook.totalPages ? Math.min(25, initialParsedBook.totalPages) : prev,
+        initialParsedBook.totalPages ? Math.max(1, initialParsedBook.totalPages) : prev,
       )
-      if (initialParsedBook.chapters?.[0]?.order) {
-        setSelectedChapterOrder(initialParsedBook.chapters[0].order)
-      }
+      setSelectedChapterOrder('custom')
     }
   }, [initialParsedBook])
 
@@ -284,9 +303,17 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       if (result.success && result.data) {
         const d = result.data
         syncParsedBook(d)
-        setStartPage(1)
-        setEndPage(Math.min(25, d.totalPages || 1))
-        setSelectedChapterOrder(d.chapters?.[0]?.order || 1)
+        const firstChapter = d.chapters?.[0]
+        if (firstChapter) {
+          const range = getChapterRange(d, firstChapter, 0)
+          setStartPage(range.start)
+          setEndPage(range.end)
+          setSelectedChapterOrder(firstChapter.order ?? 1)
+        } else {
+          setStartPage(1)
+          setEndPage(Math.max(1, d.totalPages || 1))
+          setSelectedChapterOrder('custom')
+        }
         if (Array.isArray(d.genres) && d.genres.length > 0) setBookGenres(d.genres)
         if (typeof d.level === 'string' && ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(d.level)) {
           setBookLevel(d.level)
@@ -328,13 +355,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     const idx = (parsedBook.chapters || []).findIndex((c: any) => c.order === order)
     if (idx === -1) return
     const chapter = parsedBook.chapters[idx]
-    const nextChapter = parsedBook.chapters[idx + 1]
-    setStartPage(chapter.startPage || 1)
-    setEndPage(
-      nextChapter
-        ? Math.max(chapter.startPage || 1, (nextChapter.startPage || 1) - 1)
-        : parsedBook.totalPages,
-    )
+    const range = getChapterRange(parsedBook, chapter, idx)
+    setStartPage(range.start)
+    setEndPage(range.end)
   }
 
   const selectedPages = useMemo(() => {
@@ -503,25 +526,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     setRunningGemini(true)
     void (async () => {
       try {
-        const res = await fetch('/api/admin/gemini-automate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
+        const data = await runGeminiAutomation(
+          {
             prompt: generatedAiPrompt,
             model: 'Helium',
             timeoutSec: 0,
             tabId: geminiTabIdRef.current || undefined,
+            preferAdjacentTab: preferAdjacentGeminiTab,
+            adminUrl: typeof window !== 'undefined' ? window.location.href : undefined,
             imageUrls:
               copyImagesWithPrompt && selectedContextImages.length > 0
                 ? selectedContextImages.map((img) => img.url).filter(Boolean)
                 : [],
-          }),
-        })
-        const data = await res.json()
-        if (!res.ok) {
-          throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
-        }
+          },
+          { signal: controller.signal },
+        )
         if (data.tabId) {
           geminiTabIdRef.current = String(data.tabId)
           onGeminiTabIdChange?.(String(data.tabId))
@@ -1629,6 +1648,22 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-[11px] text-muted-foreground">
                         <input
                           type="checkbox"
+                          checked={preferAdjacentGeminiTab}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setPreferAdjacentGeminiTab(checked)
+                            if (!checked) {
+                              geminiTabIdRef.current = ''
+                              onGeminiTabIdChange?.('')
+                            }
+                          }}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        <span>فقط تب جمنای کنار ادمین</span>
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                        <input
+                          type="checkbox"
                           checked={autoLoopGemini}
                           onChange={(e) => setAutoLoopGemini(e.target.checked)}
                           className="h-3.5 w-3.5 accent-primary"
@@ -1655,25 +1690,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                           geminiAbortRef.current = controller
                           setRunningGemini(true)
                           try {
-                            const res = await fetch('/api/admin/gemini-automate', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              signal: controller.signal,
-                              body: JSON.stringify({
+                            const data = await runGeminiAutomation(
+                              {
                                 prompt: generatedAiPrompt,
                                 model: 'Helium',
                                 timeoutSec: 0,
                                 tabId: geminiTabIdRef.current || undefined,
+                                preferAdjacentTab: preferAdjacentGeminiTab,
+                                adminUrl: typeof window !== 'undefined' ? window.location.href : undefined,
                                 imageUrls:
                                   copyImagesWithPrompt && selectedContextImages.length > 0
                                     ? selectedContextImages.map((img) => img.url).filter(Boolean)
                                     : [],
-                              }),
-                            })
-                            const data = await res.json()
-                            if (!res.ok) {
-                              throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
-                            }
+                              },
+                              { signal: controller.signal },
+                            )
                             if (data.tabId) {
                               geminiTabIdRef.current = String(data.tabId)
                               onGeminiTabIdChange?.(String(data.tabId))

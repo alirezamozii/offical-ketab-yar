@@ -86,7 +86,8 @@ export function BookCover({
   return (
     <div
       className={cn(
-        'book-light group/cover relative h-full w-full overflow-hidden',
+        'group/cover relative h-full w-full overflow-hidden rounded-[8px]',
+        !hasImage && 'book-light',
         className,
       )}
       style={{
@@ -116,95 +117,99 @@ export function BookCover({
               !priority && 'animate-fade-in',
             )}
           />
-          {/* Dark gradient overlay on top of the image so any text/UI that
-              sits on the cover (none today, but kept for forward-compat)
-              stays readable. */}
+          {/* Subtle, soft bottom-only gradient */}
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.35) 60%, rgba(0,0,0,0.55) 100%)',
+                'linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.16) 80%, rgba(0,0,0,0.34) 100%)',
             }}
             aria-hidden="true"
           />
         </>
       )}
 
-      {/* (2a) Paper texture overlay — subtle printed-paper noise */}
-      <div
-        className="book-cover-texture pointer-events-none absolute inset-0"
-        aria-hidden="true"
-      />
-      {/* (2b) Paper pulp streaks — vertical fibers that catch the light.
-          Layered very faint so the cover reads as a material surface
-          rather than a flat gradient. */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.06] mix-blend-overlay"
-        aria-hidden="true"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(92deg, rgba(255,255,255,0.6) 0px, transparent 1px, transparent 3px, rgba(0,0,0,0.5) 4px, transparent 5px, transparent 11px)',
-        }}
-      />
+      {/* (2a) Paper texture + (2b) Pulp streaks — ONLY on placeholder
+          gradient covers so real uploaded cover artwork stays sharp. */}
+      {!hasImage && (
+        <>
+          <div
+            className="book-cover-texture pointer-events-none absolute inset-0"
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.06] mix-blend-overlay"
+            aria-hidden="true"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(92deg, rgba(255,255,255,0.6) 0px, transparent 1px, transparent 3px, rgba(0,0,0,0.5) 4px, transparent 5px, transparent 11px)',
+            }}
+          />
+        </>
+      )}
 
-      {/* (3) Top inner shadow — light falling off the top edge */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{ boxShadow: topShadow }}
-        aria-hidden="true"
-      />
+      {/* (3) Top inner shadow — placeholder gradient covers only */}
+      {!hasImage && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ boxShadow: topShadow }}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* (4a) Spine — darker right edge (bound side), widens with size */}
+      {/* (4a) Spine — very subtle on real cover photos, stronger on placeholders */}
       <div
         className={cn('absolute inset-y-0 right-0', spineWidth)}
         style={{
-          background:
-            'linear-gradient(to left, rgba(0,0,0,0.7), rgba(0,0,0,0.25) 60%, transparent)',
+          background: hasImage
+            ? 'linear-gradient(to left, rgba(0,0,0,0.42), rgba(0,0,0,0.16) 60%, transparent)'
+            : 'linear-gradient(to left, rgba(0,0,0,0.7), rgba(0,0,0,0.25) 60%, transparent)',
         }}
         aria-hidden="true"
       />
-      {/* (4b) Spine highlight — a thin bright line at the inside of the
-           binding, implying light catching the rounded edge of the spine.
-           Sits just to the left of the spine width. */}
-      <div
-        className={cn(
-          'pointer-events-none absolute inset-y-0 w-px opacity-40',
-          size === 'xl' ? 'right-5' : size === 'lg' ? 'right-4' : 'right-3',
-        )}
-        style={{
-          background:
-            'linear-gradient(to bottom, transparent, rgba(255,255,255,0.5) 18%, rgba(255,255,255,0.7) 50%, rgba(255,255,255,0.5) 82%, transparent)',
-        }}
-        aria-hidden="true"
-      />
-      {/* (4c) Page gutter — a faint accent-tinted line just inboard of the
-           spine, implying the page stack visible at the binding. */}
-      <div
-        className={cn(
-          'pointer-events-none absolute inset-y-2 w-px opacity-30',
-          gutterInset,
-        )}
-        style={{ background: accent }}
-        aria-hidden="true"
-      />
+      {/* (4b) Spine highlight + (4c) Page gutter + (5) Decorative inner frame —
+          ONLY on placeholder gradient covers so real uploaded cover artwork
+          stays completely clean without lines or boxes drawn over it. */}
+      {!hasImage && (
+        <>
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-y-0 w-px opacity-40',
+              size === 'xl' ? 'right-5' : size === 'lg' ? 'right-4' : 'right-3',
+            )}
+            style={{
+              background:
+                'linear-gradient(to bottom, transparent, rgba(255,255,255,0.5) 18%, rgba(255,255,255,0.7) 50%, rgba(255,255,255,0.5) 82%, transparent)',
+            }}
+            aria-hidden="true"
+          />
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-y-2 w-px opacity-30',
+              gutterInset,
+            )}
+            style={{ background: accent }}
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute inset-3 rounded-lg border opacity-25"
+            style={{ borderColor: accent }}
+            aria-hidden="true"
+          />
+        </>
+      )}
 
-      {/* (5) Decorative inner frame */}
-      <div
-        className="pointer-events-none absolute inset-3 rounded-lg border opacity-25"
-        style={{ borderColor: accent }}
-        aria-hidden="true"
-      />
-
-      {/* (6) Accent ambient glow — bottom-left, rendered via zero-cost radial-gradient
-           to eliminate GPU blur passes across book card lists. */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background: `radial-gradient(circle at 10% 90%, ${accent} 0%, transparent 65%)`,
-          opacity: size === 'xl' ? 0.22 : 0.16,
-        }}
-        aria-hidden="true"
-      />
+      {/* (6) Accent ambient glow — placeholder gradient covers only */}
+      {!hasImage && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `radial-gradient(circle at 10% 90%, ${accent} 0%, transparent 65%)`,
+            opacity: size === 'xl' ? 0.22 : 0.16,
+          }}
+          aria-hidden="true"
+        />
+      )}
 
       {/* (7) Foreground content — REMOVED per user feedback.
           User said: "ت ایند ما به حجای این شتا عکس کتاب میراریم و این که

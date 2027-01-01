@@ -676,10 +676,11 @@ function CollectionDetailDialog({
   useEffect(() => {
     if (currentKey === null) return;
     let active = true;
-    const slugs = collection!.bookSlugs.join(',');
-    fetch(`/api/books?slugs=${encodeURIComponent(slugs)}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data: BookListItem[]) => {
+    import('@/lib/offline-books')
+      .then(({ fetchBooksBySlugsResilient }) =>
+        fetchBooksBySlugsResilient(collection!.bookSlugs),
+      )
+      .then((data) => {
         if (!active) return;
         // Preserve collection order
         const order = collection!.bookSlugs;

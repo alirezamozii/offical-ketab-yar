@@ -125,7 +125,8 @@ export function GlobalCelebrations() {
   const close = useCallback(() => {
     setSummary((prev) => {
       if (prev && prev.allKeys.length > 0) {
-        acknowledgePendingCelebrations(prev.allKeys);
+        const keys = prev.allKeys;
+        queueMicrotask(() => acknowledgePendingCelebrations(keys));
       }
       return null;
     });

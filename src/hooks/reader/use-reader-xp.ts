@@ -72,6 +72,43 @@ export function useReaderXp({
   // request level.)
   const progressAbortRef = useRef<AbortController | null>(null);
   const lastReadingSecondsRef = useRef<number>(0);
+  /**
+   * Pending XP awards waiting for the debounce timer. Accumulated in a ref so
+   * rapid paragraph changes / unmount don't drop earned XP (the timer effect
+   * cleanup clears the timeout on every paragraph change).
+   */
+  const pendingAwardsRef = useRef<
+    Array<{ slug: string; pages: number; completion: boolean }>
+  >([]);
+
+  const flushPendingAwards = () => {
+    const items = pendingAwardsRef.current;
+    if (items.length === 0) return;
+    pendingAwardsRef.current = [];
+    let first = true;
+    for (const item of items) {
+      let elapsed = 0;
+      if (first) {
+        const curActive = sessionSecondsRef.current;
+        elapsed = Math.max(0, Math.min(120, curActive - lastReadingSecondsRef.current));
+        lastReadingSecondsRef.current = curActive;
+        first = false;
+      }
+      try {
+        // `postXP` queues the event locally on network failure; swallow the
+        // rejection so offline play never surfaces an error.
+        void postXP({
+          source: 'reading',
+          pagesRead: item.pages,
+          activeSeconds: elapsed,
+          completedBook: item.completion,
+          bookSlug: item.slug,
+        }).catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   // Keep latest active session seconds accessible inside the paragraph-change
   // effect without re-running the effect on every tick.
@@ -157,44 +194,38 @@ export function useReaderXp({
       }
     }
 
+    if (pagesToAward > 0 || awardCompletion) {
+      pendingAwardsRef.current.push({
+        slug: book.slug,
+        pages: pagesToAward,
+        completion: awardCompletion,
+      });
+    }
+
     // Abort the previous in-flight progress request before issuing a new one.
     progressAbortRef.current?.abort();
     const progressCtrl = new AbortController();
     progressAbortRef.current = progressCtrl;
 
-    const id = window.setTimeout(async () => {
-      try {
-        const progressResponse = await fetch('/api/reading/progress', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            bookSlug: book.slug,
-            currentPage: currentParagraph,
-            totalPages,
-            percent,
-          }),
-          signal: progressCtrl.signal,
-        });
-        if (!progressResponse.ok) return;
-
-        if (pagesToAward > 0 || awardCompletion) {
-          const curActive = sessionSecondsRef.current;
-          const elapsedSinceLast = Math.max(
-            0,
-            Math.min(120, curActive - lastReadingSecondsRef.current),
-          );
-          lastReadingSecondsRef.current = curActive;
-          await postXP({
-            source: 'reading',
-            pagesRead: pagesToAward,
-            activeSeconds: elapsedSinceLast,
-            completedBook: awardCompletion,
-            bookSlug: book.slug,
-          });
-        }
-      } catch {
-        // Local progress remains available when the network fails.
-      }
+    const id = window.setTimeout(() => {
+      // XP is awarded independently of the progress POST so offline reading
+      // still earns XP (queued locally and replayed on reconnect).
+      flushPendingAwards();
+      void fetch('/api/reading/progress', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          bookSlug: book.slug,
+          // The API stores 1-based pages; the reader tracks a 0-based
+          // paragraph index. Convert here so cross-device sync is exact.
+          currentPage: currentParagraph + 1,
+          totalPages: Math.max(1, totalPages),
+          percent,
+        }),
+        signal: progressCtrl.signal,
+      }).catch(() => {
+        // Local progress remains available and is pushed on reconnect.
+      });
     }, 800);
     return () => {
       window.clearTimeout(id);
@@ -257,11 +288,13 @@ export function useReaderXp({
     };
   }, []);
 
-  // ---- Abort in-flight progress POST on unmount ----
+  // ---- Abort in-flight progress POST + flush pending XP on unmount ----
   useEffect(() => {
     return () => {
       progressAbortRef.current?.abort();
+      flushPendingAwards();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- flush helper only reads refs
   }, []);
 
   return {

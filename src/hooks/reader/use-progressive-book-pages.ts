@@ -1,6 +1,10 @@
 'use client';
 
-import { getOfflineBookPages, saveOfflineBookPages } from '@/lib/offline-cache';
+import {
+  addWantedOfflineBook,
+  getOfflineBookPages,
+  saveOfflineBookPages,
+} from '@/lib/offline-cache';
 import { parsePageMeta } from '@/lib/reader/page-meta';
 import type { BilingualItemType, ReaderBook, ReaderPage } from '@/lib/reader/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -154,6 +158,12 @@ export function useProgressiveBookPages(
     inFlightRef.current.clear();
     fetchedChunksRef.current.clear();
   }
+
+  // Opening a book signals interest: remember it so the offline package
+  // automatically keeps a complete copy of the user's own books.
+  useEffect(() => {
+    if (initialBook.slug) addWantedOfflineBook(initialBook.slug);
+  }, [initialBook.slug]);
 
   const schedulePersist = useCallback(() => {
     if (disabled || !initialBook.slug) return;

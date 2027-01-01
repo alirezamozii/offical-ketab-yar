@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { ALL_AI_PROMPTS, type AIPromptDefinition } from '@/payload/prompts/ai-prompts'
+import { runGeminiAutomation } from './gemini-automation-client'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { stripJsonFences, validateImportedJson } from '@/lib/admin-helpers'
@@ -192,16 +193,10 @@ export const InlinePromptAssistant: React.FC<InlinePromptAssistantProps> = ({
     setBusy(true)
     setResult(null)
     try {
-      const res = await fetch('/api/admin/gemini-automate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ prompt: finalPromptText, model: 'Helium', timeoutSec: 0 }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.details || data.error || 'خطا در اجرای Gemini Web')
-      }
+      const data = await runGeminiAutomation(
+        { prompt: finalPromptText, model: 'Helium', timeoutSec: 0 },
+        { signal: controller.signal },
+      )
       const rawOutput = String(data.raw || '')
       setJsonInput(rawOutput)
       if (data.validJson && data.data) {

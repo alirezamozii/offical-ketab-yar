@@ -340,8 +340,14 @@ export function useLibraryFilters(
       if (v && (v === 'grid' || v === 'list')) setViewState(v);
     } catch {}
     try {
-      const s = localStorage.getItem(STATUS_KEY) as StatusValue | null;
-      if (s && STATUS_OPTIONS.some((o) => o.value === s)) setStatusState(s);
+      const urlStatus = searchParams.get('status') as StatusValue | null;
+      if (urlStatus && STATUS_OPTIONS.some((o) => o.value === urlStatus)) {
+        setStatusState(urlStatus);
+        localStorage.setItem(STATUS_KEY, urlStatus);
+      } else {
+        const s = localStorage.getItem(STATUS_KEY) as StatusValue | null;
+        if (s && STATUS_OPTIONS.some((o) => o.value === s)) setStatusState(s);
+      }
     } catch {}
     const p = getLocalProgress();
     if (Object.keys(p).length > 0) {
@@ -367,7 +373,15 @@ export function useLibraryFilters(
     if (sort && sort !== 'recent') params.set('sort', sort);
     const qs = params.toString();
     const next = qs ? `/library?${qs}` : '/library';
-    router.replace(next, { scroll: false });
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      try {
+        window.history.replaceState(window.history.state, '', next);
+      } catch {
+        // ignore
+      }
+    } else {
+      router.replace(next, { scroll: false });
+    }
   }, [debouncedQ, genre, level, minRating, sort, router]);
 
   useEffect(() => {

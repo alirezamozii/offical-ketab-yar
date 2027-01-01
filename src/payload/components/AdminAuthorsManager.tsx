@@ -1371,9 +1371,11 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">حذف نویسنده</DialogTitle>
+            <DialogTitle className="text-base font-bold">انتقال نویسنده به آرشیو</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              آیا از حذف «{deleteTarget?.nameFa || deleteTarget?.name}» اطمینان دارید؟
+              نویسنده «{deleteTarget?.nameFa || deleteTarget?.name}» از سایت و همه بخش‌ها حذف و به
+              آرشیو منتقل می‌شود. بعداً می‌توانید از بخش «آرشیو» او را بازگردانید یا برای همیشه حذف
+              کنید.
             </DialogDescription>
           </DialogHeader>
           {deleteLinkedCount > 0 && (
@@ -1383,8 +1385,9 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
             >
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>
-                این نویسنده هم‌اکنون به {formatFaNumber(deleteLinkedCount)} کتاب متصل است. پس از حذف،
-                ارتباط آن کتاب‌ها با این نویسنده قطع خواهد شد.
+                این نویسنده به {formatFaNumber(deleteLinkedCount)} کتاب متصل است. با انتقال او به
+                آرشیو، کتاب‌هایش هم از سایت حذف و به آرشیو منتقل می‌شوند (و در آرشیو جداگانه قابل
+                بازگردانی هستند).
               </span>
             </div>
           )}
@@ -1405,7 +1408,7 @@ export const AdminAuthorsManager: React.FC<AdminAuthorsManagerProps> = ({
               className="rounded-lg"
             >
               {saving && <Loader2 className="ml-1.5 h-4 w-4 animate-spin" />}
-              حذف نهایی
+              انتقال به آرشیو
             </Button>
           </DialogFooter>
         </DialogContent>

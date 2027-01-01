@@ -59,6 +59,7 @@ model User {
   readingHistory  ReadingHistoryDayRow[]
   achievements    UserAchievement[]
   vocabularies    Vocabulary[]
+  syncBlobs       UserSyncBlob[]
 
   @@index([email])
   @@index([role])
@@ -436,8 +437,28 @@ model Vocabulary {
   @@index([guestId])
 }
 
+// Generic per-identity sync blob for client-owned JSON state that does not
+// have its own relational table yet (currently `kind = "highlights"`, holding
+// per-book highlight + bookmark lists with per-book LWW timestamps so offline
+// additions and deletions converge across devices).
+model UserSyncBlob {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestId   String?  // nullable per H-08
+  kind      String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, kind])
+  @@unique([guestId, kind])
+  @@index([userId])
+  @@index([guestId])
+}
+
 // ---------------------------------------------------------------------------
-// CMS — dynamic content models (replaces hardcoded *-data.ts dictionaries)
+// CMS - dynamic content models (replaces hardcoded *-data.ts dictionaries)
 // ---------------------------------------------------------------------------
 // These tables back the admin CMS so quotes, achievements, goals, and
 // settings can be edited at runtime without a code redeploy. The seed

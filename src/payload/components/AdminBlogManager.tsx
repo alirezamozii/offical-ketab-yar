@@ -964,9 +964,10 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent dir="rtl" className="rounded-2xl border-border/70 bg-card sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">حذف مقاله</DialogTitle>
+            <DialogTitle className="text-base font-bold">انتقال مقاله به آرشیو</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              آیا از حذف مقاله «{deleteTarget?.title}» اطمینان دارید؟
+              مقاله «{deleteTarget?.title}» از سایت و همه بخش‌ها حذف و به آرشیو منتقل می‌شود.
+              بعداً می‌توانید از بخش «آرشیو» آن را بازگردانید یا برای همیشه حذف کنید.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">

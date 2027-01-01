@@ -46,6 +46,7 @@ import {
   CommandSeparator,
 } from '@/components/ui/command'
 import { getLocalProgress } from '@/hooks/reader/use-local-progress'
+import { navigateOfflineSafe } from '@/lib/offline-nav'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { toPersianDigits } from '@/lib/typography'
 
@@ -280,7 +281,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
     (href: string) => {
       setOpen(false)
       setQuery('')
-      router.push(href)
+      navigateOfflineSafe(router, href)
     },
     [router],
   )
@@ -289,7 +290,7 @@ export function CommandPalette({ initiallyOpen = false }: { initiallyOpen?: bool
     const q = query.trim()
     setOpen(false)
     setQuery('')
-    router.push(q ? `/search?q=${encodeURIComponent(q)}` : '/search')
+    navigateOfflineSafe(router, q ? `/search?q=${encodeURIComponent(q)}` : '/search')
   }, [query, router])
 
   const closePalette = useCallback(() => {

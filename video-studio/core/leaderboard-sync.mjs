@@ -78,6 +78,11 @@ function sameEntries(a, b) {
     if (String(x.avatar || '') !== String(y.avatar || '')) return false;
     if (Number(x.xpGained) !== Number(y.xpGained)) return false;
     if (Number(x.pagesRead) !== Number(y.pagesRead)) return false;
+    if (Number(x.totalXP || 0) !== Number(y.totalXP || 0)) return false;
+    if (Number(x.level || 0) !== Number(y.level || 0)) return false;
+    if (String(x.levelTitle || '') !== String(y.levelTitle || '')) return false;
+    if (String(x.username || '') !== String(y.username || '')) return false;
+    if (String(x.ringColor || '') !== String(y.ringColor || '')) return false;
     if (Boolean(x.isCurrentUser) !== Boolean(y.isCurrentUser)) return false;
   }
   return true;
@@ -96,6 +101,16 @@ export async function syncLeaderboardCustomToProject(projectDir) {
   }
   const desired = toMockEntries(config);
   if (!desired.length) return { synced: false, reason: 'empty-entries' };
+
+  // Keep the Next.js app's bundled copy in sync so the live /leaderboard
+  // shows the same custom names/photos/XP as the trailer (even when the
+  // mock-data file is already up to date).
+  try {
+    const repoRoot = path.resolve(projectDir, '..', '..', '..');
+    const appCopy = path.join(repoRoot, 'src', 'data', 'leaderboard-custom.json');
+    fs.mkdirSync(path.dirname(appCopy), { recursive: true });
+    fs.writeFileSync(appCopy, JSON.stringify(config, null, 2), 'utf8');
+  } catch {}
 
   try {
     const mod = await import(pathToFileURL(mockPath).href + `?t=${Date.now()}`);
@@ -127,5 +142,6 @@ export async function syncLeaderboardCustomToProject(projectDir) {
   const backup = mockPath + '.lb-bak';
   if (!fs.existsSync(backup)) fs.writeFileSync(backup, src, 'utf8');
   fs.writeFileSync(mockPath, out, 'utf8');
+
   return { synced: true, entries: desired.length, withPhotos: desired.filter((e) => e.avatarImage).length };
 }

@@ -2,11 +2,6 @@
 
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 
-const SmoothScrollProvider = lazy(() =>
-  import('@/components/providers/smooth-scroll-provider').then((m) => ({
-    default: m.SmoothScrollProvider,
-  })),
-)
 const DeferredAuthFeatures = lazy(() =>
   import('@/components/providers/deferred-auth-features').then((m) => ({
     default: m.DeferredAuthFeatures,
@@ -50,7 +45,6 @@ export function DeferredProviders({ children }: { children?: ReactNode } = {}) {
     <>
       {mounted && (
         <Suspense fallback={null}>
-          <SmoothScrollProvider />
           <DeferredAuthFeatures />
         </Suspense>
       )}

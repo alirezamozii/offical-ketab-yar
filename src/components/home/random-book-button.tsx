@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { getOfflineLibrarySnapshot } from '@/lib/offline-cache';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { Dices } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -103,6 +104,20 @@ function pickDifferentSlug(slugs: string[]): string {
 }
 
 /**
+ * Resolve the route for a random readable book. Works online (live API) and
+ * offline (IndexedDB snapshot / cached static feed). Never throws.
+ */
+export async function resolveRandomBookPath(): Promise<string> {
+  try {
+    const slugs = await resolveAvailableSlugs();
+    if (slugs.length === 0) return '/library';
+    return `/books/read/${pickDifferentSlug(slugs)}`;
+  } catch {
+    return '/library';
+  }
+}
+
+/**
  * RandomBookButton — picks a real random book from the live API, IndexedDB
  * offline snapshot, or static bookshelf feed, caches slugs in memory for
  * instant repeat taps, avoids repeating the same book back-to-back, and
@@ -130,16 +145,11 @@ export function RandomBookButton({
     if (loading) return;
     setLoading(true);
     try {
-      const slugs = await resolveAvailableSlugs();
+      const path = await resolveRandomBookPath();
       if (!aliveRef.current) return;
-      if (slugs.length === 0) {
-        router.push('/library');
-        return;
-      }
-      const chosen = pickDifferentSlug(slugs);
-      router.push(`/books/read/${chosen}`);
+      navigateOfflineSafe(router, path);
     } catch {
-      if (aliveRef.current) router.push('/library');
+      if (aliveRef.current) navigateOfflineSafe(router, '/library');
     } finally {
       if (aliveRef.current) setLoading(false);
     }

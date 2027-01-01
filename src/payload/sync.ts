@@ -47,6 +47,11 @@ export function mapAuthorPayloadToPrisma(doc: any) {
 export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update') {
   if (isDbOffline()) return;
   try {
+    // Archived (trashed) docs must disappear from the public Prisma-backed site.
+    if (doc?.deletedAt) {
+      await deleteAuthorFromPrisma({ id: doc.id, slug: doc.slug, name: doc.name });
+      return;
+    }
     if (!doc.name && !doc.slug) {
       console.log(`[Sync] Author ID ${doc.id} is empty; skipping Prisma sync until named.`);
       return;
@@ -79,17 +84,53 @@ export async function syncAuthorToPrisma(doc: any, operation: 'create' | 'update
 /**
  * Deletes an Author in Prisma when deleted in Payload.
  */
-export async function deleteAuthorFromPrisma(id: string | number) {
+export async function deleteAuthorFromPrisma(
+  input:
+    | string
+    | number
+    | {
+        id?: string | number;
+        slug?: string;
+        name?: string;
+      },
+) {
   if (isDbOffline()) return;
+  const id = typeof input === 'object' ? String(input.id ?? '') : String(input);
+  const slug = typeof input === 'object' ? input.slug?.trim() : undefined;
+  const name = typeof input === 'object' ? input.name?.trim() : undefined;
   try {
-    const existing = await db.author.findFirst({
-      where: { OR: [{ id: String(id) }, { slug: String(id) }] },
-    });
-    if (existing) {
-      await db.author.delete({ where: { id: existing.id } });
-      console.log(`[Sync] Author ${existing.slug} deleted from Prisma.`);
-      revalidateAuthor(existing.slug);
+    const orFilters: Array<{ id?: string; slug?: string; name?: string }> = [];
+    if (id) {
+      orFilters.push({ id }, { slug: id });
     }
+    if (slug) {
+      orFilters.push({ slug });
+    }
+    if (name) {
+      orFilters.push({ name });
+    }
+
+    const existing =
+      orFilters.length > 0
+        ? await db.author.findFirst({
+            where: { OR: orFilters },
+          })
+        : null;
+    if (!existing) return;
+
+    // Prisma Book.authorId is NOT NULL with Restrict on delete.
+    // Keep the Prisma author when books still reference it.
+    const bookCount = await db.book.count({ where: { authorId: existing.id } });
+    if (bookCount > 0) {
+      console.warn(
+        `[Sync] Skipped deleting Prisma author ${existing.slug}: ${bookCount} book(s) still reference it.`,
+      );
+      return;
+    }
+
+    await db.author.delete({ where: { id: existing.id } });
+    console.log(`[Sync] Author ${existing.slug} deleted from Prisma.`);
+    revalidateAuthor(existing.slug);
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Author ID ${id} from Prisma:`, err);
   }
@@ -131,6 +172,11 @@ export function mapBookPayloadToPrisma(doc: any, authorId: string) {
 export async function syncBookToPrisma(doc: any, operation: 'create' | 'update') {
   if (isDbOffline()) return;
   try {
+    // Archived (trashed) docs must disappear from the public Prisma-backed site.
+    if (doc?.deletedAt) {
+      await deleteBookFromPrisma({ id: doc.id, slug: doc.slug, title: doc.title });
+      return;
+    }
     if (!doc.title && !doc.slug) {
       console.log(`[Sync] Book ID ${doc.id} is empty; skipping Prisma sync until populated.`);
       return;
@@ -292,11 +338,29 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
 /**
  * Deletes a Book in Prisma when deleted in Payload.
  */
-export async function deleteBookFromPrisma(id: string | number) {
+export async function deleteBookFromPrisma(
+  input:
+    | string
+    | number
+    | {
+        id?: string | number;
+        slug?: string;
+        title?: string;
+      },
+) {
   if (isDbOffline()) return;
+  const id = typeof input === 'object' ? String(input.id ?? '') : String(input);
+  const slug = typeof input === 'object' ? input.slug?.trim() : undefined;
+  const title = typeof input === 'object' ? input.title?.trim() : undefined;
   try {
+    const orFilters: Array<{ id?: string; slug?: string; title?: string }> = [];
+    if (id) orFilters.push({ id }, { slug: id });
+    if (slug) orFilters.push({ slug });
+    if (title) orFilters.push({ title });
+    if (orFilters.length === 0) return;
+
     const existing = await db.book.findFirst({
-      where: { OR: [{ id: String(id) }, { slug: String(id) }] },
+      where: { OR: orFilters },
       include: { author: { select: { slug: true } } },
     });
     if (existing) {
@@ -305,6 +369,10 @@ export async function deleteBookFromPrisma(id: string | number) {
       });
       console.log(`[Sync] Book ${existing.slug} deleted from Prisma.`);
       revalidateBook(existing.slug, existing.author?.slug);
+    } else {
+      console.warn(
+        `[Sync] Book not found in Prisma for delete (payload id=${id}, slug=${slug || 'n/a'}).`,
+      );
     }
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Book ID ${id} from Prisma:`, err);
@@ -381,6 +449,11 @@ export function mapBlogPostPayloadToPrisma(doc: any, authorId: string, textConte
 export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'update') {
   if (isDbOffline()) return;
   try {
+    // Archived (trashed) docs must disappear from the public Prisma-backed site.
+    if (doc?.deletedAt) {
+      await deleteBlogPostFromPrisma(doc.id);
+      return;
+    }
     if (!doc.title && !doc.slug) {
       console.log(
         `[Sync] BlogPost ID ${doc.id} has no title/slug yet; skipping Prisma sync until populated.`,
@@ -420,12 +493,14 @@ export async function syncBlogPostToPrisma(doc: any, operation: 'create' | 'upda
 export async function deleteBlogPostFromPrisma(id: string | number) {
   if (isDbOffline()) return;
   try {
-    const deleted = await db.blogPost.delete({
+    const existing = await db.blogPost.findUnique({
       where: { id: String(id) },
       select: { slug: true },
     });
+    if (!existing) return;
+    await db.blogPost.deleteMany({ where: { id: String(id) } });
     console.log(`[Sync] BlogPost ID ${id} deleted from Prisma.`);
-    revalidateBlog(deleted.slug);
+    revalidateBlog(existing.slug);
   } catch (err) {
     console.error(`[Sync Error] Failed to delete BlogPost ID ${id} from Prisma:`, err);
   }
@@ -437,6 +512,11 @@ export async function deleteBlogPostFromPrisma(id: string | number) {
 export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update') {
   if (isDbOffline()) return;
   try {
+    // Archived (trashed) docs must disappear from the public Prisma-backed site.
+    if (doc?.deletedAt) {
+      await deleteQuoteFromPrisma(doc.id);
+      return;
+    }
     if (!doc.text && !doc.slug) {
       console.log(`[Sync] Quote ID ${doc.id} is empty; skipping Prisma sync until populated.`);
       return;
@@ -477,12 +557,47 @@ export async function syncQuoteToPrisma(doc: any, operation: 'create' | 'update'
 export async function deleteQuoteFromPrisma(id: string | number) {
   if (isDbOffline()) return;
   try {
-    await db.quote.delete({
+    const existing = await db.quote.findUnique({
       where: { id: String(id) },
+      select: { id: true },
     });
+    if (!existing) return;
+    await db.quote.deleteMany({ where: { id: String(id) } });
     console.log(`[Sync] Quote ID ${id} deleted from Prisma.`);
     revalidateQuotes();
   } catch (err) {
     console.error(`[Sync Error] Failed to delete Quote ID ${id} from Prisma:`, err);
+  }
+}
+
+/**
+ * Archives all active (non-trashed) books of a trashed author so they vanish
+ * from the public site together with the author.
+ */
+export async function archiveBooksByAuthor(authorDoc: any, req?: any) {
+  try {
+    const authorId = authorDoc?.id;
+    if (!authorId || !authorDoc?.deletedAt) return;
+    if (!req?.payload) return;
+    const { docs } = await req.payload.find({
+      collection: 'books',
+      where: { author: { equals: authorId } },
+      limit: 500,
+      depth: 0,
+      req,
+    });
+    for (const book of docs) {
+      if (!book || (book as any).deletedAt) continue;
+      await req.payload.update({
+        collection: 'books',
+        id: book.id,
+        data: { deletedAt: authorDoc.deletedAt },
+        depth: 0,
+        req,
+        overrideAccess: true,
+      });
+    }
+  } catch (err) {
+    console.error('[Sync Error] Failed to archive books for author:', err);
   }
 }

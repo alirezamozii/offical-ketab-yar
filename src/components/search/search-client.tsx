@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getGenreLabelFa, type GenreInfo } from '@/lib/genres';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
 import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
@@ -486,7 +487,7 @@ export function SearchClient({
       if (hit) {
         e.preventDefault();
         setDropdownOpen(false);
-        router.push(`/books/read/${hit.bookSlug}`);
+        navigateOfflineSafe(router, `/books/read/${hit.bookSlug}`);
       }
     } else if (e.key === 'Escape') {
       setSelectedIdx(-1);
@@ -561,7 +562,7 @@ export function SearchClient({
             const target = selectedIdx >= 0 ? navList[selectedIdx] : hits[0];
             if (target) {
               setDropdownOpen(false);
-              router.push(`/books/read/${target.bookSlug}`);
+              navigateOfflineSafe(router, `/books/read/${target.bookSlug}`);
             }
           }}
           role="search"

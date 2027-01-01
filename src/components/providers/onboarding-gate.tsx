@@ -15,6 +15,7 @@
 import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { navigateOfflineSafe } from '@/lib/offline-nav'
 
 const SKIP_PREFIXES = ['/onboarding', '/auth', '/api', '/admin']
 const SKIP_EXACT = ['/onboarding']
@@ -35,7 +36,7 @@ export function OnboardingGate({ children }: { children?: React.ReactNode } = {}
     if (user?.role === 'ADMIN' || user?.role === 'OWNER') return
     // If onboarding not completed, redirect
     if (user && user.onboardingCompleted === false) {
-      router.replace('/onboarding')
+      navigateOfflineSafe(router, '/onboarding', { replace: true })
     }
   }, [session, status, pathname, router])
 

@@ -231,7 +231,7 @@ export async function processCoverImage(
 
   // Convert to WebP at a reasonable size for a book cover (max 600×900).
   const webpBuffer = await sharp(imageBuffer)
-    .resize(600, 900, { fit: 'cover', position: 'center' })
+    .resize(600, 900, { fit: 'cover', position: 'attention' })
     .webp({ quality: 82 })
     .toBuffer()
 

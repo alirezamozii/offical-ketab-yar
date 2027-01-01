@@ -1625,3 +1625,254 @@ html[data-theme-wave]::view-transition-group(root) {
   .hero-shadow-pulse { animation: heroShadowPulse 3.6s ease-in-out infinite; }
 }
 
+/* ============================================================
+   CUSTOM VECTOR CURSOR — Real potrace-traced SVG assets
+   Max-level optimized: zero drop-shadow lag, instant theme sync,
+   smooth ease-in-out hover/click, desktop only (pointer: fine).
+   ============================================================ */
+:root {
+  --cursor-fill: #2c2017;
+  --cursor-stroke: hsl(var(--background));
+}
+
+.dark {
+  --cursor-fill: #f5f0e6;
+  --cursor-stroke: hsl(var(--background));
+}
+
+.bookzi-cursor-root {
+  display: none;
+}
+
+@media (pointer: fine) and (hover: hover) {
+  html,
+  body,
+  *,
+  *::before,
+  *::after,
+  a,
+  button,
+  input,
+  textarea,
+  select,
+  label,
+  summary,
+  [role="button"],
+  [role="link"],
+  [tabindex],
+  iframe {
+    cursor: none !important;
+  }
+
+  .bookzi-cursor-root {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 34px;
+    height: 37px;
+    /* Hotspot aligns to the exact tip of the traced arrow (~37%, ~32%) */
+    margin-left: -12.5px;
+    margin-top: -11.5px;
+    pointer-events: none;
+    z-index: 2147483647;
+    opacity: 0;
+    will-change: transform, opacity;
+    view-transition-name: bookzi-cursor;
+    transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .bookzi-cursor-root[data-visible="true"] {
+    opacity: 1;
+  }
+
+  .bookzi-cursor-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 37% 32%;
+    will-change: transform;
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .bookzi-cursor-inner[data-hover="true"] {
+    transform: scale(1.1);
+  }
+
+  .bookzi-cursor-inner[data-clicking="true"] {
+    transform: scale(0.91);
+    transition: transform 90ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .bookzi-cursor-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+    transition: opacity 110ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .bookzi-cursor-shape {
+    fill: var(--cursor-fill);
+    stroke: var(--cursor-stroke);
+    stroke-width: 58;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    paint-order: stroke fill;
+  }
+
+  .bookzi-cursor-normal {
+    opacity: 1;
+  }
+
+  .bookzi-cursor-click {
+    opacity: 0;
+  }
+
+  .bookzi-cursor-inner[data-clicking="true"] .bookzi-cursor-normal {
+    opacity: 0;
+  }
+
+  .bookzi-cursor-inner[data-clicking="true"] .bookzi-cursor-click {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bookzi-cursor-root,
+  .bookzi-cursor-inner,
+  .bookzi-cursor-svg,
+  .bookzi-cursor-fill,
+  .bookzi-cursor-stroke {
+    transition: none;
+  }
+}
+
+/* ============================================================
+   MAGICAL BOOK BANNER AMBIENT MOTION
+   Gentle GPU-only aurora drift for Book of the Day & Continue Reading.
+   ============================================================ */
+@keyframes bookAuroraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.22);
+  }
+  50% {
+    transform: translate3d(-1.5%, -1.5%, 0) scale(1.28);
+  }
+}
+
+@keyframes bookGlowPulse {
+  0%, 100% {
+    opacity: 0.42;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.62;
+    transform: translate3d(0, -4px, 0) scale(1.06);
+  }
+}
+
+@keyframes bookSparkleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(4px, -10px, 0) scale(1.2);
+    opacity: 0.78;
+  }
+}
+
+.book-aurora-drift {
+  animation: bookAuroraDrift 14s ease-in-out infinite;
+  will-change: transform;
+}
+
+.book-glow-pulse {
+  animation: bookGlowPulse 7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.book-sparkle-float {
+  animation: bookSparkleFloat 6.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.book-sparkle-float-slow {
+  animation: bookSparkleFloat 9s ease-in-out 1.4s infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-aurora-drift,
+  .book-glow-pulse,
+  .book-sparkle-float,
+  .book-sparkle-float-slow {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   PROPORTIONAL ROUNDED-SQUARE BUTTON SYSTEM + SMOOTH HEADER MORPH
+   All buttons use crisp, slightly-rounded square geometry (5–8px).
+   ONLY header login/action pill buttons smoothly morph to rounded-full
+   when the floating header itself is scrolled (data-scrolled="true").
+   ============================================================ */
+#site-header {
+  transition:
+    border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#site-header[data-scrolled="false"] {
+  border-radius: 0px;
+}
+
+@media (min-width: 640px) {
+  #site-header[data-scrolled="true"] {
+    border-radius: 36px;
+  }
+}
+
+#site-header [data-header-login] {
+  transition:
+    border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#site-header[data-scrolled="false"] [data-header-login] {
+  border-radius: 7px;
+}
+
+/* Exact half-height pill (20px on 40px button) instead of 9999px so the
+   transition is genuinely smooth BOTH scrolling down AND scrolling up! */
+#site-header[data-scrolled="true"] [data-header-login] {
+  border-radius: 20px;
+}
+
+/* Ensure site-wide non-icon pill buttons adopt crisp rounded-square corners
+   (leaves circular avatars, badges, and small square icon dots untouched). */
+[data-slot="button"].rounded-full {
+  border-radius: 0.4375rem;
+}
+
+button.rounded-full:not([data-header-login]):not([aria-label*="بستن"]):not([role="switch"]):not([role="radio"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]):not([class*="w-8"]):not([class*="w-7"]):not([class*="w-6"]) {
+  border-radius: 0.4375rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #site-header,
+  #site-header [data-header-login] {
+    transition: none;
+  }
+}
+
+
+

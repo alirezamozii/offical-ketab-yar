@@ -33,6 +33,7 @@
     "db:export": "npx tsx scripts/sync-books.ts export",
     "db:import": "npx tsx scripts/sync-books.ts import",
     "payload:migrate": "npx tsx scripts/migrate-to-payload.ts",
+    "db:sync-payload": "node scripts/sync-prisma-to-payload-db.mjs",
     "prepare": "husky || true",
     "docker:build": "docker build -t bookzi:latest .",
     "docker:up": "docker compose up -d --build",

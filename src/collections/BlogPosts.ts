@@ -12,6 +12,8 @@ import { canDeleteContent } from '../payload/access'
 
 export const blogPostsCollection: CollectionConfig = {
   slug: 'blogPosts',
+  // Deleting moves a blog post to the Archive (trash) instead of erasing it.
+  trash: true,
   labels: {
     singular: 'مقاله',
     plural: 'مقالات وبلاگ',

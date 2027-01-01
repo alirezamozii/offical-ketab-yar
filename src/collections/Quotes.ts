@@ -12,6 +12,8 @@ import { canDeleteContent } from '../payload/access'
 
 export const quotesCollection: CollectionConfig = {
   slug: 'quotes',
+  // Deleting moves a quote to the Archive (trash) instead of erasing it.
+  trash: true,
   labels: {
     singular: 'نقل‌قول',
     plural: 'نقل‌قول‌ها',

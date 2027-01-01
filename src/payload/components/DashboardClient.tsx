@@ -51,6 +51,7 @@ import type {
   AdminQuoteRecord,
 } from './admin-types'
 import { AdminAppShell, type AdminShellTab } from './AdminAppShell'
+import { AdminArchiveManager } from './AdminArchiveManager'
 import { AdminAuthorsManager } from './AdminAuthorsManager'
 import { AdminBlogManager } from './AdminBlogManager'
 import { AdminBooksManager, type BooksManagerView } from './AdminBooksManager'
@@ -115,6 +116,7 @@ function normalizeRouteState(
     rawTab === 'quotes' ||
     rawTab === 'blog' ||
     rawTab === 'users' ||
+    rawTab === 'archive' ||
     rawTab === 'books'
   ) {
     return {
@@ -886,6 +888,14 @@ export const DashboardClient: React.FC<DashboardClientProps> = ({
             initialEditId={focusRecordId}
             onClearFocusId={() => setFocusRecordId(null)}
             onPostsChange={setBlogPosts}
+            onNotify={notify}
+          />
+        )}
+
+        {/* TAB 7: ARCHIVE (soft-deleted content) */}
+        {activeTab === 'archive' && (
+          <AdminArchiveManager
+            onDataChanged={handleRefreshAll}
             onNotify={notify}
           />
         )}

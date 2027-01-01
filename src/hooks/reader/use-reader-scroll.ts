@@ -197,6 +197,7 @@ export function useReaderScroll({
     let attempts = 0;
     const maxAttempts = 25;
     let retryRafId: number | null = null;
+    let restoredTop: number | null = null;
 
     const performRestore = () => {
       retryRafId = null;
@@ -224,20 +225,27 @@ export function useReaderScroll({
       } else if (typeof savedScrollTop === 'number' && savedScrollTop > 0) {
         el.scrollTo({ top: savedScrollTop, behavior: 'auto' });
       }
+      restoredTop = el.scrollTop;
 
-      // Re-verify after web fonts load and text reflows
+      // Re-verify after web fonts load and text reflows — but ONLY if the
+      // reader is still where we restored it. Previously this unconditionally
+      // yanked the user back to the saved paragraph long after they had
+      // started scrolling, which felt like the scroll "lost its way".
       if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
         document.fonts.ready
           .then(() => {
             if (cancelled) return;
             const freshEl = scrollRef.current;
             const freshNode = paragraphRefs.current[savedPage];
-            if (freshEl && freshNode) {
-              const freshNodeRect = freshNode.getBoundingClientRect();
-              const freshElRect = freshEl.getBoundingClientRect();
-              const freshTarget = freshEl.scrollTop + (freshNodeRect.top - freshElRect.top) - 80;
-              freshEl.scrollTo({ top: Math.max(0, freshTarget), behavior: 'auto' });
+            if (!freshEl || !freshNode) return;
+            if (restoredTop !== null && Math.abs(freshEl.scrollTop - restoredTop) > 8) {
+              return; // user already moved — never fight their scroll
             }
+            const freshNodeRect = freshNode.getBoundingClientRect();
+            const freshElRect = freshEl.getBoundingClientRect();
+            const freshTarget = freshEl.scrollTop + (freshNodeRect.top - freshElRect.top) - 80;
+            freshEl.scrollTo({ top: Math.max(0, freshTarget), behavior: 'auto' });
+            restoredTop = freshEl.scrollTop;
           })
           .catch(() => {});
       }

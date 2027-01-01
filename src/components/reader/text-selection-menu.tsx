@@ -206,6 +206,7 @@ export function TextSelectionMenu({
       exit={{ opacity: 0, scale: 0.94, y: 6 }}
       transition={{ duration: 0.14, ease: 'easeOut' }}
       dir="rtl"
+      onMouseDown={(e) => e.preventDefault()}
       className="no-select fixed z-[100020] flex w-[308px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border p-2 shadow-2xl backdrop-blur-sm"
       style={{
         left: `${coords.left}px`,

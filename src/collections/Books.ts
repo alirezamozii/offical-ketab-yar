@@ -12,6 +12,9 @@ import { canDeleteContent } from '../payload/access';
 
 export const booksCollection: CollectionConfig = {
   slug: 'books',
+  // Deleting moves a book to the Archive (trash) instead of erasing it;
+  // the Archive section can restore it or permanently delete it.
+  trash: true,
   labels: {
     singular: 'کتاب',
     plural: 'کتاب‌ها',
@@ -287,9 +290,13 @@ export const booksCollection: CollectionConfig = {
       },
     ],
     afterDelete: [
-      async ({ id }) => {
+      async ({ id, doc }) => {
         const { deleteBookFromPrisma } = await import('../payload/sync');
-        await deleteBookFromPrisma(id);
+        await deleteBookFromPrisma({
+          id,
+          slug: (doc as { slug?: string } | undefined)?.slug,
+          title: (doc as { title?: string } | undefined)?.title,
+        });
       },
     ],
   },

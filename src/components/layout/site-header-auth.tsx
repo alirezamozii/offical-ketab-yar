@@ -3,6 +3,7 @@
 import { LogIn } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { navigateOfflineSafe } from '@/lib/offline-nav'
 
 export interface HeaderUser {
   name?: string | null
@@ -65,7 +66,7 @@ export function SiteHeaderAuth() {
       pathname === '/' || pathname.startsWith('/auth/') || pathname.startsWith('/onboarding')
         ? '/dashboard'
         : `${pathname}${window.location.search}`
-    router.push(`/auth/signin?callbackUrl=${encodeURIComponent(currentTarget)}`)
+    navigateOfflineSafe(router, `/auth/signin?callbackUrl=${encodeURIComponent(currentTarget)}`)
   }
 
   if (user) {
@@ -79,8 +80,9 @@ export function SiteHeaderAuth() {
   return (
     <button
       type="button"
+      data-header-login
       onClick={() => void handleLogin()}
-      className="group relative inline-flex h-9 shrink-0 items-center gap-1.5 overflow-hidden rounded-full px-3.5 text-xs font-extrabold transition-transform duration-200 hover:scale-[1.03] active:scale-[0.97] sm:h-10 sm:gap-2 sm:px-5 sm:text-sm md:h-10"
+      className="group relative inline-flex h-9 shrink-0 items-center gap-1.5 overflow-hidden rounded-xl px-3.5 text-xs font-extrabold transition-[transform,border-radius] duration-300 ease-[var(--ease-out-expo)] hover:scale-[1.03] active:scale-[0.97] sm:h-10 sm:gap-2 sm:px-5 sm:text-sm md:h-10"
       aria-label="ورود با گوگل"
       style={{
         background: 'linear-gradient(135deg, #c6a072 0%, #9b734b 50%, #6d523a 100%)',

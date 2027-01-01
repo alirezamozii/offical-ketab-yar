@@ -3,23 +3,30 @@
 /**
  * src/lib/offline-package.ts
  * ---------------------------------------------------------------------------
- * Full offline package manager for Bookzi.
+ * Offline app package manager for Bookzi.
  *
  * Downloading the package stores:
- *   • Catalog snapshot (all books + genres) in IndexedDB
- *   • All book pages (bilingual text + metadata) in IndexedDB
- *   • All covers / author photos / embedded illustrations in Cache Storage
+ *   • Catalog snapshot (all books metadata + genres) in IndexedDB
+ *   • Full book pages (bilingual text + metadata) in IndexedDB ONLY for the
+ *     user's own books: read / in-progress / favorited / collected / opened
+ *     (`collectUserRelevantBookSlugs`), never the entire site catalog
+ *   • Covers / author photos / embedded illustrations in Cache Storage
  *     (`bookzi-images`)
- *   • Core route HTML shells + every book/author/blog page in `bookzi-nav`
- *   • Public catalog JSON endpoints in `bookzi-public-api`
+ *   • Core route HTML shells + author/blog/book pages for the user's books
+ *     in `bookzi-nav`
+ *   • Public catalog JSON endpoints + private user dashboard endpoints
  *
  * Reconnect sync checks `/api/offline/manifest` silently and downloads only
- * changed/new books (delta) — no reloads, no wipes, no user-facing errors.
+ * new relevant books / changed books (delta) — no reloads, no wipes, no
+ * user-facing errors. Newly opened/read books are added automatically.
  */
 
 import { useEffect, useState } from 'react';
 import { del, get, keys, set } from 'idb-keyval';
 import {
+  excludeOfflineBook,
+  getExcludedOfflineBooks,
+  getWantedOfflineBooks,
   removeOfflineBookPages,
   saveOfflineBookPagesStrict,
   saveOfflineLibrarySnapshot,
@@ -28,6 +35,7 @@ import { setBookFullyCached } from '@/lib/book-prefetcher';
 import {
   BYPASS_CACHE_HEADER,
   OFFLINE_CORE_ROUTES,
+  PREFETCH_HEADER,
   type OfflineManifest,
   type OfflineManifestBook,
 } from '@/lib/offline-manifest';
@@ -38,11 +46,157 @@ const FULLY_CACHED_KEY = 'ky_fully_cached_books';
 
 const NAV_CACHE = 'bookzi-nav';
 const PUBLIC_API_CACHE = 'bookzi-public-api';
+const USER_API_CACHE = 'bookzi-user-api';
 const IMAGE_CACHE = 'bookzi-images';
 
 const PAGE_CHUNK_SIZE = 50;
 const IMAGE_CONCURRENCY = 4;
 const ROUTE_CONCURRENCY = 4;
+
+/**
+ * LocalStorage keys (direct, without importing the React-heavy registry) that
+ * tell us which books belong to this user: reading progress, favorites,
+ * collections, onboarding pick, recent pages/sessions, highlights/bookmarks
+ * and the explicit "wanted" list written when a reader is opened.
+ */
+const USER_BOOK_STORAGE_KEYS = {
+  progress: 'ky_progress',
+  favorites: 'ky_favorites',
+  collections: 'ky_collections',
+  onboarding: 'ky_onboarding',
+  recentPages: 'ky_recent_pages',
+  sessionHistory: 'ky_reader_session_history',
+} as const;
+
+const PER_BOOK_KEY_PREFIXES = ['ky_hl_', 'ky_bm_', 'ky_chat_', 'ky_complete_'];
+
+function parseStored(raw: string | null): unknown {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function addSlugValue(target: Set<string>, value: unknown): void {
+  if (typeof value === 'string') {
+    const clean = value.trim();
+    if (clean) target.add(clean);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    const slug = (value as { slug?: unknown }).slug;
+    if (typeof slug === 'string' && slug.trim()) target.add(slug.trim());
+  }
+}
+
+function addSlugCollection(target: Set<string>, value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value) addSlugValue(target, item);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    // Favorites/progress can be a map keyed by slug (`{ [slug]: {...} }`)
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (key.trim()) target.add(key.trim());
+      addSlugValue(target, entry);
+    }
+  }
+}
+
+/**
+ * Slugs of the books that belong to this user and should be downloadable for
+ * offline reading: previously read / in-progress books, favorites,
+ * collections, onboarding pick, recent pages and annotated books. Books the
+ * whole site happens to host are NOT included — only the user's own shelf.
+ */
+export function collectUserRelevantBookSlugs(): string[] {
+  if (typeof window === 'undefined') return [];
+  const slugs = new Set<string>();
+  try {
+    const progress = parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.progress));
+    if (progress && typeof progress === 'object') {
+      for (const key of Object.keys(progress as Record<string, unknown>)) {
+        if (key.trim()) slugs.add(key.trim());
+      }
+    }
+
+    addSlugCollection(
+      slugs,
+      parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.favorites)),
+    );
+
+    const collections = parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.collections));
+    if (Array.isArray(collections)) {
+      for (const collection of collections) {
+        const list = (collection as { bookSlugs?: unknown } | null)?.bookSlugs;
+        if (Array.isArray(list)) {
+          for (const item of list) addSlugValue(slugs, item);
+        }
+      }
+    }
+
+    const onboarding = parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.onboarding));
+    if (onboarding && typeof onboarding === 'object') {
+      addSlugValue(slugs, (onboarding as { firstBookSlug?: unknown }).firstBookSlug);
+    }
+
+    addSlugCollection(
+      slugs,
+      parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.recentPages)),
+    );
+    addSlugCollection(
+      slugs,
+      parseStored(localStorage.getItem(USER_BOOK_STORAGE_KEYS.sessionHistory)),
+    );
+
+    for (const slug of getWantedOfflineBooks()) addSlugValue(slugs, slug);
+
+    // Per-book keys: highlights, bookmarks, chat, completion flags.
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      for (const prefix of PER_BOOK_KEY_PREFIXES) {
+        if (key.startsWith(prefix) && key.length > prefix.length) {
+          addSlugValue(slugs, key.slice(prefix.length));
+          break;
+        }
+      }
+    }
+  } catch {
+    // localStorage unavailable — no user books to add.
+  }
+
+  for (const excluded of getExcludedOfflineBooks()) slugs.delete(excluded);
+  return [...slugs];
+}
+
+/** Must stay in sync with PRIVATE_API_PREFIXES in `src/app/sw.ts`. */
+const PRIVATE_API_PREFIXES = [
+  '/api/xp',
+  '/api/achievements',
+  '/api/stats',
+  '/api/goals',
+  '/api/activity',
+  '/api/leaderboard',
+  '/api/vocabulary',
+  '/api/reading',
+  '/api/collections',
+  '/api/notifications',
+  '/api/settings',
+];
+
+function isPrivateApiUrl(rawUrl: string): boolean {
+  try {
+    const pathname = new URL(rawUrl, 'http://localhost').pathname;
+    return PRIVATE_API_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    );
+  } catch {
+    return false;
+  }
+}
 
 const CATALOG_WARM_URLS = [
   '/api/genres',
@@ -53,6 +207,31 @@ const CATALOG_WARM_URLS = [
   '/api/books?limit=100',
   '/api/books?sort=rating&limit=100',
   '/api/blog?limit=50',
+];
+
+/**
+ * Personal read-only dashboard/sync endpoints warmed so stats, achievements,
+ * goals, vocabulary games and dashboard widgets all work offline even if the
+ * user never visited those pages online before going offline.
+ */
+const USER_DATA_WARM_URLS = [
+  '/api/xp',
+  '/api/achievements',
+  '/api/stats',
+  '/api/goals',
+  '/api/activity',
+  '/api/challenges',
+  '/api/leaderboard?period=week',
+  '/api/leaderboard?period=month',
+  '/api/leaderboard?period=all',
+  '/api/vocabulary',
+  '/api/vocabulary/daily-words',
+  '/api/reading/progress',
+  '/api/reading/history/sync',
+  '/api/collections/sync',
+  '/api/settings',
+  '/api/notifications',
+  '/api/bookshelf.json',
 ];
 
 export interface OfflineBookRecord {
@@ -320,6 +499,7 @@ async function cacheRouteHtml(path: string): Promise<boolean> {
       redirect: 'follow',
       headers: {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        [PREFETCH_HEADER]: '1',
       },
     });
     if (!response.ok) return false;
@@ -335,10 +515,14 @@ async function warmPublicApi(url: string): Promise<void> {
     const response = await fetch(url, {
       method: 'GET',
       credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        [PREFETCH_HEADER]: '1',
+      },
     });
     if (!response.ok) return;
-    await putCacheResponse(PUBLIC_API_CACHE, url, response);
+    const cacheName = isPrivateApiUrl(url) ? USER_API_CACHE : PUBLIC_API_CACHE;
+    await putCacheResponse(cacheName, url, response);
   } catch {
     // ignore offline/network failures for individual warm endpoints
   }
@@ -649,20 +833,28 @@ async function runPackageOperation(
     const prevRevision = state.bundleRevision;
     const isFull = mode === 'download' || !state.installed || !prevRevision;
     const revisionChanged = prevRevision !== manifest.revision;
+
+    // Only the user's own books (read/in-progress/favorited/collected/opened)
+    // get their full pages downloaded — never the entire site catalog.
+    const relevantSlugs = new Set<string>([
+      ...collectUserRelevantBookSlugs(),
+      ...Object.keys(state.books),
+    ]);
+    const relevantBooks = manifest.books.filter((b) => relevantSlugs.has(b.slug));
+
     const nextBooks: Record<string, OfflineBookRecord> = { ...state.books };
     const nextFailed: Record<string, string> = {};
-    const manifestSlugs = new Set(manifest.books.map((b) => b.slug));
     for (const [slug, msg] of Object.entries(state.failed)) {
-      if (manifestSlugs.has(slug)) nextFailed[slug] = msg;
+      if (relevantSlugs.has(slug)) nextFailed[slug] = msg;
     }
 
-    const pendingBooks = manifest.books.filter((book) => {
+    const pendingBooks = relevantBooks.filter((book) => {
       const existing = nextBooks[book.slug];
       return !existing || existing.revision !== book.revision;
     });
     const needsWork = isFull || revisionChanged || pendingBooks.length > 0;
 
-    const totalPages = manifest.books.reduce(
+    const totalPages = relevantBooks.reduce(
       (sum, b) => sum + (Number.isFinite(b.pageCount) && b.pageCount > 0 ? b.pageCount : 0),
       0,
     );
@@ -672,7 +864,7 @@ async function runPackageOperation(
         ...state,
         installed: true,
         lastCheckedAt: Date.now(),
-        totalBooks: manifest.books.length,
+        totalBooks: Object.keys(nextBooks).length,
         totalPages,
         failed: nextFailed,
       };
@@ -693,12 +885,13 @@ async function runPackageOperation(
     let updated = false;
     let downloadedBooks = 0;
 
-    // 1) Catalog snapshot + public JSON endpoints
+    // 1) Catalog snapshot + public + user-dashboard JSON endpoints
+    const warmUrls = [...CATALOG_WARM_URLS, ...USER_DATA_WARM_URLS];
     setProgress({
       mode,
       phase: 'catalog',
       current: 0,
-      total: CATALOG_WARM_URLS.length,
+      total: warmUrls.length,
       percent: 3,
       message: 'ذخیره فهرست کتاب‌ها، نویسندگان و ژانرها...',
     });
@@ -706,15 +899,15 @@ async function runPackageOperation(
       await saveOfflineLibrarySnapshot(manifest.books, manifest.genres);
     }
     let catalogDone = 0;
-    await runLimited(CATALOG_WARM_URLS, 2, async (url) => {
+    await runLimited(warmUrls, 2, async (url) => {
       await warmPublicApi(url);
       catalogDone++;
       setProgress({
         mode,
         phase: 'catalog',
         current: catalogDone,
-        total: CATALOG_WARM_URLS.length,
-        percent: 3 + Math.round((catalogDone / CATALOG_WARM_URLS.length) * 5),
+        total: warmUrls.length,
+        percent: 3 + Math.round((catalogDone / warmUrls.length) * 5),
         message: 'ذخیره فهرست کتاب‌ها، نویسندگان و ژانرها...',
       });
     });
@@ -829,7 +1022,7 @@ async function runPackageOperation(
             bundleRevision: manifest.revision,
             lastCheckedAt: Date.now(),
             updatedAt: Date.now(),
-            totalBooks: manifest.books.length,
+            totalBooks: Object.keys(nextBooks).length,
             totalPages,
           };
           await commitState(state);
@@ -892,7 +1085,7 @@ async function runPackageOperation(
       bundleRevision: manifest.revision,
       books: { ...nextBooks },
       failed: { ...nextFailed },
-      totalBooks: manifest.books.length,
+      totalBooks: Object.keys(nextBooks).length,
       totalPages,
     };
     await commitState(finalState);
@@ -919,7 +1112,11 @@ async function runPackageOperation(
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
-/** Download/install the full offline package (explicit user action). */
+/**
+ * Download/install the offline app package (explicit user action).
+ * App shell, catalog and images are cached; full page content is downloaded
+ * only for the user's own books (read/in-progress/favorited/collected/opened).
+ */
 export async function downloadOfflinePackage(): Promise<OfflinePackageSyncResult> {
   return runPackageOperation('download', { silent: false });
 }
@@ -974,7 +1171,14 @@ export async function removeOfflinePackage(): Promise<void> {
     // ignore
   }
   if (typeof caches !== 'undefined') {
-    const cacheNames = [NAV_CACHE, PUBLIC_API_CACHE, 'bookzi-rsc', 'bookzi-book-content', IMAGE_CACHE];
+    const cacheNames = [
+      NAV_CACHE,
+      PUBLIC_API_CACHE,
+      USER_API_CACHE,
+      'bookzi-rsc',
+      'bookzi-book-content',
+      IMAGE_CACHE,
+    ];
     await Promise.all(
       cacheNames.map(async (name) => {
         try {
@@ -994,6 +1198,7 @@ export async function removeOfflinePackage(): Promise<void> {
 export async function removeOfflineBook(slug: string): Promise<void> {
   if (typeof window === 'undefined' || !slug) return;
   const state = await loadOfflinePackageState();
+  excludeOfflineBook(slug);
   await removeOfflineBookPages(slug);
   try {
     const raw = localStorage.getItem(FULLY_CACHED_KEY);

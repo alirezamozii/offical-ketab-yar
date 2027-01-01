@@ -330,11 +330,18 @@ export async function deleteAuthorAdminAction(id: string): Promise<AdminActionRe
   try {
     const { getPayloadClient } = await import('@/lib/payload')
     const payload = await getPayloadClient()
-    await payload.delete({ collection: 'authors', id })
+    // Soft delete -> archive. Trashing an author also archives their books
+    // (handled in the Authors collection hook) so nothing remains on the site.
+    await payload.update({
+      collection: 'authors',
+      id,
+      data: { deletedAt: new Date().toISOString() },
+      depth: 0,
+    })
     revalidateAuthor()
-    return { success: true, message: 'نویسنده با موفقیت حذف شد.' }
+    return { success: true, message: 'نویسنده به آرشیو منتقل شد.' }
   } catch (err: any) {
-    return { success: false, message: err?.message || 'خطا در حذف نویسنده.' }
+    return { success: false, message: err?.message || 'خطا در انتقال نویسنده به آرشیو.' }
   }
 }
 
@@ -543,11 +550,16 @@ export async function deleteBookAdminAction(id: string): Promise<AdminActionResu
   try {
     const { getPayloadClient } = await import('@/lib/payload')
     const payload = await getPayloadClient()
-    await payload.delete({ collection: 'books', id })
+    await payload.update({
+      collection: 'books',
+      id,
+      data: { deletedAt: new Date().toISOString() },
+      depth: 0,
+    })
     revalidateBook()
-    return { success: true, message: 'کتاب با موفقیت حذف شد.' }
+    return { success: true, message: 'کتاب به آرشیو منتقل شد.' }
   } catch (err: any) {
-    return { success: false, message: err?.message || 'خطا در حذف کتاب.' }
+    return { success: false, message: err?.message || 'خطا در انتقال کتاب به آرشیو.' }
   }
 }
 
@@ -661,11 +673,16 @@ export async function deleteQuoteAdminAction(id: string): Promise<AdminActionRes
   try {
     const { getPayloadClient } = await import('@/lib/payload')
     const payload = await getPayloadClient()
-    await payload.delete({ collection: 'quotes', id })
+    await payload.update({
+      collection: 'quotes',
+      id,
+      data: { deletedAt: new Date().toISOString() },
+      depth: 0,
+    })
     revalidateQuotes()
-    return { success: true, message: 'نقل‌قول حذف شد.' }
+    return { success: true, message: 'نقل‌قول به آرشیو منتقل شد.' }
   } catch (err: any) {
-    return { success: false, message: err?.message || 'خطا در حذف نقل‌قول.' }
+    return { success: false, message: err?.message || 'خطا در انتقال نقل‌قول به آرشیو.' }
   }
 }
 
@@ -760,10 +777,175 @@ export async function deleteBlogPostAdminAction(id: string): Promise<AdminAction
   try {
     const { getPayloadClient } = await import('@/lib/payload')
     const payload = await getPayloadClient()
-    await payload.delete({ collection: 'blogPosts', id })
+    await payload.update({
+      collection: 'blogPosts',
+      id,
+      data: { deletedAt: new Date().toISOString() },
+      depth: 0,
+    })
     revalidateBlog()
-    return { success: true, message: 'مقاله حذف شد.' }
+    return { success: true, message: 'مقاله به آرشیو منتقل شد.' }
   } catch (err: any) {
-    return { success: false, message: err?.message || 'خطا در حذف مقاله.' }
+    return { success: false, message: err?.message || 'خطا در انتقال مقاله به آرشیو.' }
+  }
+}
+
+// ── Archive (Trash) ──────────────────────────────────────────────────────────
+
+export type AdminArchiveEntity = 'books' | 'authors' | 'quotes' | 'blogPosts'
+
+export interface AdminArchiveItem {
+  key: string
+  entity: AdminArchiveEntity
+  entityLabel: string
+  id: string
+  title: string
+  subtitle: string
+  slug: string
+  deletedAt: string
+}
+
+const ARCHIVE_ENTITY_LABELS: Record<AdminArchiveEntity, string> = {
+  books: 'کتاب',
+  authors: 'نویسنده',
+  quotes: 'نقل‌قول',
+  blogPosts: 'مقاله',
+}
+
+export async function listArchiveAdminAction(): Promise<AdminArchiveItem[]> {
+  await assertAdminAccess()
+  try {
+    const { getPayloadClient } = await import('@/lib/payload')
+    const payload = await getPayloadClient()
+    const [booksRes, authorsRes, quotesRes, postsRes] = await Promise.all([
+      payload.find({ collection: 'books', trash: true, limit: 250, depth: 0, sort: '-deletedAt' }),
+      payload.find({ collection: 'authors', trash: true, limit: 250, depth: 0, sort: '-deletedAt' }),
+      payload.find({ collection: 'quotes', trash: true, limit: 250, depth: 0, sort: '-deletedAt' }),
+      payload.find({ collection: 'blogPosts', trash: true, limit: 250, depth: 0, draft: true, sort: '-deletedAt' }),
+    ])
+
+    const items: AdminArchiveItem[] = []
+
+    for (const doc of booksRes.docs as any[]) {
+      if (!doc?.deletedAt) continue
+      items.push({
+        key: `books:${doc.id}`,
+        entity: 'books',
+        entityLabel: ARCHIVE_ENTITY_LABELS.books,
+        id: String(doc.id),
+        title: doc.title || 'کتاب بدون عنوان',
+        subtitle: [doc.slug, doc.level].filter(Boolean).join(' · '),
+        slug: doc.slug || '',
+        deletedAt: new Date(doc.deletedAt).toISOString(),
+      })
+    }
+    for (const doc of authorsRes.docs as any[]) {
+      if (!doc?.deletedAt) continue
+      items.push({
+        key: `authors:${doc.id}`,
+        entity: 'authors',
+        entityLabel: ARCHIVE_ENTITY_LABELS.authors,
+        id: String(doc.id),
+        title: doc.nameFa || doc.name || 'نویسنده بدون نام',
+        subtitle: [doc.name, doc.slug].filter(Boolean).join(' · '),
+        slug: doc.slug || '',
+        deletedAt: new Date(doc.deletedAt).toISOString(),
+      })
+    }
+    for (const doc of quotesRes.docs as any[]) {
+      if (!doc?.deletedAt) continue
+      const text = String(doc.text || '')
+      items.push({
+        key: `quotes:${doc.id}`,
+        entity: 'quotes',
+        entityLabel: ARCHIVE_ENTITY_LABELS.quotes,
+        id: String(doc.id),
+        title: text.length > 90 ? `${text.slice(0, 90)}…` : text || 'نقل‌قول بدون متن',
+        subtitle: [doc.bookTitle, doc.slug].filter(Boolean).join(' · '),
+        slug: doc.slug || '',
+        deletedAt: new Date(doc.deletedAt).toISOString(),
+      })
+    }
+    for (const doc of postsRes.docs as any[]) {
+      if (!doc?.deletedAt) continue
+      items.push({
+        key: `blogPosts:${doc.id}`,
+        entity: 'blogPosts',
+        entityLabel: ARCHIVE_ENTITY_LABELS.blogPosts,
+        id: String(doc.id),
+        title: doc.title || 'مقاله بدون عنوان',
+        subtitle: [doc.slug, doc._status === 'published' ? 'منتشرشده' : 'پیش‌نویس']
+          .filter(Boolean)
+          .join(' · '),
+        slug: doc.slug || '',
+        deletedAt: new Date(doc.deletedAt).toISOString(),
+      })
+    }
+
+    items.sort((a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime())
+    return items
+  } catch (err) {
+    console.error('[admin] listArchiveAdminAction failed:', err)
+    return []
+  }
+}
+
+export async function restoreArchivedAdminAction(
+  entity: AdminArchiveEntity,
+  id: string,
+): Promise<AdminActionResult> {
+  await assertAdminAccess()
+  try {
+    const { getPayloadClient } = await import('@/lib/payload')
+    const payload = await getPayloadClient()
+    await payload.update({
+      collection: entity,
+      id,
+      data: { deletedAt: null },
+      trash: true,
+      depth: 0,
+    })
+    if (entity === 'books') revalidateBook()
+    else if (entity === 'authors') revalidateAuthor()
+    else if (entity === 'quotes') revalidateQuotes()
+    else revalidateBlog()
+    return { success: true, message: 'مورد انتخاب‌شده به بخش اصلی بازگردانده شد.' }
+  } catch (err: any) {
+    return { success: false, message: err?.message || 'خطا در بازگردانی از آرشیو.' }
+  }
+}
+
+export async function permanentlyDeleteArchivedAdminAction(
+  entity: AdminArchiveEntity,
+  id: string,
+): Promise<AdminActionResult> {
+  await assertAdminAccess()
+  try {
+    const { getPayloadClient } = await import('@/lib/payload')
+    const payload = await getPayloadClient()
+
+    // Hard-deleting an author also permanently deletes their archived books
+    // so no orphaned books stay behind in the archive.
+    if (entity === 'authors') {
+      const booksRes = await payload.find({
+        collection: 'books',
+        trash: true,
+        where: { author: { equals: id } },
+        limit: 500,
+        depth: 0,
+      })
+      for (const book of booksRes.docs as any[]) {
+        await payload.delete({ collection: 'books', id: book.id, trash: true })
+      }
+    }
+
+    await payload.delete({ collection: entity, id, trash: true })
+    if (entity === 'books') revalidateBook()
+    else if (entity === 'authors') revalidateAuthor()
+    else if (entity === 'quotes') revalidateQuotes()
+    else revalidateBlog()
+    return { success: true, message: 'برای همیشه حذف شد.' }
+  } catch (err: any) {
+    return { success: false, message: err?.message || 'خطا در حذف قطعی.' }
   }
 }

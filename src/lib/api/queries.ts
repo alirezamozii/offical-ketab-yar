@@ -47,9 +47,8 @@ export async function fetchXp(): Promise<XPStats> {
 
 export async function fetchBooksBySlugs(slugs: string[]): Promise<unknown[]> {
   if (slugs.length === 0) return []
-  const res = await fetch(`/api/books?slugs=${encodeURIComponent(slugs.join(','))}`)
-  if (!res.ok) return []
-  return res.json()
+  const { fetchBooksBySlugsResilient } = await import('@/lib/offline-books')
+  return fetchBooksBySlugsResilient(slugs)
 }
 
 export async function fetchVocabulary(): Promise<unknown[]> {

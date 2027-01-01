@@ -2,7 +2,7 @@
 
 import { getQueryClient } from '@/components/providers/query-provider'
 
-const PRIVATE_SW_CACHES = ['bookzi-api', 'bookzi-rsc', 'bookzi-nav']
+const PRIVATE_SW_CACHES = ['bookzi-api', 'bookzi-rsc', 'bookzi-nav', 'bookzi-user-api']
 
 /**
  * Purges per-account client caches (React Query + SW HTML/RSC/legacy API
