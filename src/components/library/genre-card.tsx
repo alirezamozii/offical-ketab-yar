@@ -211,7 +211,7 @@ export function GenreCard({
 
   return (
     <div
-      className="transition-all duration-300 motion-safe:hover:-translate-y-1.5 motion-safe:active:scale-[0.98] animate-in fade-in slide-in-from-bottom-3 fill-mode-both"
+      className="transition-all duration-300 motion-safe:hover:-translate-y-1 motion-safe:active:scale-[0.98] animate-in fade-in slide-in-from-bottom-3 fill-mode-both"
       style={{
         animationDelay: `${Math.min(index * 35, 280)}ms`,
       }}

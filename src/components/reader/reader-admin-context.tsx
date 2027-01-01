@@ -26,6 +26,7 @@ export interface ReaderAdminContextValue {
   mode: ReaderViewMode
   setMode: (mode: ReaderViewMode) => void
   embedded: boolean
+  bookSlug: string
   backHref?: string
   backLabel: string
   onClose?: () => void

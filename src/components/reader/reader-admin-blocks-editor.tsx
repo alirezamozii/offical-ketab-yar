@@ -1070,21 +1070,40 @@ export function ReaderAdminBlocksEditor({
                       />
                     )}
                     {block.itemsEn.map((it, iIdx) => (
-                      <LabeledInput
+                      <div
                         key={iIdx}
-                        label={`${formatFaNumber(iIdx + 1)}. ${it.slice(0, 80)}`}
-                        value={block.itemsFa?.[iIdx] || ''}
-                        onChange={(val) =>
-                          updateBlock(block.id, (prev) => {
-                            const lc = prev as Extract<ReaderBlock, { type: 'list' | 'callout' }>;
-                            const nextItems = [...(lc.itemsFa || lc.itemsEn.map(() => ''))];
-                            nextItems[iIdx] = val;
-                            return { ...lc, itemsFa: nextItems };
-                          })
-                        }
-                        style={inputStyle}
-                        muted={themeStyle.muted}
-                      />
+                        className="space-y-1.5 rounded-lg border p-2"
+                        style={{ borderColor: themeStyle.border }}
+                      >
+                        <LabeledInput
+                          label={`${formatFaNumber(iIdx + 1)}. متن انگلیسی`}
+                          value={it}
+                          onChange={(val) =>
+                            updateBlock(block.id, (prev) => {
+                              const lc = prev as Extract<ReaderBlock, { type: 'list' | 'callout' }>;
+                              const nextEn = [...lc.itemsEn];
+                              nextEn[iIdx] = val;
+                              return { ...lc, itemsEn: nextEn };
+                            })
+                          }
+                          style={inputStyle}
+                          muted={themeStyle.muted}
+                        />
+                        <LabeledInput
+                          label={`${formatFaNumber(iIdx + 1)}. ترجمه فارسی`}
+                          value={block.itemsFa?.[iIdx] || ''}
+                          onChange={(val) =>
+                            updateBlock(block.id, (prev) => {
+                              const lc = prev as Extract<ReaderBlock, { type: 'list' | 'callout' }>;
+                              const nextItems = [...(lc.itemsFa || lc.itemsEn.map(() => ''))];
+                              nextItems[iIdx] = val;
+                              return { ...lc, itemsFa: nextItems };
+                            })
+                          }
+                          style={inputStyle}
+                          muted={themeStyle.muted}
+                        />
+                      </div>
                     ))}
                   </div>
                 )}

@@ -274,7 +274,7 @@ export function HeaderSearchModal({
       aria-label="جستجو"
       data-state={open ? 'open' : 'closed'}
       className={cn(
-        'fixed inset-0 z-[100032] flex items-start justify-center bg-black/60 backdrop-blur-md p-4 sm:p-6',
+        'fixed inset-0 z-(--z-search-modal) flex items-start justify-center bg-black/60 backdrop-blur-md p-4 sm:p-6',
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         'data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0',
         'duration-200 ease-out motion-reduce:transition-none',
@@ -522,23 +522,24 @@ export function HeaderSearchModal({
               حداقل ۲ حرف وارد کنید…
             </p>
           )}
-        </form>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <CornerDownLeft className="h-3 w-3" />
-            باز کردن نتیجه
-          </span>
-          <Link
-            href={trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search'}
-            onClick={onClose}
-            className="inline-flex items-center gap-1 font-medium text-gold-600 dark:text-gold-400 hover:underline"
-          >
-            <span>ورود به صفحه کامل جستجو</span>
-            <span aria-hidden="true">←</span>
-          </Link>
-          <span>Escape برای بستن</span>
-        </div>
+          {/* ─── footer hint bar (inside card so light/dark contrast is always crisp) ─── */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/30 px-3.5 py-2.5 text-xs text-foreground/75">
+            <span className="hidden items-center gap-1 lg:flex">
+              <CornerDownLeft className="h-3 w-3" />
+              باز کردن نتیجه
+            </span>
+            <Link
+              href={trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search'}
+              onClick={onClose}
+              className="inline-flex items-center gap-1 font-semibold text-gold-700 hover:underline dark:text-gold-400"
+            >
+              <span>ورود به صفحه کامل جستجو</span>
+              <span aria-hidden="true">←</span>
+            </Link>
+            <span className="hidden lg:inline">Escape برای بستن</span>
+          </div>
+        </form>
       </div>
     </div>,
     document.body

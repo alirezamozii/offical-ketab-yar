@@ -19,11 +19,37 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform?: string }>;
 }
 
+declare global {
+  interface Window {
+    __bookziBip?: BeforeInstallPromptEvent | null;
+  }
+}
+
 export const PWA_INSTALL_STATE_EVENT = 'bookzi:pwa-install-state';
+const INSTALLED_STORAGE_KEY = 'bz:pwa:installed';
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedThisSession = false;
 let captureBound = false;
+
+function readPersistedInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(INSTALLED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writePersistedInstalled(value: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value) localStorage.setItem(INSTALLED_STORAGE_KEY, '1');
+    else localStorage.removeItem(INSTALLED_STORAGE_KEY);
+  } catch {
+    // ignore quota / private mode
+  }
+}
 
 function emitInstallStateChange(): void {
   if (typeof window === 'undefined') return;
@@ -67,24 +93,37 @@ export function initPwaInstallCapture(): void {
   captureBound = true;
   if (isPwaStandalone()) installedThisSession = true;
 
+  // Adopt any `beforeinstallprompt` captured by the early <head> script
+  // before this JS bundle finished executing.
+  if (!deferredPrompt && window.__bookziBip) {
+    deferredPrompt = window.__bookziBip;
+    installedThisSession = false;
+    writePersistedInstalled(false);
+    emitInstallStateChange();
+  }
+
   window.addEventListener('beforeinstallprompt', (event) => {
     // Keep the browser's mini-infobar suppressed — we decide when to prompt.
     event.preventDefault();
     deferredPrompt = event as BeforeInstallPromptEvent;
+    window.__bookziBip = deferredPrompt;
     // A fresh prompt means the browser considers the app installable right
-    // now (e.g. user uninstalled it), so forget any previous session install.
+    // now (e.g. user uninstalled it), so clear any persisted installed flag.
     installedThisSession = false;
+    writePersistedInstalled(false);
     emitInstallStateChange();
   });
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
+    window.__bookziBip = null;
     installedThisSession = true;
+    writePersistedInstalled(true);
     emitInstallStateChange();
   });
 }
 
 export function isPwaInstalledThisSession(): boolean {
-  return installedThisSession;
+  return installedThisSession || readPersistedInstalled();
 }
 
 /**
@@ -93,14 +132,16 @@ export function isPwaInstalledThisSession(): boolean {
  * (e.g. already installed, iOS Safari, or the event never fired).
  */
 export async function promptPwaInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
-  const evt = deferredPrompt;
+  const evt = deferredPrompt ?? (typeof window !== 'undefined' ? window.__bookziBip ?? null : null);
   if (!evt || isPwaStandalone() || installedThisSession) return 'unavailable';
   try {
     await evt.prompt();
     const choice = await evt.userChoice;
     if (deferredPrompt === evt) deferredPrompt = null;
+    if (typeof window !== 'undefined' && window.__bookziBip === evt) window.__bookziBip = null;
     if (choice?.outcome === 'accepted') {
       installedThisSession = true;
+      writePersistedInstalled(true);
       emitInstallStateChange();
       return 'accepted';
     }
@@ -108,6 +149,7 @@ export async function promptPwaInstall(): Promise<'accepted' | 'dismissed' | 'un
     return 'dismissed';
   } catch {
     if (deferredPrompt === evt) deferredPrompt = null;
+    if (typeof window !== 'undefined' && window.__bookziBip === evt) window.__bookziBip = null;
     emitInstallStateChange();
     return 'unavailable';
   }

@@ -109,6 +109,7 @@ export function WordDetailDialog({
   const [newSynonym, setNewSynonym] = useState('');
   const [newAntonym, setNewAntonym] = useState('');
   const [newCategory, setNewCategory] = useState('');
+  const autoFilledWordIdRef = useRef<string | null>(null);
 
   // useVocabMeta with the current word's bookSlug so system book-categories
   // appear automatically. We pass just the one word to keep the auto-derive
@@ -166,6 +167,71 @@ export function WordDetailDialog({
       setEditDefinition(word.definition || '');
     }
   }, [editing, word]);
+
+  // Auto-populate synonyms, antonyms, and difficulty level from the dictionary
+  // when opening a word that doesn't have them yet (never overwrites user edits).
+  useEffect(() => {
+    if (!open || !word) return;
+    if (autoFilledWordIdRef.current === word.id) return;
+    const currentMeta = meta.getMeta(word.id);
+    const needsSyn = !currentMeta.synonyms || currentMeta.synonyms.length === 0;
+    const needsAnt = !currentMeta.antonyms || currentMeta.antonyms.length === 0;
+    const needsDiff = !currentMeta.difficulty;
+    if (!needsSyn && !needsAnt && !needsDiff) {
+      autoFilledWordIdRef.current = word.id;
+      return;
+    }
+    autoFilledWordIdRef.current = word.id;
+    let cancelled = false;
+    fetch('/api/dictionary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ word: word.word, context: word.context || '' }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {
+        synonyms?: unknown;
+        antonyms?: unknown;
+        cefr?: string;
+        level?: string;
+        frequencyBand?: string;
+      } | null) => {
+        if (cancelled || !data) return;
+        const patch: {
+          synonyms?: string[];
+          antonyms?: string[];
+          difficulty?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+        } = {};
+        if (needsSyn && Array.isArray(data.synonyms)) {
+          const syns = data.synonyms
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 6);
+          if (syns.length > 0) patch.synonyms = syns;
+        }
+        if (needsAnt && Array.isArray(data.antonyms)) {
+          const ants = data.antonyms
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 6);
+          if (ants.length > 0) patch.antonyms = ants;
+        }
+        if (needsDiff) {
+          const cefr = String(data.cefr || data.level || '').trim().toUpperCase();
+          if (cefr === 'A1' || cefr === 'A2' || cefr === 'B1' || cefr === 'B2' || cefr === 'C1' || cefr === 'C2') {
+            patch.difficulty = cefr;
+          } else if (data.frequencyBand === 'common') patch.difficulty = 'A2';
+          else if (data.frequencyBand === 'moderate') patch.difficulty = 'B1';
+          else if (data.frequencyBand === 'rare') patch.difficulty = 'C1';
+        }
+        if (Object.keys(patch).length > 0) {
+          meta.setMeta(word.id, patch);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per opened word id
+  }, [open, word?.id]);
 
   if (!word) return null;
   const status = srs.getStatus(word.id);
@@ -283,7 +349,7 @@ export function WordDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle className="sr-only">جزئیات واژه</DialogTitle>
           <DialogDescription className="sr-only">مشاهده کامل جزئیات این واژه</DialogDescription>
@@ -433,17 +499,9 @@ export function WordDetailDialog({
             </div>
           )}
 
-          {/* Example in book (context) */}
+          {/* Example in book (context) — single matching line + EN/FA toggle */}
           {word.context && !editing && (
-            <div className="rounded-xl border-s-4 border-gold-400 bg-gold-500/5 p-3">
-              <p className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <SquareAsterisk className="h-3 w-3" />
-                نمونه در کتاب
-              </p>
-              <p className="text-sm italic leading-relaxed" dir="ltr">
-                “{word.context}”
-              </p>
-            </div>
+            <BookLineExample context={word.context} word={word.word} />
           )}
 
           {/* Synonyms */}
@@ -774,6 +832,95 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg bg-background p-2">
       <div className="text-sm font-bold text-gold-700 dark:text-gold-400">{value}</div>
       <div className="text-[10px] text-muted-foreground">{label}</div>
+    </div>
+  );
+}
+
+function extractMatchingLine(context: string, word: string): string {
+  const cleaned = context.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const needle = word.trim().toLowerCase();
+  const match = sentences.find((s) => s.toLowerCase().includes(needle));
+  return (match || sentences[0] || cleaned).trim();
+}
+
+function BookLineExample({ context, word }: { context: string; word: string }) {
+  const line = useMemo(() => extractMatchingLine(context, word), [context, word]);
+  const [lang, setLang] = useState<'en' | 'fa'>('en');
+  const [faLine, setFaLine] = useState<string>('');
+  const [loadingFa, setLoadingFa] = useState(false);
+
+  const handleToggle = (next: 'en' | 'fa') => {
+    setLang(next);
+    if (next === 'fa' && !faLine && !loadingFa && line) {
+      setLoadingFa(true);
+      fetch('/api/ai/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: line, targetLang: 'fa' }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { translation?: string; text?: string } | null) => {
+          const translated = (data?.translation || data?.text || '').trim();
+          if (translated) setFaLine(translated);
+        })
+        .catch(() => {})
+        .finally(() => setLoadingFa(false));
+    }
+  };
+
+  if (!line) return null;
+
+  return (
+    <div className="rounded-xl border-s-4 border-gold-400 bg-gold-500/5 p-3">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <SquareAsterisk className="h-3 w-3" />
+          نمونه در کتاب
+        </p>
+        <div
+          role="tablist"
+          aria-label="زبان نمونه کتاب"
+          className="inline-flex items-center rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={lang === 'en'}
+            onClick={() => handleToggle('en')}
+            className={
+              lang === 'en'
+                ? 'rounded-md bg-card px-2 py-0.5 font-semibold text-foreground shadow-sm'
+                : 'rounded-md px-2 py-0.5 font-medium text-muted-foreground hover:text-foreground'
+            }
+          >
+            English
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={lang === 'fa'}
+            onClick={() => handleToggle('fa')}
+            className={
+              lang === 'fa'
+                ? 'rounded-md bg-card px-2 py-0.5 font-semibold text-foreground shadow-sm'
+                : 'rounded-md px-2 py-0.5 font-medium text-muted-foreground hover:text-foreground'
+            }
+          >
+            فارسی
+          </button>
+        </div>
+      </div>
+      {lang === 'en' ? (
+        <p className="text-sm italic leading-relaxed" dir="ltr">
+          “{line}”
+        </p>
+      ) : (
+        <p className="text-sm leading-relaxed text-foreground/90" dir="rtl">
+          {loadingFa ? 'در حال ترجمه...' : faLine || line}
+        </p>
+      )}
     </div>
   );
 }

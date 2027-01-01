@@ -162,8 +162,15 @@ export function useProgressiveBookPages(
   // Opening a book signals interest: remember it so the offline package
   // automatically keeps a complete copy of the user's own books.
   useEffect(() => {
-    if (initialBook.slug) addWantedOfflineBook(initialBook.slug);
-  }, [initialBook.slug]);
+    if (!initialBook.slug) return;
+    addWantedOfflineBook(initialBook.slug);
+    if (!disabled && initialBook.pages.length > 0) {
+      const realPages = initialBook.pages.filter((p) => p && !p.isPlaceholder);
+      if (realPages.length > 0) {
+        void saveOfflineBookPages(initialBook.slug, realPages);
+      }
+    }
+  }, [disabled, initialBook.slug, initialBook.pages]);
 
   const schedulePersist = useCallback(() => {
     if (disabled || !initialBook.slug) return;

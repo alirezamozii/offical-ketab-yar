@@ -16,9 +16,8 @@ export function QuotesSkeleton() {
       <span className="sr-only">در حال بارگذاری گالری کوت‌ها…</span>
 
       {/* Hero skeleton — quote of the day */}
-      <div className="relative overflow-hidden rounded-3xl border border-gold-400/25 bg-card/60 p-6 sm:p-12">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gold-500/12 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-16 -left-16 h-56 w-56 rounded-full bg-amber-500/10 blur-3xl" />
+      <div className="relative overflow-hidden rounded-3xl border border-gold-500/20 bg-card p-6 sm:p-12">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gold-500/8 blur-3xl" />
         <div className="relative space-y-5">
           <div className="flex items-center gap-3">
             <Skeleton className="h-6 w-32 rounded-full" />

@@ -68,7 +68,7 @@ export function ResumeCard() {
       animate={{ opacity: 1, y: 0 }}
       whileHover={reduceMotion ? undefined : { y: -3 }}
       transition={{ type: 'spring', stiffness: 250, damping: 22 }}
-      className="group relative overflow-hidden rounded-3xl border-2 border-gold-400/40 bg-gradient-to-br from-gold-500/10 via-card to-gold-700/5 p-5 shadow-sm transition-shadow hover:shadow-lg hover:shadow-gold-500/10 sm:p-6"
+      className="group relative overflow-hidden rounded-3xl border border-gold-500/25 bg-card p-5 shadow-sm transition-shadow hover:shadow-lg hover:shadow-gold-500/10 sm:p-6"
       aria-label="ادامه مطالعه کتاب در حال خواندن"
     >
       {/* ambient gold halos */}
@@ -85,7 +85,7 @@ export function ResumeCard() {
         <motion.div
           whileHover={reduceMotion ? undefined : { rotate: -2, scale: 1.03 }}
           transition={{ type: 'spring', stiffness: 300, damping: 18 }}
-          className="h-28 w-20 shrink-0 overflow-hidden rounded-lg shadow-lg sm:h-32 sm:w-24"
+          className="h-28 w-20 shrink-0 overflow-hidden rounded-[8px] shadow-lg sm:h-32 sm:w-24"
         >
           <BookCover
             title={book.title}

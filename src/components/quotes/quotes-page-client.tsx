@@ -4,7 +4,7 @@
  * QuotesPageClient — interactive gallery for /quotes.
  *
  * Three tabs:
- *   1. «نقل‌قول‌های برگزیده و جامعه» (Curated & Community) — hand-picked & public quotes,
+ *   1. «کوت‌های برگزیده و جامعه» (Curated & Community) — hand-picked & public quotes,
  *      masonry grid, search, theme/length/sort filters, reactions (like/dislike),
  *      and Paper Quote Studio.
  *   2. «هایلایت‌های من» (My Quotes & Highlights) — every reader highlight,
@@ -83,7 +83,7 @@ function notify(kind: 'success' | 'error', message: string) {
 // Static config — theme icons + filter chips
 // ---------------------------------------------------------------------------
 
-const THEME_ICON: Record<QuoteTheme, LucideIcon> = {
+const THEME_ICON: Record<string, LucideIcon> = {
   خوش‌بینی: Smile,
   عشق: Heart,
   ماجراجویی: Compass,
@@ -96,7 +96,18 @@ const THEME_ICON: Record<QuoteTheme, LucideIcon> = {
   خیال: Sparkles,
 };
 
-const THEME_TINT: Record<QuoteTheme, string> = {
+const FALLBACK_THEME_ICONS: LucideIcon[] = [
+  Sparkles,
+  Lightbulb,
+  Heart,
+  Compass,
+  Flame,
+  Leaf,
+  Users,
+  Clock,
+];
+
+const THEME_TINT: Record<string, string> = {
   خوش‌بینی: 'border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300',
   عشق: 'border-rose-400/40 bg-rose-400/15 text-rose-700 dark:text-rose-300',
   ماجراجویی: 'border-teal-400/40 bg-teal-400/15 text-teal-700 dark:text-teal-300',
@@ -108,6 +119,31 @@ const THEME_TINT: Record<QuoteTheme, string> = {
   زمان: 'border-gold-500/40 bg-gold-500/15 text-gold-700 dark:text-gold-300',
   خیال: 'border-amber-300/40 bg-amber-300/15 text-amber-700 dark:text-amber-300',
 };
+
+const FALLBACK_THEME_TINTS = [
+  'border-gold-500/35 bg-gold-500/12 text-gold-700 dark:text-gold-300',
+  'border-teal-500/35 bg-teal-500/12 text-teal-700 dark:text-teal-300',
+  'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+  'border-indigo-500/35 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+  'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300',
+];
+
+function hashThemeName(tag: string): number {
+  let h = 0;
+  for (let i = 0; i < tag.length; i++) {
+    h = (h * 31 + tag.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+function getThemeIcon(tag: string): LucideIcon {
+  return THEME_ICON[tag] ?? FALLBACK_THEME_ICONS[hashThemeName(tag) % FALLBACK_THEME_ICONS.length];
+}
+
+function getThemeTint(tag: string): string {
+  return THEME_TINT[tag] ?? FALLBACK_THEME_TINTS[hashThemeName(tag) % FALLBACK_THEME_TINTS.length];
+}
 
 const LENGTH_LABEL: Record<CuratedQuote['length'], string> = {
   کوتاه: 'کوتاه',
@@ -250,50 +286,102 @@ export function QuotesPageClient({
     [initialBookLookup],
   );
 
-  // ---- Reactions (Likes / Dislikes) ----
-  const [reactions, setReactions] = useStorageSync<Record<string, ReactionData>>(
+  // ---- Reactions (Likes / Dislikes — shared DB tallies + per-browser vote) ----
+  const [userReactions, setUserReactions] = useStorageSync<Record<string, ReactionData>>(
     'ky_quote_reactions',
     {},
   );
+  const [serverTallies, setServerTallies] = React.useState<
+    Record<string, { likes: number; dislikes: number }>
+  >({});
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch('/api/quotes/reactions', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { reactions?: Record<string, { likes: number; dislikes: number }> } | null) => {
+        if (!cancelled && data?.reactions) {
+          setServerTallies(data.reactions);
+        }
+      })
+      .catch(() => {
+        /* fallback to SSR tallies when offline */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reactions = React.useMemo(() => {
+    const merged: Record<string, ReactionData> = {};
+    for (const q of initialQuotes) {
+      const server = serverTallies[q.id];
+      const local = userReactions[q.id];
+      merged[q.id] = {
+        likes: server?.likes ?? q.likes ?? 0,
+        dislikes: server?.dislikes ?? q.dislikes ?? 0,
+        userVote: local?.userVote,
+      };
+    }
+    return merged;
+  }, [initialQuotes, serverTallies, userReactions]);
 
   const handleVote = React.useCallback(
     (quoteId: string, type: 'like' | 'dislike', defaults?: { likes: number; dislikes: number }) => {
-      setReactions((prev) => {
-        const current = prev[quoteId] || {
-          likes: defaults?.likes ?? 0,
-          dislikes: defaults?.dislikes ?? 0,
-        };
-        let nextLikes = current.likes;
-        let nextDislikes = current.dislikes;
-        let nextVote: 'like' | 'dislike' | undefined = type;
+      const currentTallies = serverTallies[quoteId] ?? {
+        likes: defaults?.likes ?? 0,
+        dislikes: defaults?.dislikes ?? 0,
+      };
+      const prevVote = userReactions[quoteId]?.userVote ?? null;
+      const nextVote: 'like' | 'dislike' | undefined = prevVote === type ? undefined : type;
 
-        if (current.userVote === type) {
-          // Toggle off
-          nextVote = undefined;
-          if (type === 'like') nextLikes = Math.max(0, nextLikes - 1);
-          if (type === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
+      let nextLikes = currentTallies.likes;
+      let nextDislikes = currentTallies.dislikes;
+      if (prevVote === type) {
+        if (type === 'like') nextLikes = Math.max(0, nextLikes - 1);
+        if (type === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
+      } else {
+        if (type === 'like') {
+          nextLikes += 1;
+          if (prevVote === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
         } else {
-          // Change vote
-          if (type === 'like') {
-            nextLikes += 1;
-            if (current.userVote === 'dislike') nextDislikes = Math.max(0, nextDislikes - 1);
-          } else {
-            nextDislikes += 1;
-            if (current.userVote === 'like') nextLikes = Math.max(0, nextLikes - 1);
-          }
+          nextDislikes += 1;
+          if (prevVote === 'like') nextLikes = Math.max(0, nextLikes - 1);
         }
+      }
 
-        return {
-          ...prev,
-          [quoteId]: {
-            likes: nextLikes,
-            dislikes: nextDislikes,
-            userVote: nextVote,
-          },
-        };
-      });
+      setServerTallies((prev) => ({
+        ...prev,
+        [quoteId]: { likes: nextLikes, dislikes: nextDislikes },
+      }));
+      setUserReactions((prev) => ({
+        ...prev,
+        [quoteId]: { likes: nextLikes, dislikes: nextDislikes, userVote: nextVote },
+      }));
+
+      void fetch('/api/quotes/reactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quoteId,
+          prevVote,
+          nextVote: nextVote ?? null,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { quoteId?: string; likes?: number; dislikes?: number } | null) => {
+          if (data && typeof data.likes === 'number' && typeof data.dislikes === 'number') {
+            setServerTallies((prev) => ({
+              ...prev,
+              [quoteId]: { likes: data.likes!, dislikes: data.dislikes! },
+            }));
+          }
+        })
+        .catch(() => {
+          /* keep optimistic local state */
+        });
     },
-    [setReactions],
+    [serverTallies, userReactions, setUserReactions],
   );
 
   // ---- Quote of the Day hero state ----
@@ -398,16 +486,32 @@ export function QuotesPageClient({
     [],
   );
 
+  const availableThemes = React.useMemo(() => {
+    const seen = new Set<string>(QUOTE_THEMES);
+    for (const q of initialQuotes) {
+      for (const t of q.theme) {
+        const trimmed = t.trim();
+        if (trimmed) seen.add(trimmed);
+      }
+    }
+    return Array.from(seen);
+  }, [initialQuotes]);
+
   // ---- derived filtered list (curated tab) ----
   const filtered = React.useMemo(() => {
     let list = initialQuotes.filter((q) => {
       if (searchQuery.trim()) {
         const query = searchQuery.trim().toLowerCase();
+        const linkedBook = initialBookLookup[q.bookSlug];
         const matchEn = q.text.toLowerCase().includes(query);
         const matchFa = q.textFa.toLowerCase().includes(query);
         const matchTitle = q.bookTitle.toLowerCase().includes(query);
+        const matchBookTitle = linkedBook?.title?.toLowerCase().includes(query) ?? false;
         const matchAuthor = q.bookAuthor.toLowerCase().includes(query);
-        if (!matchEn && !matchFa && !matchTitle && !matchAuthor) return false;
+        const matchTheme = q.theme.some((t) => t.toLowerCase().includes(query));
+        if (!matchEn && !matchFa && !matchTitle && !matchBookTitle && !matchAuthor && !matchTheme) {
+          return false;
+        }
       }
       if (theme !== 'all' && !q.theme.includes(theme)) return false;
       if (length !== 'all' && q.length !== length) return false;
@@ -543,6 +647,7 @@ export function QuotesPageClient({
               setSearchQuery={setSearchQuery}
               theme={theme}
               setTheme={setTheme}
+              availableThemes={availableThemes}
               length={length}
               setLength={setLength}
               sort={sort}
@@ -719,29 +824,19 @@ function QuoteOfTheDayHero({
   return (
     <section
       aria-label="کوت روز"
-      className="relative overflow-hidden rounded-3xl border border-gold-400/30 bg-gradient-to-br from-gold-500/15 via-amber-500/10 to-rose-500/5 p-6 shadow-glow-gold sm:p-10"
+      className="relative overflow-hidden rounded-3xl border border-gold-500/25 bg-card p-6 shadow-sm sm:p-10"
     >
-      {/* Decorative ambient glows */}
+      {/* Subtle brand ambient glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-gold-500/15 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-20 -left-20 h-72 w-72 rounded-full bg-amber-500/12 blur-3xl"
-      />
-      <QuoteIcon
-        aria-hidden="true"
-        className="pointer-events-none absolute right-6 top-4 h-32 w-32 text-gold-500/15 sm:h-44 sm:w-44"
-        strokeWidth={1.2}
+        className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-gold-500/8 blur-3xl"
       />
 
       <div className="relative space-y-5">
         {/* Header row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Badge className="gap-1.5 rounded-full bg-gradient-to-r from-gold-500 to-amber-600 px-3 py-1 text-white shadow-md shadow-gold-500/30">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <Badge className="gap-1.5 rounded-full bg-primary px-3 py-1 text-primary-foreground shadow-sm">
               کوت روز
             </Badge>
             <span className="text-xs text-muted-foreground">
@@ -752,12 +847,12 @@ function QuoteOfTheDayHero({
           {/* Theme badges */}
           <div className="flex flex-wrap gap-1.5">
             {quote.theme.map((t) => {
-              const Icon = THEME_ICON[t];
+              const Icon = getThemeIcon(t);
               return (
                 <Badge
                   key={t}
                   variant="outline"
-                  className={cn('gap-1 rounded-full border px-2 py-0.5 text-[11px]', THEME_TINT[t])}
+                  className={cn('gap-1 rounded-full border px-2 py-0.5 text-[11px]', getThemeTint(t))}
                 >
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {t}
@@ -896,7 +991,7 @@ function QuoteOfTheDayHero({
               aria-label={isSaved ? 'حذف کوت از ذخیره‌شده‌ها' : 'ذخیره کوت'}
               className={cn(
                 'gap-1.5 rounded-xl',
-                isSaved && 'border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300',
+                isSaved && 'border-gold-500/40 bg-gold-500/15 text-gold-700 dark:text-gold-300',
               )}
             >
               {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
@@ -930,6 +1025,7 @@ interface FilterBarProps {
   setSearchQuery: (q: string) => void;
   theme: QuoteTheme | 'all';
   setTheme: (t: QuoteTheme | 'all') => void;
+  availableThemes: string[];
   length: CuratedQuote['length'] | 'all';
   setLength: (l: CuratedQuote['length'] | 'all') => void;
   sort: SortKey;
@@ -944,6 +1040,7 @@ function FilterBar({
   setSearchQuery,
   theme,
   setTheme,
+  availableThemes,
   length,
   setLength,
   sort,
@@ -1009,29 +1106,64 @@ function FilterBar({
         </div>
       </div>
 
-      {/* ─── 2. Topic Categories (موضوعات) ─── */}
-      <div className="space-y-2 border-t border-border/40 pt-3">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-            <Sparkles className="h-3.5 w-3.5 text-gold-500" />
-            موضوع کوت:
-          </span>
-          {theme !== 'all' && (
-            <span className="text-[11px] text-muted-foreground">
-              فیلتر فعال: <strong className="text-foreground font-bold">{theme}</strong>
+      {/* ─── 2. Topic Categories (راست) & Sort (چپ) ─── */}
+      <div className="space-y-3 border-t border-border/40 pt-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+              <Sparkles className="h-3.5 w-3.5 text-gold-500" />
+              موضوع کوت:
             </span>
-          )}
+            {theme !== 'all' && (
+              <span className="text-[11px] text-muted-foreground">
+                فیلتر فعال: <strong className="text-foreground font-bold">{theme}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+            <span className="text-xs font-semibold text-muted-foreground shrink-0">مرتب‌سازی:</span>
+            <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
+              {SORT_LABELS.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setSort(s.key)}
+                  aria-pressed={sort === s.key}
+                  className={cn(
+                    'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                    sort === s.key
+                      ? 'bg-gold-500/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+              {sort === 'random' && (
+                <button
+                  type="button"
+                  onClick={onReshuffle}
+                  aria-label="بُرش تصادفی دوباره"
+                  title="بُرش تصادفی دوباره"
+                  className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-1 sm:flex-wrap">
           <Chip active={theme === 'all'} onClick={() => setTheme('all')}>
             همه موضوعات
           </Chip>
-          {QUOTE_THEMES.map((t) => {
-            const Icon = THEME_ICON[t];
+          {availableThemes.map((t) => {
+            const Icon = getThemeIcon(t);
             const active = theme === t;
             return (
-              <Chip key={t} active={active} onClick={() => setTheme(t)} activeClass={THEME_TINT[t]}>
+              <Chip key={t} active={active} onClick={() => setTheme(t)} activeClass={getThemeTint(t)}>
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t}
               </Chip>
@@ -1040,79 +1172,42 @@ function FilterBar({
         </div>
       </div>
 
-      {/* ─── 3. Secondary Controls: Length & Sort ─── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-border/40 pt-3">
-        {/* Length Selector */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-muted-foreground shrink-0">طول متن:</span>
-          <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
-            <button
-              type="button"
-              onClick={() => setLength('all')}
-              aria-pressed={length === 'all'}
-              className={cn(
-                'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                length === 'all'
-                  ? 'bg-gold-500/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              همه
-            </button>
-            {QUOTE_LENGTHS.map((l) => {
-              const active = length === l;
-              return (
-                <button
-                  key={l}
-                  type="button"
-                  onClick={() => setLength(l)}
-                  aria-pressed={active}
-                  className={cn(
-                    'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                    active
-                      ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300 font-bold shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {LENGTH_LABEL[l]}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Sort Selector */}
-        <div className="flex flex-wrap items-center gap-2 md:justify-end">
-          <span className="text-xs font-semibold text-muted-foreground shrink-0">مرتب‌سازی:</span>
-          <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
-            {SORT_LABELS.map((s) => (
+      {/* ─── 3. Length Selector ─── */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/40 pt-3">
+        <span className="text-xs font-semibold text-muted-foreground shrink-0">طول متن:</span>
+        <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-background/50 p-1">
+          <button
+            type="button"
+            onClick={() => setLength('all')}
+            aria-pressed={length === 'all'}
+            className={cn(
+              'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+              length === 'all'
+                ? 'bg-gold-500/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            همه
+          </button>
+          {QUOTE_LENGTHS.map((l) => {
+            const active = length === l;
+            return (
               <button
-                key={s.key}
+                key={l}
                 type="button"
-                onClick={() => setSort(s.key)}
-                aria-pressed={sort === s.key}
+                onClick={() => setLength(l)}
+                aria-pressed={active}
                 className={cn(
                   'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  sort === s.key
-                    ? 'bg-gold-500/15 text-gold-700 dark:text-gold-300 font-bold shadow-xs'
+                  active
+                    ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300 font-bold shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                {s.label}
+                {LENGTH_LABEL[l]}
               </button>
-            ))}
-            {sort === 'random' && (
-              <button
-                type="button"
-                onClick={onReshuffle}
-                aria-label="بُرش تصادفی دوباره"
-                title="بُرش تصادفی دوباره"
-                className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -1265,12 +1360,12 @@ function QuoteCard({
 
           <div className="flex flex-wrap justify-end gap-1">
             {quote.theme.slice(0, 2).map((t) => {
-              const Icon = THEME_ICON[t];
+              const Icon = getThemeIcon(t);
               return (
                 <Badge
                   key={t}
                   variant="outline"
-                  className={cn('gap-1 rounded-full border px-1.5 py-0 text-[10px]', THEME_TINT[t])}
+                  className={cn('gap-1 rounded-full border px-1.5 py-0 text-[10px]', getThemeTint(t))}
                 >
                   <Icon className="h-2.5 w-2.5" aria-hidden="true" />
                   {t}
@@ -1298,37 +1393,48 @@ function QuoteCard({
       <div className="space-y-3 pt-2">
         {/* Book attribution */}
         <div className="flex items-center gap-2.5 border-t border-border/40 pt-3">
-          {book ? (
-            <Link
-              href={`/books/read/${quote.bookSlug}`}
-              className="flex shrink-0 items-center gap-2"
-              aria-label={`جلد کتاب ${quote.bookTitle}`}
-            >
-              <div className="h-12 w-8 shrink-0 overflow-hidden rounded-sm shadow-xs ring-1 ring-gold-400/15 transition-transform group-hover:scale-105">
-                <BookCover
-                  title={book.title}
-                  author={book.author}
-                  from={book.coverFrom}
-                  imageUrl={book.coverImageUrl || book.coverImage || undefined}
-                  blurhash={book.coverBlurhash || undefined}
-                  to={book.coverTo}
-                  accent={book.coverAccent}
-                  size="sm"
-                />
-              </div>
-            </Link>
-          ) : null}
+          <Link
+            href={book?.slug ? `/books/read/${book.slug}` : quote.bookSlug ? `/books/read/${quote.bookSlug}` : '/books'}
+            className="flex shrink-0 items-center gap-2"
+            aria-label={`جلد کتاب ${quote.bookTitle}`}
+          >
+            <div className="aspect-[2/3] w-9 shrink-0 overflow-hidden rounded-[8px] shadow-xs ring-1 ring-gold-400/15 transition-transform group-hover:scale-105">
+              <BookCover
+                title={book?.title || quote.bookTitle}
+                author={book?.author || quote.bookAuthor}
+                from={book?.coverFrom || '#b8956a'}
+                imageUrl={book?.coverImageUrl || book?.coverImage || undefined}
+                blurhash={book?.coverBlurhash || undefined}
+                to={book?.coverTo || '#6d523a'}
+                accent={book?.coverAccent || '#f4d35e'}
+                size="sm"
+              />
+            </div>
+          </Link>
           <div className="flex min-w-0 flex-1 flex-col">
             <Link
-              href={`/books/read/${quote.bookSlug}`}
+              href={book?.slug ? `/books/read/${book.slug}` : quote.bookSlug ? `/books/read/${quote.bookSlug}` : '/books'}
               className="truncate text-xs font-semibold text-foreground hover:text-gold-700 dark:hover:text-gold-300"
               dir="ltr"
               title={quote.bookTitle}
             >
               {quote.bookTitle}
             </Link>
-            <span className="truncate text-[11px] text-muted-foreground" dir="ltr">
-              {quote.bookAuthor} · <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
+            <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground" dir="ltr">
+              {book?.authorPhotoUrl ? (
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={book.authorPhotoUrl}
+                  alt={quote.bookAuthor}
+                  width={16}
+                  height={16}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="h-4 w-4 shrink-0 rounded-full object-cover"
+                />
+              ) : null}
+              <span className="truncate">{quote.bookAuthor}</span> ·{' '}
+              <span dir="rtl">صفحه {toPersianDigits(quote.pageNumber)}</span>
             </span>
           </div>
           <Badge
@@ -1341,24 +1447,41 @@ function QuoteCard({
 
         {/* Action Buttons Bar */}
         <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/30">
-          {/* Like Button */}
-          <button
-            type="button"
-            onClick={() => onVote('like')}
-            className={cn(
-              'flex items-center gap-1 text-xs py-1 px-2 rounded-lg transition-colors',
-              userVote === 'like'
-                ? 'text-rose-600 bg-rose-500/10 font-bold'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50',
-            )}
-            title="پسندیدن"
-            aria-label={`پسندیدن، ${toPersianDigits(likesCount)} پسند`}
-          >
-            <Heart
-              className={cn('h-3.5 w-3.5', userVote === 'like' && 'fill-rose-500 text-rose-500')}
-            />
-            <span>{toPersianDigits(likesCount)}</span>
-          </button>
+          {/* Like & Dislike Buttons */}
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onVote('like')}
+              className={cn(
+                'flex items-center gap-1 text-xs py-1 px-2 rounded-lg transition-colors',
+                userVote === 'like'
+                  ? 'text-rose-600 bg-rose-500/10 font-bold'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50',
+              )}
+              title="پسندیدن"
+              aria-label={`پسندیدن، ${toPersianDigits(likesCount)} پسند`}
+            >
+              <Heart
+                className={cn('h-3.5 w-3.5', userVote === 'like' && 'fill-rose-500 text-rose-500')}
+              />
+              <span>{toPersianDigits(likesCount)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onVote('dislike')}
+              className={cn(
+                'flex items-center gap-1 text-xs py-1 px-1.5 rounded-lg transition-colors',
+                userVote === 'dislike'
+                  ? 'text-foreground bg-muted font-bold'
+                  : 'text-muted-foreground/70 hover:text-foreground hover:bg-muted/50',
+              )}
+              title="نپسندیدن"
+              aria-label={`نپسندیدن، ${toPersianDigits(reaction?.dislikes ?? quote.dislikes ?? 0)} نپسند`}
+            >
+              <ThumbsDown className="h-3 w-3" />
+              <span>{toPersianDigits(reaction?.dislikes ?? quote.dislikes ?? 0)}</span>
+            </button>
+          </div>
 
           {/* Studio Button */}
           <Button
@@ -1391,7 +1514,7 @@ function QuoteCard({
             aria-pressed={isSaved}
             className={cn(
               'h-8 px-2 text-xs rounded-lg',
-              isSaved && 'text-amber-700 hover:text-amber-800 dark:text-amber-300',
+              isSaved && 'text-gold-700 hover:text-gold-800 dark:text-gold-300',
             )}
             title={isSaved ? 'حذف از ذخیره‌شده‌ها' : 'ذخیره کوت'}
             aria-label={isSaved ? 'حذف کوت از ذخیره‌شده‌ها' : 'ذخیره کوت'}

@@ -303,7 +303,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               top: floatingPos.top,
               left: floatingPos.left,
               width: floatingPos.width,
-              zIndex: 100120,
+              zIndex: 'var(--z-admin-popover, 100120)',
             }}
             className={cn(
               'overflow-hidden rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-xl ring-1 ring-black/5 dark:ring-white/10',

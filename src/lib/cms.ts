@@ -59,17 +59,30 @@ function parseThemes(raw: string): QuoteTheme[] {
 }
 
 /** Convert a DB `Quote` row into the legacy `CuratedQuote` shape. */
-export function dbQuoteToLegacy(q: {
-  slug: string
-  text: string
-  textFa: string
-  bookSlug: string
-  bookTitle: string
-  bookAuthor: string
-  pageNumber: number
-  themes: string
-  length: string
-}): CuratedQuote {
+function normalizeQuoteLength(rawLength: string | undefined, text: string): QuoteLength {
+  if (rawLength === 'کوتاه' || rawLength === 'متوسط' || rawLength === 'بلند') {
+    return rawLength
+  }
+  const words = text.trim().split(/\s+/).filter(Boolean).length
+  if (words < 15) return 'کوتاه'
+  if (words <= 40) return 'متوسط'
+  return 'بلند'
+}
+
+export function dbQuoteToLegacy(
+  q: {
+    slug: string
+    text: string
+    textFa: string
+    bookSlug: string
+    bookTitle: string
+    bookAuthor: string
+    pageNumber: number
+    themes: string
+    length: string
+  },
+  reactions?: { likes?: number; dislikes?: number },
+): CuratedQuote {
   return {
     id: q.slug,
     text: q.text,
@@ -79,7 +92,9 @@ export function dbQuoteToLegacy(q: {
     bookAuthor: q.bookAuthor,
     pageNumber: q.pageNumber,
     theme: parseThemes(q.themes),
-    length: (q.length as QuoteLength) || 'متوسط',
+    length: normalizeQuoteLength(q.length, q.text),
+    likes: reactions?.likes ?? 0,
+    dislikes: reactions?.dislikes ?? 0,
   }
 }
 
@@ -87,17 +102,35 @@ export function dbQuoteToLegacy(q: {
 /** Fetch all active quotes, ordered by `displayOrder`. */
 export const getActiveQuotes = cache(async function getActiveQuotes(): Promise<CuratedQuote[]> {
   try {
-    const rows = await safeQuery(
-      () =>
-        db.quote.findMany({
-          where: { isActive: true },
-          orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
-        }),
-      [],
-      250,
-    )
+    const [rows, reactionsRow] = await Promise.all([
+      safeQuery(
+        () =>
+          db.quote.findMany({
+            where: { isActive: true },
+            orderBy: [{ displayOrder: 'asc' }, { createdAt: 'asc' }],
+          }),
+        [],
+        250,
+      ),
+      safeQuery(
+        () => db.settingDef.findUnique({ where: { key: 'quotes.reactions' } }),
+        null,
+        250,
+      ),
+    ])
+    let reactionMap: Record<string, { likes?: number; dislikes?: number }> = {}
+    if (reactionsRow?.value) {
+      try {
+        const parsed = JSON.parse(reactionsRow.value)
+        if (parsed && typeof parsed === 'object') {
+          reactionMap = parsed as Record<string, { likes?: number; dislikes?: number }>
+        }
+      } catch {
+        /* ignore malformed reaction JSON */
+      }
+    }
     if (rows && rows.length > 0) {
-      return rows.map(dbQuoteToLegacy)
+      return rows.map((row) => dbQuoteToLegacy(row, reactionMap[row.slug]))
     }
   } catch {
     console.warn('[getActiveQuotes] DB offline or query skipped.')

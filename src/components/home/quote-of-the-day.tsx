@@ -1,41 +1,23 @@
-import { ArrowLeft, BookOpen, Quote as QuoteIcon, Sparkles } from 'lucide-react'
+import { ArrowLeft, BookOpen } from 'lucide-react'
 import Link from 'next/link'
 import { BookCover } from '@/components/books/book-cover'
+import type { BookListItem } from '@/lib/data'
 import type { CuratedQuote } from '@/lib/quotes'
 
 interface QuoteOfTheDayProps {
   quote: CuratedQuote | null
+  book?: BookListItem | null
 }
 
-export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
+export function QuoteOfTheDay({ quote, book }: QuoteOfTheDayProps) {
   if (!quote) return null
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
-      <div
-        className="relative overflow-hidden rounded-3xl border border-gold-500/30 bg-gradient-to-br from-gold-500/10 via-card to-card p-6 shadow-sm sm:p-10 transition-all duration-300 hover:shadow-xl hover:border-gold-500/50"
-      >
-        {/* Decorative gold ambient glow — GPU radial gradient */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 10% 10%, rgba(212,175,55,0.10) 0%, transparent 50%), radial-gradient(circle at 90% 90%, rgba(138,104,71,0.08) 0%, transparent 50%)',
-          }}
-        />
-
-        {/* Large quotation mark watermark */}
-        <QuoteIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute left-4 top-2 h-24 w-24 text-gold-500/10 sm:h-32 sm:w-32"
-          fill="currentColor"
-        />
-
+      <div className="relative overflow-hidden rounded-3xl border border-gold-500/25 bg-card p-6 shadow-sm transition-all duration-300 hover:border-gold-500/45 hover:shadow-xl sm:p-10">
         {/* Section header */}
         <div className="relative mb-6 flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/30 bg-gold-500/10 px-3 py-1 text-xs font-semibold text-gold-700 dark:text-gold-300">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="inline-flex items-center rounded-full border border-gold-500/30 bg-gold-500/10 px-3 py-1 text-xs font-semibold text-gold-700 dark:text-gold-300">
             کوت روز
           </span>
           <Link
@@ -47,21 +29,25 @@ export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
         </div>
 
         <div className="relative grid gap-6 sm:grid-cols-[auto_1fr] sm:gap-8">
-          {/* Book cover thumbnail */}
-          <div className="hidden sm:block">
+          {/* Book cover thumbnail (real cover image when available) */}
+          <div className="flex justify-center sm:block">
             <Link
-              href={`/books/read/${quote.bookSlug}`}
+              href={`/books/read/${book?.slug || quote.bookSlug}`}
               aria-label={`خواندن ${quote.bookTitle}`}
-              className="block w-28 transition-transform hover:scale-105 lg:w-32"
+              className="block w-24 transition-transform hover:scale-105 sm:w-28 lg:w-32"
             >
-              <BookCover
-                title={quote.bookTitle}
-                author={quote.bookAuthor}
-                from="#b8956a"
-                to="#6d523a"
-                accent="#f4d35e"
-                size="md"
-              />
+              <div className="aspect-[2/3] overflow-hidden rounded-[8px] shadow-md">
+                <BookCover
+                  title={quote.bookTitle}
+                  author={quote.bookAuthor}
+                  from={book?.coverFrom || '#b8956a'}
+                  to={book?.coverTo || '#6d523a'}
+                  accent={book?.coverAccent || '#f4d35e'}
+                  imageUrl={book?.coverImageUrl || book?.coverImage || undefined}
+                  blurhash={book?.coverBlurhash || undefined}
+                  size="md"
+                />
+              </div>
             </Link>
           </div>
 
@@ -89,16 +75,32 @@ export function QuoteOfTheDay({ quote }: QuoteOfTheDayProps) {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="flex items-center gap-2 text-sm">
                 <BookOpen className="h-4 w-4 shrink-0 text-gold-600 dark:text-gold-400" aria-hidden="true" />
-                <span className="font-semibold text-foreground" dir="ltr">
+                <Link
+                  href={`/books/read/${book?.slug || quote.bookSlug}`}
+                  className="font-semibold text-foreground transition-colors hover:text-gold-700 dark:hover:text-gold-400"
+                  dir="ltr"
+                >
                   {quote.bookTitle}
-                </span>
+                </Link>
                 <span className="text-muted-foreground" aria-hidden="true">·</span>
-                <span className="text-muted-foreground" dir="ltr">
-                  {quote.bookAuthor}
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground" dir="ltr">
+                  {book?.authorPhotoUrl ? (
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={book.authorPhotoUrl}
+                      alt={quote.bookAuthor}
+                      width={20}
+                      height={20}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="h-5 w-5 shrink-0 rounded-full border border-gold-500/30 object-cover"
+                    />
+                  ) : null}
+                  <span>{quote.bookAuthor}</span>
                 </span>
               </div>
               <Link
-                href={`/books/read/${quote.bookSlug}`}
+                href={`/books/read/${book?.slug || quote.bookSlug}`}
                 className="inline-flex items-center gap-1 text-sm font-semibold text-gold-700 transition-[transform,opacity,colors,border-color,background-color] hover:gap-2 dark:text-gold-400"
               >
                 خواندن کتاب

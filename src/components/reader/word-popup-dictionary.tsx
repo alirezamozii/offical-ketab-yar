@@ -1271,6 +1271,7 @@ export function WordPopupDictionary({
         }}
       >
         <DrawerContent
+          data-reader-theme={theme}
           className="rounded-t-3xl border-t-2 p-0 overflow-hidden shadow-2xl max-h-[92dvh]"
           style={{
             background: s.bg,
@@ -1300,6 +1301,7 @@ export function WordPopupDictionary({
       }}
     >
       <DialogContent
+        data-reader-theme={theme}
         showCloseButton={false}
         className="flex max-h-[92dvh] min-h-0 w-[96vw] max-w-[540px] flex-col gap-0 overflow-hidden rounded-2xl border-2 p-0 shadow-2xl sm:max-h-[86dvh] sm:w-[92vw] sm:min-h-[420px] md:max-w-[560px] lg:max-w-[580px]"
         style={{ background: s.bg, color: s.text, borderColor: s.border }}

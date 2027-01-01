@@ -32,7 +32,7 @@ export const QUOTE_THEMES = [
   'خیال',
 ] as const
 
-export type QuoteTheme = (typeof QUOTE_THEMES)[number]
+export type QuoteTheme = string
 
 /** The 3 length buckets — derived from the English word count. */
 export const QUOTE_LENGTHS = ['کوتاه', 'متوسط', 'بلند'] as const

@@ -11,12 +11,16 @@ export const revalidate = 60; // ISR — instant CMS updates via revalidatePath 
 export const metadata: Metadata = {
   title: 'کوت‌ها',
   description:
-    'گالری کوت‌های برگزیده از کتاب‌ها و هایلایت‌های شما در بوکزی؛ زیست‌بومِ کتاب‌های دوزبانه. کوت روز، طراحی استوری کارت، اشتراک‌گذاری و ذخیره‌سازی.',
+    'گالری کوت‌های برگزیده از کتاب‌های معروف جهان و هایلایت‌های شما در بوکزی. کوت روز، طراحی کارت، جستجو بر اساس نویسنده و کتاب و اشتراک‌گذاری.',
   keywords: [
     'کوت',
     'کوت‌ها',
-    'هایلایت',
     'کوت روز',
+    'کوت کتاب',
+    'سخنان بزرگان',
+    'کوت',
+    'کوت‌ها',
+    'هایلایت',
     'بوکزی',
     'Bookzi',
     'استودیو کوت',
@@ -89,6 +93,23 @@ export default async function QuotesPage() {
       ...b,
       description: '',
     };
+  }
+  for (const q of curatedQuotes) {
+    if (q.bookSlug && !bookLookup[q.bookSlug]) {
+      const normTitle = q.bookTitle.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const matched = allBooks.find(
+        (b) =>
+          q.bookSlug.startsWith(b.slug) ||
+          b.slug.startsWith(q.bookSlug) ||
+          b.title.toLowerCase().replace(/[^a-z0-9]/g, '') === normTitle,
+      );
+      if (matched) {
+        bookLookup[q.bookSlug] = {
+          ...matched,
+          description: '',
+        };
+      }
+    }
   }
 
   return (

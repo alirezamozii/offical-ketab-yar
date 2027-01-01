@@ -129,34 +129,57 @@ function createCdpClient(wsUrl) {
   let nextId = 1;
   const pending = new Map();
 
+  const rejectAll = (err) => {
+    for (const { reject, timer } of pending.values()) {
+      clearTimeout(timer);
+      reject(err);
+    }
+    pending.clear();
+  };
+
   const ready = new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
+    ws.addEventListener('error', () => {
+      const err = new Error('خطا در اتصال WebSocket به تب کروم.');
+      rejectAll(err);
+      reject(err);
+    }, { once: true });
+  });
+
+  ws.addEventListener('close', () => {
+    rejectAll(new Error('اتصال به تب کروم قطع شد (ممکن است تب بسته یا کرش کرده باشد).'));
   });
 
   ws.addEventListener('message', (ev) => {
     const msg = JSON.parse(String(ev.data));
     if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
+      const { resolve, reject, timer } = pending.get(msg.id);
+      clearTimeout(timer);
       pending.delete(msg.id);
       if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
       else resolve(msg.result);
     }
   });
 
-  async function send(method, params = {}) {
+  async function send(method, params = {}, timeoutMs = 15_000) {
     await ready;
     const id = nextId++;
     ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`مهلت پاسخ تب کروم در ${method} تمام شد (ممکن است تب هنگ کرده باشد).`));
+      }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+    });
   }
 
-  async function evaluate(expression) {
+  async function evaluate(expression, timeoutMs = 15_000) {
     const res = await send('Runtime.evaluate', {
       expression,
       returnByValue: true,
       awaitPromise: true,
-    });
+    }, timeoutMs);
     if (res.exceptionDetails) {
       const desc =
         res.exceptionDetails.exception?.description ||
@@ -169,10 +192,24 @@ function createCdpClient(wsUrl) {
   }
 
   function close() {
-    ws.close();
+    try { ws.close(); } catch {}
   }
 
   return { send, evaluate, close };
+}
+
+/** Quick responsiveness check so we never hang on a frozen/crashed Gemini tab. */
+async function isTabResponsive(tab, timeoutMs = 4000) {
+  if (!tab?.webSocketDebuggerUrl) return false;
+  const client = createCdpClient(tab.webSocketDebuggerUrl);
+  try {
+    const ok = await client.evaluate('document.readyState !== ""', timeoutMs);
+    return Boolean(ok);
+  } catch {
+    return false;
+  } finally {
+    client.close();
+  }
 }
 
 async function sleep(ms) {
@@ -321,7 +358,8 @@ async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
       }
     }
 
-    // Insert prompt text via focus + execCommand (or value setter) and trigger Angular change detection
+    // Insert prompt text cleanly without double-triggering Angular/Quill change
+    // detection or freezing the tab on large prompts.
     const escaped = JSON.stringify(item.prompt);
     const inserted = await client.evaluate(`(async () => {
       const el = document.querySelector('div[contenteditable="true"], textarea');
@@ -331,57 +369,74 @@ async function runOnTab(tab, item, timeoutSec, modelName, imagePaths = []) {
         el.value = ${escaped};
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-      } else {
-        document.execCommand('selectAll', false, null);
-        document.execCommand('insertText', false, ${escaped});
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+        return true;
       }
+      // Prefer a single ClipboardEvent paste (much faster & less prone to freezing
+      // Quill/Angular on huge prompts than execCommand + duplicate InputEvent).
+      try {
+        document.execCommand('selectAll', false, null);
+        const dt = new DataTransfer();
+        dt.setData('text/plain', ${escaped});
+        const pasteEvt = new ClipboardEvent('paste', {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        });
+        el.dispatchEvent(pasteEvt);
+        await new Promise((r) => setTimeout(r, 150));
+        if ((el.textContent || '').trim().length > 0) return true;
+      } catch {}
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, ${escaped});
       return true;
-    })()`);
+    })()`, 30_000);
 
     if (!inserted) throw new Error('درج متن پرامپت در کادر جمنای ناموفق بود.');
+    // Give Angular/Quill a brief moment to settle after inserting a large prompt.
+    await sleep(600);
 
-    // Send via trusted CDP mouse click on the real Send button. Angular ignores
-    // plain DOM .click(), which previously left the prompt sitting in the editor.
+    // Send via trusted CDP mouse click on the real Send button. Use textContent
+    // (zero layout/reflow) instead of innerText while polling.
     const readInputState = () =>
       client.evaluate(`(() => {
         const el = document.querySelector(${JSON.stringify(INPUT_SELECTOR)});
-        const editorText = el ? ((el.tagName === 'TEXTAREA' ? el.value : el.innerText) || '') : '';
+        const editorText = el ? ((el.tagName === 'TEXTAREA' ? el.value : el.textContent) || '') : '';
         const assistantCount = document.querySelectorAll('message-content').length;
         const stopBtn = Boolean(
           document.querySelector('button[aria-label*="Stop" i], button[aria-label*="توقف"]')
         );
-        return { editorText, assistantCount, stopBtn, hasEditor: Boolean(el) };
+        return { editorText: editorText.slice(0, 200), editorLen: editorText.length, assistantCount, stopBtn, hasEditor: Boolean(el) };
       })()`);
 
     let sentMethod = '';
     let sent = false;
-    for (let attempt = 0; attempt < 40 && !sent; attempt++) {
+    const promptHead = item.prompt.trim().slice(0, 80);
+    for (let attempt = 0; attempt < 20 && !sent; attempt++) {
       const clicked = await realClickSelector(client, SEND_BUTTON_SELECTORS);
-      await sleep(400);
+      await sleep(800);
       const st = await readInputState();
       const promptStillTyped =
-        st.editorText.trim().length > 20 &&
-        st.editorText.trim().slice(0, 80) === item.prompt.trim().slice(0, 80);
+        st.editorLen > 20 &&
+        st.editorText.trim().slice(0, 80) === promptHead;
       if (st.assistantCount > beforeCount || st.stopBtn || !promptStillTyped) {
         if (clicked) sentMethod = `button:${clicked}`;
         sent = true;
         break;
       }
-      if (!clicked && attempt % 4 === 3) {
+      if (!clicked && attempt % 3 === 2) {
         await pressEnter(client);
-        await sleep(500);
+        await sleep(800);
         const st2 = await readInputState();
         const stillTyped2 =
-          st2.editorText.trim().length > 20 &&
-          st2.editorText.trim().slice(0, 80) === item.prompt.trim().slice(0, 80);
+          st2.editorLen > 20 &&
+          st2.editorText.trim().slice(0, 80) === promptHead;
         if (st2.assistantCount > beforeCount || st2.stopBtn || !stillTyped2) {
           sentMethod = 'cdp-enter';
           sent = true;
           break;
         }
       }
-      await sleep(250);
+      await sleep(500);
     }
 
     if (!sent) {
@@ -504,24 +559,45 @@ async function main() {
 
   const geminiTabs = [];
   const needed = Math.min(args.tabs, queue.length);
-  if (args.preferAdjacentTab) {
-    const adjacentTab = findAdjacentGeminiTab(targets, args.adminUrl);
-    if (adjacentTab) {
-      console.log(`استفاده از تب جمنایِ کنار ادمین: ${adjacentTab.id}`);
-      geminiTabs.push(adjacentTab);
+  const tryUseTab = async (tab, label) => {
+    if (!tab) return false;
+    const responsive = await isTabResponsive(tab, 4000);
+    if (!responsive) {
+      console.log(`تب جمنای (${tab.id}) هنگ کرده یا پاسخگو نیست؛ رد می‌شود.`);
+      return false;
+    }
+    console.log(`${label}: ${tab.id}`);
+    geminiTabs.push(tab);
+    return true;
+  };
+  if (args.tabId) {
+    const matchedTab = targets.find((t) => t.id === args.tabId && isGeminiPage(t));
+    if (matchedTab) {
+      await tryUseTab(matchedTab, 'استفاده از تب جمنای ذخیره‌شده');
     }
   }
-  if (geminiTabs.length === 0 && args.tabId) {
-    const matchedTab = targets.find((t) => t.type === 'page' && t.id === args.tabId);
-    if (matchedTab) {
-      geminiTabs.push(matchedTab);
+  if (geminiTabs.length === 0 && args.preferAdjacentTab) {
+    const adjacentTab = findAdjacentGeminiTab(targets, args.adminUrl);
+    if (adjacentTab) {
+      await tryUseTab(adjacentTab, 'استفاده از تب جمنایِ کنار ادمین');
     }
   }
   if (geminiTabs.length === 0 && !args.newTab) {
-    const existing = targets.filter((t) => isGeminiPage(t));
-    geminiTabs.push(...existing);
+    const existing = targets
+      .filter((t) => isGeminiPage(t))
+      .sort((a, b) => {
+        const aApp = String(a.url || '').includes('/app') ? 0 : 1;
+        const bApp = String(b.url || '').includes('/app') ? 0 : 1;
+        return aApp - bApp;
+      });
+    for (const candidate of existing) {
+      if (geminiTabs.length >= needed) break;
+      if (geminiTabs.some((t) => t.id === candidate.id)) continue;
+      await tryUseTab(candidate, 'استفاده از تب بازِ جمنای');
+    }
   }
   while (geminiTabs.length < needed) {
+    console.log('هیچ تب جمنای پاسخگویی پیدا نشد؛ باز کردن تب جدید...');
     geminiTabs.push(await openGeminiTab());
     await sleep(2000);
   }

@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { getRankColor, toPersianNumber } from '@/lib/gamification';
-import { ArrowDown, ArrowUp, BookOpen, Crown, Medal, Minus, TrendingUp, Trophy, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Crown, Minus, TrendingUp, Trophy, Zap } from 'lucide-react';
 import {
   AnimatePresence,
   LayoutGroup,
@@ -127,7 +127,7 @@ interface LeaderboardClientProps {
 }
 
 export function LeaderboardClient({
-  initialPeriod = 'weekly',
+  initialPeriod = 'daily',
   initialData = null,
 }: LeaderboardClientProps) {
   const [activeTab, setActiveTab] = useState<Period>(initialPeriod);
@@ -218,50 +218,79 @@ export function LeaderboardClient({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           >
-            <Card className="overflow-hidden border-2 border-gold-500/40 bg-gradient-to-br from-gold-500/10 via-transparent to-transparent">
-              <CardContent className="pt-5 sm:pt-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-                  <div className="flex items-center gap-3 sm:gap-4">
-                    <motion.div
-                      key={currentUser.rank}
-                      initial={{ scale: 0.82, opacity: 0.6 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={RANK_SPRING}
+            <Card className="overflow-hidden border border-gold-500/40 bg-gradient-to-l from-gold-500/10 via-gold-500/[0.03] to-transparent shadow-sm">
+              <CardContent className="p-4 sm:p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3.5">
+                    <Avatar
                       className={cn(
-                        'flex items-center justify-center gap-1.5 text-2xl font-extrabold tabular-nums sm:text-3xl',
-                        getRankColor(currentUser.rank),
+                        'h-12 w-12 shrink-0 ring-2 ring-offset-2 ring-offset-background sm:h-14 sm:w-14',
+                        currentUser.rank <= 3 ? TOP3_RING[currentUser.rank] : 'ring-gold-500/70',
                       )}
-                      aria-label={`رتبه ${toPersianNumber(currentUser.rank)}`}
                     >
-                      {currentUser.rank <= 3 ? (
-                        <Medal className="h-7 w-7 sm:h-8 sm:w-8" />
-                      ) : (
-                        <span dir="ltr">#{toPersianNumber(currentUser.rank)}</span>
-                      )}
-                    </motion.div>
-                    <div>
-                      <p className="text-xs text-muted-foreground sm:text-sm">رتبه شما</p>
-                      <p className="text-xl font-bold tabular-nums sm:text-2xl">
-                        <AnimatedPersianNumber value={currentUser.rank} />{' '}
+                      {currentUser.avatarImage || currentUser.image ? (
+                        <AvatarImage
+                          src={currentUser.avatarImage || currentUser.image}
+                          alt={currentUser.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : null}
+                      <AvatarFallback
+                        style={{
+                          background: resolveAvatarBackground(
+                            (currentUser as { avatarColor?: string }).avatarColor,
+                            currentUser.ownerId || currentUser.name,
+                          ),
+                        }}
+                        className="text-base font-bold text-white sm:text-lg"
+                      >
+                        {currentUser.avatar}
+                      </AvatarFallback>
+                    </Avatar>
+
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-muted-foreground sm:text-sm">
+                          رتبه شما
+                        </span>
+                        <RankChangeChip delta={data.currentUserRankChange} />
+                      </div>
+                      <p
+                        className="flex items-baseline gap-1.5 text-2xl font-extrabold leading-none tabular-nums sm:text-3xl"
+                        aria-label={`رتبه ${toPersianNumber(currentUser.rank)} از ${toPersianNumber(data.totalUsers)}`}
+                      >
+                        <motion.span
+                          key={currentUser.rank}
+                          initial={{ scale: 0.85, opacity: 0.6 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={RANK_SPRING}
+                          className={cn(
+                            currentUser.rank <= 3 ? getRankColor(currentUser.rank) : 'text-foreground',
+                          )}
+                        >
+                          <AnimatedPersianNumber value={currentUser.rank} />
+                        </motion.span>
                         <span className="text-sm font-medium text-muted-foreground sm:text-base">
                           از <AnimatedPersianNumber value={data.totalUsers} />
                         </span>
                       </p>
                     </div>
-                    <RankChangeChip delta={data.currentUserRankChange} />
                   </div>
-                  <div className="space-y-1 text-start">
-                    <div className="flex items-center justify-end gap-2">
-                      <span className="font-bold tabular-nums text-gold-600 dark:text-gold-400">
-                        <AnimatedPersianNumber value={currentUser.xpGained} /> XP
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-gold-500/25 bg-gold-500/10 px-3.5 py-2.5 sm:min-w-[116px]">
+                      <Zap className="h-4 w-4 shrink-0 text-gold-600 dark:text-gold-400" />
+                      <span className="whitespace-nowrap text-sm font-bold tabular-nums text-gold-700 dark:text-gold-400 sm:text-base">
+                        <AnimatedPersianNumber value={currentUser.xpGained} />{' '}
+                        <span className="text-xs font-semibold">XP</span>
                       </span>
-                      <Zap className="h-4 w-4 text-gold-600 dark:text-gold-400" />
                     </div>
-                    <div className="flex items-center justify-end gap-2 text-xs tabular-nums text-muted-foreground sm:text-sm">
-                      <span>
-                        <AnimatedPersianNumber value={currentUser.pagesRead} /> صفحه
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-border/80 bg-background/70 px-3.5 py-2.5 sm:min-w-[116px]">
+                      <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="whitespace-nowrap text-sm font-bold tabular-nums text-foreground sm:text-base">
+                        <AnimatedPersianNumber value={currentUser.pagesRead} />{' '}
+                        <span className="text-xs font-medium text-muted-foreground">صفحه</span>
                       </span>
-                      <TrendingUp className="h-3.5 w-3.5" />
                     </div>
                   </div>
                 </div>
@@ -423,6 +452,76 @@ function PodiumLeaderboardLayout({
   );
 }
 
+/** Crisp gold/silver/bronze SVG medal for top-3 podium spots (replaces flat white Lucide Medal). */
+function PodiumMedal({ rank, className }: { rank: 1 | 2 | 3; className?: string }) {
+  const palette = {
+    1: {
+      discLight: '#fef08a',
+      discMid: '#f59e0b',
+      discDark: '#b45309',
+      rim: '#fffbeb',
+      ribbonLeft: '#dc2626',
+      ribbonRight: '#b91c1c',
+      text: '#78350f',
+    },
+    2: {
+      discLight: '#f8fafc',
+      discMid: '#cbd5e1',
+      discDark: '#64748b',
+      rim: '#ffffff',
+      ribbonLeft: '#2563eb',
+      ribbonRight: '#1d4ed8',
+      text: '#1e293b',
+    },
+    3: {
+      discLight: '#fed7aa',
+      discMid: '#ea580c',
+      discDark: '#9a3412',
+      rim: '#ffedd5',
+      ribbonLeft: '#7c2d12',
+      ribbonRight: '#9a3412',
+      text: '#fff7ed',
+    },
+  }[rank];
+
+  const gradId = `podium-medal-grad-${rank}`;
+
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className={cn('drop-shadow-md', className)}
+      aria-label={`مدال رتبه ${toPersianNumber(rank)}`}
+      role="img"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={palette.discLight} />
+          <stop offset="55%" stopColor={palette.discMid} />
+          <stop offset="100%" stopColor={palette.discDark} />
+        </linearGradient>
+      </defs>
+      {/* Ribbons */}
+      <path d="M15 4 L22 4 L25 19 L19 19 Z" fill={palette.ribbonLeft} />
+      <path d="M33 4 L26 4 L23 19 L29 19 Z" fill={palette.ribbonRight} />
+      {/* Medal outer disc */}
+      <circle cx="24" cy="29" r="14" fill={`url(#${gradId})`} stroke={palette.rim} strokeWidth="2" />
+      {/* Inner recessed ring */}
+      <circle cx="24" cy="29" r="10.2" fill="none" stroke={palette.rim} strokeOpacity="0.45" strokeWidth="1" />
+      {/* Rank digit */}
+      <text
+        x="24"
+        y="34.5"
+        textAnchor="middle"
+        fontSize="15"
+        fontWeight="900"
+        fill={palette.text}
+      >
+        {toPersianNumber(rank)}
+      </text>
+    </svg>
+  );
+}
+
 function PodiumColumn({
   entry,
   liveClimb,
@@ -524,14 +623,20 @@ function PodiumColumn({
         transition={{ ...RANK_SPRING, delay: enterDelay }}
         className={cn(
           'mt-2 w-full max-w-[80px] origin-bottom rounded-t-lg bg-gradient-to-b text-center font-extrabold tabular-nums text-white shadow-lg sm:max-w-[100px]',
-          isFirst && 'from-yellow-400 to-amber-600 h-14 sm:h-36',
-          isSecond && 'from-gray-300 to-slate-500 h-12 sm:h-28',
-          isThird && 'from-orange-500 to-orange-700 h-10 sm:h-20',
+          isFirst && 'from-yellow-400 to-amber-600 h-16 sm:h-36',
+          isSecond && 'from-gray-300 to-slate-500 h-14 sm:h-28',
+          isThird && 'from-orange-500 to-orange-700 h-12 sm:h-20',
         )}
       >
-        <div className="flex h-full items-center justify-center gap-1 pt-1 text-base font-black sm:pt-2 sm:text-xl">
-          <Medal className="h-5 w-5 sm:h-6 sm:w-6" />
-          <span dir="ltr">#{toPersianNumber(entry.rank)}</span>
+        <div className="flex h-full items-center justify-center pt-0.5 sm:pt-1">
+          <PodiumMedal
+            rank={entry.rank as 1 | 2 | 3}
+            className={cn(
+              isFirst && 'h-10 w-10 sm:h-14 sm:w-14',
+              isSecond && 'h-9 w-9 sm:h-12 sm:w-12',
+              isThird && 'h-8 w-8 sm:h-11 sm:w-11',
+            )}
+          />
         </div>
       </motion.div>
     </motion.div>
@@ -650,11 +755,7 @@ function LeaderboardRow({
             getRankColor(entry.rank),
           )}
         >
-          {entry.rank <= 3 ? (
-            <Medal className="h-6 w-6" />
-          ) : (
-            <span dir="ltr">#{toPersianNumber(entry.rank)}</span>
-          )}
+          <span dir="ltr">#{toPersianNumber(entry.rank)}</span>
         </motion.div>
 
         <Avatar

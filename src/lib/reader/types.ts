@@ -92,6 +92,7 @@ export type ReaderBlock =
       runsEn?: InlineRun[];
       runsFa?: InlineRun[];
       leadIn?: boolean;
+      role?: 'narrator';
       /** Optional phrase-level EN <-> FA UTF-16 alignment map (raw text remains untagged). */
       a?: AlignmentPair[];
     }
@@ -239,6 +240,7 @@ export interface BilingualItem {
   english: string;
   farsi: string;
   type: BilingualItemType;
+  role?: 'narrator';
   meta?: ReaderPageMeta;
   /** Optional phrase-level EN <-> FA UTF-16 alignment map. */
   a?: AlignmentPair[];
@@ -260,6 +262,8 @@ export interface ReaderBook {
   authorNameFa?: string;
   /** Slug of the Author row — used for `/authors/<slug>` links from the reader. */
   authorSlug?: string;
+  /** Optional portrait URL of the author (used as narrator/stage-direction avatar). */
+  authorPhotoUrl?: string;
   pages: ReaderPage[];
   level?: string;
   /** Optional uploaded high-quality cover image (CMS-managed). */
@@ -344,6 +348,8 @@ export interface ReadingPreferences {
   showSubtitles: boolean;
   /** Show inline footnote / commentary note highlights & popovers (default true). */
   showNotes?: boolean;
+  /** Show character portrait avatars beside speaker names in plays/drama (default true). */
+  showCharacterAvatars?: boolean;
   /** Paragraph-by-paragraph (default) vs. interleaved sentence/line-by-line translation. */
   translationMode: TranslationMode;
   language: ReaderLanguage;
@@ -378,6 +384,7 @@ export const DEFAULT_PREFERENCES: ReadingPreferences = {
   theme: 'sepia',
   showSubtitles: true,
   showNotes: true,
+  showCharacterAvatars: true,
   translationMode: 'paragraph',
   language: 'english',
   autoScrollInterval: 15,

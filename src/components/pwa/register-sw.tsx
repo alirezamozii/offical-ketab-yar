@@ -79,6 +79,17 @@ export function RegisterSW() {
     let swReg: ServiceWorkerRegistration | null = null;
     let cancelled = false;
     let warmTimer: ReturnType<typeof setTimeout> | undefined;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadedForUpdate = false;
+
+    const onControllerChange = () => {
+      // Only reload tabs that were already controlled by an older SW version
+      // (never reload on a user's very first visit/install).
+      if (!hadController || reloadedForUpdate || cancelled) return;
+      reloadedForUpdate = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
     const scheduleWarming = () => {
       if (cancelled || isConstrainedDeviceOrNetwork()) return;
@@ -115,18 +126,17 @@ export function RegisterSW() {
       scheduleWarming();
     };
 
-    if (document.readyState === 'complete') {
-      register();
-    } else {
-      window.addEventListener('load', register, { once: true });
-    }
+    // Register immediately so the browser fires `beforeinstallprompt` as early
+    // as possible (even before slow images finish loading), letting the very
+    // first click on «دانلود برنامه» trigger the native PWA install prompt.
+    register();
     window.addEventListener('online', onOnline);
 
     return () => {
       cancelled = true;
       if (warmTimer) clearTimeout(warmTimer);
-      window.removeEventListener('load', register);
       window.removeEventListener('online', onOnline);
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
     };
   }, []);
 

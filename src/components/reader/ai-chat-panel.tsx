@@ -308,6 +308,7 @@ export function AIChatPanel({
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) onClose() }}>
       <SheetContent
+        data-reader-theme={theme}
         side="right"
         showCloseButton={false}
         className={cn(

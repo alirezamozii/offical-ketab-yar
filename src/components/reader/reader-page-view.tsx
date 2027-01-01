@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import type { BilingualItem, ReadingPreferences } from '@/lib/reader/types';
+import type { BilingualItem, InlineRun, ReadingPreferences } from '@/lib/reader/types';
 import type { HighlightOverlayItem } from '@/lib/reader/highlight-engine';
 import { useOptionalReaderHighlightBridge } from '@/components/reader/reader-context';
 import { TextWithHighlights } from '@/components/reader/text-with-highlights';
@@ -9,7 +9,16 @@ import { useTTSWordSync } from '@/hooks/tts-provider';
 import { alignBilingualSentences, type MatchedSentencePair } from '@/lib/reader/sentence-aligner';
 import { detectBlockPrefix, getHighlightBg, parseInlineTokens } from '@/lib/reader/rich-inline-format';
 import { splitDialogueSpeaker } from '@/lib/reader/tts-navigation';
+import { lookupCharacter, lookupCharacters, splitCharacterLabel } from '@/lib/reader/characters';
+import type { CharacterInfo } from '@/lib/reader/characters';
+import { computeFarsiNoteSpans, type NoteFootnoteInfo } from '@/lib/reader/note-anchors';
+import {
+  findInlineStageDirectionSpans,
+  isStageDirectionBlock,
+} from '@/lib/reader/narrator';
 import { Fragment, memo, useMemo } from 'react';
+import { Image as ImageIcon } from 'lucide-react';
+import { useSavedVocabWords } from '@/components/reader/use-saved-vocab-words';
 
 interface ParagraphBlockProps {
   item: BilingualItem;
@@ -20,6 +29,14 @@ interface ParagraphBlockProps {
   pId?: string;
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
+  characterMap?: Map<string, CharacterInfo>;
+  onCharacterClick?: (info: CharacterInfo, anchorEl?: HTMLElement | null) => void;
+  onFootnoteClick?: (refId: string, anchorEl?: HTMLElement | null) => void;
+  runsEn?: InlineRun[];
+  noteImageRefs?: Set<string>;
+  noteFootnotes?: Map<string, NoteFootnoteInfo>;
+  authorPhotoUrl?: string;
+  compactBottom?: boolean;
 }
 
 interface ParagraphGroup {
@@ -218,6 +235,13 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   pId,
   onMouseUp,
   onTouchEnd,
+  characterMap,
+  onCharacterClick,
+  onFootnoteClick,
+  runsEn,
+  noteImageRefs,
+  noteFootnotes,
+  compactBottom = false,
 }: ParagraphBlockProps) {
   const primaryLang = prefs.language;
   const secondaryLang = primaryLang === 'english' ? 'farsi' : 'english';
@@ -234,6 +258,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
 
   const highlightBridge = useOptionalReaderHighlightBridge();
   const tts = useTTSWordSync();
+  const { savedWords, justAddedWord } = useSavedVocabWords();
 
   const isAudioFa = useMemo(() => {
     return /[\u0600-\u06FF]/.test(tts.currentText || '');
@@ -401,19 +426,501 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     void _id;
   };
 
-  const renderFormattedText = (raw: string) => {
+  const annotateSavedVocab = (text: string, keyPrefix: string) => {
+    if (!text || savedWords.size === 0) return text;
+    const parts = text.split(/([A-Za-z][A-Za-z'-]*)/g);
+    let hasMatch = false;
+    const rendered = parts.map((part, i) => {
+      if (!part) return null;
+      if (/^[A-Za-z][A-Za-z'-]*$/.test(part)) {
+        const lower = part.toLowerCase();
+        if (savedWords.has(lower)) {
+          hasMatch = true;
+          const isNew = justAddedWord === lower;
+          return (
+            <span
+              key={`${keyPrefix}-v-${i}`}
+              className={cn('bookzi-vocab-saved-word', isNew && 'bookzi-vocab-saved-word--animate')}
+            >
+              {part}
+            </span>
+          );
+        }
+      }
+      return part;
+    });
+    return hasMatch ? rendered : text;
+  };
+
+  const isNarratorBlock =
+    item.role === 'narrator' || isStageDirectionBlock(item.english, item.farsi);
+
+  // Inline footnote anchors live in runsEn as `noteRef` runs. The visible text
+  // still contains the plain phrase (e.g. "unfold yourself"), so compute the
+  // exact character spans from the runs and attach note buttons only at those
+  // exact offsets (never by global phrase matching, which would over-link
+  // common words like "a" or "his").
+  const noteSpans = useMemo(() => {
+    const spans: Array<{ start: number; end: number; refId: string }> = [];
+    if (!runsEn?.length) return spans;
+    const en = item.english || '';
+    let cursor = 0;
+    for (const r of runsEn) {
+      if (!r.text) continue;
+      let idx = en.indexOf(r.text, cursor);
+      if (idx === -1) idx = en.indexOf(r.text);
+      if (idx === -1) continue;
+      if (r.type === 'noteRef' && r.refId) {
+        spans.push({ start: idx, end: idx + r.text.length, refId: r.refId });
+      }
+      cursor = idx + r.text.length;
+    }
+    return spans;
+  }, [runsEn, item.english]);
+
+  // Farsi-side note anchors: map each English `noteRef` to its corresponding
+  // Persian words so note links and image icons also appear on the Farsi text.
+  const faNoteSpans = useMemo(
+    () => computeFarsiNoteSpans(item.farsi || '', runsEn, noteFootnotes),
+    [item.farsi, runsEn, noteFootnotes],
+  );
+
+  // Character offsets of each sentence pair inside both `item.english` and
+  // `item.farsi` so sentence rendering knows which note spans it covers.
+  const { pairEnOffsets, pairFaOffsets } = useMemo(() => {
+    const enMap = new Map<string, number>();
+    const faMap = new Map<string, number>();
+    if (noteSpans.length === 0 && faNoteSpans.length === 0) {
+      return { pairEnOffsets: enMap, pairFaOffsets: faMap };
+    }
+    const en = item.english || '';
+    const fa = item.farsi || '';
+    let enCursor = 0;
+    let faCursor = 0;
+    for (const pair of sentencePairs) {
+      const enText = primaryLang === 'english' ? pair.primary : pair.secondary;
+      const faText = primaryLang === 'farsi' ? pair.primary : pair.secondary;
+      if (enText) {
+        let idx = en.indexOf(enText, enCursor);
+        if (idx === -1) idx = en.indexOf(enText);
+        if (idx !== -1) {
+          enMap.set(pair.id, idx);
+          enCursor = idx + enText.length;
+        }
+      }
+      if (faText) {
+        let idx = fa.indexOf(faText, faCursor);
+        if (idx === -1) idx = fa.indexOf(faText);
+        if (idx !== -1) {
+          faMap.set(pair.id, idx);
+          faCursor = idx + faText.length;
+        }
+      }
+    }
+    return { pairEnOffsets: enMap, pairFaOffsets: faMap };
+  }, [noteSpans, faNoteSpans, sentencePairs, primaryLang, item.english, item.farsi]);
+
+  const renderEnglishWithNotes = (
+    text: string,
+    keyPrefix: string,
+    noteOffset?: number,
+  ): React.ReactNode => {
+    if (!onFootnoteClick || noteSpans.length === 0 || noteOffset === undefined) {
+      return annotateSavedVocab(text, keyPrefix);
+    }
+    const start = noteOffset;
+    const end = start + text.length;
+    const spans = noteSpans.filter((sp) => sp.start >= start && sp.end <= end);
+    if (spans.length === 0) return annotateSavedVocab(text, keyPrefix);
+    const nodes: React.ReactNode[] = [];
+    let cur = 0;
+    for (const sp of spans) {
+      const ls = sp.start - start;
+      const le = sp.end - start;
+      if (ls < cur) continue;
+      if (ls > cur) {
+        nodes.push(
+          <Fragment key={`${keyPrefix}-t-${ls}`}>
+            {annotateSavedVocab(text.slice(cur, ls), `${keyPrefix}-t${ls}`)}
+          </Fragment>,
+        );
+      }
+      const part = text.slice(ls, le);
+      nodes.push(
+        <button
+          key={`${keyPrefix}-n-${ls}`}
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onFootnoteClick(sp.refId, e.currentTarget);
+          }}
+          className="inline cursor-pointer rounded-sm border-b border-dotted px-0.5 text-inherit transition-colors hover:opacity-85"
+          style={{ borderColor: accent + 'aa', background: accent + '12' }}
+          aria-label={`یادداشت برای ${part}`}
+          title="نمایش یادداشت و توضیح"
+        >
+          {annotateSavedVocab(part, `${keyPrefix}-n${ls}`)}
+          {noteImageRefs?.has(sp.refId) ? (
+            <ImageIcon
+              className="ms-0.5 inline-block h-3 w-3 align-[-2px] opacity-75"
+              aria-hidden="true"
+            />
+          ) : null}
+        </button>,
+      );
+      cur = le;
+    }
+    if (cur < text.length) {
+      nodes.push(
+        <Fragment key={`${keyPrefix}-t-${cur}`}>
+          {annotateSavedVocab(text.slice(cur), `${keyPrefix}-t${cur}`)}
+        </Fragment>,
+      );
+    }
+    return nodes.length > 0 ? nodes : annotateSavedVocab(text, keyPrefix);
+  };
+
+  const renderFarsiWithNotes = (
+    text: string,
+    keyPrefix: string,
+    faOffset?: number,
+  ): React.ReactNode => {
+    if (!onFootnoteClick || faNoteSpans.length === 0 || faOffset === undefined) {
+      return text;
+    }
+    const start = faOffset;
+    const end = start + text.length;
+    // Render each note only in the sentence where its anchor starts, so a
+    // fallback span covering multiple sentences never produces duplicate buttons.
+    const spans = faNoteSpans
+      .filter((sp) => sp.start >= start && sp.start < end && sp.end > start)
+      .map((sp) => ({
+        ...sp,
+        end: Math.min(sp.end, end),
+      }))
+      .filter((sp) => sp.end > sp.start)
+      .sort((a, b) => a.start - b.start);
+    if (spans.length === 0) return text;
+    const nodes: React.ReactNode[] = [];
+    let cur = 0;
+    for (const sp of spans) {
+      const ls = sp.start - start;
+      const le = sp.end - start;
+      if (ls < cur) continue;
+      if (ls > cur) {
+        nodes.push(<Fragment key={`${keyPrefix}-t-${ls}`}>{text.slice(cur, ls)}</Fragment>);
+      }
+      const part = text.slice(ls, le);
+      nodes.push(
+        <button
+          key={`${keyPrefix}-n-${ls}`}
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onFootnoteClick(sp.refId, e.currentTarget);
+          }}
+          className="inline cursor-pointer rounded-sm border-b border-dotted px-0.5 text-inherit transition-colors hover:opacity-85"
+          style={{ borderColor: accent + 'aa', background: accent + '12' }}
+          aria-label={`یادداشت برای ${part}`}
+          title="نمایش یادداشت و توضیح"
+          dir="rtl"
+        >
+          {part}
+          {noteImageRefs?.has(sp.refId) ? (
+            <ImageIcon
+              className="ms-0.5 inline-block h-3 w-3 align-[-2px] opacity-75"
+              aria-hidden="true"
+            />
+          ) : null}
+        </button>,
+      );
+      cur = le;
+    }
+    if (cur < text.length) {
+      nodes.push(<Fragment key={`${keyPrefix}-t-${cur}`}>{text.slice(cur)}</Fragment>);
+    }
+    return nodes.length > 0 ? nodes : text;
+  };
+
+  const renderSpeakerPrefix = (raw: string, isEnglishSide: boolean) => {
+    if (!characterMap || !onCharacterClick || !raw) return null;
+    const trimmed = raw.trimStart();
+    if (isEnglishSide) {
+      // Speaker name (optionally joint: A/B) + optional short stage direction ("aside to X", "to X", "sings").
+      const m =
+        /^([A-Z][A-Z0-9\s’'/&-]{1,44}?)(\s*,\s*(?:aside(?:\s+to\s+[A-Z][A-Za-z]+)?|to\s+[A-Z][A-Za-z]+|sings|reading|within|solus|and\s+[A-Z][A-Za-z]+))?(?::|\s+(?=[A-Z“"'(\[])|$)/.exec(
+          trimmed,
+        );
+      if (!m) return null;
+      const rawSpeaker = m[1].trim();
+      const stageAside = m[2] || '';
+      const infos = lookupCharacters(rawSpeaker, characterMap);
+      if (infos.length === 0) return null;
+      const consumed = m[1].length + stageAside.length;
+      const rest = trimmed.slice(consumed).replace(/^\s*:?\s*/, ' ');
+      return { infos, label: rawSpeaker, stageAside, rest };
+    }
+    const faMatch = /^([\u0600-\u06FF\u200c\s/]{2,40})([،,]\s*[^:]{1,40})?:\s*(.*)$/.exec(trimmed);
+    if (!faMatch) return null;
+    const rawSpeaker = faMatch[1].trim();
+    const stageAside = faMatch[2] || '';
+    const infos = lookupCharacters(rawSpeaker, characterMap);
+    if (infos.length === 0) return null;
+    const rest = faMatch[3] ? ` ${faMatch[3]}` : '';
+    return { infos, label: rawSpeaker, stageAside, rest };
+  };
+
+  const renderFormattedText = (
+    raw: string,
+    isEnglishSide = false,
+    noteOffset?: number,
+    faOffset?: number,
+  ): React.ReactNode => {
+    if (isNarratorBlock) {
+      return (
+        <span data-narrator="true" className="italic opacity-80">
+          {isEnglishSide
+            ? renderEnglishWithNotes(raw, 'narr', noteOffset)
+            : renderFarsiWithNotes(raw, 'narr', faOffset)}
+        </span>
+      );
+    }
+
+    const speakerSplit = renderSpeakerPrefix(raw, isEnglishSide);
+    if (speakerSplit) {
+      const { label, stageAside, rest } = speakerSplit;
+      const segments = splitCharacterLabel(label, characterMap);
+      const characterSegments = segments.filter((s) => s.info);
+      const multi = characterSegments.length > 1;
+      return (
+        <>
+          <strong className="font-bold">
+            {multi && prefs.showCharacterAvatars !== false ? (
+              <span className="me-2 inline-flex items-center align-middle">
+                {characterSegments.map((seg, i) => {
+                  const info = seg.info;
+                  if (!info?.avatarUrl) return null;
+                  return (
+                    <span
+                      key={`av-${i}`}
+                      role="button"
+                      tabIndex={0}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onCharacterClick?.(info, e.currentTarget);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onCharacterClick?.(info, e.currentTarget);
+                        }
+                      }}
+                      className="relative inline-flex cursor-pointer rounded-full border border-current/25 shadow-sm transition-opacity hover:opacity-80"
+                      style={{
+                        marginInlineStart: i === 0 ? undefined : '-0.55rem',
+                        zIndex: i,
+                      }}
+                      aria-label={`معرفی شخصیت ${isEnglishSide ? info.name : info.nameFa || info.name}`}
+                    >
+                      <img
+                        src={info.avatarUrl}
+                        alt={info.name}
+                        width={36}
+                        height={36}
+                        className="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    </span>
+                  );
+                })}
+              </span>
+            ) : null}
+            {segments.map((seg, si) => {
+              const info = seg.info;
+              if (!info) {
+                return <Fragment key={si}>{seg.text}</Fragment>;
+              }
+              return (
+                <span
+                  key={si}
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onCharacterClick?.(info, e.currentTarget);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onCharacterClick?.(info, e.currentTarget);
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center align-middle font-bold transition-opacity hover:opacity-75"
+                  aria-label={`معرفی شخصیت ${isEnglishSide ? info.name : info.nameFa || info.name}`}
+                >
+                  {!multi && prefs.showCharacterAvatars !== false && info.avatarUrl ? (
+                    <img
+                      src={info.avatarUrl}
+                      alt={info.name}
+                      width={48}
+                      height={48}
+                      className="me-2.5 inline-block h-12 w-12 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm"
+                    />
+                  ) : null}
+                  <span>{seg.text}</span>
+                </span>
+              );
+            })}
+            {stageAside ? (
+              (() => {
+                // Only plain "to X" stage directions (e.g. "MARCELLUS, to Horatio")
+                // get a clickable character avatar. "aside to X" stays narrator text.
+                const targetMatch = /^(\s*,?\s*to\s+)([A-Z][A-Za-z]+)([\s\S]*)$/.exec(
+                  stageAside,
+                );
+                const targetInfo = targetMatch
+                  ? lookupCharacter(targetMatch[2], characterMap)
+                  : undefined;
+                if (targetMatch && targetInfo) {
+                  const restAside = targetMatch[3] || '';
+                  return (
+                    <>
+                      <span className="font-normal">{targetMatch[1]}</span>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onCharacterClick?.(targetInfo, e.currentTarget);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onCharacterClick?.(targetInfo, e.currentTarget);
+                          }
+                        }}
+                        className="inline-flex cursor-pointer items-center align-middle font-bold transition-opacity hover:opacity-75"
+                        aria-label={`معرفی شخصیت ${targetInfo.name}`}
+                      >
+                        {prefs.showCharacterAvatars !== false && targetInfo.avatarUrl ? (
+                          <img
+                            src={targetInfo.avatarUrl}
+                            alt={targetInfo.name}
+                            width={36}
+                            height={36}
+                            className="me-1.5 inline-block h-9 w-9 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm"
+                          />
+                        ) : null}
+                        <span>{targetMatch[2]}</span>
+                      </span>
+                      {restAside ? <span className="font-normal italic opacity-85">{restAside}</span> : null}
+                    </>
+                  );
+                }
+                return <span className="font-normal italic opacity-85">{stageAside}</span>;
+              })()
+            ) : null}:
+          </strong>
+          {renderFormattedText(
+            rest,
+            isEnglishSide,
+            noteOffset !== undefined
+              ? noteOffset +
+                  Math.max(0, raw.indexOf(rest.trimStart())) -
+                  (rest.length - rest.trimStart().length)
+              : undefined,
+            faOffset !== undefined
+              ? faOffset +
+                  Math.max(0, raw.indexOf(rest.trimStart())) -
+                  (rest.length - rest.trimStart().length)
+              : undefined,
+          )}
+        </>
+      );
+    }
+
     const cleaned = raw.replace(/^(#{1,3}|>)\s+/gm, '');
     if (!cleaned || (!cleaned.includes('*') && !cleaned.includes('==') && !cleaned.includes('[['))) {
-      return cleaned;
+      const baseOff = isEnglishSide ? noteOffset : faOffset;
+      const cleanedStart = raw === cleaned ? 0 : Math.max(0, raw.indexOf(cleaned));
+      const renderPlain = (t: string, kp: string, off?: number) =>
+        isEnglishSide
+          ? renderEnglishWithNotes(t, kp, off)
+          : renderFarsiWithNotes(t, kp, off);
+      const stageSpans = findInlineStageDirectionSpans(
+        cleaned,
+        isEnglishSide ? 'en' : 'fa',
+      );
+      if (stageSpans.length > 0) {
+        const parts: React.ReactNode[] = [];
+        let cur = 0;
+        stageSpans.forEach((sp, si) => {
+          const s = Math.max(0, sp.start);
+          const e = Math.min(cleaned.length, sp.end);
+          if (e <= cur || s < cur) return;
+          if (s > cur) {
+            parts.push(
+              <Fragment key={`ns-pre-${si}`}>
+                {renderPlain(
+                  cleaned.slice(cur, s),
+                  `ns-pre-${si}`,
+                  baseOff !== undefined ? baseOff + cleanedStart + cur : undefined,
+                )}
+              </Fragment>,
+            );
+          }
+          parts.push(
+            <span key={`ns-narr-${si}`} data-narrator="true" className="italic opacity-80">
+              {cleaned.slice(s, e)}
+            </span>,
+          );
+          cur = e;
+        });
+        if (cur < cleaned.length) {
+          parts.push(
+            <Fragment key="ns-post">
+              {renderPlain(
+                cleaned.slice(cur),
+                'ns-post',
+                baseOff !== undefined ? baseOff + cleanedStart + cur : undefined,
+              )}
+            </Fragment>,
+          );
+        }
+        return <>{parts}</>;
+      }
+      return renderPlain(
+        cleaned,
+        'plain',
+        baseOff !== undefined ? baseOff + cleanedStart : undefined,
+      );
     }
     const nodes = parseInlineTokens(cleaned);
-    if (nodes.length === 1 && nodes[0].type === 'text') return cleaned;
+    if (nodes.length === 1 && nodes[0].type === 'text') {
+      return isEnglishSide
+        ? renderEnglishWithNotes(cleaned, 'txt', noteOffset)
+        : renderFarsiWithNotes(cleaned, 'txt', faOffset);
+    }
     return nodes.map((node, idx) => {
       switch (node.type) {
         case 'bold':
-          return <strong key={idx}>{node.value}</strong>;
+          return <strong key={idx}>{isEnglishSide ? annotateSavedVocab(node.value, `b-${idx}`) : node.value}</strong>;
         case 'italic':
-          return <em key={idx}>{node.value}</em>;
+          return <em key={idx}>{isEnglishSide ? annotateSavedVocab(node.value, `i-${idx}`) : node.value}</em>;
         case 'highlight':
           return (
             <mark
@@ -423,7 +930,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
               className="rounded px-1 py-0.5 text-inherit"
               style={{ background: getHighlightBg(node.color) }}
             >
-              {node.value}
+              {isEnglishSide ? annotateSavedVocab(node.value, `hl-${idx}`) : node.value}
             </mark>
           );
         case 'vocab':
@@ -431,9 +938,9 @@ export const ParagraphBlock = memo(function ParagraphBlock({
             <span
               key={idx}
               data-bz-vocab="true"
-              className="font-semibold"
+              className="bookzi-vocab-saved-word font-semibold"
               style={{
-                borderBottom: `2px dotted ${accent}`,
+                borderBottomColor: accent,
                 color: accent,
               }}
             >
@@ -441,7 +948,15 @@ export const ParagraphBlock = memo(function ParagraphBlock({
             </span>
           );
         default:
-          return node.value;
+          return isEnglishSide
+            ? renderEnglishWithNotes(node.value, `d-${idx}`, noteOffset)
+            : renderFarsiWithNotes(
+                node.value,
+                `d-${idx}`,
+                faOffset !== undefined
+                  ? faOffset + Math.max(0, raw.indexOf(node.value))
+                  : undefined,
+              );
       }
     });
   };
@@ -453,11 +968,14 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     pairId: string,
     startWordOffset: number,
     isSpeakingSide: boolean = true,
+    isEnglishSide: boolean = false,
   ) => {
+    const enOffset = isEnglishSide ? pairEnOffsets.get(pairId) : undefined;
+    const faOffset = !isEnglishSide ? pairFaOffsets.get(pairId) : undefined;
     if (!isSpeakingSide || targetWordInParagraph < 0) {
       return (
         <span data-pair-id={pairId} className="rounded">
-          {renderFormattedText(text)}
+          {renderFormattedText(text, isEnglishSide, enOffset, faOffset)}
         </span>
       );
     }
@@ -474,7 +992,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
     ) {
       return (
         <span data-pair-id={pairId} className="rounded">
-          {renderFormattedText(text)}
+          {renderFormattedText(text, isEnglishSide, enOffset, faOffset)}
         </span>
       );
     }
@@ -521,6 +1039,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
   const renderPairSequence = (pairs: MatchedSentencePair[], side: 'primary' | 'secondary') => {
     let hasRendered = false;
     const isSpeakingSide = side === 'primary' ? isSpeakingPrimary : !isSpeakingPrimary;
+    const isEnglishSide = (side === 'primary' ? primaryLang : secondaryLang) === 'english';
     return pairs.map((pair) => {
       const text = side === 'primary' ? pair.primary : pair.secondary;
       if (!text) return null;
@@ -529,7 +1048,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
       return (
         <Fragment key={pair.id}>
           {separator}
-          {renderSentence(text, pair.id, wordOffsets.get(pair.id) ?? 0, isSpeakingSide)}
+          {renderSentence(text, pair.id, wordOffsets.get(pair.id) ?? 0, isSpeakingSide, isEnglishSide)}
         </Fragment>
       );
     });
@@ -537,7 +1056,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
 
   return (
     <div
-      className="mb-8 max-w-none"
+      className={cn(compactBottom ? 'mb-0' : 'mb-8', 'max-w-none')}
       style={{
         fontSize: `${prefs.fontSize}px`,
         lineHeight: prefs.lineHeight,
@@ -559,7 +1078,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
             }}
             dir={primaryDir}
           >
-            {renderSentence(primary, 'heading-0', 0, isSpeakingPrimary)}
+            {renderSentence(primary, 'heading-0', 0, isSpeakingPrimary, primaryLang === 'english')}
           </h2>
           {prefs.showSubtitles && secondary && (
             <div
@@ -575,7 +1094,13 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                 color: 'inherit',
               }}
             >
-              {renderSentence(secondary, 'heading-0', 0, !isSpeakingPrimary)}
+              {renderSentence(
+                secondary,
+                'heading-0',
+                0,
+                !isSpeakingPrimary,
+                secondaryLang === 'english',
+              )}
             </div>
           )}
         </div>
@@ -609,6 +1134,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                             pair.id,
                             wordOffsets.get(pair.id) ?? 0,
                             isSpeakingPrimary,
+                            primaryLang === 'english',
                           )}
                         </h2>
                       ) : primaryPrefix.kind === 'quote' ? (
@@ -626,6 +1152,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                             pair.id,
                             wordOffsets.get(pair.id) ?? 0,
                             isSpeakingPrimary,
+                            primaryLang === 'english',
                           )}
                         </blockquote>
                       ) : (
@@ -642,6 +1169,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                             pair.id,
                             wordOffsets.get(pair.id) ?? 0,
                             isSpeakingPrimary,
+                            primaryLang === 'english',
                           )}
                         </p>
                       ))}
@@ -665,6 +1193,7 @@ export const ParagraphBlock = memo(function ParagraphBlock({
                           pair.id,
                           wordOffsets.get(pair.id) ?? 0,
                           !isSpeakingPrimary,
+                          secondaryLang === 'english',
                         )}
                       </div>
                     )}

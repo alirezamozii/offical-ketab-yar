@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlignJustify,
@@ -99,6 +99,33 @@ export function ReaderAdminEditor() {
     lang: 'english' | 'farsi'
     el: HTMLElement
   } | null>(null)
+  const restoredSlugRef = useRef<string>('')
+
+  const rawBookSlug = admin?.bookSlug || ''
+  const rawTotalPages = admin?.pages.length ?? 0
+  const storageKey = rawBookSlug ? `bookzi:admin-edit-page:${rawBookSlug}` : ''
+
+  // Restore last-edited page once per book so admins resume right where they left off.
+  useEffect(() => {
+    if (!storageKey || rawTotalPages === 0 || restoredSlugRef.current === storageKey) return
+    restoredSlugRef.current = storageKey
+    try {
+      const saved = window.localStorage.getItem(storageKey)
+      if (!saved) {
+        setActivePageIndex(0)
+        setJumpInput('1')
+        return
+      }
+      const parsed = parseInt(saved, 10)
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        const clamped = Math.min(parsed, rawTotalPages - 1)
+        setActivePageIndex(clamped)
+        setJumpInput(String(clamped + 1))
+      }
+    } catch {
+      // localStorage unavailable
+    }
+  }, [storageKey, rawTotalPages])
 
   if (!admin) return null
 
@@ -147,6 +174,13 @@ export function ReaderAdminEditor() {
     const clamped = Math.min(Math.max(nextIdx, 0), totalPages - 1)
     setActivePageIndex(clamped)
     setJumpInput(String(clamped + 1))
+    if (storageKey) {
+      try {
+        window.localStorage.setItem(storageKey, String(clamped))
+      } catch {
+        // localStorage unavailable
+      }
+    }
   }
 
   const handleSplitClick = (index: number) => {

@@ -345,6 +345,17 @@ export async function syncPrismaCatalogToPayload(options = {}) {
         continue;
       }
 
+      // Never overwrite newer admin edits in Payload with older Prisma data.
+      if (existingRow && existingRow.updated_at) {
+        const payloadUpdatedAt = new Date(existingRow.updated_at);
+        if (payloadUpdatedAt.getTime() > prismaUpdatedAt.getTime()) {
+          console.log(
+            `[prisma->payload] Skipping ${book.slug}: Payload row (${payloadUpdatedAt.toISOString()}) is newer than Prisma (${prismaUpdatedAt.toISOString()}).`,
+          );
+          continue;
+        }
+      }
+
       let authorId =
         authorIdBySlug.get(book.author_slug || '') || authorIdByName.get(book.author_name || '');
       if (!authorId) {

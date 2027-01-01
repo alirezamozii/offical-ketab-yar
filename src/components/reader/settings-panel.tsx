@@ -377,6 +377,14 @@ export function SettingsPanel({
                 onToggle={() => onChange('showNotes', prefs.showNotes === false)}
               />
             )}
+            <ToggleRow
+              label="نمایش تصویر شخصیت‌ها"
+              hint="نمایش پروفایل هنری شخصیت‌ها کنار نام گوینده در نمایشنامه‌ها"
+              active={prefs.showCharacterAvatars !== false}
+              accent={s.accent}
+              border={s.border}
+              onToggle={() => onChange('showCharacterAvatars', prefs.showCharacterAvatars === false)}
+            />
             {prefs.showSubtitles && (
               <Group label="حالت نمایش ترجمه">
                 <SegmentedThree
@@ -477,6 +485,7 @@ export function SettingsPanel({
         }}
       >
         <DrawerContent
+          data-reader-theme={theme}
           className="flex flex-col gap-0 overflow-hidden rounded-t-3xl border-t pb-safe"
           style={themeVars}
         >
@@ -499,6 +508,7 @@ export function SettingsPanel({
       }}
     >
       <SheetContent
+        data-reader-theme={theme}
         side="right"
         showCloseButton={false}
         className="gap-0 border-e-2 p-0 sm:max-w-md"

@@ -10,23 +10,23 @@ const DesktopHoverPreview = dynamic(
   { ssr: false },
 );
 
-const snippetCache = new Map<string, string>();
-const snippetInFlight = new Map<string, Promise<string>>();
+const snippetCache = new Map<string, { en: string; fa: string }>();
+const snippetInFlight = new Map<string, Promise<{ en: string; fa: string }>>();
 
-async function fetchSnippet(slug: string): Promise<string> {
-  if (snippetCache.has(slug)) return snippetCache.get(slug) as string;
+async function fetchSnippet(slug: string): Promise<{ en: string; fa: string }> {
+  if (snippetCache.has(slug)) return snippetCache.get(slug)!;
   if (snippetInFlight.has(slug)) return snippetInFlight.get(slug)!;
   const p = fetch(`/api/books/${encodeURIComponent(slug)}/snippet`)
     .then((r) => (r.ok ? r.json() : null))
-    .then((data: { snippet?: string } | null) => {
-      const s = data?.snippet ?? '';
-      snippetCache.set(slug, s);
+    .then((data: { snippet?: string; snippetFa?: string } | null) => {
+      const value = { en: data?.snippet ?? '', fa: data?.snippetFa ?? '' };
+      snippetCache.set(slug, value);
       snippetInFlight.delete(slug);
-      return s;
+      return value;
     })
     .catch(() => {
       snippetInFlight.delete(slug);
-      return '';
+      return { en: '', fa: '' };
     });
   snippetInFlight.set(slug, p);
   return p;
@@ -42,6 +42,7 @@ export function BookCardWithPreview({
   priority?: boolean;
 }) {
   const [snippet, setSnippet] = useState<string>('');
+  const [snippetFa, setSnippetFa] = useState<string>('');
   const [snippetLoaded, setSnippetLoaded] = useState(false);
   const fetchStartedRef = useRef(false);
   const aliveRef = useRef(true);
@@ -63,7 +64,9 @@ export function BookCardWithPreview({
   useEffect(() => {
     if (fetchStartedRef.current) return;
     if (snippetCache.has(book.slug)) {
-      setSnippet(snippetCache.get(book.slug)!);
+      const hit = snippetCache.get(book.slug)!;
+      setSnippet(hit.en);
+      setSnippetFa(hit.fa);
       setSnippetLoaded(true);
     }
   }, [book.slug]);
@@ -71,9 +74,10 @@ export function BookCardWithPreview({
   const onHoverStart = useCallback(() => {
     if (fetchStartedRef.current || snippetLoaded) return;
     fetchStartedRef.current = true;
-    fetchSnippet(book.slug).then((s) => {
+    fetchSnippet(book.slug).then((hit) => {
       if (!aliveRef.current) return;
-      setSnippet(s);
+      setSnippet(hit.en);
+      setSnippetFa(hit.fa);
       setSnippetLoaded(true);
     });
   }, [book.slug, snippetLoaded]);
@@ -91,6 +95,7 @@ export function BookCardWithPreview({
       book={book}
       progress={progress}
       snippet={snippet}
+      snippetFa={snippetFa}
       snippetLoaded={snippetLoaded}
       onHoverStart={onHoverStart}
     >

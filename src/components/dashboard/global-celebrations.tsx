@@ -239,15 +239,15 @@ export function GlobalCelebrations() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-[100060] flex h-[100dvh] w-screen items-center justify-center p-4"
+          className="fixed inset-0 z-(--z-celebration) flex h-[100dvh] w-screen items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={
             singleAch
-              ? `دستاورد جدید: ${singleAch.title}`
+              ? `اچیومنت جدید: ${singleAch.title}`
               : singleLvl
                 ? `ارتقا به سطح ${singleLvl.level}`
-                : 'دستاوردها و پیشرفت تازه'
+                : 'اچیومنت‌ها و پیشرفت تازه'
           }
         >
           <div className="absolute inset-0 bg-[#0d0a07]/75 backdrop-blur-md" onClick={close} />
@@ -290,7 +290,7 @@ export function GlobalCelebrations() {
                 </motion.div>
                 <p className="mb-1 flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-gold-700 dark:text-gold-400">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  دستاورد جدید!
+                  اچیومنت آنلاک شد! 🔥
                 </p>
                 <h3 className="mb-1.5 text-2xl font-black text-foreground">{singleAch.title}</h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">
@@ -327,7 +327,7 @@ export function GlobalCelebrations() {
                     </span>
                   </div>
                 </div>
-                <h3 className="text-2xl font-black text-foreground">تبریک!</h3>
+                <h3 className="text-2xl font-black text-foreground">ایول رفیق! لول‌آپ شدی 🚀</h3>
                 {singleLvl.title && (
                   <p className="mt-1 text-lg font-bold text-gold-700 dark:text-gold-300">
                     {singleLvl.title}
@@ -335,7 +335,7 @@ export function GlobalCelebrations() {
                 )}
                 <p className="mt-2 text-sm text-muted-foreground tabular-nums">
                   به سطح {toPersianNumber(singleLvl.level)} رسیدی —{' '}
-                  {toPersianNumber(singleLvl.totalXP)} XP جمع‌آوری کرده‌ای. به مطالعه ادامه بده!
+                  {toPersianNumber(singleLvl.totalXP)} XP جمع‌آوری کرده‌ای. با همین فرمون برو جلو!
                 </p>
               </>
             )}
@@ -344,7 +344,7 @@ export function GlobalCelebrations() {
               <>
                 <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-gold-500/15 px-3 py-1 text-xs font-bold tracking-wide text-gold-700 dark:bg-gold-500/20 dark:text-gold-300">
                   <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                  دستاوردها و پیشرفت تازه
+                  اچیومنت‌ها و پیشرفت تازه ✨
                 </div>
 
                 {summary.highestLevelUp ? (
@@ -366,8 +366,8 @@ export function GlobalCelebrations() {
 
                 <h3 className="text-xl font-black text-foreground">
                   {summary.highestLevelUp
-                    ? `تبریک! سطح ${toPersianNumber(summary.highestLevelUp.level)}`
-                    : `عالی بود! ${toPersianDigits(summary.achievements.length)} دستاورد جدید`}
+                    ? `ایول! سطح ${toPersianNumber(summary.highestLevelUp.level)} آنلاک شد 🚀`
+                    : `خفن بود! ${toPersianDigits(summary.achievements.length)} اچیومنت جدید 🔥`}
                 </h3>
                 {summary.highestLevelUp?.title && (
                   <p className="mt-0.5 text-sm font-bold text-gold-700 dark:text-gold-300">
@@ -400,7 +400,7 @@ export function GlobalCelebrations() {
                     ))}
                     {summary.achievements.length > 4 && (
                       <p className="text-center text-xs font-medium text-muted-foreground tabular-nums">
-                        و {toPersianDigits(summary.achievements.length - 4)} دستاورد دیگر
+                        و {toPersianDigits(summary.achievements.length - 4)} اچیومنت دیگر
                       </p>
                     )}
                   </div>
@@ -409,7 +409,7 @@ export function GlobalCelebrations() {
                 {summary.totalAchievementXP > 0 && (
                   <div className="mx-auto mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f0c66c] to-[#d0953b] px-3.5 py-1 text-xs font-extrabold text-[#2b1a07] shadow-md shadow-gold-500/25 tabular-nums">
                     <Zap className="h-3.5 w-3.5" aria-hidden="true" />+
-                    {toPersianNumber(summary.totalAchievementXP)} XP دستاوردها
+                    {toPersianNumber(summary.totalAchievementXP)} XP اچیومنت‌ها
                   </div>
                 )}
               </>

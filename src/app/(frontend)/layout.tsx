@@ -237,6 +237,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           }}
         />
         <script
+          id="bookzi-bip-capture"
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{window.__bookziBip=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__bookziBip=e;});window.addEventListener('appinstalled',function(){window.__bookziBip=null;});}catch(e){}",
+          }}
+        />
+        <script
           id="organization-jsonld"
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: safeJsonLd(organizationLd) }}

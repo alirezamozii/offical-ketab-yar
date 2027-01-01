@@ -394,7 +394,7 @@ export function QuoteStudioModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        overlayClassName="z-[100035] bg-black/80"
+        overlayClassName="z-(--z-studio-backdrop) bg-black/80"
         style={{
           top: 0,
           left: 0,
@@ -408,7 +408,7 @@ export function QuoteStudioModal({
           margin: 0,
           borderRadius: 0,
         }}
-        className="!fixed !inset-0 !top-0 !left-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !transform-none !w-screen !max-w-none !h-screen !max-h-none !rounded-none !border-0 !p-0 !m-0 !gap-0 !overflow-hidden flex flex-col bg-background !z-[100036] pointer-events-auto"
+        className="!fixed !inset-0 !top-0 !left-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 !transform-none !w-screen !max-w-none !h-screen !max-h-none !rounded-none !border-0 !p-0 !m-0 !gap-0 !overflow-hidden flex flex-col bg-background !z-(--z-studio) pointer-events-auto"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>استودیوی طراحی کارت کوت</DialogTitle>
@@ -456,7 +456,7 @@ export function QuoteStudioModal({
               {draftPayload && (
                 <div
                   role="radiogroup"
-                  aria-label="محدوده نقل‌قول"
+                  aria-label="محدوده کوت"
                   className="inline-flex items-center rounded-xl bg-white/5 p-0.5 border border-white/10"
                 >
                   {SCOPE_OPTIONS.map((opt) => {

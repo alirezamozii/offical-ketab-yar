@@ -105,6 +105,8 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
+  const editSeqRef = useRef(0);
+  const saveInFlightRef = useRef(false);
 
   // Unified bounded undo/redo history covering pages, chapters, title, and level
   interface EditorSnapshot {
@@ -217,6 +219,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       setDraftLevel(snap.level);
       adminMode?.onPagesChange?.(nextPages);
       adminMode?.onChaptersChange?.(nextChapters);
+      editSeqRef.current += 1;
       setIsDirty(true);
       lastTypingAtRef.current = 0;
       lastTypingKeyRef.current = '';
@@ -252,6 +255,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       latestRef.current = { ...latestRef.current, pages: next };
       setDraftPages(next);
       adminMode?.onPagesChange?.(next);
+      editSeqRef.current += 1;
       setIsDirty(true);
     },
     [adminMode, pushSnapshot],
@@ -421,6 +425,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       latestRef.current = { ...latestRef.current, chapters: next };
       setDraftChapters(next);
       adminMode?.onChaptersChange?.(next);
+      editSeqRef.current += 1;
       setIsDirty(true);
     },
     [adminMode, pushSnapshot],
@@ -441,6 +446,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       latestRef.current = { ...latestRef.current, chapters: next };
       setDraftChapters(next);
       adminMode?.onChaptersChange?.(next);
+      editSeqRef.current += 1;
       setIsDirty(true);
     },
     [adminMode, pushSnapshot],
@@ -457,6 +463,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       latestRef.current = { ...latestRef.current, chapters: next };
       setDraftChapters(next);
       adminMode?.onChaptersChange?.(next);
+      editSeqRef.current += 1;
       setIsDirty(true);
     },
     [adminMode, pushSnapshot],
@@ -714,27 +721,38 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     [updatePage],
   );
 
-  const saveNow = useCallback(async () => {
-    if (isSaving) return;
+  const saveNow = useCallback(async (opts?: { silent?: boolean }) => {
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     setIsSaving(true);
-    setSaveMessage(null);
+    if (!opts?.silent) setSaveMessage(null);
+    const snapshot = latestRef.current;
+    const savedSeq = editSeqRef.current;
     try {
       let res: { success: boolean; message: string };
       if (adminMode?.onSave) {
-        res = await adminMode.onSave(draftPages, draftChapters, {
-          title: draftTitle,
-          level: draftLevel,
+        res = await adminMode.onSave(snapshot.pages, snapshot.chapters, {
+          title: snapshot.title,
+          level: snapshot.level,
         });
       } else {
         const { saveBookPagesAction } = await import('@/payload/components/content-actions');
-        res = await saveBookPagesAction(book.slug, draftChapters, draftPages, {
-          title: draftTitle,
-          level: draftLevel,
+        res = await saveBookPagesAction(book.slug, snapshot.chapters, snapshot.pages, {
+          title: snapshot.title,
+          level: snapshot.level,
         });
       }
       if (res.success) {
-        setIsDirty(false);
-        setSaveMessage({ type: 'success', text: res.message || 'تغییرات با موفقیت ذخیره شد.' });
+        // Keep isDirty true if the user made additional edits while saving.
+        if (editSeqRef.current === savedSeq) {
+          setIsDirty(false);
+        }
+        setSaveMessage({
+          type: 'success',
+          text: opts?.silent
+            ? 'ذخیره خودکار در دیتابیس انجام شد.'
+            : res.message || 'تغییرات با موفقیت ذخیره شد.',
+        });
       } else {
         setSaveMessage({ type: 'error', text: res.message || 'ذخیره تغییرات با خطا مواجه شد.' });
       }
@@ -744,9 +762,31 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         text: err?.message || 'خطا در ارتباط با سرور هنگام ذخیره‌سازی.',
       });
     } finally {
+      saveInFlightRef.current = false;
       setIsSaving(false);
     }
-  }, [adminMode, book.slug, draftChapters, draftLevel, draftPages, draftTitle, isSaving]);
+  }, [adminMode, book.slug]);
+
+  // Warn before closing or reloading the tab if there are unsaved admin edits.
+  useEffect(() => {
+    if (!adminEnabled || !isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [adminEnabled, isDirty]);
+
+  // Debounced autosave for persisted books (2.5s after the last edit).
+  useEffect(() => {
+    if (!adminEnabled || !isDirty || isSaving) return;
+    if (!book.slug || book.slug === 'draft-book') return;
+    const timer = window.setTimeout(() => {
+      void saveNow({ silent: true });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [adminEnabled, book.slug, draftChapters, draftLevel, draftPages, draftTitle, isDirty, isSaving, saveNow]);
 
   // Progressive offline-first chunk loader (disabled in admin edit mode, which gets the full book).
   const progressive = useProgressiveBookPages(book, adminEnabled);
@@ -837,6 +877,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
       mode,
       setMode,
       embedded,
+      bookSlug: book.slug,
       backHref: adminMode?.backHref,
       backLabel: adminMode?.backLabel || 'پنل مدیریت',
       onClose: adminMode?.onClose,
@@ -854,6 +895,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         lastTypingKeyRef.current = typingKey;
         latestRef.current = { ...latestRef.current, title: val };
         setDraftTitle(val);
+        editSeqRef.current += 1;
         setIsDirty(true);
       },
       setLevel: (val: string) => {
@@ -862,6 +904,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
         pushSnapshot();
         latestRef.current = { ...latestRef.current, level: val };
         setDraftLevel(val);
+        editSeqRef.current += 1;
         setIsDirty(true);
       },
       updatePage,
@@ -896,6 +939,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
     adminMode?.backLabel,
     adminMode?.onClose,
     applyFormat,
+    book.slug,
     deleteChapter,
     deletePage,
     draftChapters,
@@ -993,7 +1037,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
           className={
             embedded && !isFullscreen
               ? 'relative isolate flex h-[78vh] min-h-[580px] w-full flex-col overflow-hidden rounded-2xl border shadow-sm'
-              : 'fixed inset-0 z-[100020] isolate flex h-screen w-screen flex-col overflow-hidden'
+              : 'fixed inset-0 z-(--z-reader) isolate flex h-screen w-screen flex-col overflow-hidden'
           }
           style={
             {
@@ -1027,12 +1071,35 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
                     state.prefs.theme === 'sepia'
                       ? 'radial-gradient(ellipse 85% 70% at 50% 24%, rgba(255,253,246,0.4) 0%, rgba(255,253,246,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(125,88,46,0) 64%, rgba(110,74,36,0.08) 100%)'
                       : state.prefs.theme === 'paper'
-                        ? 'linear-gradient(to right, transparent 0px, transparent 28px, rgba(196,68,68,0.34) 28px, rgba(196,68,68,0.34) 29.5px, transparent 29.5px), repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, rgba(58,104,124,0.13) 31px, rgba(58,104,124,0.13) 32px), radial-gradient(ellipse 85% 70% at 50% 22%, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(31,83,104,0) 66%, rgba(31,83,104,0.05) 100%)'
+                        ? 'radial-gradient(ellipse 85% 70% at 50% 22%, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(31,83,104,0) 66%, rgba(31,83,104,0.05) 100%)'
                         : state.prefs.theme === 'dark'
                           ? 'radial-gradient(ellipse 85% 65% at 50% 20%, rgba(205,184,154,0.05) 0%, rgba(205,184,154,0) 74%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(0,0,0,0) 64%, rgba(6,5,4,0.14) 100%)'
                           : 'radial-gradient(ellipse 85% 70% at 50% 22%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 72%), radial-gradient(ellipse 130% 120% at 50% 50%, rgba(115,77,38,0) 66%, rgba(115,77,38,0.04) 100%)',
                 }}
               />
+              {state.prefs.theme === 'paper' && (
+                <>
+                  {/* Tiled 32px horizontal ruled lines — avoids repeating-linear-gradient
+                      floating-point drift / uneven line thickness on Windows DPI scaling */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 -z-10"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(to bottom, rgba(58,104,124,0.15) 0px, rgba(58,104,124,0.15) 1px, transparent 1px, transparent 32px)',
+                      backgroundSize: '100% 32px',
+                      backgroundRepeat: 'repeat-y',
+                      backgroundPosition: '0 31px',
+                    }}
+                  />
+                  {/* Uniform crisp vertical margin line */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-[28px] -z-10 w-px"
+                    style={{ background: 'rgba(196,68,68,0.34)' }}
+                  />
+                </>
+              )}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 -z-10"
@@ -1100,7 +1167,7 @@ export function ProfessionalReader({ book, adminMode }: ReaderProps) {
               }}
               aria-label="خروج از حالت تمرکز (Esc)"
               title="خروج از حالت تمرکز (Esc)"
-              className="fixed right-3 top-3 z-[100030] inline-flex h-10 w-10 items-center justify-center rounded-full border opacity-55 shadow-md backdrop-blur-sm transition-all hover:scale-105 hover:opacity-100 focus-visible:opacity-100 sm:right-4 sm:top-4 sm:h-11 sm:w-11"
+              className="fixed right-3 top-3 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full border opacity-55 shadow-md backdrop-blur-sm transition-all hover:scale-105 hover:opacity-100 focus-visible:opacity-100 sm:right-4 sm:top-4 sm:h-11 sm:w-11"
               style={{
                 borderColor: themeStyle.border,
                 background: `${themeStyle.bg}e0`,

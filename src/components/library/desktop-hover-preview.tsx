@@ -8,13 +8,13 @@ import { BookOpen, Clock, Star } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookListItem } from '@/lib/data';
-import { getPreferredBilingualText } from '@/lib/bilingual-text';
 import { toPersianDigits } from '@/lib/typography';
 
 interface DesktopHoverPreviewProps {
   book: BookListItem;
   progress?: number;
   snippet: string;
+  snippetFa?: string;
   snippetLoaded: boolean;
   onHoverStart: () => void;
   children: React.ReactNode;
@@ -31,6 +31,7 @@ export function DesktopHoverPreview({
   book,
   progress,
   snippet,
+  snippetFa,
   snippetLoaded,
   onHoverStart,
   children,
@@ -87,7 +88,6 @@ export function DesktopHoverPreview({
   const inProgress = progress !== undefined && progress > 0 && progress < 100;
   const finished = progress !== undefined && progress >= 100;
   const minutes = Math.max(1, Math.round((book.pageCount * 3) / 60));
-  const description = book.description ? getPreferredBilingualText(book.description, 'fa') : '';
 
   return (
     <HoverCard
@@ -196,28 +196,37 @@ export function DesktopHoverPreview({
           </div>
         </div>
 
-        {/* Description / snippet separated cleanly by a single hairline (no nested box) */}
-        {(description || snippet || !snippetLoaded) && (
+        {/* Actual opening prose from the book (bilingual EN + FA, continuous without paragraph breaks) */}
+        {(snippet || snippetFa || !snippetLoaded) && (
           <div className="space-y-2 border-t border-border/50 px-4 py-3">
-            {description && (
-              <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                {description}
-              </p>
-            )}
-            {snippetLoaded && snippet ? (
-              <p
-                dir="ltr"
-                lang="en"
-                className="line-clamp-2 font-serif text-xs italic leading-relaxed text-foreground/85"
-              >
-                “{snippet}”
-              </p>
-            ) : !snippetLoaded ? (
+            {snippetLoaded ? (
+              <>
+                {snippet && (
+                  <p
+                    dir="ltr"
+                    lang="en"
+                    className="line-clamp-3 font-serif text-xs leading-relaxed text-foreground/90"
+                  >
+                    {snippet}
+                  </p>
+                )}
+                {snippetFa && (
+                  <p
+                    dir="rtl"
+                    lang="fa"
+                    className="line-clamp-3 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    {snippetFa}
+                  </p>
+                )}
+              </>
+            ) : (
               <div className="space-y-1.5 pt-0.5" aria-hidden="true">
                 <div className="h-2.5 w-full animate-pulse rounded bg-muted" />
-                <div className="h-2.5 w-3/4 animate-pulse rounded bg-muted" />
+                <div className="h-2.5 w-5/6 animate-pulse rounded bg-muted" />
+                <div className="h-2.5 w-2/3 animate-pulse rounded bg-muted" />
               </div>
-            ) : null}
+            )}
           </div>
         )}
 

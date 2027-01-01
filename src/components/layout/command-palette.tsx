@@ -68,7 +68,7 @@ const PAGES: QuickLink[] = [
   { href: '/authors', label: 'نویسندگان', icon: Feather, hint: 'A' },
   { href: '/quotes', label: 'کوت‌ها و هایلایت‌ها', icon: Quote, hint: 'Q' },
   { href: '/leaderboard', label: 'لیدربورد', icon: Trophy, hint: 'B' },
-  { href: '/achievements', label: 'دستاوردها', icon: Medal, hint: 'A' },
+  { href: '/achievements', label: 'اچیومنت‌ها', icon: Medal, hint: 'A' },
   { href: '/goals', label: 'اهداف مطالعه', icon: Target, hint: 'O' },
   { href: '/stats', label: 'آمار مطالعه', icon: BarChart3, hint: 'T' },
   { href: '/dashboard', label: 'داشبورد', icon: Sparkles, hint: 'D' },

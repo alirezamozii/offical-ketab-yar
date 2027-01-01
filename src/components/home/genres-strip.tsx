@@ -35,11 +35,11 @@ export async function GenresStrip() {
             </Link>
           }
         />
-        <div className="scroll-x-mobile flex snap-x snap-mandatory gap-3 sm:grid sm:grid-cols-3 sm:gap-4 sm:snap-none sm:overflow-visible lg:grid-cols-4">
+        <div className="scroll-x-mobile -mx-3.5 flex snap-x snap-mandatory gap-3 px-3.5 py-3 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0 sm:py-0 sm:snap-none lg:grid-cols-4">
           {genres.map((g, i) => (
             <div
               key={g.name}
-              className="group/genre w-[58%] shrink-0 snap-start motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out-expo motion-safe:hover:scale-[1.03] motion-safe:hover:saturate-150 sm:w-auto sm:shrink sm:hover:scale-105"
+              className="group/genre relative w-[58%] shrink-0 snap-start sm:w-auto sm:shrink"
             >
               <GenreCard genre={g} index={i} />
             </div>

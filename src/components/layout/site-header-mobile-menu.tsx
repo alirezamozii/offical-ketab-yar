@@ -43,7 +43,7 @@ export function SiteHeaderMobileMenu() {
 
       <SheetContent
         id="site-mobile-nav-drawer"
-        side="right"
+        side="left"
         dir="rtl"
         closeLabel="بستن منوی ناوبری"
         className="w-[min(85vw,20rem)] gap-0 border-border/70 bg-background/95 p-0 backdrop-blur-xl"
@@ -52,7 +52,7 @@ export function SiteHeaderMobileMenu() {
           <SheetTitle className="flex items-center gap-2.5 text-base font-extrabold">
             <span
               aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-gold-400 via-gold-500 to-gold-700 text-white shadow-sm shadow-gold-500/30"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-gold-400 via-gold-500 to-gold-700 text-white shadow-sm shadow-gold-500/30"
             >
               <BookOpen className="h-4 w-4" strokeWidth={2.2} />
             </span>

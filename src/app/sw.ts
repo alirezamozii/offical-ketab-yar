@@ -47,10 +47,6 @@ import {
   type PrecacheEntry,
 } from 'serwist';
 
-const isDev =
-  typeof self !== 'undefined' &&
-  (self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1');
-
 // The precache manifest + build revision are injected by scripts/build-sw.mjs
 // at build time (esbuild `define`). They are not real globals at type-check
 // time, so we declare them locally. Includes every `.next/static/**` file so
@@ -418,11 +414,23 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Deduplicate precache entries by URL so entries already present in the
+// build-injected `__SW_MANIFEST__` (with their per-file content hash) never
+// conflict with `HARDCODED_PRECACHE` (which uses `__BUILD_REVISION__`).
+// A conflict throws `add-to-cache-list-conflicting-entries` and prevents the
+// entire Service Worker from registering.
+const injectedManifest: (PrecacheEntry | string)[] =
+  typeof __SW_MANIFEST__ !== 'undefined' ? __SW_MANIFEST__ : [];
+const injectedUrls = new Set(
+  injectedManifest.map((entry) => (typeof entry === 'string' ? entry : entry.url)),
+);
+const mergedPrecacheEntries: (PrecacheEntry | string)[] = [
+  ...injectedManifest,
+  ...HARDCODED_PRECACHE.filter((entry) => !injectedUrls.has(entry.url)),
+];
+
 const serwist = new Serwist({
-  precacheEntries: [
-    ...(typeof __SW_MANIFEST__ !== 'undefined' ? __SW_MANIFEST__ : []),
-    ...HARDCODED_PRECACHE,
-  ],
+  precacheEntries: mergedPrecacheEntries,
   skipWaiting: true,
   clientsClaim: true,
   // Navigation preload makes the first navigation snappy: the browser
@@ -437,29 +445,21 @@ const serwist = new Serwist({
       method: 'GET',
       handler: ({ request }) => handlePackageFetch(request),
     },
-    // ─── CacheFirst: immutable static assets (NetworkFirst in development to avoid stale dev content) ───
+    // ─── CacheFirst: immutable static assets (JS/CSS/fonts) ─────────────
+    // RegisterSW only registers /sw.js in production builds, where /_next/static/*
+    // assets are content-hashed and safe to serve CacheFirst everywhere — including
+    // localhost / 127.0.0.1 — eliminating offline stylesheet/chunk timeouts.
     {
       matcher: STATIC_ASSETS_MATCHER,
-      handler: isDev
-        ? new NetworkFirst({
-            cacheName: 'bookzi-static',
-            networkTimeoutSeconds: 3,
-            plugins: [
-              new ExpirationPlugin({
-                maxEntries: 400,
-                maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
-              }),
-            ],
-          })
-        : new CacheFirst({
-            cacheName: 'bookzi-static',
-            plugins: [
-              new ExpirationPlugin({
-                maxEntries: 400,
-                maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
-              }),
-            ],
+      handler: new CacheFirst({
+        cacheName: 'bookzi-static',
+        plugins: [
+          new ExpirationPlugin({
+            maxEntries: 400,
+            maxAgeSeconds: 60 * 60 * 24 * 180, // 180 days
           }),
+        ],
+      }),
     },
     // ─── CacheFirst: dedicated image cache (covers, author photos, blog) ─
     // Kept separate from `bookzi-static` so images never evict JS/CSS bundles.
@@ -647,3 +647,63 @@ const serwist = new Serwist({
 });
 
 serwist.addEventListeners();
+
+// ---------------------------------------------------------------------------
+// Web Push + Notification Click handlers
+// Ready for server-sent VAPID push notifications as well as local SW
+// notifications shown when the user enables reminders in the installed PWA.
+// ---------------------------------------------------------------------------
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  event.waitUntil(
+    (async () => {
+      let payload: {
+        title?: string;
+        body?: string;
+        icon?: string;
+        badge?: string;
+        tag?: string;
+        url?: string;
+      } = {};
+      try {
+        payload = event.data!.json() as typeof payload;
+      } catch {
+        payload = { body: event.data!.text() };
+      }
+      const title = payload.title?.trim() || 'بوکزی';
+      await self.registration.showNotification(title, {
+        body: payload.body || '',
+        icon: payload.icon || '/icons/icon-192.png',
+        badge: payload.badge || '/icons/icon-192.png',
+        tag: payload.tag || 'bookzi-notification',
+        dir: 'rtl',
+        lang: 'fa',
+        data: { url: payload.url || '/dashboard' },
+      });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = (event.notification.data as { url?: unknown } | null)?.url;
+  const targetUrl = typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/dashboard';
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if ('focus' in client && client.url.startsWith(self.location.origin)) {
+          await client.focus();
+          if ('navigate' in client) {
+            await client.navigate(targetUrl).catch(() => {});
+          }
+          return;
+        }
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
+  );
+});

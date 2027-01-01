@@ -117,7 +117,17 @@ export function ChaptersPanel({
       >
         <button
           type="button"
-          onClick={() => onJumpToPage(i)}
+          onClick={() => {
+            const target = book.pages[i];
+            if (target && target.items.length === 0 && !target.meta?.blocks?.length) {
+              const nonEmpty = book.pages.findIndex(
+                (p, idx) => idx >= i && (p.items.length > 0 || Boolean(p.meta?.blocks?.length)),
+              );
+              onJumpToPage(nonEmpty !== -1 ? nonEmpty : i);
+              return;
+            }
+            onJumpToPage(i);
+          }}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-start outline-none"
           aria-current={active ? 'page' : undefined}
           aria-label={`صفحه ${toPersianDigits(page.pageNumber)}: ${label}`}
@@ -424,6 +434,7 @@ export function ChaptersPanel({
         }}
       >
         <DrawerContent
+          data-reader-theme={theme}
           className="flex flex-col gap-0 overflow-hidden rounded-t-3xl border-t pb-safe"
           style={themeVars}
         >
@@ -446,6 +457,7 @@ export function ChaptersPanel({
       }}
     >
       <SheetContent
+        data-reader-theme={theme}
         side="right"
         showCloseButton={false}
         className="gap-0 border-e-2 p-0 sm:max-w-md"

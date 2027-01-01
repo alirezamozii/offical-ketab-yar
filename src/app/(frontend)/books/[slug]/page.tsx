@@ -23,8 +23,12 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
+import {
+  BookDetailHeaderMeta,
+  BookDetailLangProvider,
+  SyncedBilingualTextToggle,
+} from '@/components/books/book-detail-bilingual';
 import { Separator } from '@/components/ui/separator';
-import { BilingualTextToggle } from '@/components/shared/bilingual-text-toggle';
 import { getPreferredBilingualText, parseBilingualText } from '@/lib/bilingual-text';
 import { getBookBySlug, getHighestRatedBooks, getRelatedBooks } from '@/lib/data';
 import { getGenreLabelFa } from '@/lib/genres';
@@ -326,7 +330,7 @@ export default async function BookDetailPage({ params }: PageProps) {
   });
 
   return (
-    <>
+    <BookDetailLangProvider>
       <BookViewTracker slug={book.slug} />
       <script
         id="book-detail-ld"
@@ -446,71 +450,20 @@ export default async function BookDetailPage({ params }: PageProps) {
 
             {/* Meta */}
             <div className="min-w-0 space-y-5">
-              <div className="flex flex-col items-center space-y-2.5 text-center md:items-end md:text-left">
-                <div className="flex flex-wrap justify-center gap-2 md:justify-start" dir="rtl">
-                  {book.genres.map((g) => (
-                    <Badge
-                      key={g}
-                      variant="secondary"
-                      className="bg-gold-500/15 text-gold-800 dark:text-gold-300"
-                    >
-                      {getGenreLabelFa(g)}
-                    </Badge>
-                  ))}
-                  <CefrLevelIndicator level={book.level} compact />
-                  {book.isPremium && (
-                    <Badge className="bg-gradient-to-r from-amber-400 to-yellow-500 text-amber-950">
-                      پریمیوم
-                    </Badge>
-                  )}
-                </div>
-
-                <h1
-                  className="w-full text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl md:text-left"
-                  dir="ltr"
-                >
-                  {book.title}
-                </h1>
-                {book.authorSlug ? (
-                  <Link
-                    href={`/authors/${book.authorSlug}`}
-                    dir="ltr"
-                    className="inline-flex items-center gap-2.5 text-base text-muted-foreground transition-colors hover:text-gold-600 dark:hover:text-gold-400 sm:text-lg"
-                  >
-                    {book.authorPhotoUrl ? (
-                      <img
-                        src={book.authorPhotoUrl}
-                        alt={book.authorNameFa || book.author}
-                        width={32}
-                        height={32}
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-8 w-8 shrink-0 rounded-full border border-gold-500/30 object-cover shadow-sm"
-                      />
-                    ) : null}
-                    <span>{book.author}</span>
-                  </Link>
-                ) : (
-                  <p dir="ltr" className="inline-flex items-center gap-2.5 text-base text-muted-foreground sm:text-lg">
-                    {book.authorPhotoUrl ? (
-                      <img
-                        src={book.authorPhotoUrl}
-                        alt={book.authorNameFa || book.author}
-                        width={32}
-                        height={32}
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-8 w-8 shrink-0 rounded-full border border-gold-500/30 object-cover shadow-sm"
-                      />
-                    ) : null}
-                    <span>{book.author}</span>
-                  </p>
-                )}
-              </div>
+              <BookDetailHeaderMeta
+                title={book.title}
+                author={book.author}
+                authorNameFa={book.authorNameFa}
+                authorSlug={book.authorSlug}
+                authorPhotoUrl={book.authorPhotoUrl}
+                genres={book.genres}
+                level={book.level}
+                isPremium={book.isPremium}
+              />
 
               <Separator />
 
-              <BilingualTextToggle
+              <SyncedBilingualTextToggle
                 heading={
                   <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">
                     <FileText className="h-4 w-4" />
@@ -709,7 +662,7 @@ export default async function BookDetailPage({ params }: PageProps) {
         {showPreview && (
           <section className="mt-10">
             <div className="rounded-2xl border border-gold-500/30 bg-gold-500/5 p-5 sm:p-6">
-              <BilingualTextToggle
+              <SyncedBilingualTextToggle
                 heading={
                   <h2 className="flex items-center gap-2 text-sm font-bold text-gold-700 dark:text-gold-300">
                     <Quote className="h-4 w-4" />
@@ -784,7 +737,7 @@ export default async function BookDetailPage({ params }: PageProps) {
           </section>
         )}
       </article>
-    </>
+    </BookDetailLangProvider>
   );
 }
 

@@ -567,8 +567,7 @@ export function ReaderBottomBar() {
       <div
         ref={bottomBarRef}
         className={cn(
-          'no-select pointer-events-auto fixed inset-x-0 bottom-0 border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
-          isAudioActive ? 'z-[100040]' : 'z-[100025]',
+          'no-select pointer-events-auto fixed inset-x-0 bottom-0 z-(--z-reader-bar) border-t backdrop-blur-sm pb-safe shadow-lg transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[transform,opacity]',
           chromeVisible || isLiveAudio
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none',
@@ -984,7 +983,7 @@ export function ReaderBottomBar() {
       </div>
   );
 
-  // Portal to <body> so the audio player stays above any open overlay
-  // (e.g. the dictionary dialog) while still sharing the reader's TTS state.
+  // Portal to <body> so the bar stays outside the reader's transformed/isolated
+  // scroll containers while still sitting cleanly beneath open modals/sheets.
   return mounted ? createPortal(bottomBar, document.body) : bottomBar;
 }

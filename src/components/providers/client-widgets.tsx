@@ -32,6 +32,10 @@ const OfflinePackageSync = dynamic(
   () => import('@/components/pwa/offline-package-sync').then((m) => m.OfflinePackageSync),
   { ssr: false },
 );
+const NotificationPrompt = dynamic(
+  () => import('@/components/pwa/notification-prompt').then((m) => m.NotificationPrompt),
+  { ssr: false },
+);
 const GlobalCelebrations = dynamic(
   () => import('@/components/dashboard/global-celebrations').then((m) => m.GlobalCelebrations),
   { ssr: false },
@@ -46,15 +50,16 @@ export function ClientWidgets() {
         position="top-center"
         richColors
         duration={2800}
-        style={{ zIndex: 200000 }}
+        style={{ zIndex: 'var(--z-toast, 200000)' }}
         toastOptions={{
           className: 'mt-safe',
-          style: { zIndex: 200000 },
+          style: { zIndex: 'var(--z-toast, 200000)' },
         }}
       />
       <InstallPrompt />
       <OfflineBanner />
       <OfflinePackageSync />
+      <NotificationPrompt />
       <OnboardingTrigger />
       <NotificationsProvider />
       <GlobalCelebrations />

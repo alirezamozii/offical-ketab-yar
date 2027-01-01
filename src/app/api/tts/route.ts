@@ -302,6 +302,7 @@ async function generateWithPythonEdgeTTS(
   voice: string,
   speed: number,
   timeoutMs = 9000,
+  isSong = false,
 ): Promise<{ buffer: Buffer; wordBoundaries?: WordBoundaryItem[] } | null> {
   return new Promise((resolve) => {
     let finished = false;
@@ -309,9 +310,12 @@ async function generateWithPythonEdgeTTS(
 import asyncio, sys, json, edge_tts
 
 async def run():
-    rate_pct = int(round((float(sys.argv[3]) - 1.0) * 100))
+    is_song = sys.argv[4] == "1" if len(sys.argv) > 4 else False
+    base_speed = float(sys.argv[3]) * (0.88 if is_song else 1.0)
+    rate_pct = int(round((base_speed - 1.0) * 100))
     rate_str = f"+{rate_pct}%" if rate_pct >= 0 else f"{rate_pct}%"
-    comm = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=rate_str, boundary="WordBoundary")
+    pitch_str = "+8Hz" if is_song else "+0Hz"
+    comm = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate=rate_str, pitch=pitch_str, boundary="WordBoundary")
     chunks = []
     bounds = []
     async for chunk in comm.stream():
@@ -341,7 +345,7 @@ except Exception:
     try {
       proc = spawn(
         /*turbopackIgnore: true*/ pythonExe,
-        ['-c', pyCode, text, voice, speed.toString()],
+        ['-c', pyCode, text, voice, speed.toString(), isSong ? '1' : '0'],
         {
           stdio: ['ignore', 'pipe', 'ignore'],
         },
@@ -415,6 +419,7 @@ async function generateWithEdgeTTS(
   speed: number,
   retriesLeft = 0,
   forceSkewRefresh = false,
+  isSong = false,
 ): Promise<{ buffer: Buffer; wordBoundaries?: WordBoundaryItem[] } | null> {
   try {
     const { token, adjustedNow } = await getWindowsTicksToken(forceSkewRefresh);
@@ -484,7 +489,8 @@ async function generateWithEdgeTTS(
           });
         ws.send(configMsg);
 
-        const ratePct = Math.round((speed - 1) * 100);
+        const effectiveSpeed = isSong ? speed * 0.88 : speed;
+        const ratePct = Math.round((effectiveSpeed - 1) * 100);
         const rateStr = ratePct >= 0 ? `+${ratePct}%` : `${ratePct}%`;
         const escapedText = text.replace(/[<>&"']/g, (c) => {
           switch (c) {
@@ -503,7 +509,10 @@ async function generateWithEdgeTTS(
           }
         });
         const xmlLang = voice.startsWith('fa') ? 'fa-IR' : 'en-US';
-        const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${xmlLang}"><voice name="${voice}"><prosody rate="${rateStr}">${escapedText}</prosody></voice></speak>`;
+        const prosodyAttrs = isSong
+          ? `rate="${rateStr}" pitch="+6%" contour="(0%,+2%)(25%,+10%)(50%,+4%)(75%,+12%)(100%,-2%)"`
+          : `rate="${rateStr}"`;
+        const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${xmlLang}"><voice name="${voice}"><prosody ${prosodyAttrs}>${escapedText}</prosody></voice></speak>`;
         const date = new Date(adjustedNow).toUTCString();
         const ssmlMsg = `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${date}Z\r\nPath:ssml\r\n\r\n${ssml}`;
         ws.send(ssmlMsg);
@@ -584,7 +593,7 @@ async function generateWithEdgeTTS(
     if (retriesLeft > 0 && !errMessage.includes('429')) {
       const shouldForceSkew = errMessage.includes('403') || errMessage.includes('handshake');
       await new Promise((r) => setTimeout(r, 200));
-      return generateWithEdgeTTS(text, voice, speed, retriesLeft - 1, shouldForceSkew);
+      return generateWithEdgeTTS(text, voice, speed, retriesLeft - 1, shouldForceSkew, isSong);
     }
     return null;
   }
@@ -604,7 +613,11 @@ async function synthesizeAudio(
   engine: string;
   cacheStatus: 'HIT-RAM' | 'HIT-DISK' | 'MISS';
 } | null> {
-  const cacheKey = `${text}::${voice}::${speed}`;
+  const isSong = /\[\/?song\]|<\/?song>/i.test(text);
+  const cleanText = isSong
+    ? text.replace(/\[\/?song\]|<\/?song>/gi, ' ').replace(/\s+/g, ' ').trim()
+    : text;
+  const cacheKey = `${cleanText}::${voice}::${speed}${isSong ? '::song' : ''}`;
   const cached = getCachedAudio(cacheKey);
   if (cached) return { ...cached, cacheStatus: 'HIT-RAM' };
 
@@ -622,7 +635,7 @@ async function synthesizeAudio(
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       // 1. Python edge-tts 7.3.1 (high-fidelity neural engine with word boundaries)
       const pyTimeout = isShort ? 6500 : 9000;
-      const pyResult = await generateWithPythonEdgeTTS(text, voice, speed, pyTimeout);
+      const pyResult = await generateWithPythonEdgeTTS(cleanText, voice, speed, pyTimeout, isSong);
       if (pyResult && pyResult.buffer.length > 0) {
         const entry: CachedAudioEntry = {
           buffer: pyResult.buffer,
@@ -638,11 +651,12 @@ async function synthesizeAudio(
 
       // 2. Direct Edge TTS WebSocket client (same selected voice, with clock-skew sync)
       const edgeResult = await generateWithEdgeTTS(
-        text,
+        cleanText,
         voice,
         speed,
         attempt > 1 ? 1 : 0,
         attempt > 1,
+        isSong,
       );
       if (edgeResult && edgeResult.buffer.length > 0) {
         const entry: CachedAudioEntry = {

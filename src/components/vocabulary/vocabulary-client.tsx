@@ -514,7 +514,7 @@ export function VocabularyClient() {
             sub: 'لایتنر ۷ جعبه',
             icon: BookOpen,
             accent:
-              'from-gold-500/20 to-amber-500/10 border-gold-500/35 text-gold-700 dark:text-gold-300',
+              'bg-gold-500/10 border-gold-500/35 text-gold-700 dark:text-gold-300',
           },
           {
             href: '/vocabulary/game',
@@ -581,42 +581,9 @@ export function VocabularyClient() {
         })}
       </section>
 
-      {/* Unified daily words + daily review hub */}
-      <DailyWordsSection
-        savedWords={words}
-        dailyReviewCount={dailyQueue.size}
-        bookTitles={bookTitles}
-        loading={loading}
-        onSelectWord={(dw) => {
-          const found = words.find((item) => item.id === dw.id);
-          if (found) openDetail(found);
-        }}
-      />
-
-      {/* Combined Add Word + Search row */}
+      {/* Combined Search (right/start) + Add Word (left/end) row */}
       <div className="grid gap-2.5 sm:grid-cols-12">
-        <div className="flex gap-2 sm:col-span-7">
-          <Input
-            value={newWord}
-            onChange={(e) => setNewWord(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && addManual()}
-            placeholder="افزودن کلمه انگلیسی (معنی خودکار)..."
-            dir={/^[a-zA-Z]/.test(newWord.trim()) ? 'ltr' : 'rtl'}
-            disabled={adding}
-            className="h-10 min-w-0 flex-1"
-            aria-label="افزودن کلمه جدید"
-          />
-          <Button
-            onClick={addManual}
-            disabled={adding || !newWord.trim()}
-            aria-label="افزودن"
-            className="h-10 shrink-0 gap-1.5 px-3.5"
-          >
-            {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            <span>افزودن</span>
-          </Button>
-        </div>
-        <div className="relative sm:col-span-5">
+        <div className="relative sm:col-span-6">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
@@ -637,16 +604,49 @@ export function VocabularyClient() {
             </button>
           )}
         </div>
+        <div className="flex gap-2 sm:col-span-6">
+          <Input
+            value={newWord}
+            onChange={(e) => setNewWord(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && addManual()}
+            placeholder="افزودن کلمه انگلیسی (معنی خودکار)..."
+            dir={/^[a-zA-Z]/.test(newWord.trim()) ? 'ltr' : 'rtl'}
+            disabled={adding}
+            className="h-10 min-w-0 flex-1"
+            aria-label="افزودن کلمه جدید"
+          />
+          <Button
+            onClick={addManual}
+            disabled={adding || !newWord.trim()}
+            aria-label="افزودن"
+            className="h-10 shrink-0 gap-1.5 px-3.5"
+          >
+            {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            <span>افزودن</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Status filter tabs + 2-row toolbar & practice controls */}
+      {/* Unified daily words + daily review hub (single flat card, no nested boxes) */}
+      <DailyWordsSection
+        savedWords={words}
+        dailyReviewCount={dailyQueue.size}
+        bookTitles={bookTitles}
+        loading={loading}
+        onSelectWord={(dw) => {
+          const found = words.find((item) => item.id === dw.id);
+          if (found) openDetail(found);
+        }}
+      />
+
+      {/* Status filter tabs + toolbar */}
       {words.length > 0 && (
         <div className="space-y-3">
-          {/* Status filter tabs — cleanly wrapped with comfortable mobile padding */}
+          {/* Flat status filter tabs — no outer box wrapper */}
           <div
             role="group"
             aria-label="فیلتر وضعیت واژگان"
-            className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 shadow-xs"
+            className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2.5"
           >
             {TABS.map((t) => (
               <button
@@ -846,11 +846,13 @@ export function VocabularyClient() {
         />
       ) : (
         <>
-          {/* Bulk-select + contextual selection actions bar */}
+          {/* Bulk-select + contextual selection actions bar (fixed height to prevent layout jump) */}
           <div
             className={cn(
-              'flex flex-wrap items-center justify-between gap-2 text-sm transition-colors',
-              selected.size > 0 && 'rounded-xl border border-primary/25 bg-primary/5 px-3 py-2',
+              'flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm transition-colors',
+              selected.size > 0
+                ? 'border-primary/25 bg-primary/5'
+                : 'border-transparent bg-transparent',
             )}
           >
             <div className="flex items-center gap-3">
@@ -860,42 +862,48 @@ export function VocabularyClient() {
                 className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:text-sm"
               >
                 {allFilteredSelected ? (
-                  <Square className="h-4 w-4 fill-primary text-primary" />
+                  <CheckSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <CheckSquare className="h-4 w-4" />
+                  <Square className="h-4 w-4" />
                 )}
                 {allFilteredSelected ? 'لغو انتخاب همه' : 'انتخاب همه'}
               </button>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground tabular-nums">
                 {selected.size > 0
                   ? `${toPersianDigits(selected.size)} از ${toPersianDigits(filtered.length)} انتخاب‌شده`
                   : `${toPersianDigits(filtered.length)} واژه`}
               </span>
             </div>
 
-            {selected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  onClick={() => exportWords(selectedWords)}
-                  aria-label="خروجی گرفتن از انتخاب‌شده‌ها"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  خروجی ({toPersianDigits(selected.size)})
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  onClick={() => setPendingDeleteMany(selectedWords)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  حذف {toPersianDigits(selected.size)} واژه
-                </Button>
-              </div>
-            )}
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-2 transition-opacity',
+                selected.size > 0 ? 'opacity-100' : 'pointer-events-none opacity-0',
+              )}
+              aria-hidden={selected.size === 0}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                tabIndex={selected.size > 0 ? 0 : -1}
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => exportWords(selectedWords)}
+                aria-label="خروجی گرفتن از انتخاب‌شده‌ها"
+              >
+                <Download className="h-3.5 w-3.5" />
+                خروجی ({toPersianDigits(selected.size)})
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                tabIndex={selected.size > 0 ? 0 : -1}
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => setPendingDeleteMany(selectedWords)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                حذف {toPersianDigits(selected.size)} واژه
+              </Button>
+            </div>
           </div>
 
           <div className="stagger-in grid gap-3 sm:grid-cols-2">
@@ -927,7 +935,11 @@ export function VocabularyClient() {
                           toggleSelect(w.id);
                         }}
                       >
-                        <Checkbox checked={isSelected} aria-label="انتخاب" />
+                        <Checkbox
+                          checked={isSelected}
+                          aria-label="انتخاب"
+                          className="border-foreground/45 bg-background data-[state=checked]:border-emerald-600 data-[state=checked]:bg-emerald-600 data-[state=checked]:text-white"
+                        />
                       </div>
                       <button
                         type="button"

@@ -78,6 +78,8 @@ export function SpellGameClient() {
     buildQuestions,
     checkCorrect: (q, value) => normalize(value) === normalize(q.word.word),
     getWordId: (q) => q.word.id,
+    getSecondsForQuestion: (q, base) =>
+      Math.min(45, base + Math.max(0, (q.word.word?.trim().length ?? 5) - 5) * 2),
     gameMode: 'spell',
     onStart: () => {
       setShowHint(false);

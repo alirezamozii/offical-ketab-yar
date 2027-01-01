@@ -129,7 +129,7 @@ export function WelcomeWidget() {
           {loadingBook ? (
             <Skeleton className="h-28 w-20 rounded-lg" />
           ) : book ? (
-            <div className="relative h-28 w-20 overflow-hidden rounded-lg shadow-lg">
+            <div className="relative h-28 w-20 overflow-hidden rounded-[8px] shadow-lg">
               <BookCover
                 title={book.title}
                 author={book.author}

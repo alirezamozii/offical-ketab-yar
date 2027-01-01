@@ -43,10 +43,20 @@ export function CustomCursor() {
       if (!rafId) rafId = window.requestAnimationFrame(updatePosition);
     };
 
+    const rootEl = document.documentElement;
     const setVisible = (next: boolean) => {
       if (visible === next) return;
       visible = next;
       el.dataset.visible = next ? 'true' : 'false';
+      // Only hide the native OS cursor while our custom cursor is visibly
+      // tracking inside a focused window. This guarantees Chrome native
+      // popups (PWA install dialog, file pickers, print, alerts) and crash
+      // boundaries always keep the normal system cursor visible.
+      if (next && document.hasFocus()) {
+        rootEl.classList.add('bookzi-custom-cursor-active');
+      } else {
+        rootEl.classList.remove('bookzi-custom-cursor-active');
+      }
     };
 
     const savePosition = (x: number, y: number) => {
@@ -57,24 +67,30 @@ export function CustomCursor() {
       }
     };
 
-    // Restore last known cursor position immediately on load/refresh
-    try {
-      const saved = sessionStorage.getItem('bookzi:cursor-pos');
-      if (saved) {
-        const [sx, sy] = saved.split(',').map(Number);
-        if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0) {
-          targetX = sx;
-          targetY = sy;
-          el.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
-          setVisible(true);
+    // Restore last known cursor position immediately on load/refresh (only if focused)
+    if (document.hasFocus()) {
+      try {
+        const saved = sessionStorage.getItem('bookzi:cursor-pos');
+        if (saved) {
+          const [sx, sy] = saved.split(',').map(Number);
+          if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0) {
+            targetX = sx;
+            targetY = sy;
+            el.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
+            setVisible(true);
+          }
         }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
     }
 
     const syncFromEvent = (e: MouseEvent | PointerEvent) => {
       if ('pointerType' in e && e.pointerType === 'touch') {
+        setVisible(false);
+        return;
+      }
+      if (!document.hasFocus()) {
         setVisible(false);
         return;
       }
@@ -90,7 +106,7 @@ export function CustomCursor() {
 
     const handlePointerDown = (e: PointerEvent) => {
       syncFromEvent(e);
-      if (e.pointerType !== 'touch') {
+      if (e.pointerType !== 'touch' && document.hasFocus()) {
         inner.dataset.clicking = 'true';
       }
     };
@@ -104,11 +120,17 @@ export function CustomCursor() {
     const handleWindowBlur = () => {
       resetClick();
       setVisible(false);
+      rootEl.classList.remove('bookzi-custom-cursor-active');
+    };
+    const handleWindowFocus = () => {
+      // Wait for next pointer move inside the page to re-activate custom cursor
+      resetClick();
     };
     const handleVisibilityChange = () => {
       if (document.hidden) {
         resetClick();
         setVisible(false);
+        rootEl.classList.remove('bookzi-custom-cursor-active');
       }
     };
 
@@ -124,10 +146,12 @@ export function CustomCursor() {
     document.addEventListener('mouseleave', handleMouseLeave);
     document.addEventListener('mouseenter', handleMouseEnter);
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      rootEl.classList.remove('bookzi-custom-cursor-active');
       window.removeEventListener('pointermove', syncFromEvent, { capture: true });
       window.removeEventListener('mousemove', syncFromEvent, { capture: true });
       window.removeEventListener('pointerover', syncFromEvent, { capture: true });
@@ -139,6 +163,7 @@ export function CustomCursor() {
       document.removeEventListener('mouseleave', handleMouseLeave);
       document.removeEventListener('mouseenter', handleMouseEnter);
       window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);

@@ -64,6 +64,31 @@ function loadGamePrefs(): VocabGamePrefs {
   }
 }
 
+const DAILY_WORD_XP_KEY = 'bz:vocab_daily_xp';
+
+/**
+ * Per-word daily XP diminishing returns to prevent farming the same word:
+ * 1st correct today -> 1.0x, 2nd -> 0.5x, 3rd -> 0.25x, 4th+ -> 0x.
+ */
+function consumeDailyWordXpScale(wordId: string): number {
+  if (typeof window === 'undefined' || !wordId) return 1;
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const raw = localStorage.getItem(DAILY_WORD_XP_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { date?: string; counts?: Record<string, number> }) : null;
+    const counts = parsed?.date === today && parsed.counts ? { ...parsed.counts } : {};
+    const prev = counts[wordId] ?? 0;
+    counts[wordId] = prev + 1;
+    localStorage.setItem(DAILY_WORD_XP_KEY, JSON.stringify({ date: today, counts }));
+    if (prev === 0) return 1;
+    if (prev === 1) return 0.5;
+    if (prev === 2) return 0.25;
+    return 0;
+  } catch {
+    return 1;
+  }
+}
+
 /** Multiplier applied to secondsPerQuestion for each difficulty. */
 const DIFFICULTY_TIME_SCALE: Record<Difficulty, number> = {
   easy: 1.4,
@@ -119,6 +144,8 @@ export interface UseVocabGameOptions<TQuestion> {
   onWrong?: (q: TQuestion) => void;
   /** Called when the combo multiplier increases. */
   onMultiplierUp?: (multiplier: number) => void;
+  /** Optional per-question timer override (e.g. scale time by word length). */
+  getSecondsForQuestion?: (q: TQuestion, baseSeconds: number) => number;
   /**
    * Game-mode key (used to namespace per-game prefs). E.g. 'match',
    * 'spell', 'listen', 'matching', 'sentence'.
@@ -187,6 +214,7 @@ export function useVocabGame<TQuestion>(
     onAdvance,
     onWrong,
     onMultiplierUp,
+    getSecondsForQuestion,
     gameMode = 'default',
   } = opts;
 
@@ -438,11 +466,12 @@ export function useVocabGame<TQuestion>(
       return;
     }
     const ni = qIndexRef.current + 1;
+    const nextQ = questionsRef.current[ni];
     setQIndex(ni);
     setFeedback('none');
     setPicked('');
-    setTimeLeft(effectiveSeconds);
-    onAdvanceRef.current?.(questionsRef.current[ni]);
+    setTimeLeft(getSecondsForQuestion ? getSecondsForQuestion(nextQ, effectiveSeconds) : effectiveSeconds);
+    onAdvanceRef.current?.(nextQ);
   }
 
   function startGame() {
@@ -481,7 +510,9 @@ export function useVocabGame<TQuestion>(
     setBestMultiplier(1);
     setFeedback('none');
     setPicked('');
-    setTimeLeft(effectiveSeconds);
+    setTimeLeft(
+      getSecondsForQuestion ? getSecondsForQuestion(truncated[0], effectiveSeconds) : effectiveSeconds,
+    );
     setState('playing');
     onStartRef.current?.(truncated[0]);
   }
@@ -522,7 +553,8 @@ export function useVocabGame<TQuestion>(
         soundRef.current.play('streak');
       }
       const baseGained = xpPerCorrect + timeLeftRef.current * xpTimeBonus;
-      const gained = Math.round(baseGained * newMultiplier);
+      const wordScale = consumeDailyWordXpScale(getWordIdRef.current(q));
+      const gained = Math.round(baseGained * newMultiplier * wordScale);
       setScore((s) => s + 1);
       setTotalXP((x) => x + gained);
       soundRef.current.play('correct');

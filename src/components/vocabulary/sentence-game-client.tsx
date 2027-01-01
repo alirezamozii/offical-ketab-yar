@@ -38,7 +38,7 @@ import { shuffle, type VocabWord } from '@/components/vocabulary/game-utils';
 import type { Difficulty } from '@/hooks/reader/use-vocab-game';
 import { Button } from '@/components/ui/button';
 import { STORAGE_KEYS } from '@/lib/storage-keys';
-import { getOfflineVocab, mergeVocabLists } from '@/lib/offline-vocab';
+import { getOfflineVocab, mergeVocabLists, SAMPLE_DEMO_WORDS } from '@/lib/offline-vocab';
 import { toPersianDigits } from '@/lib/typography';
 import { cn } from '@/lib/utils';
 
@@ -222,13 +222,19 @@ export function SentenceGameClient() {
     const p = loadPrefs();
     setDifficultyState(p.difficulty);
     const localWords = getOfflineVocab() as unknown as VocabWord[];
+    const demoWords = SAMPLE_DEMO_WORDS as unknown as VocabWord[];
     fetch('/api/vocabulary')
       .then((r) => (r.ok ? r.json() : []))
       .then((d: VocabWord[]) => {
-        if (!cancelled) setWords(mergeVocabLists(Array.isArray(d) ? d : [], localWords));
+        if (cancelled) return;
+        const merged = mergeVocabLists(Array.isArray(d) ? d : [], localWords);
+        const withContext = merged.filter((w) => w.context && tokenize(w.context).length >= 4);
+        setWords(withContext.length >= 3 ? merged : mergeVocabLists(merged, demoWords));
       })
       .catch(() => {
-        if (!cancelled) setWords(localWords);
+        if (cancelled) return;
+        const withContext = localWords.filter((w) => w.context && tokenize(w.context).length >= 4);
+        setWords(withContext.length >= 3 ? localWords : mergeVocabLists(localWords, demoWords));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -245,7 +251,7 @@ export function SentenceGameClient() {
       words.filter((w) => {
         if (!w.context || !w.context.trim()) return false;
         const tokens = tokenize(w.context);
-        return tokens.length >= 4 && tokens.length <= cfg.maxTokens;
+        return tokens.length >= 4 && tokens.length <= Math.max(cfg.maxTokens, 12);
       }).length >= 3
     );
   }, [words, cfg]);

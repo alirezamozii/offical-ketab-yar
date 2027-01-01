@@ -478,6 +478,7 @@ export const getReaderBook = cache(async function getReaderBook(
         author: book.author?.name ?? '',
         authorNameFa: book.author?.nameFa ?? '',
         authorSlug: book.author?.slug ?? '',
+        authorPhotoUrl: book.author?.photoUrl ?? '',
         level: book.level,
         coverImageUrl: book.coverImageUrl ?? '',
         coverBlurhash: book.coverBlurhash ?? '',

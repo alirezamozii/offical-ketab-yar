@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronUp,
+  Image as ImageIcon,
   Info,
   Languages,
   Loader2,
@@ -23,6 +24,7 @@ import type {
 } from '@/lib/reader/types';
 import { THEME_STYLES } from '@/lib/reader/types';
 import { hasUntranslatedBlockContent } from '@/lib/reader/page-meta';
+import { isStageDirectionBlock } from '@/lib/reader/narrator';
 import {
   countSpokenWords,
   getActiveWordInParagraph,
@@ -30,12 +32,14 @@ import {
   ParagraphBlock,
 } from '@/components/reader/reader-page-view';
 import { useTTSWordSync } from '@/hooks/tts-provider';
+import {
+  lookupCharacter,
+  lookupCharacters,
+  splitCharacterLabel,
+  type CharacterInfo,
+} from '@/lib/reader/characters';
 
-export interface CharacterInfo {
-  name: string;
-  desc: string;
-  farsi?: string;
-}
+export type { CharacterInfo };
 
 interface ReaderBlocksProps {
   blocks: ReaderBlock[];
@@ -49,6 +53,7 @@ interface ReaderBlocksProps {
   onMouseUp?: (e: React.MouseEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
   characterMap?: Map<string, CharacterInfo>;
+  authorPhotoUrl?: string;
 }
 
 /** Map image presentation + theme -> exact CSS filter/blend so diagrams NEVER show white boxes. */
@@ -181,34 +186,24 @@ function highlightTextSegment(
   });
 }
 
-function lookupCharacter(
-  text: string,
-  characterMap?: Map<string, CharacterInfo>,
-): CharacterInfo | undefined {
-  if (!characterMap) return undefined;
-  const norm = text
-    .replace(/[,:.;!?]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
-  if (!norm || norm.length < 2) return undefined;
-  return characterMap.get(norm);
-}
-
 function RichRuns({
   runs,
   accent,
   onFootnoteClick,
   characterMap,
   onCharacterClick,
+  showCharacterAvatars = true,
   targetWordIdx = -1,
+  noteImageRefs,
 }: {
   runs: InlineRun[];
   accent: string;
   onFootnoteClick?: (refId: string, anchorEl?: HTMLElement | null) => void;
   characterMap?: Map<string, CharacterInfo>;
   onCharacterClick?: (info: CharacterInfo, anchorEl?: HTMLElement | null) => void;
+  showCharacterAvatars?: boolean;
   targetWordIdx?: number;
+  noteImageRefs?: Set<string>;
 }) {
   const wordState = { wordIdx: -1 };
   const renderText = (text: string, keyPrefix: string) =>
@@ -222,30 +217,115 @@ function RichRuns({
         const kp = `r${idx}`;
         switch (run.type) {
           case 'bold': {
-            const charInfo = lookupCharacter(run.text, characterMap);
-            if (charInfo && onCharacterClick) {
+            const segments = splitCharacterLabel(run.text, characterMap);
+            const resolved = segments.filter((s) => s.info);
+            if (resolved.length > 0 && onCharacterClick) {
+              const nextRunText = runs[idx + 1]?.text ?? '';
+              // A trailing comma or a following comma/stage-aside means the label is
+              // "HORATIO, aside to Hamlet" / "MARCELLUS, to Horatio" — no extra colon.
+              const endsWithPunct = /[,;:.!?]$/.test(run.text.trimEnd());
+              const nextStartsWithPunct = /^[,;:.!?]/.test(nextRunText.trimStart());
+              const needsColon =
+                !endsWithPunct && !nextStartsWithPunct && !nextRunText.trimStart().startsWith(':');
+              const multi = resolved.length > 1;
               return (
-                <strong
-                  key={idx}
-                  role="button"
-                  tabIndex={0}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCharacterClick(charInfo, e.currentTarget);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onCharacterClick(charInfo, e.currentTarget);
+                <strong key={idx} className="font-bold">
+                  {segments.map((seg, si) => {
+                    const charInfo = seg.info;
+                    if (!charInfo) {
+                      // Stage aside that points at a character ("to Horatio", "aside to Hamlet"):
+                      // link the mentioned character with their avatar instead of narrator styling.
+                      // Only plain "to X" (e.g. "to Horatio") links the target character;
+                      // "aside to X" stays narrator text.
+                      const targetMatch = /^(\s*,?\s*to\s+)([A-Z][A-Za-z]+)/.exec(seg.text);
+                      const targetInfo = targetMatch
+                        ? lookupCharacter(targetMatch[2], characterMap)
+                        : undefined;
+                      if (targetMatch && targetInfo && onCharacterClick) {
+                        const after = seg.text.slice(targetMatch[0].length);
+                        return (
+                          <Fragment key={si}>
+                            {renderText(targetMatch[1], `${kp}-s${si}-p`)}
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onCharacterClick(targetInfo, e.currentTarget);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  onCharacterClick(targetInfo, e.currentTarget);
+                                }
+                              }}
+                              className="inline-flex cursor-pointer items-center align-middle font-bold transition-opacity hover:opacity-75"
+                              aria-label={`معرفی شخصیت ${targetInfo.name}`}
+                            >
+                              {showCharacterAvatars && targetInfo.avatarUrl ? (
+                                <img
+                                  src={targetInfo.avatarUrl}
+                                  alt={targetInfo.name}
+                                  width={36}
+                                  height={36}
+                                  className="me-1.5 inline-block h-9 w-9 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm"
+                                />
+                              ) : null}
+                              <span>{renderText(targetMatch[2], `${kp}-s${si}-t`)}</span>
+                            </span>
+                            {after ? renderText(after, `${kp}-s${si}-a`) : null}
+                          </Fragment>
+                        );
+                      }
+                      const asideText = renderText(seg.text, `${kp}-s${si}`);
+                      return /^\s*,?\s*(?:aside|to\s+[A-Z]|sings|reading|within|solus)\b/i.test(seg.text) ? (
+                        <span key={si} className="font-normal italic opacity-80">
+                          {asideText}
+                        </span>
+                      ) : (
+                        <Fragment key={si}>{asideText}</Fragment>
+                      );
                     }
-                  }}
-                  className="cursor-pointer font-bold transition-opacity hover:opacity-75"
-                  aria-label={`معرفی شخصیت ${charInfo.name}`}
-                >
-                  {renderText(run.text, kp)}
+                    const openCard = (e: React.MouseEvent | React.KeyboardEvent, el: HTMLElement) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onCharacterClick(charInfo, el);
+                    };
+                    return (
+                      <span
+                        key={si}
+                        role="button"
+                        tabIndex={0}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => openCard(e, e.currentTarget)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') openCard(e, e.currentTarget);
+                        }}
+                        className="inline-flex cursor-pointer items-center align-middle font-bold transition-opacity hover:opacity-75"
+                        aria-label={`معرفی شخصیت ${charInfo.name}`}
+                      >
+                        {showCharacterAvatars && charInfo.avatarUrl ? (
+                          <img
+                            src={charInfo.avatarUrl}
+                            alt={charInfo.name}
+                            width={multi ? 36 : 48}
+                            height={multi ? 36 : 48}
+                            className={
+                              multi
+                                ? 'me-1.5 inline-block h-9 w-9 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm'
+                                : 'me-2.5 inline-block h-12 w-12 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm'
+                            }
+                          />
+                        ) : null}
+                        <span>{renderText(seg.text, `${kp}-s${si}`)}</span>
+                      </span>
+                    );
+                  })}
+                  {needsColon ? ':' : ''}
                 </strong>
               );
             }
@@ -330,6 +410,12 @@ function RichRuns({
                   title="نمایش یادداشت و توضیح"
                 >
                   {renderText(run.text, kp)}
+                  {noteImageRefs?.has(run.refId) ? (
+                    <ImageIcon
+                      className="ms-0.5 inline-block h-3 w-3 align-[-2px] opacity-75"
+                      aria-hidden="true"
+                    />
+                  ) : null}
                 </button>
               );
             }
@@ -348,8 +434,76 @@ function RichRuns({
                 {renderText(run.text, kp)}
               </a>
             );
-          default:
+          default: {
+            // After a speaker label ending with a comma (e.g. "HORATIO," followed by
+            // " aside to Hamlet No, my good lord."), style the stage direction as
+            // narrator text (italic, non-clickable) instead of character dialogue.
+            const prevRun = runs[idx - 1];
+            if (
+              prevRun?.type === 'bold' &&
+              lookupCharacters(prevRun.text, characterMap).length > 0 &&
+              run.text
+            ) {
+              const asideMatch =
+                /^(\s*,?\s*(?:aside(?:\s+to\s+[A-Z][A-Za-z]+)?|to\s+[A-Z][A-Za-z]+|sings|reading|within|solus))(?=\s+[A-Z“"'(\[]|[.,;:!?]|$)/.exec(
+                  run.text,
+                );
+              if (asideMatch) {
+                const asideLen = asideMatch[1].length;
+                const targetMatch = /^(\s*,?\s*to\s+)([A-Z][A-Za-z]+)/.exec(asideMatch[1]);
+                const targetInfo = targetMatch
+                  ? lookupCharacter(targetMatch[2], characterMap)
+                  : undefined;
+                if (targetMatch && targetInfo && onCharacterClick) {
+                  return (
+                    <Fragment key={idx}>
+                      {renderText(targetMatch[1], `${kp}-target-pre`)}
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onCharacterClick(targetInfo, e.currentTarget);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onCharacterClick(targetInfo, e.currentTarget);
+                          }
+                        }}
+                        className="inline-flex cursor-pointer items-center align-middle transition-opacity hover:opacity-75"
+                        aria-label={`معرفی شخصیت ${targetInfo.name}`}
+                      >
+                        {showCharacterAvatars && targetInfo.avatarUrl ? (
+                          <img
+                            src={targetInfo.avatarUrl}
+                            alt={targetInfo.name}
+                            width={36}
+                            height={36}
+                            className="me-1.5 inline-block h-9 w-9 shrink-0 rounded-full border border-current/25 object-cover align-middle shadow-sm"
+                          />
+                        ) : null}
+                        <span>{renderText(targetMatch[2], `${kp}-target-name`)}</span>
+                      </span>
+                      {renderText(run.text.slice(targetMatch[0].length), kp)}
+                    </Fragment>
+                  );
+                }
+                return (
+                  <Fragment key={idx}>
+                    <em className="font-normal italic opacity-80">
+                      {renderText(run.text.slice(0, asideLen), `${kp}-aside`)}
+                    </em>
+                    {renderText(run.text.slice(asideLen), kp)}
+                  </Fragment>
+                );
+              }
+            }
             return <Fragment key={idx}>{renderText(run.text, kp)}</Fragment>;
+          }
         }
       })}
     </>
@@ -370,6 +524,7 @@ function TTSSyncedRichText({
   onFootnoteClick,
   characterMap,
   onCharacterClick,
+  noteImageRefs,
 }: {
   text: string;
   runs?: InlineRun[];
@@ -379,6 +534,7 @@ function TTSSyncedRichText({
   onFootnoteClick?: (refId: string, anchorEl?: HTMLElement | null) => void;
   characterMap?: Map<string, CharacterInfo>;
   onCharacterClick?: (info: CharacterInfo, anchorEl?: HTMLElement | null) => void;
+  noteImageRefs?: Set<string>;
 }) {
   const tts = useTTSWordSync();
 
@@ -416,6 +572,7 @@ function TTSSyncedRichText({
         characterMap={characterMap}
         onCharacterClick={onCharacterClick}
         targetWordIdx={targetWordIdx}
+        noteImageRefs={noteImageRefs}
       />
     );
   }
@@ -1535,7 +1692,7 @@ function FigureBlock({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100070] flex cursor-zoom-out items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20 backdrop-blur-md"
+            className="fixed inset-0 z-(--z-lightbox) flex cursor-zoom-out items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20 backdrop-blur-md"
             style={{ background: s.bg + 'f2', color: s.text }}
             role="dialog"
             aria-modal="true"
@@ -1555,7 +1712,7 @@ function FigureBlock({
                 setZoomed(false);
               }}
               aria-label="بستن"
-              className="fixed end-4 top-4 z-[100071] flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-bold shadow-lg transition-transform hover:scale-105 active:scale-95"
+              className="fixed end-4 top-4 z-(--z-lightbox-control) flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-bold shadow-lg transition-transform hover:scale-105 active:scale-95"
               style={{
                 borderColor: s.border,
                 background: s.bg,
@@ -1981,6 +2138,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
   onMouseUp,
   onTouchEnd,
   characterMap,
+  authorPhotoUrl,
 }: ReaderBlocksProps) {
   const s = THEME_STYLES[prefs.theme];
   const isFaPrimary = prefs.language === 'farsi';
@@ -2089,6 +2247,17 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
       blocks.filter((b): b is Extract<ReaderBlock, { type: 'footnote' }> => b.type === 'footnote'),
     [blocks],
   );
+  const noteImageRefs = useMemo(
+    () => new Set(footnotes.filter((f) => Boolean(f.imageUrl)).map((f) => f.refId)),
+    [footnotes],
+  );
+  const noteFootnotes = useMemo(
+    () =>
+      new Map(
+        footnotes.map((f) => [f.refId, { farsi: f.farsi, english: f.english }] as const),
+      ),
+    [footnotes],
+  );
   const bodyBlocks = useMemo(() => blocks.filter((b) => b.type !== 'footnote'), [blocks]);
   const firstImageIndex = useMemo(
     () => (priority ? bodyBlocks.findIndex((b) => b.type === 'image') : -1),
@@ -2190,13 +2359,18 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
         >
           <h1
             className="font-bold tracking-tight"
+            dir={isFaPrimary ? 'rtl' : 'ltr'}
             style={{ color: accent, fontSize: `${prefs.fontSize + 8}px`, lineHeight: 1.3 }}
           >
-            {chapterTitle || 'Characters in the Play'}
+            {isFaPrimary ? 'شخصیت‌های نمایشنامه' : chapterTitle || 'Characters in the Play'}
           </h1>
           {prefs.showSubtitles && (
-            <p className="mt-1 text-[0.85em]" dir="rtl" style={{ color: s.muted }}>
-              شخصیت‌های نمایشنامه
+            <p
+              className="mt-1 text-[0.85em]"
+              dir={isFaPrimary ? 'ltr' : 'rtl'}
+              style={{ color: s.muted }}
+            >
+              {isFaPrimary ? chapterTitle || 'Characters in the Play' : 'شخصیت‌های نمایشنامه'}
             </p>
           )}
         </div>
@@ -2219,36 +2393,78 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                   </p>
                 )}
 
-                <ul className="space-y-2.5">
-                  {group.items.map((item, ii) => (
-                    <li
-                      key={ii}
-                      className="text-[0.95em]"
-                      style={{ lineHeight: prefs.lineHeight }}
-                    >
-                      <span
-                        className="font-bold tracking-normal"
-                        style={{ color: s.text }}
+                <ul className="space-y-3">
+                  {group.items.map((item, ii) => {
+                    const charInfo = lookupCharacter(item.nameEn, characterMap);
+                    const faParts = item.rawFa?.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+                    const faName = (faParts ? faParts[1] : item.rawFa || '').trim();
+                    const faDesc = (faParts ? faParts[2] : '').trim();
+                    const showFaMain = isFaPrimary && Boolean(item.rawFa);
+                    return (
+                      <li
+                        key={ii}
+                        className="flex items-center gap-3.5 py-1 text-[0.95em]"
+                        style={{ lineHeight: prefs.lineHeight }}
                       >
-                        {item.nameEn}
-                      </span>
-                      {item.descEn && (
-                        <span style={{ color: s.muted }} className="font-normal">
-                          {' — '}
-                          {item.descEn}
-                        </span>
-                      )}
-                      {prefs.showSubtitles && item.rawFa && (
-                        <p
-                          className="mt-0.5 text-[0.88em] opacity-80"
-                          dir="rtl"
-                          style={{ color: s.muted }}
-                        >
-                          {item.rawFa}
-                        </p>
-                      )}
-                    </li>
-                  ))}
+                        {prefs.showCharacterAvatars !== false && charInfo?.avatarUrl ? (
+                          <img
+                            src={charInfo.avatarUrl}
+                            alt={showFaMain ? faName || item.nameEn : item.nameEn}
+                            width={64}
+                            height={64}
+                            className="h-16 w-16 shrink-0 rounded-full border object-cover shadow-sm"
+                            style={{ borderColor: accent + '55' }}
+                          />
+                        ) : null}
+                        <div className="min-w-0 flex-1">
+                          {showFaMain ? (
+                            <>
+                              <div dir="rtl">
+                                <span className="font-bold tracking-normal" style={{ color: s.text }}>
+                                  {faName}
+                                </span>
+                                {faDesc && (
+                                  <span style={{ color: s.muted }} className="font-normal">
+                                    {' — '}
+                                    {faDesc}
+                                  </span>
+                                )}
+                              </div>
+                              {prefs.showSubtitles && (
+                                <p className="mt-0.5 text-[0.85em] opacity-75" dir="ltr" style={{ color: s.muted }}>
+                                  <span className="font-semibold">{item.nameEn}</span>
+                                  {item.descEn ? ` — ${item.descEn}` : ''}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <div dir="ltr">
+                                <span className="font-bold tracking-normal" style={{ color: s.text }}>
+                                  {item.nameEn}
+                                </span>
+                                {item.descEn && (
+                                  <span style={{ color: s.muted }} className="font-normal">
+                                    {' — '}
+                                    {item.descEn}
+                                  </span>
+                                )}
+                              </div>
+                              {prefs.showSubtitles && item.rawFa && (
+                                <p
+                                  className="mt-0.5 text-[0.88em] opacity-80"
+                                  dir="rtl"
+                                  style={{ color: s.muted }}
+                                >
+                                  {item.rawFa}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             );
@@ -2395,6 +2611,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                     onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
                     characterMap={characterMap}
                     onCharacterClick={handleCharacterClick}
+                    noteImageRefs={noteImageRefs}
                   />
                 </Tag>
                 {subText && (
@@ -2438,14 +2655,74 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
             const activeRuns = isFaPrimary && hasFaText ? block.runsFa : block.runsEn;
             const hasSpecialRuns = Boolean(activeRuns && activeRuns.some((r) => r.type !== 'text'));
 
+            const nextBlock = bodyBlocks[blockIdx + 1];
+            const prevBlock = bodyBlocks[blockIdx - 1];
+            const blockIsNarrator = Boolean(
+              block.role === 'narrator' ||
+                isStageDirectionBlock(block.english, block.farsi),
+            );
+            const isNarrator = (b: ReaderBlock | undefined): boolean =>
+              Boolean(
+                b &&
+                  (b.type === 'paragraph' &&
+                    (b.role === 'narrator' || isStageDirectionBlock(b.english, b.farsi))),
+              );
+            const startsWithSpeaker = (b: ReaderBlock | undefined): boolean => {
+              if (
+                !b ||
+                b.type !== 'paragraph' ||
+                !characterMap ||
+                b.role === 'narrator' ||
+                isStageDirectionBlock(b.english, b.farsi)
+              ) {
+                return false;
+              }
+              if (
+                b.runsEn?.[0]?.type === 'bold' &&
+                lookupCharacters(b.runsEn[0].text, characterMap).length > 0
+              ) {
+                return true;
+              }
+              const enMatch = /^([A-Z][A-Z0-9\s’'/&-]{1,44})(?:,\s*[^:\n]{1,40})?(?::|\s+(?=[A-Z“"'(\[])|$)/.exec(
+                (b.english || '').trimStart(),
+              );
+              if (enMatch && lookupCharacters(enMatch[1], characterMap).length > 0) return true;
+              const faMatch = /^([\u0600-\u06FF\u200c\s]{2,28})(?:[،,]\s*[^:]{1,40})?:/.exec(
+                (b.farsi || '').trimStart(),
+              );
+              return Boolean(faMatch && lookupCharacters(faMatch[1], characterMap).length > 0);
+            };
+            const isContinuationOfPrev = Boolean(
+              characterMap &&
+                prevBlock?.type === 'paragraph' &&
+                !isNarrator(prevBlock) &&
+                !blockIsNarrator &&
+                !startsWithSpeaker(block),
+            );
+            const hasContinuationNext = Boolean(
+              characterMap &&
+                !blockIsNarrator &&
+                nextBlock?.type === 'paragraph' &&
+                !isNarrator(nextBlock) &&
+                !startsWithSpeaker(nextBlock),
+            );
+
             if (!hasSpecialRuns || hasFaText) {
               return (
-                <div key={block.id} data-block-id={block.id}>
+                <div
+                  key={block.id}
+                  data-block-id={block.id}
+                  className={cn(
+                    isContinuationOfPrev && '!mt-0',
+                    hasContinuationNext && '!mb-1',
+                  )}
+                >
                   <ParagraphBlock
                     item={{
                       english: block.english,
                       farsi: block.farsi || '',
                       type: 'text',
+                      role: blockIsNarrator ? 'narrator' : block.role,
                       a: block.a,
                     }}
                     prefs={prefs}
@@ -2453,6 +2730,13 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                     pageIndex={pageIndex}
                     blockId={block.id}
                     pId={block.id}
+                    characterMap={characterMap}
+                    onCharacterClick={handleCharacterClick}
+                    onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
+                    runsEn={block.runsEn}
+                    noteImageRefs={noteImageRefs}
+                    noteFootnotes={noteFootnotes}
+                    compactBottom={hasContinuationNext}
                   />
                 </div>
               );
@@ -2471,7 +2755,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               <div key={block.id} data-block-id={block.id}>
                 <p
                   dir={mainRichDir}
-                  className="text-inherit"
+                  className={cn('text-inherit', blockIsNarrator && 'italic opacity-80')}
                   style={{
                     textAlign: mainRichDir === 'rtl' ? 'right' : 'left',
                     lineHeight: prefs.lineHeight,
@@ -2484,13 +2768,17 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                     blockId={block.id}
                     pageIndex={pageIndex}
                     onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
-                    characterMap={characterMap}
+                    characterMap={blockIsNarrator ? undefined : characterMap}
                     onCharacterClick={handleCharacterClick}
+                    noteImageRefs={noteImageRefs}
                   />
                 </p>
                 {subRichText && (
                   <p
-                    className="mt-2 text-[0.88em] opacity-80"
+                    className={cn(
+                      'mt-2 text-[0.88em] opacity-80',
+                      blockIsNarrator && 'italic',
+                    )}
                     dir={secondaryDir}
                     style={{
                       borderInlineStart: `3px solid ${accent}`,
@@ -2615,6 +2903,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                             runs={runsList[idx]}
                             accent={accent}
                             onFootnoteClick={prefs.showNotes !== false ? handleFootnoteClick : undefined}
+                            noteImageRefs={noteImageRefs}
                           />
                         ) : (
                           it
@@ -2779,10 +3068,27 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
                 </div>
               )}
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold tracking-wide" style={{ color: cardPalette.title }}>
-                    {activeCharacter.name}
-                  </span>
+                <div className="flex items-center gap-2.5">
+                  {prefs.showCharacterAvatars !== false && activeCharacter.avatarUrl ? (
+                    <img
+                      src={activeCharacter.avatarUrl}
+                      alt={activeCharacter.name}
+                      width={80}
+                      height={80}
+                      className="h-20 w-20 shrink-0 rounded-full border object-cover shadow-sm"
+                      style={{ borderColor: cardPalette.title + '55' }}
+                    />
+                  ) : null}
+                  <div className="flex flex-col">
+                    <span className="text-[13px] font-bold tracking-wide" style={{ color: cardPalette.title }}>
+                      {showingFa && activeCharacter.nameFa ? activeCharacter.nameFa : activeCharacter.name}
+                    </span>
+                    {showingFa && activeCharacter.nameFa ? (
+                      <span className="text-[10.5px] opacity-65" dir="ltr" style={{ color: cardPalette.text }}>
+                        {activeCharacter.name}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   {prefs.showSubtitles && (
@@ -2828,7 +3134,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
           if (isMobile) {
             return createPortal(
               <div
-                className="fixed inset-0 z-[100050] flex items-end bg-black/25 backdrop-blur-[1px]"
+                className="fixed inset-0 z-(--z-reader-note) flex items-end bg-black/25 backdrop-blur-[1px]"
                 onClick={closeCard}
                 onPointerDown={(e) => e.stopPropagation()}
               >
@@ -2856,7 +3162,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               dir={showingFa ? 'rtl' : 'ltr'}
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
-                className="fixed z-[100050] rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md"
+                className="fixed z-(--z-reader-note) rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md"
                 style={{
                   width: popW,
                   left,
@@ -3023,7 +3329,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
           if (isMobile) {
             return createPortal(
               <div
-                className="fixed inset-0 z-[100050] flex items-end bg-black/25 backdrop-blur-[1px]"
+                className="fixed inset-0 z-(--z-reader-note) flex items-end bg-black/25 backdrop-blur-[1px]"
                 onClick={closeNote}
                 onPointerDown={(e) => e.stopPropagation()}
               >
@@ -3055,7 +3361,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               dir={displayDir}
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
-              className="fixed z-[100050] rounded-2xl border px-4 py-3.5 shadow-2xl backdrop-blur-md"
+              className="fixed z-(--z-reader-note) rounded-2xl border px-4 py-3.5 shadow-2xl backdrop-blur-md"
               style={{
                 width: popW,
                 left,
@@ -3084,7 +3390,7 @@ export const ReaderBlocksView = memo(function ReaderBlocksView({
               setZoomedNoteImage(null);
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed inset-0 z-[100070] flex cursor-zoom-out flex-col items-center justify-center gap-3 bg-black/85 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-(--z-lightbox) flex cursor-zoom-out flex-col items-center justify-center gap-3 bg-black/85 p-4 backdrop-blur-sm"
           >
             <img
               src={zoomedNoteImage.url}

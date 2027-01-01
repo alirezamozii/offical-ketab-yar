@@ -169,7 +169,11 @@ export function mapBookPayloadToPrisma(doc: any, authorId: string) {
 /**
  * Syncs a Book document from Payload CMS to Prisma's Book table (including Chapters and BookPages).
  */
-export async function syncBookToPrisma(doc: any, operation: 'create' | 'update') {
+export async function syncBookToPrisma(
+  doc: any,
+  operation: 'create' | 'update',
+  options?: { throwOnError?: boolean },
+) {
   if (isDbOffline()) return;
   try {
     // Archived (trashed) docs must disappear from the public Prisma-backed site.
@@ -267,63 +271,120 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
           Number.isFinite(Number(c.startPage)) && Number(c.startPage) > 0 ? Number(c.startPage) : 1,
       }));
 
-    // Atomic transaction with stable upsert-by-key (preserves existing row IDs
-    // instead of wiping & recreating every chapter/page on every edit).
-    await db.$transaction(async (tx) => {
-      let targetBookId: string;
-      if (existingBook) {
-        const updated = await tx.book.update({
-          where: { id: existingBook.id },
-          data,
-        });
-        targetBookId = updated.id;
-      } else {
-        const created = await tx.book.create({
-          data,
-        });
-        targetBookId = created.id;
-      }
+    // Atomic transaction with diffed writes (preserves existing row IDs, only writes
+    // added/changed rows, and avoids Prisma's 5s default timeout on large books).
+    await db.$transaction(
+      async (tx) => {
+        let targetBookId: string;
+        if (existingBook) {
+          const updated = await tx.book.update({
+            where: { id: existingBook.id },
+            data,
+          });
+          targetBookId = updated.id;
+        } else {
+          const created = await tx.book.create({
+            data,
+          });
+          targetBookId = created.id;
+        }
 
-      const chapterSlugs = normalizedChapters.map((c) => c.slug);
-      await tx.chapter.deleteMany({
-        where: {
-          bookId: targetBookId,
-          ...(chapterSlugs.length > 0 ? { slug: { notIn: chapterSlugs } } : {}),
-        },
-      });
-      for (const c of normalizedChapters) {
-        await tx.chapter.upsert({
-          where: { bookId_slug: { bookId: targetBookId, slug: c.slug } },
-          update: {
-            title: c.title,
-            titleFa: c.titleFa,
-            order: c.order,
-            startPage: c.startPage,
+        const chapterSlugs = normalizedChapters.map((c) => c.slug);
+        await tx.chapter.deleteMany({
+          where: {
+            bookId: targetBookId,
+            ...(chapterSlugs.length > 0 ? { slug: { notIn: chapterSlugs } } : {}),
           },
-          create: { ...c, bookId: targetBookId },
         });
-      }
+        const existingChapters = await tx.chapter.findMany({
+          where: { bookId: targetBookId },
+          select: { slug: true, title: true, titleFa: true, order: true, startPage: true },
+        });
+        const existingChapterBySlug = new Map(existingChapters.map((c) => [c.slug, c]));
+        const chaptersToCreate: Array<{
+          bookId: string;
+          title: string;
+          titleFa: string;
+          slug: string;
+          order: number;
+          startPage: number;
+        }> = [];
+        for (const c of normalizedChapters) {
+          const prev = existingChapterBySlug.get(c.slug);
+          if (!prev) {
+            chaptersToCreate.push({ ...c, bookId: targetBookId });
+            continue;
+          }
+          if (
+            prev.title !== c.title ||
+            prev.titleFa !== c.titleFa ||
+            prev.order !== c.order ||
+            prev.startPage !== c.startPage
+          ) {
+            await tx.chapter.update({
+              where: { bookId_slug: { bookId: targetBookId, slug: c.slug } },
+              data: {
+                title: c.title,
+                titleFa: c.titleFa,
+                order: c.order,
+                startPage: c.startPage,
+              },
+            });
+          }
+        }
+        if (chaptersToCreate.length > 0) {
+          await tx.chapter.createMany({ data: chaptersToCreate, skipDuplicates: true });
+        }
 
-      const pageNumbers = normalizedPages.map((p) => p.pageNumber);
-      await tx.bookPage.deleteMany({
-        where: {
-          bookId: targetBookId,
-          ...(pageNumbers.length > 0 ? { pageNumber: { notIn: pageNumbers } } : {}),
-        },
-      });
-      for (const p of normalizedPages) {
-        await tx.bookPage.upsert({
-          where: { bookId_pageNumber: { bookId: targetBookId, pageNumber: p.pageNumber } },
-          update: {
-            english: p.english,
-            farsi: p.farsi,
-            type: p.type,
-            meta: p.meta,
+        const pageNumbers = normalizedPages.map((p) => p.pageNumber);
+        await tx.bookPage.deleteMany({
+          where: {
+            bookId: targetBookId,
+            ...(pageNumbers.length > 0 ? { pageNumber: { notIn: pageNumbers } } : {}),
           },
-          create: { ...p, bookId: targetBookId },
         });
-      }
-    });
+        const existingPages = await tx.bookPage.findMany({
+          where: { bookId: targetBookId },
+          select: { pageNumber: true, english: true, farsi: true, type: true, meta: true },
+        });
+        const existingPageByNum = new Map(existingPages.map((p) => [p.pageNumber, p]));
+        const pagesToCreate: Array<{
+          bookId: string;
+          pageNumber: number;
+          english: string;
+          farsi: string;
+          type: string;
+          meta: string;
+        }> = [];
+        for (const p of normalizedPages) {
+          const prev = existingPageByNum.get(p.pageNumber);
+          if (!prev) {
+            pagesToCreate.push({ ...p, bookId: targetBookId });
+            continue;
+          }
+          if (
+            prev.english !== p.english ||
+            prev.farsi !== p.farsi ||
+            prev.type !== p.type ||
+            prev.meta !== p.meta
+          ) {
+            await tx.bookPage.update({
+              where: { bookId_pageNumber: { bookId: targetBookId, pageNumber: p.pageNumber } },
+              data: {
+                english: p.english,
+                farsi: p.farsi,
+                type: p.type,
+                meta: p.meta,
+              },
+            });
+          }
+        }
+        if (pagesToCreate.length > 0) {
+          await tx.bookPage.createMany({ data: pagesToCreate, skipDuplicates: true });
+        }
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    );
 
     console.log(`[Sync] Book ${data.slug} synced to Prisma successfully (${operation}).`);
     revalidateBook(data.slug, prismaAuthor.slug);
@@ -332,6 +393,9 @@ export async function syncBookToPrisma(doc: any, operation: 'create' | 'update')
     }
   } catch (err) {
     console.error(`[Sync Error] Failed to sync Book ${doc.slug || doc.id} to Prisma:`, err);
+    if (options?.throwOnError) {
+      throw err;
+    }
   }
 }
 

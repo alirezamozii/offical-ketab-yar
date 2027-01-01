@@ -149,8 +149,30 @@ export function BookCarousel({
 
   if (books.length === 0) return null
 
+  const showArrows = canScrollPrev || canScrollNext
+
   return (
-    <div className="group/carousel relative">
+    <div className="group/carousel flex items-center gap-2 sm:gap-3">
+      {/* RIGHT arrow — "قبلی" (previous), sits OUTSIDE covers */}
+      {showArrows && (
+        <button
+          type="button"
+          onClick={() => scrollBy(-1)}
+          disabled={!canScrollPrev}
+          aria-label="قبلی"
+          className={cn(
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10',
+            'border border-border bg-background/95 shadow-sm',
+            'transition-[transform,opacity,colors,border-color,background-color] duration-200',
+            'hover:border-gold-500/50 hover:bg-accent hover:shadow-md',
+            'disabled:pointer-events-none disabled:opacity-30',
+            'no-tap-highlight touch-manipulation',
+          )}
+        >
+          <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
+        </button>
+      )}
+
       <div
         ref={scroller}
         onPointerDown={onPointerDown}
@@ -162,7 +184,7 @@ export function BookCarousel({
         onClickCapture={onClickCapture}
         onScroll={updateArrows}
         className={cn(
-          'flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4',
+          'min-w-0 flex-1 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4',
           'scroll-hidden',
           // Drag cursor on desktop — shows grab/grabbing so the user
           // knows they can drag the carousel.
@@ -195,49 +217,25 @@ export function BookCarousel({
         ))}
       </div>
 
-      {/* ─── Arrows (desktop only, always visible) ───
-          Per user feedback: arrows were on the wrong sides and did the
-          wrong thing. Now fixed:
-          - LEFT arrow (ChevronLeft) = "بعدی" (next) → scrollBy(1)
-          - RIGHT arrow (ChevronRight) = "قبلی" (prev) → scrollBy(-1)
-          In RTL, "next" content is to the LEFT, so the left arrow goes
-          forward. This matches the user's mental model. */}
-      {/* RIGHT arrow — "قبلی" (previous) */}
-      <button
-        type="button"
-        onClick={() => scrollBy(-1)}
-        disabled={!canScrollPrev}
-        aria-label="قبلی"
-        className={cn(
-          'absolute top-1/2 -right-3 z-20 hidden -translate-y-1/2 md:flex',
-          'h-10 w-10 items-center justify-center rounded-full',
-          'border border-border bg-background/95 shadow-lg backdrop-blur',
-          'transition-[transform,opacity,colors,border-color,background-color] duration-200',
-          'hover:bg-accent hover:shadow-xl',
-          'disabled:pointer-events-none disabled:opacity-30',
-          'no-tap-highlight touch-manipulation',
-        )}
-      >
-        <ChevronRight className="h-5 w-5" />
-      </button>
-      {/* LEFT arrow — "بعدی" (next) */}
-      <button
-        type="button"
-        onClick={() => scrollBy(1)}
-        disabled={!canScrollNext}
-        aria-label="بعدی"
-        className={cn(
-          'absolute top-1/2 -left-3 z-20 hidden -translate-y-1/2 md:flex',
-          'h-10 w-10 items-center justify-center rounded-full',
-          'border border-border bg-background/95 shadow-lg backdrop-blur',
-          'transition-[transform,opacity,colors,border-color,background-color] duration-200',
-          'hover:bg-accent hover:shadow-xl',
-          'disabled:pointer-events-none disabled:opacity-30',
-          'no-tap-highlight touch-manipulation',
-        )}
-      >
-        <ChevronLeft className="h-5 w-5" />
-      </button>
+      {/* LEFT arrow — "بعدی" (next), sits OUTSIDE covers */}
+      {showArrows && (
+        <button
+          type="button"
+          onClick={() => scrollBy(1)}
+          disabled={!canScrollNext}
+          aria-label="بعدی"
+          className={cn(
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10',
+            'border border-border bg-background/95 shadow-sm',
+            'transition-[transform,opacity,colors,border-color,background-color] duration-200',
+            'hover:border-gold-500/50 hover:bg-accent hover:shadow-md',
+            'disabled:pointer-events-none disabled:opacity-30',
+            'no-tap-highlight touch-manipulation',
+          )}
+        >
+          <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+        </button>
+      )}
     </div>
   )
 }

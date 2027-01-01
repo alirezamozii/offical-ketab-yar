@@ -17,7 +17,7 @@ const HomePrefetcher = dynamic(() =>
   import('@/components/home/home-prefetcher').then((m) => m.HomePrefetcher),
 );
 import { MostReadBooks, RecentlyAddedBooks } from '@/components/home/book-sections';
-import { getCatalogStats, getMostReadBooks, getRecentlyAddedBooks } from '@/lib/data';
+import { getBookBySlug, getCatalogStats, getMostReadBooks, getRecentlyAddedBooks } from '@/lib/data';
 import type { Metadata } from 'next';
 import { SITE } from '@/lib/site';
 
@@ -89,6 +89,18 @@ export default async function HomePage() {
     getCatalogStats(),
     getQuoteOfTheDayFromDB(),
   ]);
+  const quoteBook = quoteOfTheDay
+    ? (await getBookBySlug(quoteOfTheDay.bookSlug).catch(() => null)) ??
+      [...recent, ...mostRead].find(
+        (b) =>
+          b.slug === quoteOfTheDay.bookSlug ||
+          quoteOfTheDay.bookSlug.startsWith(b.slug) ||
+          b.slug.startsWith(quoteOfTheDay.bookSlug) ||
+          b.title.toLowerCase().replace(/[^a-z0-9]/g, '') ===
+            quoteOfTheDay.bookTitle.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      ) ??
+      null
+    : null;
 
   const prefetchBooks = mostRead.slice(0, 3).map((b) => ({
     slug: b.slug,
@@ -249,7 +261,7 @@ export default async function HomePage() {
       <SectionDivider />
 
       {/* Quote of the Day — deterministic daily literary quote with book link */}
-      <QuoteOfTheDay quote={quoteOfTheDay} />
+      <QuoteOfTheDay quote={quoteOfTheDay} book={quoteBook} />
       <SectionDivider />
 
       <TestimonialsSection />

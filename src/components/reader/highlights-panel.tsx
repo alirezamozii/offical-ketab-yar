@@ -792,6 +792,7 @@ export function HighlightsPanel({
           }}
         >
           <DrawerContent
+            data-reader-theme={theme}
             className="flex flex-col gap-0 overflow-hidden rounded-t-3xl border-t pb-safe"
             style={
               {
@@ -824,6 +825,7 @@ export function HighlightsPanel({
           }}
         >
           <SheetContent
+            data-reader-theme={theme}
             side="left"
             showCloseButton={false}
             className="gap-0 border-s-2 p-0 sm:max-w-md"

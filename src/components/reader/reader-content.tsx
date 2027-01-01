@@ -10,6 +10,7 @@ import { useReaderAdmin } from '@/components/reader/reader-admin-context';
 import { ReaderBlocksView, type CharacterInfo } from '@/components/reader/reader-blocks';
 import { ParagraphBlock } from '@/components/reader/reader-page-view';
 import { hydrateBlocksWithPageProse } from '@/lib/reader/page-meta';
+import { normalizeCharacterKey } from '@/lib/reader/characters';
 
 import { Sparkles } from 'lucide-react';
 import {
@@ -67,10 +68,90 @@ export const ReaderContent = memo(function ReaderContent() {
   const isEditing = admin?.mode === 'edit';
 
   // Extract optional speaker/character directory from Dramatis Personae / Characters page
+  const HAMLET_CHARACTER_PORTRAITS: Record<string, string> = {
+    'THE GHOST': '/images/characters/hamlet/ghost.webp',
+    GHOST: '/images/characters/hamlet/ghost.webp',
+    HAMLET: '/images/characters/hamlet/hamlet.webp',
+    'QUEEN GERTRUDE': '/images/characters/hamlet/gertrude.webp',
+    GERTRUDE: '/images/characters/hamlet/gertrude.webp',
+    'KING CLAUDIUS': '/images/characters/hamlet/claudius.webp',
+    CLAUDIUS: '/images/characters/hamlet/claudius.webp',
+    OPHELIA: '/images/characters/hamlet/ophelia.webp',
+    LAERTES: '/images/characters/hamlet/laertes.webp',
+    POLONIUS: '/images/characters/hamlet/polonius.webp',
+    HORATIO: '/images/characters/hamlet/horatio.webp',
+    MARCELLUS: '/images/characters/hamlet/marcellus.webp',
+    ROSENCRANTZ: '/images/characters/hamlet/rosencrantz.webp',
+    GUILDENSTERN: '/images/characters/hamlet/guildenstern.webp',
+    VOLTEMAND: '/images/characters/hamlet/voltemand.webp',
+    FRANCISCO: '/images/characters/hamlet/francisco.webp',
+    BARNARDO: '/images/characters/hamlet/barnardo.webp',
+    FORTINBRAS: '/images/characters/hamlet/fortinbras.webp',
+    'PRINCE FORTINBRAS': '/images/characters/hamlet/fortinbras.webp',
+    OSRIC: '/images/characters/hamlet/osric.webp',
+    GRAVEDIGGER: '/images/characters/hamlet/gravedigger.webp',
+    'FIRST GRAVEDIGGER': '/images/characters/hamlet/gravedigger.webp',
+    'SECOND GRAVEDIGGER': '/images/characters/hamlet/gravedigger.webp',
+    CLOWN: '/images/characters/hamlet/gravedigger.webp',
+    'FIRST CLOWN': '/images/characters/hamlet/gravedigger.webp',
+    'SECOND CLOWN': '/images/characters/hamlet/gravedigger.webp',
+    REYNALDO: '/images/characters/hamlet/reynaldo.webp',
+    CORNELIUS: '/images/characters/hamlet/cornelius.webp',
+    CAPTAIN: '/images/characters/hamlet/captain.webp',
+    'A CAPTAIN': '/images/characters/hamlet/captain.webp',
+    GENTLEMAN: '/images/characters/hamlet/gentlemen.webp',
+    GENTLEMEN: '/images/characters/hamlet/gentlemen.webp',
+    LORD: '/images/characters/hamlet/lord.webp',
+    'A LORD': '/images/characters/hamlet/lord.webp',
+    AMBASSADOR: '/images/characters/hamlet/ambassadors.webp',
+    AMBASSADORS: '/images/characters/hamlet/ambassadors.webp',
+    'AMBASSADORS TO DENMARK': '/images/characters/hamlet/ambassadors.webp',
+    PROLOGUE: '/images/characters/hamlet/player-prologue.webp',
+    LUCIANUS: '/images/characters/hamlet/player-lucianus.webp',
+    PLAYER: '/images/characters/hamlet/player-king.webp',
+    'PLAYER KING': '/images/characters/hamlet/player-king.webp',
+    'PLAYER QUEEN': '/images/characters/hamlet/player-queen.webp',
+    PLAYERS: '/images/characters/hamlet/players.webp',
+    ENSEMBLE: '/images/characters/hamlet/ensemble.webp',
+    ALL: '/images/characters/hamlet/ensemble.webp',
+    OTHER: '/images/characters/hamlet/gravedigger-companion.webp',
+    "GRAVEDIGGER'S COMPANION": '/images/characters/hamlet/gravedigger-companion.webp',
+    'GRAVEDIGGER’S COMPANION': '/images/characters/hamlet/gravedigger-companion.webp',
+    GRAVEDIGGERS_COMPANION: '/images/characters/hamlet/gravedigger-companion.webp',
+    MESSENGER: '/images/characters/hamlet/messengers.webp',
+    MESSENGERS: '/images/characters/hamlet/messengers.webp',
+    'TWO MESSENGERS': '/images/characters/hamlet/messengers.webp',
+    PRIEST: '/images/characters/hamlet/priest.webp',
+    DOCTOR: '/images/characters/hamlet/priest.webp',
+    'DOCTOR OF DIVINITY': '/images/characters/hamlet/priest.webp',
+    SAILOR: '/images/characters/hamlet/sailors.webp',
+    SAILORS: '/images/characters/hamlet/sailors.webp',
+  };
+
+  // Alternative Persian spellings used in speaker labels/translations that
+  // differ from the cast page (e.g. "ولتمند" vs "ولتیماند", "شاه" for KING).
+  const HAMLET_CHARACTER_ALIASES: Record<string, string[]> = {
+    VOLTEMAND: ['ولتمند'],
+    CORNELIUS: ['کرنلیوس'],
+    LAERTES: ['لائرتس'],
+    ROSENCRANTZ: ['روزنکرانتس', 'روزنکرانتز'],
+    GUILDENSTERN: ['گیلدنسترن', 'گلیدنسترن'],
+    'KING CLAUDIUS': ['شاه', 'شاه کلادیوس', 'کلودیوس'],
+    'QUEEN GERTRUDE': ['ملکه', 'ملکه گرترود', 'گرترود'],
+    'THE GHOST': ['روح', 'شبح پدر'],
+    GENTLEMEN: ['نجیب‌زاده'],
+    'TWO MESSENGERS': ['پیام‌آور'],
+    'A LORD': ['لرد'],
+    PLAYERS: ['بازیگر', 'بازیگر نخست', 'بازیگر دوم', 'بازیگر سوم'],
+    'A CAPTAIN': ['سروان'],
+    'DOCTOR OF DIVINITY': ['کشیش'],
+    SAILORS: ['ملوان'],
+  };
+
   const characterMap = useMemo(() => {
     const map = new Map<string, CharacterInfo>();
     const addKey = (rawKey: string, info: CharacterInfo) => {
-      const k = rawKey.replace(/[^A-Z0-9\s’'-]/gi, '').trim().toUpperCase();
+      const k = normalizeCharacterKey(rawKey);
       if (k.length >= 2 && !map.has(k)) map.set(k, info);
     };
     for (const p of book.pages) {
@@ -79,24 +160,41 @@ export const ReaderContent = memo(function ReaderContent() {
       const blks = p.meta?.blocks || [];
       for (const b of blks) {
         if (b.type !== 'list') continue;
+        const avatars = (b as { itemsAvatars?: string[] }).itemsAvatars;
         b.itemsEn.forEach((line, idx) => {
           const m = line.match(/^(.+?)\s+[—–-]\s+(.+)$/);
           const name = (m ? m[1] : line).trim();
           const desc = (m ? m[2] : '').trim();
-          if (!name || !desc || /^ensemble$/i.test(name)) return;
+          if (!name || !desc) return;
+          const faLine = b.itemsFa?.[idx]?.trim() || '';
+          const faMatch = faLine.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+          const nameFa = (faMatch ? faMatch[1] : '').trim() || undefined;
+          const portraitFallback =
+            book.slug === 'hamlet' ? HAMLET_CHARACTER_PORTRAITS[name.toUpperCase()] : undefined;
           const info: CharacterInfo = {
             name,
+            nameFa,
             desc,
-            farsi: b.itemsFa?.[idx]?.trim() || undefined,
+            farsi: faLine || undefined,
+            avatarUrl: avatars?.[idx]?.trim() || portraitFallback || undefined,
           };
           addKey(name, info);
-          // Add useful aliases (e.g. "THE GHOST" -> "GHOST", "KING CLAUDIUS" -> "KING", "CLAUDIUS")
+          // Add useful English aliases (e.g. "THE GHOST" -> "GHOST", "KING CLAUDIUS" -> "KING", "CLAUDIUS")
           const stripped = name.replace(/^(THE|A)\s+/i, '').trim();
           addKey(stripped, info);
           const parts = stripped.split(/\s+/);
           if (parts.length === 2) {
             addKey(parts[0], info);
             addKey(parts[1], info);
+          }
+          // Add Persian name + title-stripped Persian aliases (e.g. "ملکه گرترود" -> "گرترود")
+          if (nameFa) {
+            addKey(nameFa, info);
+            const faStripped = nameFa.replace(/^(شاه|ملکه|شاهزاده|لرد|سِر|پدر|بانو)\s+/u, '').trim();
+            if (faStripped && faStripped !== nameFa) addKey(faStripped, info);
+          }
+          for (const alias of HAMLET_CHARACTER_ALIASES[name.toUpperCase()] || []) {
+            addKey(alias, info);
           }
         });
       }
@@ -388,7 +486,15 @@ export const ReaderContent = memo(function ReaderContent() {
                     onMouseUp={onBlockMouseUp}
                     onTouchEnd={onBlockTouchEnd}
                     characterMap={characterMap}
+                    authorPhotoUrl={book.authorPhotoUrl}
                   />
+                ) : page.items.length === 0 ? (
+                  <div
+                    className="flex items-center justify-center py-6 text-xs opacity-50"
+                    style={{ color: themeStyle.muted }}
+                  >
+                    <span>— صفحه {page.pageNumber} —</span>
+                  </div>
                 ) : (
                   page.items.map((item, j) => (
                     <div key={j} data-item-index={j}>
@@ -409,6 +515,7 @@ export const ReaderContent = memo(function ReaderContent() {
                           onMouseUp={onBlockMouseUp}
                           onTouchEnd={onBlockTouchEnd}
                           characterMap={characterMap}
+                          authorPhotoUrl={book.authorPhotoUrl}
                         />
                       ) : (
                         <ParagraphBlock
@@ -420,6 +527,8 @@ export const ReaderContent = memo(function ReaderContent() {
                           pId={`p_${i}_${j}`}
                           onMouseUp={onBlockMouseUp}
                           onTouchEnd={onBlockTouchEnd}
+                          characterMap={characterMap}
+                          authorPhotoUrl={book.authorPhotoUrl}
                         />
                       )}
                     </div>

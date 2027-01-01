@@ -150,15 +150,15 @@ export function OfflinePackageCard() {
   return (
     <div className="space-y-4">
       {!state.installed ? (
-        <div className="flex flex-col gap-4 rounded-xl border border-gold-500/30 bg-gradient-to-l from-gold-500/10 via-card/60 to-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-xl border border-gold-500/25 bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gold-500/15 text-gold-700 dark:text-gold-400">
               <CloudDownload className="h-5 w-5" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold">برنامه و کتاب‌هایت را برای حالت آفلاین آماده کن</p>
+              <p className="text-sm font-semibold">اپلیکیشن و کتاب‌هایت را برای حالت آفلاین آماده کن</p>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                همه بخش‌های برنامه، واژگان، دستاوردها و کتاب‌هایی که می‌خوانی یا باز می‌کنی یک‌بار
+                همه بخش‌های اپلیکیشن، واژگان، اچیومنت‌ها و کتاب‌هایی که می‌خوانی یا باز می‌کنی یک‌بار
                 ذخیره می‌شوند؛ کتاب‌های بعدی هم به‌صورت خودکار دانلود می‌شوند. تغییرات آفلاین بی‌صدا
                 با سرور همگام می‌شوند.
               </p>
@@ -168,7 +168,7 @@ export function OfflinePackageCard() {
             type="button"
             onClick={handleDownload}
             disabled={active || !online}
-            className="shrink-0 gap-2 bg-gradient-to-l from-gold-600 to-amber-500 text-white shadow-sm hover:from-gold-700 hover:to-amber-600"
+            className="shrink-0 gap-2 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
           >
             {working === 'download' || busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -176,10 +176,10 @@ export function OfflinePackageCard() {
               <CloudDownload className="h-4 w-4" />
             )}
             {!online
-              ? 'برای دانلود به اینترنت وصل شوید'
+              ? 'برای نصب به اینترنت وصل شوید'
               : working === 'download' || busy
                 ? 'در حال آماده‌سازی…'
-                : 'دانلود برنامه'}
+                : 'نصب اپلیکیشن'}
           </Button>
         </div>
       ) : (

@@ -93,6 +93,25 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
 
+  /* Semantic stacking layers (single source of truth).
+     Strict ascending order is enforced by src/lib/__tests__/z-index-layers.test.ts */
+  --z-reader: 100020;
+  --z-reader-bar: 100025;
+  --z-modal-backdrop: 100030;
+  --z-modal: 100031;
+  --z-search-modal: 100032;
+  --z-studio-backdrop: 100035;
+  --z-studio: 100036;
+  --z-popover: 100045;
+  --z-reader-note: 100050;
+  --z-alert-backdrop: 100055;
+  --z-alert: 100056;
+  --z-celebration: 100060;
+  --z-lightbox: 100070;
+  --z-lightbox-control: 100071;
+  --z-admin-popover: 100120;
+  --z-toast: 200000;
+
   /* Base — warm cream paper, ~93% lightness, low saturation */
   --background: 38 30% 93%;
   --foreground: 30 25% 16%;
@@ -351,6 +370,8 @@
   [data-reader-theme='paper'] {
     --accent: 197 34% 89%;
     --accent-foreground: 204 28% 14%;
+    --reader-scrollbar-thumb: rgba(31, 83, 104, 0.34);
+    --reader-scrollbar-thumb-hover: rgba(31, 83, 104, 0.58);
   }
   [data-reader-theme='paper'] ::selection {
     background: rgba(31, 83, 104, 0.22);
@@ -359,6 +380,8 @@
   [data-reader-theme='sepia'] {
     --accent: 36 38% 82%;
     --accent-foreground: 30 35% 18%;
+    --reader-scrollbar-thumb: rgba(102, 72, 47, 0.34);
+    --reader-scrollbar-thumb-hover: rgba(102, 72, 47, 0.58);
   }
   [data-reader-theme='sepia'] ::selection {
     background: rgba(102, 72, 47, 0.22);
@@ -367,6 +390,8 @@
   [data-reader-theme='light'] {
     --accent: 38 30% 89%;
     --accent-foreground: 30 20% 16%;
+    --reader-scrollbar-thumb: rgba(115, 77, 38, 0.32);
+    --reader-scrollbar-thumb-hover: rgba(115, 77, 38, 0.56);
   }
   [data-reader-theme='light'] ::selection {
     background: rgba(115, 77, 38, 0.18);
@@ -375,6 +400,8 @@
   [data-reader-theme='dark'] {
     --accent: 34 22% 22%;
     --accent-foreground: 45 20% 90%;
+    --reader-scrollbar-thumb: rgba(205, 184, 154, 0.32);
+    --reader-scrollbar-thumb-hover: rgba(205, 184, 154, 0.56);
   }
   [data-reader-theme='dark'] ::selection {
     background: rgba(205, 184, 154, 0.28);
@@ -383,10 +410,36 @@
   [data-reader-theme='high-contrast'] {
     --accent: 48 100% 22%;
     --accent-foreground: 0 0% 100%;
+    --reader-scrollbar-thumb: rgba(255, 213, 74, 0.58);
+    --reader-scrollbar-thumb-hover: rgba(255, 213, 74, 0.85);
   }
   [data-reader-theme='high-contrast'] ::selection {
     background: rgba(255, 213, 74, 0.42);
     color: #000000;
+  }
+  /* Per-reader-theme scrollbar colors (works in Firefox & Chromium/Windows) */
+  [data-reader-theme],
+  [data-reader-theme] * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--reader-scrollbar-thumb) transparent;
+  }
+  [data-reader-theme]::-webkit-scrollbar,
+  [data-reader-theme] *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  [data-reader-theme]::-webkit-scrollbar-track,
+  [data-reader-theme] *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  [data-reader-theme]::-webkit-scrollbar-thumb,
+  [data-reader-theme] *::-webkit-scrollbar-thumb {
+    background: var(--reader-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  [data-reader-theme]::-webkit-scrollbar-thumb:hover,
+  [data-reader-theme] *::-webkit-scrollbar-thumb:hover {
+    background: var(--reader-scrollbar-thumb-hover);
   }
   /* Independent English / Persian font pairing inside the reader */
   [data-reader-theme] [dir='ltr'],
@@ -509,16 +562,16 @@
   /* ---------- Warm scrollbar ---------- */
   .scroll-warm {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--primary) / 0.4) transparent;
+    scrollbar-color: var(--reader-scrollbar-thumb, hsl(var(--primary) / 0.4)) transparent;
   }
   .scroll-warm::-webkit-scrollbar { width: 8px; height: 8px; }
   .scroll-warm::-webkit-scrollbar-track { background: transparent; }
   .scroll-warm::-webkit-scrollbar-thumb {
-    background: hsl(var(--primary) / 0.35);
+    background: var(--reader-scrollbar-thumb, hsl(var(--primary) / 0.35));
     border-radius: 9999px;
   }
   .scroll-warm::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--primary) / 0.6);
+    background: var(--reader-scrollbar-thumb-hover, hsl(var(--primary) / 0.6));
   }
   .scroll-hidden::-webkit-scrollbar { display: none; }
   .scroll-hidden { -ms-overflow-style: none; scrollbar-width: none; }
@@ -942,13 +995,15 @@
 
   /* ---------- Mobile-only horizontal scroll with hidden scrollbar
      (used for tab strips that overflow on small screens). ---------- */
-  .scroll-x-mobile {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .scroll-x-mobile::-webkit-scrollbar {
-    display: none;
+  @media (max-width: 639px) {
+    .scroll-x-mobile {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .scroll-x-mobile::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   /* ---------- Touch-device detection (CSS-side): disable hover-only
@@ -1645,22 +1700,21 @@ html[data-theme-wave]::view-transition-group(root) {
 }
 
 @media (pointer: fine) and (hover: hover) {
-  html,
-  body,
-  *,
-  *::before,
-  *::after,
-  a,
-  button,
-  input,
-  textarea,
-  select,
-  label,
-  summary,
-  [role="button"],
-  [role="link"],
-  [tabindex],
-  iframe {
+  html.bookzi-custom-cursor-active,
+  html.bookzi-custom-cursor-active body,
+  html.bookzi-custom-cursor-active *,
+  html.bookzi-custom-cursor-active *::before,
+  html.bookzi-custom-cursor-active *::after,
+  html.bookzi-custom-cursor-active a,
+  html.bookzi-custom-cursor-active button,
+  html.bookzi-custom-cursor-active input,
+  html.bookzi-custom-cursor-active textarea,
+  html.bookzi-custom-cursor-active select,
+  html.bookzi-custom-cursor-active label,
+  html.bookzi-custom-cursor-active summary,
+  html.bookzi-custom-cursor-active [role="button"],
+  html.bookzi-custom-cursor-active [role="link"],
+  html.bookzi-custom-cursor-active [tabindex] {
     cursor: none !important;
   }
 
@@ -1805,19 +1859,46 @@ html[data-theme-wave]::view-transition-group(root) {
   will-change: transform, opacity;
 }
 
+/* Smooth dotted underline animation when a vocabulary word is saved inside the reader */
+@keyframes bookziDottedReveal {
+  0% {
+    background-size: 0% 2px;
+    opacity: 0.6;
+  }
+  100% {
+    background-size: 100% 2px;
+    opacity: 1;
+  }
+}
+
+.bookzi-vocab-saved-word {
+  background-image: radial-gradient(circle, currentColor 1px, transparent 1.25px);
+  background-position: 0 100%;
+  background-size: 6px 2px;
+  background-repeat: repeat-x;
+  padding-bottom: 2px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.bookzi-vocab-saved-word--animate {
+  animation: bookziDottedReveal 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .book-aurora-drift,
   .book-glow-pulse,
   .book-sparkle-float,
-  .book-sparkle-float-slow {
+  .book-sparkle-float-slow,
+  .bookzi-vocab-saved-word--animate {
     animation: none;
   }
 }
 
 /* ============================================================
-   PROPORTIONAL ROUNDED-SQUARE BUTTON SYSTEM + SMOOTH HEADER MORPH
-   All buttons use crisp, slightly-rounded square geometry (5–8px).
-   ONLY header login/action pill buttons smoothly morph to rounded-full
+   UNIFIED ROUNDED-2XL BUTTON SYSTEM + SMOOTH HEADER MORPH
+   All site-wide square/rectangular buttons use rounded-2xl (var(--radius-2xl)).
+   Header login/action pill buttons smoothly morph to rounded-full
    when the floating header itself is scrolled (data-scrolled="true").
    ============================================================ */
 #site-header {
@@ -1848,7 +1929,7 @@ html[data-theme-wave]::view-transition-group(root) {
 }
 
 #site-header[data-scrolled="false"] [data-header-login] {
-  border-radius: 7px;
+  border-radius: var(--radius-2xl);
 }
 
 /* Exact half-height pill (20px on 40px button) instead of 9999px so the
@@ -1857,14 +1938,14 @@ html[data-theme-wave]::view-transition-group(root) {
   border-radius: 20px;
 }
 
-/* Ensure site-wide non-icon pill buttons adopt crisp rounded-square corners
+/* Ensure site-wide non-icon pill buttons adopt the unified rounded-2xl radius
    (leaves circular avatars, badges, and small square icon dots untouched). */
 [data-slot="button"].rounded-full {
-  border-radius: 0.4375rem;
+  border-radius: var(--radius-2xl);
 }
 
 button.rounded-full:not([data-header-login]):not([aria-label*="بستن"]):not([role="switch"]):not([role="radio"]):not([class*="w-9"]):not([class*="w-10"]):not([class*="w-11"]):not([class*="w-8"]):not([class*="w-7"]):not([class*="w-6"]) {
-  border-radius: 0.4375rem;
+  border-radius: var(--radius-2xl);
 }
 
 @media (prefers-reduced-motion: reduce) {

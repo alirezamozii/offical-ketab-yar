@@ -4,30 +4,28 @@
  * Hero app-download CTA.
  *
  * One single, simple button — no menus, no progress numbers, no update UI:
- *   • Before the offline content is cached: «دانلود برنامه». One tap starts
+ *   • Before the offline content is cached: «دانلود اپلیکیشن». One tap starts
  *     the offline package download AND asks the browser to install the app
  *     (the install prompt is triggered synchronously inside the click gesture,
  *     before any await, so the browser accepts it). Only the user's own books
  *     are downloaded.
  *   • While downloading: spinner + simple «در حال آماده‌سازی…» label.
- *   • Once the offline content is cached: «نصب برنامه» — triggers the native
- *     install prompt, or explains how to add the app to the home screen when
- *     the browser has no prompt (iOS Safari / unsupported browsers).
+ *   • Once the offline content is cached (not yet installed): «نصب اپلیکیشن».
+ *   • Once installed (persisted until the browser fires `beforeinstallprompt`
+ *     again after an uninstall): «ورود به اپلیکیشن» — navigates to `/dashboard`.
  *   • Inside the installed app (any standalone display-mode, including
  *     window-controls-overlay): there is no download/update button — the
  *     random-book button takes its place and offline setup/updates run
  *     silently in the background via `OfflinePackageSync`.
- *
- * A regular browser tab cannot launch an installed PWA, so we never show a
- * fake "open app" label that just navigates to the dashboard. If the app is
- * not installed, the button downloads/installs it instead.
  */
 
-import { CloudDownload, Loader2 } from 'lucide-react';
+import { CloudDownload, ExternalLink, Loader2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { RandomBookButton } from '@/components/home/random-book-button';
 import { Button } from '@/components/ui/button';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { downloadOfflinePackage, useOfflinePackage } from '@/lib/offline-package';
 import {
   PWA_INSTALL_STATE_EVENT,
@@ -45,10 +43,10 @@ function showManualInstallHelp(): void {
   const iOS =
     /iPad|iPhone|iPod/.test(ua) ||
     (/Macintosh/.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
-  toast('نصب برنامه', {
+  toast('نصب اپلیکیشن', {
     description: iOS
       ? 'در Safari روی دکمه اشتراک‌گذاری بزن و «افزودن به صفحه اصلی» را انتخاب کن.'
-      : 'از منوی مرورگر گزینه «نصب برنامه» یا «افزودن به صفحه اصلی» را انتخاب کن. اگر قبلاً نصب کرده‌ای، از آیکون برنامه روی دستگاه بازش کن.',
+      : 'از آیکون نصب / «Open in Bookzi» در سمت راست نوار آدرس مرورگر یا منوی مرورگر («نصب اپلیکیشن» / «افزودن به صفحه اصلی») استفاده کن.',
   });
 }
 
@@ -57,17 +55,18 @@ export function OfflineDownloadButton({
 }: {
   className?: string;
 } = {}) {
+  const router = useRouter();
   const { state } = useOfflinePackage();
   const [online, setOnline] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [standalone, setStandalone] = useState(false);
-  const [justInstalled, setJustInstalled] = useState(false);
+  const [installed, setInstalled] = useState(false);
   const autoStartedRef = useRef(false);
 
   useEffect(() => {
     const refresh = () => {
       setStandalone(isPwaStandalone());
-      setJustInstalled(isPwaInstalledThisSession());
+      setInstalled(isPwaInstalledThisSession());
     };
     refresh();
     setOnline(navigator.onLine);
@@ -104,7 +103,7 @@ export function OfflineDownloadButton({
   function startDownload() {
     if (downloading) return;
     if (!online) {
-      toast('برای دانلود برنامه، اول به اینترنت وصل شو.');
+      toast('برای دانلود اپلیکیشن، اول به اینترنت وصل شو.');
       return;
     }
     setDownloading(true);
@@ -123,20 +122,20 @@ export function OfflineDownloadButton({
         ]);
 
         if (outcome === 'accepted') {
-          setJustInstalled(true);
+          setInstalled(true);
         }
 
         if ((result.failedBooks ?? 0) > 0) {
           toast.warning(
-            'برنامه آماده شد، اما بخشی از کتاب‌ها ذخیره نشد؛ در اتصال بعدی خودکار کامل می‌شود.',
+            'اپلیکیشن آماده شد، اما بخشی از کتاب‌ها ذخیره نشد؛ در اتصال بعدی خودکار کامل می‌شود.',
           );
         } else if (outcome === 'accepted') {
-          toast.success('برنامه نصب شد! ✨', {
-            description: 'از این به بعد از آیکون برنامه روی دستگاه بازش کن؛ کتاب‌هایت خودکار به‌روز می‌شوند.',
+          toast.success('اپلیکیشن نصب شد! ✨', {
+            description: 'برای باز کردن اپلیکیشن، روی آیکون بوکزی روی دسکتاپ/منوی Start یا آیکون «Open in Bookzi» در نوار آدرس کروم بزن.',
           });
         } else {
           toast.success('محتوای آفلاین آماده شد! ✨', {
-            description: 'برای نصب برنامه روی دکمه «نصب برنامه» بزن.',
+            description: 'برای نصب اپلیکیشن روی دکمه «نصب اپلیکیشن» بزن.',
           });
         }
       } catch (err) {
@@ -144,7 +143,7 @@ export function OfflineDownloadButton({
         toast.error(
           raw && !/^Failed to fetch/i.test(raw)
             ? raw
-            : 'دانلود برنامه ناموفق بود؛ اتصال اینترنت را بررسی و دوباره تلاش کن.',
+            : 'دانلود اپلیکیشن ناموفق بود؛ اتصال اینترنت را بررسی و دوباره تلاش کن.',
         );
       } finally {
         setDownloading(false);
@@ -154,20 +153,63 @@ export function OfflineDownloadButton({
 
   function installOnly() {
     if (!online) {
-      toast('برای نصب برنامه، اول به اینترنت وصل شو.');
+      toast('برای نصب اپلیکیشن، اول به اینترنت وصل شو.');
       return;
     }
     // Trigger synchronously inside the click gesture.
     void promptPwaInstall().then((outcome) => {
       if (outcome === 'accepted') {
-        setJustInstalled(true);
-        toast.success('برنامه نصب شد! ✨', {
-          description: 'از این به بعد از آیکون برنامه روی دستگاه بازش کن.',
+        setInstalled(true);
+        toast.success('اپلیکیشن نصب شد! ✨', {
+          description: 'برای باز کردن اپلیکیشن، روی آیکون بوکزی روی دسکتاپ/منوی Start یا آیکون «Open in Bookzi» در نوار آدرس کروم بزن.',
         });
       } else if (outcome === 'unavailable') {
         showManualInstallHelp();
       }
     });
+  }
+
+  function openApp() {
+    // On Chromium browsers with the PWA installed, `web+bookzi://open` triggers
+    // the browser's native "Open بوکزی?" prompt (with an "Always allow" option)
+    // that launches the standalone app window directly. If the browser doesn't
+    // handle it (Safari/Firefox or not installed), fall back to `/dashboard`.
+    let appOpened = false;
+    const markOpened = () => {
+      appOpened = true;
+    };
+    window.addEventListener('blur', markOpened, { once: true });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) markOpened();
+      },
+      { once: true },
+    );
+
+    try {
+      const link = document.createElement('a');
+      link.href = 'web+bookzi://open';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch {
+      window.removeEventListener('blur', markOpened);
+      navigateOfflineSafe(router, '/dashboard');
+      return;
+    }
+
+    toast('در حال باز کردن اپلیکیشن…', {
+      description: 'اگر پنجره تأیید مرورگر باز شد، گزینه «Open بوکزی» را بزنید (می‌توانید همیشه مجاز را تیک بزنید).',
+    });
+
+    window.setTimeout(() => {
+      window.removeEventListener('blur', markOpened);
+      if (!appOpened && !document.hidden) {
+        navigateOfflineSafe(router, '/dashboard');
+      }
+    }, 1200);
   }
 
   // In the installed app: no download/update button — random book instead.
@@ -178,11 +220,9 @@ export function OfflineDownloadButton({
   const offlineReady = state.installed;
   const label = downloading
     ? 'در حال آماده‌سازی…'
-    : justInstalled
-      ? 'برنامه نصب شد'
-      : offlineReady
-        ? 'نصب برنامه'
-        : 'دانلود برنامه';
+    : installed
+      ? 'ورود به اپلیکیشن'
+      : 'نصب اپلیکیشن';
 
   return (
     <Button
@@ -191,8 +231,8 @@ export function OfflineDownloadButton({
       className={cn(BASE_CLASS, className)}
       onClick={() => {
         if (downloading) return;
-        if (justInstalled) {
-          showManualInstallHelp();
+        if (installed) {
+          openApp();
           return;
         }
         if (!offlineReady) {
@@ -205,19 +245,19 @@ export function OfflineDownloadButton({
       aria-live="polite"
       aria-label={
         downloading
-          ? 'در حال آماده‌سازی برنامه'
-          : justInstalled
-            ? 'برنامه نصب شد؛ از آیکون دستگاه بازش کن'
+          ? 'در حال آماده‌سازی اپلیکیشن'
+          : installed
+            ? 'ورود به اپلیکیشن'
             : offlineReady
-              ? 'نصب برنامه'
-              : 'دانلود برنامه برای استفاده آفلاین'
+              ? 'نصب اپلیکیشن'
+              : 'دانلود اپلیکیشن برای استفاده آفلاین'
       }
       title={
-        justInstalled
-          ? 'برنامه نصب شد؛ از آیکون روی دستگاه بازش کن'
+        installed
+          ? 'ورود به اپلیکیشن (برای اجرای مستقل از آیکون روی دستگاه بازش کن)'
           : offlineReady
-            ? 'برنامه را روی دستگاه نصب کن'
-            : 'یک‌بار بزن؛ برنامه و کتاب‌هایی که می‌خوانی دانلود و نصب می‌شوند'
+            ? 'اپلیکیشن را روی دستگاه نصب کن'
+            : 'یک‌بار بزن؛ اپلیکیشن و کتاب‌هایی که می‌خوانی دانلود و نصب می‌شوند'
       }
     >
       {downloading ? (
@@ -225,6 +265,14 @@ export function OfflineDownloadButton({
           <Loader2
             aria-hidden="true"
             className="relative h-4 w-4 animate-spin text-gold-600 dark:text-gold-400 sm:h-[18px] sm:w-[18px]"
+          />
+          <span className="relative">{label}</span>
+        </>
+      ) : installed ? (
+        <>
+          <ExternalLink
+            aria-hidden="true"
+            className="relative h-4 w-4 text-gold-600 dark:text-gold-400 sm:h-[18px] sm:w-[18px]"
           />
           <span className="relative">{label}</span>
         </>

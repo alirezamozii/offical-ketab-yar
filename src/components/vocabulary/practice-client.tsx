@@ -97,6 +97,7 @@ function FlashcardCard({
   flipped,
   current,
   known,
+  extraDef,
   reduceMotion,
   onFlip,
   onSpeak,
@@ -104,12 +105,14 @@ function FlashcardCard({
   flipped: boolean;
   current: VocabWord;
   known: boolean;
+  extraDef?: string;
   reduceMotion: boolean;
   onFlip: () => void;
   onSpeak: (w: string) => void;
 }) {
+  const def = (current.definition || extraDef || '').trim();
   return (
-    <div className="group relative h-72 cursor-pointer perspective-1000" onClick={onFlip}>
+    <div className="group relative min-h-72 cursor-pointer perspective-1000" onClick={onFlip}>
       <AnimatePresence mode="wait">
         <motion.div
           key={flipped ? 'back' : 'front'}
@@ -118,9 +121,9 @@ function FlashcardCard({
           exit={reduceMotion ? undefined : { rotateY: 90, opacity: 0 }}
           transition={{ duration: reduceMotion ? 0 : 0.25 }}
           className={cn(
-            'flex h-full w-full flex-col items-center justify-center rounded-3xl border-2 p-8 text-center shadow-xl',
+            'flex min-h-72 w-full flex-col items-center justify-center rounded-3xl border-2 p-6 text-center shadow-xl sm:p-8',
             flipped
-              ? 'border-gold-400 bg-gradient-to-br from-gold-500/10 to-gold-700/10'
+              ? 'border-gold-400 bg-card'
               : 'border-border bg-card',
           )}
         >
@@ -143,23 +146,38 @@ function FlashcardCard({
               >
                 <Volume2 className="h-5 w-5" />
               </button>
-              <p className="mt-6 text-xs text-muted-foreground">برای دیدن ترجمه کلیک کنید</p>
+              <p className="mt-6 text-xs text-muted-foreground">برای دیدن معنی کلیک کنید</p>
             </>
           ) : (
             <>
-              <span className="mb-2 text-xs font-bold uppercase tracking-widest text-gold-600 dark:text-gold-400">
-                فارسی
-              </span>
-              <p className="text-2xl font-bold leading-relaxed">{current.translation || '—'}</p>
-              {current.definition && (
-                <p className="mt-3 max-w-md text-sm text-muted-foreground" dir="ltr">
-                  {current.definition}
+              <div className="mb-2 flex items-center gap-2">
+                <span className="text-base font-extrabold text-foreground" dir="ltr">
+                  {current.word}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSpeak(current.word);
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-gold-500/15 text-gold-700 transition-transform hover:scale-110 dark:text-gold-400"
+                  aria-label="تلفظ"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="text-2xl font-bold leading-relaxed text-gold-700 dark:text-gold-300">
+                {current.translation || '—'}
+              </p>
+              {def && (
+                <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground" dir="ltr">
+                  {def}
                 </p>
               )}
               {known && (
                 <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                   <Check className="h-3 w-3" />
-                  یاد گرفتم
+                  می‌دانستم
                 </span>
               )}
             </>
@@ -173,7 +191,7 @@ function FlashcardCard({
 function FlashcardControls({
   index,
   total,
-  isKnown,
+  awaitingContinue,
   onPrev,
   onNext,
   onMarkKnown,
@@ -181,7 +199,7 @@ function FlashcardControls({
 }: {
   index: number;
   total: number;
-  isKnown: boolean;
+  awaitingContinue: boolean;
   onPrev: () => void;
   onNext: () => void;
   onMarkKnown: () => void;
@@ -194,37 +212,46 @@ function FlashcardControls({
           <ArrowRight className="h-4 w-4" />
           قبلی
         </Button>
-        <div className="flex gap-2">
-          <Button
-            onClick={onMarkUnknown}
-            variant="outline"
-            className="gap-2"
-            title="نمی‌دانم — سطح یادگیری به ۱ بازمی‌گردد (کلید ←)"
-            aria-keyshortcuts="ArrowLeft 1"
-          >
-            <X className="h-4 w-4" />
-            نمی‌دانم
+
+        {awaitingContinue ? (
+          <Button onClick={onNext} variant="glow" className="gap-2 px-6">
+            ادامه
+            <ArrowLeft className="h-4 w-4" />
           </Button>
-          <Button
-            onClick={onMarkKnown}
-            variant={isKnown ? 'default' : 'secondary'}
-            className="gap-2"
-            title="یاد گرفتم — سطح یادگیری بالا می‌رود (کلید →)"
-            aria-keyshortcuts="ArrowRight 2"
-          >
-            <Check className="h-4 w-4" />
-            {isKnown ? 'یاد گرفتم' : 'تمرین کن'}
-          </Button>
-        </div>
-        <Button onClick={onNext} disabled={index + 1 >= total}>
+        ) : (
+          <div className="flex gap-2">
+            <Button
+              onClick={onMarkUnknown}
+              variant="outline"
+              className="gap-2 border-rose-500/35 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400"
+              title="نمی‌دانم — معنی نمایش داده می‌شود و کلمه برای یادآوری به آخر فهرست می‌رود (کلید ←)"
+              aria-keyshortcuts="ArrowLeft 1"
+            >
+              <X className="h-4 w-4" />
+              نمی‌دانم
+            </Button>
+            <Button
+              onClick={onMarkKnown}
+              variant="default"
+              className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700"
+              title="می‌دانم — ثبت تسلط (کلید →)"
+              aria-keyshortcuts="ArrowRight 2"
+            >
+              <Check className="h-4 w-4" />
+              می‌دانم
+            </Button>
+          </div>
+        )}
+
+        <Button variant="outline" onClick={onNext} disabled={index + 1 >= total && !awaitingContinue}>
           بعدی
           <ArrowLeft className="h-4 w-4" />
         </Button>
       </div>
 
-      <p className="text-center text-[11px] text-muted-foreground" dir="rtl">
+      <p className="hidden text-center text-[11px] text-muted-foreground sm:block" dir="rtl">
         <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px]">Space</kbd>{' '}
-        برای برگرداندن کارت ·{' '}
+        برگرداندن کارت ·{' '}
         <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px]">→</kbd>{' '}
         می‌دانم ·{' '}
         <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px]">←</kbd>{' '}
@@ -311,7 +338,12 @@ export function PracticeClient() {
   const [stats, setStats] = useState<PracticeStats>(EMPTY_STATS);
   const [celebration, setCelebration] = useState<VocabWord | null>(null);
   const [learnedCount, setLearnedCount] = useState(0);
+  const [awaitingContinue, setAwaitingContinue] = useState(false);
+  const [extraDefs, setExtraDefs] = useState<Record<string, string>>({});
   const deckInitializedRef = useRef(false);
+  const scoredIdsRef = useRef<Set<string>>(new Set());
+  const requeuedIdsRef = useRef<Set<string>>(new Set());
+  const peekedAtRef = useRef<Set<number>>(new Set());
 
   const buildQuiz = useCallback((d: VocabWord[], i: number) => {
     if (d.length < 4) {
@@ -370,6 +402,32 @@ export function PracticeClient() {
 
   const current = deck[index];
 
+  // Auto-fetch missing English definition from dictionary when flipping/showing a card.
+  useEffect(() => {
+    if (!current || current.definition || extraDefs[current.id]) return;
+    let cancelled = false;
+    fetch('/api/dictionary', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ word: current.word, context: current.context || '' }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { definition?: string; meanings?: Array<{ definition?: string }> } | null) => {
+        if (cancelled || !data) return;
+        const def =
+          (typeof data.definition === 'string' && data.definition.trim()) ||
+          (Array.isArray(data.meanings) && data.meanings[0]?.definition) ||
+          '';
+        if (def) {
+          setExtraDefs((prev) => ({ ...prev, [current.id]: def }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [current, extraDefs]);
+
   const dueTodayCount = useMemo(
     () => (words.length ? srs.getDueWordIds(words.map((w) => w.id)).length : 0),
     [words, srs],
@@ -392,10 +450,15 @@ export function PracticeClient() {
     setStreak(0);
     setFinished(false);
     setLearnedCount(0);
+    setAwaitingContinue(false);
+    scoredIdsRef.current.clear();
+    requeuedIdsRef.current.clear();
+    peekedAtRef.current.clear();
     buildQuiz(built, 0);
   }
 
   function next() {
+    setAwaitingContinue(false);
     if (index + 1 >= deck.length) {
       setFinished(true);
       const newStats: PracticeStats = {
@@ -416,6 +479,7 @@ export function PracticeClient() {
 
   function prev() {
     if (index === 0) return;
+    setAwaitingContinue(false);
     const ni = index - 1;
     setIndex(ni);
     setFlipped(false);
@@ -423,36 +487,55 @@ export function PracticeClient() {
   }
 
   function markKnown() {
-    if (!current) return;
-    const wasFlipped = flipped;
+    if (!current || awaitingContinue) return;
+    const alreadyScored = scoredIdsRef.current.has(current.id);
+    const didPeek = peekedAtRef.current.has(index);
     setKnownIds((prev) => new Set(prev).add(current.id));
-    setFlipped(true);
-    // SRS review (correct)
-    const result = srs.review(current.id, true);
-    recordVocabReview(1);
-    if (result.leveledTo5 || result.leveledToMastered) {
-      setCelebration(current);
-      setLearnedCount((c) => c + 1);
+
+    // Only award positive SRS + score on true recall (not already scored in this
+    // session and user didn't flip to peek first).
+    if (!alreadyScored && !didPeek) {
+      scoredIdsRef.current.add(current.id);
+      setScore((s) => s + 1);
+      setStreak((s) => s + 1);
+      const result = srs.review(current.id, true);
+      recordVocabReview(1);
+      if (result.leveledTo5 || result.leveledToMastered) {
+        setCelebration(current);
+        setLearnedCount((c) => c + 1);
+      }
+    } else if (!alreadyScored && didPeek) {
+      scoredIdsRef.current.add(current.id);
     }
-    if (wasFlipped) {
-      next();
-    }
+
+    next();
   }
 
   function markUnknown() {
-    if (!current) return;
-    const wasFlipped = flipped;
+    if (!current || awaitingContinue) return;
     setKnownIds((prev) => {
       if (!prev.has(current.id)) return prev;
       const copy = new Set(prev);
       copy.delete(current.id);
       return copy;
     });
+
+    // Flip card to show Persian + English + definition and auto-speak English.
     setFlipped(true);
-    srs.review(current.id, false);
-    recordVocabReview(1);
-    if (wasFlipped) {
-      next();
+    setAwaitingContinue(true);
+    speak(current.word);
+
+    // Record negative SRS once per word in this session and append to end of deck
+    // so the user reviews it again before finishing (without earning XP on repeat).
+    if (!scoredIdsRef.current.has(current.id)) {
+      scoredIdsRef.current.add(current.id);
+      setStreak(0);
+      srs.review(current.id, false);
+      recordVocabReview(1);
+    }
+    if (!requeuedIdsRef.current.has(current.id)) {
+      requeuedIdsRef.current.add(current.id);
+      setDeck((prev) => [...prev, current]);
     }
   }
 
@@ -482,9 +565,18 @@ export function PracticeClient() {
       }
       switch (e.key) {
         case ' ':
+          e.preventDefault();
+          if (!flipped) peekedAtRef.current.add(index);
+          setFlipped((f) => !f);
+          break;
         case 'Enter':
           e.preventDefault();
-          setFlipped((f) => !f);
+          if (awaitingContinue) {
+            next();
+          } else {
+            if (!flipped) peekedAtRef.current.add(index);
+            setFlipped((f) => !f);
+          }
           break;
         case 'ArrowRight':
           e.preventDefault();
@@ -507,7 +599,7 @@ export function PracticeClient() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, current, knownIds]);
+  }, [mode, current, knownIds, awaitingContinue, flipped, index]);
 
   function answer(opt: string) {
     if (quizStatus !== 'idle' || !current) return;
@@ -660,14 +752,18 @@ export function PracticeClient() {
             flipped={flipped}
             current={current}
             known={knownIds.has(current.id)}
+            extraDef={extraDefs[current.id]}
             reduceMotion={reduceMotion}
-            onFlip={() => setFlipped((f) => !f)}
+            onFlip={() => {
+              if (!flipped) peekedAtRef.current.add(index);
+              setFlipped((f) => !f);
+            }}
             onSpeak={speak}
           />
           <FlashcardControls
             index={index}
             total={deck.length}
-            isKnown={knownIds.has(current.id)}
+            awaitingContinue={awaitingContinue}
             onPrev={prev}
             onNext={next}
             onMarkKnown={markKnown}

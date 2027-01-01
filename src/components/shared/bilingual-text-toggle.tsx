@@ -12,6 +12,10 @@ export interface BilingualTextToggleProps {
   enText?: string | null
   /** Default active language */
   defaultLang?: 'fa' | 'en'
+  /** Optional controlled active language */
+  lang?: 'fa' | 'en'
+  /** Optional controlled language change handler */
+  onLangChange?: (lang: 'fa' | 'en') => void
   /** Optional class for the text body */
   bodyClassName?: string
   /** Render paragraphs split on double newline */
@@ -27,6 +31,8 @@ export const BilingualTextToggle: React.FC<BilingualTextToggleProps> = ({
   faText,
   enText,
   defaultLang = 'fa',
+  lang: controlledLang,
+  onLangChange,
   bodyClassName,
   multiline = false,
 }) => {
@@ -35,7 +41,12 @@ export const BilingualTextToggle: React.FC<BilingualTextToggleProps> = ({
   const hasBoth = Boolean(fa && en)
   const initialLang: 'fa' | 'en' =
     defaultLang === 'fa' ? (fa ? 'fa' : 'en') : en ? 'en' : 'fa'
-  const [lang, setLang] = useState<'fa' | 'en'>(initialLang)
+  const [uncontrolledLang, setUncontrolledLang] = useState<'fa' | 'en'>(initialLang)
+  const lang = controlledLang ?? uncontrolledLang
+  const setLang = (next: 'fa' | 'en') => {
+    setUncontrolledLang(next)
+    onLangChange?.(next)
+  }
 
   if (!fa && !en) return null
 

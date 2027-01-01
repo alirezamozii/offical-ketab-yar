@@ -283,7 +283,10 @@ export const booksCollection: CollectionConfig = {
       },
     ],
     afterChange: [
-      async ({ doc, operation }) => {
+      async ({ doc, operation, req }) => {
+        if ((req?.context as { skipPrismaSync?: boolean } | undefined)?.skipPrismaSync) {
+          return doc;
+        }
         const { syncBookToPrisma } = await import('../payload/sync');
         await syncBookToPrisma(doc, operation);
         return doc;

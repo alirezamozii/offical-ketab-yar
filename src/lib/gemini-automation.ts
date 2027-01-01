@@ -112,7 +112,6 @@ async function runJob(job: GeminiJob, input: GeminiJobInput, origin: string) {
       model,
       '--timeout',
       String(timeoutSec),
-      '--new-tab',
     ];
     const requestedTabId = (input.tabId || '').trim();
     if (requestedTabId) {

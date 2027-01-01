@@ -737,16 +737,21 @@ export async function saveBookPagesAction(
       updatePayload.level = meta.level;
     }
 
-    await payload.update({
+    const updatedDoc = await payload.update({
       collection: 'books',
       id: books.docs[0].id,
       data: updatePayload,
+      depth: 1,
+      context: { skipPrismaSync: true },
     });
+
+    const { syncBookToPrisma } = await import('@/payload/sync');
+    await syncBookToPrisma(updatedDoc, 'update', { throwOnError: true });
 
     revalidateBook(bookSlug);
     return {
       success: true,
-      message: `تعداد ${normPages.length} صفحه با موفقیت در دیتابیس ذخیره شد.`,
+      message: `تعداد ${normPages.length} صفحه با موفقیت در دیتابیس ذخیره و همگام‌سازی شد.`,
     };
   } catch (err: any) {
     return { success: false, message: err?.message || 'خطا در ذخیره‌سازی صفحات کتاب.' };

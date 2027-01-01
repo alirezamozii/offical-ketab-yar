@@ -1,23 +1,15 @@
 'use client'
 
-import { boxColor, type SrsBox } from '@/hooks/reader/use-srs'
+import { masteryFor, masteryLabel, type SrsBox } from '@/hooks/reader/use-srs'
 import { toPersianDigits } from '@/lib/typography'
 import { cn } from '@/lib/utils'
 import { memo } from 'react'
 
 /**
- * 7-dot indicator for a word's SRS box level (Leitner 7-box).
- * Dots 1..box are filled with the box color; the rest are dim.
- *
- * The 7 dots are split visually: 4 + 3, with a small gap between the
- * "learning" group (boxes 1-3) and the "familiar/mastered" group
- * (boxes 4-7), echoing the mastery-bucket grouping.
- *
- * Wrapped in `React.memo` because SrsDots is rendered once per word
- * in the vocabulary list (potentially 50+ rows). Each row re-renders
- * on parent state changes (selection, filter, TTS playback), but
- * SrsDots only depends on `box` (a number) — memo skips the re-render
- * when `box` hasn't changed.
+ * Clean 7-step Leitner memory indicator.
+ * All filled steps share one coherent color matching the current mastery stage
+ * (so there is no confusing rainbow mix or mysterious divider line) and show
+ * an explicit numeric step badge (`۳/۷`) so anyone immediately understands it.
  */
 export const SrsDots = memo(function SrsDots({
   box,
@@ -28,45 +20,45 @@ export const SrsDots = memo(function SrsDots({
   size?: 'sm' | 'md'
   className?: string
 }) {
+  const mastery = masteryFor(box)
+  const label = masteryLabel(mastery)
+  const fillClass =
+    mastery === 'mastered'
+      ? 'bg-emerald-500'
+      : mastery === 'familiar'
+        ? 'bg-gold-500'
+        : mastery === 'learning'
+          ? 'bg-amber-500'
+          : 'bg-muted-foreground/40'
+
   const dot = size === 'sm' ? 'h-1.5 w-1.5' : 'h-2 w-2'
+
   return (
     <span
-      className={cn('inline-flex items-center gap-1', className)}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/30 px-2 py-0.5',
+        className,
+      )}
       role="img"
-      aria-label={`سطح یادگیری ${toPersianDigits(box)} از ۷`}
-      title={`سطح ${toPersianDigits(box)} از ۷`}
+      aria-label={`پیشرفت حافظه: مرحله ${toPersianDigits(box)} از ۷ (${label})`}
+      title={`پیشرفت حافظه (جعبه لایتنر ${toPersianDigits(box)} از ۷ — ${label})`}
     >
-      {[1, 2, 3].map((i) => {
-        const filled = i <= box
-        const col =
-          filled && i === box
-            ? boxColor(box)
-            : filled
-              ? boxColor(i as SrsBox)
-              : 'bg-muted-foreground/20'
-        return (
+      <span className="inline-flex items-center gap-0.5">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
           <span
             key={i}
-            className={cn('rounded-full transition-colors', dot, col)}
+            className={cn(
+              'rounded-full transition-colors',
+              dot,
+              i <= box ? fillClass : 'bg-muted-foreground/20',
+            )}
           />
-        )
-      })}
-      <span className="mx-0.5 h-1 w-px bg-border/60" aria-hidden />
-      {[4, 5, 6, 7].map((i) => {
-        const filled = i <= box
-        const col =
-          filled && i === box
-            ? boxColor(box)
-            : filled
-              ? boxColor(i as SrsBox)
-              : 'bg-muted-foreground/20'
-        return (
-          <span
-            key={i}
-            className={cn('rounded-full transition-colors', dot, col)}
-          />
-        )
-      })}
+        ))}
+      </span>
+      <span className="text-[10px] font-semibold text-muted-foreground tabular-nums">
+        {toPersianDigits(box)}/{toPersianDigits(7)}
+        {size === 'md' ? ` · ${label}` : ''}
+      </span>
     </span>
   )
 })

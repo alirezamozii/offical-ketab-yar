@@ -16,7 +16,7 @@ export function AchievementsWidget() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-xl font-bold">
           <PartyPopper className="h-5 w-5 text-gold-600 dark:text-gold-400" />
-          دستاوردها
+          اچیومنت‌ها
         </h2>
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">
@@ -28,9 +28,9 @@ export function AchievementsWidget() {
           <Link
             href="/achievements"
             className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/10 px-3 py-1 text-xs font-bold text-gold-700 transition-colors hover:bg-gold-500/20 dark:text-gold-400"
-            aria-label="گالری کامل دستاوردها"
+            aria-label="گالری کامل اچیومنت‌ها"
           >
-            گالری دستاوردها
+            گالری اچیومنت‌ها
             <ChevronLeft className="h-3 w-3" />
           </Link>
         </div>

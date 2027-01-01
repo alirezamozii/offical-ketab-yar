@@ -13,6 +13,20 @@ import { getReaderBook } from '@/lib/data'
  * Caching: `public, s-maxage=3600, stale-while-revalidate=86400` — the
  * snippet never changes for a given book so a long TTL is safe.
  */
+function cleanInlineText(parts: string[], maxChars: number): string {
+  const joined = parts
+    .map((p) => p.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+  if (!joined) return ''
+  if (joined.length <= maxChars) return joined
+  const sliced = joined.slice(0, maxChars).trimEnd()
+  const lastSpace = sliced.lastIndexOf(' ')
+  const clean = lastSpace > maxChars * 0.65 ? sliced.slice(0, lastSpace).trimEnd() : sliced
+  return `${clean}…`
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ slug: string }> },
@@ -26,27 +40,31 @@ export async function GET(
         { status: 404 },
       )
     }
-    const firstPage = book.pages[0]
-    let snippet = ''
-    if (firstPage) {
-      // Concatenate English items on the first page; the reader stores each
-      // page as `{ items: BilingualItem[] }` where each item has an
-      // `english` + `farsi` string pair. We only want English for the
-      // preview.
-      const englishText = firstPage.items
-        .map((it) => it.english)
-        .filter(Boolean)
-        .join(' ')
-        .trim()
-      if (englishText) {
-        snippet =
-          englishText.length > 220
-            ? `${englishText.slice(0, 220).trimEnd()}…`
-            : englishText
+
+    // Collect actual body text items (skip headings, images, dividers, etc.)
+    // from the opening pages so the preview shows real prose — never titles,
+    // cover captions, or descriptions.
+    const enParts: string[] = []
+    const faParts: string[] = []
+    const MAX_PREVIEW_CHARS = 320
+
+    for (const page of book.pages.slice(0, 6)) {
+      if (!page || page.isPlaceholder) continue
+      for (const item of page.items) {
+        if (item.type !== 'text' && item.type !== 'quote') continue
+        if (item.english && item.english.trim()) enParts.push(item.english)
+        if (item.farsi && item.farsi.trim()) faParts.push(item.farsi)
+      }
+      if (enParts.join(' ').length >= MAX_PREVIEW_CHARS && faParts.join(' ').length >= MAX_PREVIEW_CHARS) {
+        break
       }
     }
+
+    const snippet = cleanInlineText(enParts, MAX_PREVIEW_CHARS)
+    const snippetFa = cleanInlineText(faParts, MAX_PREVIEW_CHARS)
+
     return NextResponse.json(
-      { slug, snippet, length: snippet.length },
+      { slug, snippet, snippetFa, length: snippet.length },
       {
         headers: {
           'Cache-Control':

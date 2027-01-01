@@ -38,7 +38,7 @@ import { GoogleIcon } from '@/components/icons/google-icon'
 import { BookOpen, X, Sparkles, Clock } from 'lucide-react'
 
 const PAGE_VIEW_THRESHOLD = 3 // show after 3 page views
-const SNOOZE_HOURS = 24
+const SNOOZE_HOURS = 48
 const STORAGE_KEY = 'ky_signup_prompt'
 const PAGE_VIEW_KEY = 'ky_page_views'
 

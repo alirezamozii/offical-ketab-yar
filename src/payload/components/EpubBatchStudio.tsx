@@ -252,12 +252,21 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         setCoverAccent(initialParsedBook.cover.colors.accent)
       }
     }
-    const firstChapter = initialParsedBook.chapters?.[0]
-    if (firstChapter) {
-      const range = getChapterRange(initialParsedBook, firstChapter, 0)
+    const initialNextRange = findNextUntranslatedRange(initialParsedBook.pages || [], 20)
+    const chapters = Array.isArray(initialParsedBook.chapters) ? initialParsedBook.chapters : []
+    if (initialNextRange) {
+      setStartPage(initialNextRange.start)
+      setEndPage(initialNextRange.end)
+      const matchingChapter = chapters.find((ch: any, idx: number) => {
+        const range = getChapterRange(initialParsedBook, ch, idx)
+        return initialNextRange.start >= range.start && initialNextRange.start <= range.end
+      })
+      setSelectedChapterOrder(matchingChapter ? matchingChapter.order : 'custom')
+    } else if (chapters[0]) {
+      const range = getChapterRange(initialParsedBook, chapters[0], 0)
       setStartPage(range.start)
       setEndPage(range.end)
-      setSelectedChapterOrder(firstChapter.order)
+      setSelectedChapterOrder(chapters[0].order)
     } else {
       setStartPage(1)
       setEndPage((prev) =>
@@ -597,6 +606,9 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return
     }
 
+    const mergedChapters = Array.isArray(result.mergedChapters)
+      ? result.mergedChapters
+      : parsedBook.chapters || []
     syncParsedBook((prev: any) =>
       prev
         ? {
@@ -607,15 +619,29 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
         : prev,
     )
     setPersianJsonInput('')
+    const summaryText = `ترجمه ${formatFaNumber(result.matchedPagesCount)} صفحه${
+      result.blocksPatchedCount > 0
+        ? ` و ${formatFaNumber(result.blocksPatchedCount)} بلوک ساختاریافته`
+        : ''
+    }${
+      result.chaptersPatchedCount > 0
+        ? ` و ${formatFaNumber(result.chaptersPatchedCount)} عنوان فصل`
+        : ''
+    } با موفقیت اعمال شد${formattedWarnings.length > 0 ? ` (${formatFaNumber(formattedWarnings.length)} هشدار)` : ''}`
+    void autoPersistToDatabase(mergedChapters, result.mergedPages, summaryText)
     const nextRange = findNextUntranslatedRange(result.mergedPages || [], 20, endPage)
     if (nextRange) {
       setStartPage(nextRange.start)
       setEndPage(nextRange.end)
-      const chapters = parsedBook.chapters || []
-      const nextChapter = chapters.find((ch: any) => {
-        const chStart = Number(ch.startPage || 1)
-        const chEnd = Number(ch.endPage || parsedBook.totalPages || chStart)
-        return nextRange.start >= chStart && nextRange.start <= chEnd
+      const chapters = mergedChapters
+      const nextBook = {
+        ...parsedBook,
+        chapters,
+        pages: result.mergedPages || parsedBook.pages || [],
+      }
+      const nextChapter = chapters.find((ch: any, idx: number) => {
+        const range = getChapterRange(nextBook, ch, idx)
+        return nextRange.start >= range.start && nextRange.start <= range.end
       })
       if (nextChapter) {
         setSelectedChapterOrder(nextChapter.order)
@@ -635,15 +661,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
     }
     setStatusMessage({
       type: 'success',
-      text: `ترجمه ${formatFaNumber(result.matchedPagesCount)} صفحه${
-        result.blocksPatchedCount > 0
-          ? ` و ${formatFaNumber(result.blocksPatchedCount)} بلوک ساختاریافته`
-          : ''
-      }${
-        result.chaptersPatchedCount > 0
-          ? ` و ${formatFaNumber(result.chaptersPatchedCount)} عنوان فصل`
-          : ''
-      } با موفقیت اعمال شد${formattedWarnings.length > 0 ? ` (${formatFaNumber(formattedWarnings.length)} هشدار)` : ''}.`,
+      text: existingBookSlug && !file ? `${summaryText} (در حال ذخیره خودکار در دیتابیس...)` : `${summaryText}.`,
     })
   }
 
@@ -720,6 +738,7 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       return p
     })
 
+    const resolvedChapters = pendingMergedChapters || parsedBook.chapters || []
     syncParsedBook((prev: any) =>
       prev
         ? {
@@ -729,15 +748,26 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
           }
         : prev,
     )
+    void autoPersistToDatabase(resolvedChapters, resolved, 'تغییرات و حل تداخل‌ها اعمال شد')
     setShowConflictModal(false)
     setConflicts([])
     setPendingMergedPages(null)
     setPendingMergedChapters(null)
     setPersianJsonInput('')
-    const nextRange = findNextUntranslatedRange(pendingMergedPages || [], 20, endPage)
+    const nextRange = findNextUntranslatedRange(resolved || [], 20, endPage)
     if (nextRange) {
       setStartPage(nextRange.start)
       setEndPage(nextRange.end)
+      const nextBook = {
+        ...parsedBook,
+        chapters: resolvedChapters,
+        pages: resolved,
+      }
+      const nextChapter = resolvedChapters.find((ch: any, idx: number) => {
+        const range = getChapterRange(nextBook, ch, idx)
+        return nextRange.start >= range.start && nextRange.start <= range.end
+      })
+      setSelectedChapterOrder(nextChapter ? nextChapter.order : 'custom')
     }
     setStatusMessage({ type: 'success', text: 'تفاوت‌ها بررسی و روی کتاب اعمال شدند.' })
   }
@@ -782,6 +812,43 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
       setStatusMessage({ type: 'error', text: err?.message || 'بازیابی پیش‌نویس ناموفق بود.' })
     } finally {
       e.target.value = ''
+    }
+  }
+
+  const autoSaveInFlightRef = useRef(false)
+
+  const autoPersistToDatabase = async (
+    nextChapters: any[],
+    nextPages: any[],
+    summaryPrefix: string,
+  ) => {
+    const targetSlug = (existingBookSlug || '').trim()
+    if (!targetSlug || file) return
+    if (autoSaveInFlightRef.current) return
+    autoSaveInFlightRef.current = true
+    try {
+      const res = await saveBookPagesAction(targetSlug, nextChapters, nextPages, {
+        title: effectiveTitle,
+        level: effectiveLevel,
+      })
+      if (res.success) {
+        setStatusMessage({
+          type: 'success',
+          text: `${summaryPrefix} و به‌صورت خودکار در دیتابیس ذخیره شد.`,
+        })
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: `${summaryPrefix}، اما ذخیره خودکار در دیتابیس ناموفق بود: ${res.message}`,
+        })
+      }
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'error',
+        text: `${summaryPrefix}، اما خطا در ذخیره خودکار رخ داد: ${err?.message || String(err)}`,
+      })
+    } finally {
+      autoSaveInFlightRef.current = false
     }
   }
 
@@ -1489,7 +1556,15 @@ export const EpubBatchStudio: React.FC<EpubBatchStudioProps> = ({
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        setSelectedChapterOrder('custom')
+                        const chapters = parsedBook.chapters || []
+                        const targetChapter = chapters.find((ch: any, idx: number) => {
+                          const range = getChapterRange(parsedBook, ch, idx)
+                          return (
+                            nextUntranslatedRange.start >= range.start &&
+                            nextUntranslatedRange.start <= range.end
+                          )
+                        })
+                        setSelectedChapterOrder(targetChapter ? targetChapter.order : 'custom')
                         setStartPage(nextUntranslatedRange.start)
                         setEndPage(nextUntranslatedRange.end)
                       }}
