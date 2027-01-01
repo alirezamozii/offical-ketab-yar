@@ -17,10 +17,12 @@
  */
 
 import { CloudDownload, ExternalLink, Loader2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { RandomBookButton } from '@/components/home/random-book-button';
 import { Button } from '@/components/ui/button';
+import { navigateOfflineSafe } from '@/lib/offline-nav';
 import { downloadOfflinePackage, useOfflinePackage } from '@/lib/offline-package';
 import { canPromptPwaInstall, isPwaStandalone, promptPwaInstall } from '@/lib/pwa-install';
 import { cn } from '@/lib/utils';
@@ -33,6 +35,7 @@ export function OfflineDownloadButton({
 }: {
   className?: string;
 } = {}) {
+  const router = useRouter();
   const { state } = useOfflinePackage();
   const [online, setOnline] = useState(true);
   const [downloading, setDownloading] = useState(false);
@@ -113,6 +116,7 @@ export function OfflineDownloadButton({
   }
 
   function openApp() {
+    const goToDashboard = () => navigateOfflineSafe(router, '/dashboard');
     if (canPromptPwaInstall()) {
       void promptPwaInstall().then((outcome) => {
         if (outcome === 'accepted') {
@@ -120,10 +124,11 @@ export function OfflineDownloadButton({
             description: 'از این به بعد از صفحه اصلی بازش کن.',
           });
         }
+        goToDashboard();
       });
       return;
     }
-    window.location.assign('/?source=pwa');
+    goToDashboard();
   }
 
   // In the installed app: no download/update button — random book instead.
